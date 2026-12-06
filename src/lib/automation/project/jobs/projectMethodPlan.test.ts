@@ -11,7 +11,10 @@ import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import {
   createProjectMethodSubmission,
+  indexProjectMethodHeads,
   methodCapabilityBindingsSuperseded,
+  projectMethodHeadCurrent,
+  projectMethodHeadCurrentIndexed,
   requireCurrentProjectLook,
 } from './projectMethodPlan';
 
@@ -162,5 +165,39 @@ describe('projectMethodPlan capability runtime staleness', () => {
     // Same version never supersedes itself, and older version never supersedes newer.
     expect(methodCapabilityBindingsSuperseded(v2WithCap, v2WithCap)).toBe(false);
     expect(methodCapabilityBindingsSuperseded(v3Disabled, v2WithCap)).toBe(false);
+  });
+});
+
+describe('projectMethodHeadCurrentIndexed', () => {
+  it('answers exactly as projectMethodHeadCurrent, including repeated ids, placeholders and project replacement', () => {
+    const documents = Array.from({ length: 40 }, (_, index) => ({
+      id: `photo-${index % 30}`, title: 'Photo', width: 4, height: 4, layerCount: 1, addedAt: index, thumbnail: null,
+      ...(index % 3 === 0 ? { revisionAtAdd: index } : {}),
+      ...(index % 4 === 0 ? { versions: Array.from({ length: index % 5 }, (_, n) => ({ tileDocumentId: `v-${n}` })) } : {}),
+      source: index % 7 === 0 ? { kind: 'placeholder' } : { kind: 'snapshot', tileDocumentId: `tile-${index % 6}`, fidelity: 'editable' },
+    })) as unknown as LibraryProject['documents'];
+    const project = { createdAt: 5, documents };
+    const ids = [...new Set(documents.map(row => row.id)), 'absent'];
+    const heads = [undefined, ...Array.from({ length: 24 }, (_, index) => ({
+      headTileDocumentId: index % 5 === 4 ? null : `tile-${index % 6}`,
+      revisionAtAdd: index % 2 ? null : index % 4 === 0 ? 0 : 3,
+      versionCount: index % 3,
+    }))];
+    let checked = 0;
+    for (const subject of [project, null, undefined]) {
+      const index = indexProjectMethodHeads(subject);
+      for (const createdAt of [undefined, 5, 6]) {
+        for (const id of ids) {
+          for (const head of heads) {
+            expect(projectMethodHeadCurrentIndexed(index, createdAt, id, head), `${id} ${createdAt} ${JSON.stringify(head)}`)
+              .toBe(projectMethodHeadCurrent(subject, createdAt, id, head));
+            checked++;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(2000);
+    expect(projectMethodHeadCurrentIndexed(indexProjectMethodHeads(project), undefined, 'photo-0', undefined)).toBe(false);
+    expect(projectMethodHeadCurrentIndexed(indexProjectMethodHeads(project), undefined, 'photo-12', undefined)).toBe(true);
   });
 });

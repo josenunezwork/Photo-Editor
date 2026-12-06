@@ -69,8 +69,7 @@ const collectionJournal = await openCollectionJournal(port === 48732
   process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
   return undefined;
 });
-const methodAuthor = backendConfiguration.plannerProvider === 'openai' && backendEnvironment.OPENAI_API_KEY
-  ? (await import('./generalImageWorker/methodAuthoringProvider')).createOpenAIMethodAuthor({ key: backendEnvironment.OPENAI_API_KEY }) : undefined;
+const methodAuthor = await (await import('./generalImageWorker/methodAuthoringSelect')).createConfiguredMethodAuthor(backendConfiguration, backendEnvironment);
 const capabilityAuthor = await (async () => {
   const provider = backendConfiguration.plannerProvider;
   if (provider === 'openai' && backendEnvironment.OPENAI_API_KEY) {

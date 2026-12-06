@@ -21,7 +21,13 @@ interface RasterEntry {
   readonly aborter: AbortController;
   readonly ready: Promise<RasterResult | undefined>;
   bytes: number;
+  /** Preparation finished; only finished entries can be evicted. */
+  done: boolean;
+  /** Last-use tick for least-recently-used eviction. */
+  used: number;
 }
+
+type DraftIdentity = Pick<ProjectMethodCandidateRecord, 'jobId' | 'ordinal' | 'payloadDigest'>;
 
 /** Holds verified, detached results for one Review. Only Keep can request publication. */
 export class ProjectMethodReviewRasters {
@@ -42,9 +48,16 @@ export class ProjectMethodReviewRasters {
   private settle(ordinal: number, entry?: RasterEntry): void {
     this.waiters.get(ordinal)?.resolve(entry);
     this.waiters.delete(ordinal);
+    this.drafts.delete(ordinal);
   }
 
   private readonly entries = new Map<number, RasterEntry>();
+  /** Drafts an inspector already read, handed to the preparation it queued. */
+  private readonly drafts = new Map<number, ProjectMethodCandidateRecord>();
+  private readonly keepSelected = new Set<number>();
+  private readonly prefetched = new Set<number>();
+  private inspected: number | undefined;
+  private tick = 0;
   private readonly planKey: string;
   private readonly pool: ProjectMethodBatchPool;
   private readonly byteLimit: number;
@@ -83,6 +96,9 @@ export class ProjectMethodReviewRasters {
 
   beginKeep(ordinals: readonly number[]): void {
     this.background = false;
+    this.keepSelected.clear();
+    for (const ordinal of ordinals) this.keepSelected.add(ordinal);
+    this.prefetched.clear();
     this.workerLimit = this.pool.width;
     this.cancelDispatch?.();
     this.cancelDispatch = undefined;
@@ -99,13 +115,13 @@ export class ProjectMethodReviewRasters {
     this.schedule();
   }
 
-  private async checked(entry: RasterEntry | undefined, draft: Pick<ProjectMethodCandidateRecord, 'jobId' | 'ordinal' | 'payloadDigest'>): Promise<RasterResult | undefined> {
+  private async checked(entry: RasterEntry | undefined, draft: DraftIdentity): Promise<RasterResult | undefined> {
     const prepared = await entry?.ready;
     return !this.closed && draft.jobId === this.jobId && this.entries.get(draft.ordinal) === entry
       && prepared?.draftDigest === draft.payloadDigest ? prepared : undefined;
   }
 
-  async take(plan: AutomationJobPlan, draft: Pick<ProjectMethodCandidateRecord, 'jobId' | 'ordinal' | 'payloadDigest'>): Promise<ProjectMethodMaterialization | undefined> {
+  async take(plan: AutomationJobPlan, draft: DraftIdentity): Promise<ProjectMethodMaterialization | undefined> {
     if (!this.matches(plan, draft.jobId)) return undefined;
     const prepared = await this.checked(this.entries.get(draft.ordinal), draft);
     // Keep retries a timed-out preparation; inspection may still explain why it failed.
@@ -114,11 +130,20 @@ export class ProjectMethodReviewRasters {
   }
 
   async inspect(ordinal: number): Promise<ProjectMethodInspection | undefined> {
-    if (this.closed || !Number.isInteger(ordinal) || ordinal < 0 || ordinal >= this.sourcePixels.length) return undefined;
+    if (this.closed || !this.valid(ordinal)) return undefined;
+    this.inspected = ordinal;
+    this.prefetched.clear();
+    const known = this.entries.get(ordinal);
+    // A result finished before this read needs no second read: the digest comparison proves it current.
+    const finished = known?.done ? known : undefined;
     const draft = await this.database.readMethodCandidate(this.jobId, ordinal);
     if (!draft || this.closed) return undefined;
     let entry = this.entries.get(ordinal);
+    // A preparation queued here uses this very draft, so its digest check is the freshness check.
+    let current = entry !== undefined && entry === finished;
     if (!entry) {
+      current = true;
+      this.drafts.set(ordinal, draft);
       let waiting = this.waiters.get(ordinal);
       if (!waiting) {
         let dispatch = null as ((entry: RasterEntry | undefined) => void) | null;
@@ -131,10 +156,45 @@ export class ProjectMethodReviewRasters {
       entry = await waiting.ready;
     }
     const prepared = await this.checked(entry, draft);
-    if (!prepared) return undefined;
-    const current = await this.database.readMethodCandidate(this.jobId, ordinal);
-    if (this.closed || this.entries.get(ordinal) !== entry || current?.payloadDigest !== draft.payloadDigest) return undefined;
+    if (!prepared || !entry) return undefined;
+    if (!current) {
+      // The running preparation read its own draft; the record may have been replaced meanwhile.
+      const latest = await this.database.readMethodCandidate(this.jobId, ordinal);
+      if (this.closed || this.entries.get(ordinal) !== entry || latest?.payloadDigest !== draft.payloadDigest) return undefined;
+    }
+    entry.used = ++this.tick;
     return { jobId: this.jobId, ordinal, payloadDigest: draft.payloadDigest, result: prepared.result };
+  }
+
+  /** Warms up to two neighbours at background priority. They are protected until the next prefetch or inspect. */
+  prefetch(ordinals: readonly number[]): void {
+    if (this.closed || !this.background) return;
+    this.prefetched.clear();
+    for (const ordinal of ordinals) {
+      if (this.prefetched.size === 2) break;
+      if (this.valid(ordinal)) this.prefetched.add(ordinal);
+    }
+    const queued = [...this.prefetched].filter(ordinal => {
+      const entry = this.entries.get(ordinal);
+      if (entry) entry.used = ++this.tick;
+      return !entry;
+    });
+    if (!queued.length) return;
+    // A waiting inspector stays first in line.
+    const head = this.inspected !== undefined && this.waiters.has(this.inspected) && this.pending[0] === this.inspected ? [this.inspected] : [];
+    this.pending = [...head, ...queued, ...this.pending.filter(ordinal => !queued.includes(ordinal) && !head.includes(ordinal))];
+    this.schedule();
+  }
+
+  /** Test hook: reserved bytes equal what the live entries hold. */
+  assertLedger(): void {
+    let sum = 0;
+    for (const entry of this.entries.values()) sum += entry.bytes;
+    if (sum !== this.bytes) throw new Error(`Review raster ledger ${this.bytes} does not match entries ${sum}`);
+  }
+
+  private valid(ordinal: number): boolean {
+    return Number.isInteger(ordinal) && ordinal >= 0 && ordinal < this.sourcePixels.length;
   }
 
   release(ordinal: number): void {
@@ -150,6 +210,7 @@ export class ProjectMethodReviewRasters {
     this.closed = true;
     this.cancelDispatch?.();
     this.pending.length = 0;
+    this.prefetched.clear();
     for (const ordinal of this.waiters.keys()) this.settle(ordinal);
     this.changed();
     this.pool.dispose();
@@ -170,10 +231,29 @@ export class ProjectMethodReviewRasters {
     return 14 * (this.sourcePixels[ordinal] ?? 0) + 8 * this.outputPixels;
   }
 
+  private fits(bytes: number, ordinal: number): boolean {
+    return !bytes || bytes + this.size(ordinal) <= this.byteLimit;
+  }
+
   private canDispatch(): boolean {
     const next = this.pending[0];
     return !this.closed && next !== undefined && this.running < this.workerLimit
-      && (!this.bytes || this.bytes + this.size(next) <= this.byteLimit);
+      && (this.fits(this.bytes, next) || this.evictFor(next));
+  }
+
+  /** Frees least-recently-used finished entries for an inspected or prefetched photo, only when that makes it fit. */
+  private evictFor(ordinal: number): boolean {
+    if (ordinal !== this.inspected && !this.prefetched.has(ordinal)) return false;
+    // Keep reads prepared rasters from here: never evict while a Keep preparation is running.
+    for (const kept of this.keepSelected) if (this.entries.get(kept)?.done === false) return false;
+    const victims = [...this.entries].filter(([held, entry]) => entry.done && entry.bytes > 0 && held !== ordinal
+      && held !== this.inspected && !this.prefetched.has(held) && !this.keepSelected.has(held))
+      .sort((a, b) => a[1].used - b[1].used);
+    let remaining = this.bytes, count = 0;
+    while (!this.fits(remaining, ordinal) && count < victims.length) remaining -= victims[count++]![1].bytes;
+    if (!this.fits(remaining, ordinal)) return false;
+    for (const [held] of victims.slice(0, count)) this.drop(held);
+    return true;
   }
 
   private schedule(): void {
@@ -200,28 +280,32 @@ export class ProjectMethodReviewRasters {
   private fill(): void {
     while (this.canDispatch()) {
       const ordinal = this.pending.shift()!;
+      const draft = this.drafts.get(ordinal);
+      this.drafts.delete(ordinal);
       const aborter = new AbortController();
       const bytes = this.size(ordinal);
       this.running++;
       this.bytes += bytes;
-      const ready = this.prepare(ordinal, aborter.signal).catch(() => undefined).then(prepared => {
+      const ready = this.prepare(ordinal, aborter.signal, draft).catch(() => undefined).then(prepared => {
         this.running--;
         const entry = this.entries.get(ordinal);
         if (entry?.aborter === aborter) {
           entry.bytes = prepared?.result.kind === 'full' ? methodCandidateByteLength(prepared.result.record) : 0;
           this.bytes += entry.bytes - bytes;
+          entry.done = true;
+          entry.used = ++this.tick;
         }
         this.schedule();
         return prepared;
       });
-      const entry = { aborter, bytes, ready };
+      const entry: RasterEntry = { aborter, bytes, ready, done: false, used: ++this.tick };
       this.entries.set(ordinal, entry);
       this.settle(ordinal, entry);
     }
   }
 
-  private async prepare(ordinal: number, signal: AbortSignal): Promise<RasterResult | undefined> {
-    const draft = await measureProjectMethodTiming('review.raster-read', () => this.database.readMethodCandidate(this.jobId, ordinal));
+  private async prepare(ordinal: number, signal: AbortSignal, given?: ProjectMethodCandidateRecord): Promise<RasterResult | undefined> {
+    const draft = given ?? await measureProjectMethodTiming('review.raster-read', () => this.database.readMethodCandidate(this.jobId, ordinal));
     signal.throwIfAborted();
     if (!draft) return undefined;
     if (!draft.candidate.deferredRaster) {

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { generalImageMoney } from './generalImageMoney';
 
 /** Copy for the result layer shown over the photo. */
@@ -60,7 +61,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
     return `${clock} · ${expectedLabel}`;
   },
   partialAlt: 'Unfinished preview emerging on your photo',
-  awayTitlePrefix: '● Ready — ',
+  awayTitlePrefix: GENERAL_IMAGE_AWAY_TITLE_PREFIX,
   notificationTitle: 'Your photo edit is ready',
   notificationBody: 'Return to GIMPshop Web to review or keep it.',
   elapsed: (ms: number) => { const seconds = Math.floor(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} so far`; },

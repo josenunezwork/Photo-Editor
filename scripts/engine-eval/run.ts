@@ -70,11 +70,11 @@ import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from '../generalImageWorker/gemin
 import {
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER,
   GENERAL_IMAGE_PLANNER_PROVIDERS,
   type GeneralImagePlannerProvider,
 } from '../generalImageWorker/launcherBackend';
 import { AGY_CLI_DEFAULT_EXECUTABLE } from '../generalImageWorker/agyCliProcess';
-import { AGY_CLI_DEFAULT_MODEL } from '../generalImageWorker/agyCliProtocol';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from '../generalImageWorker/agyCliProvider';
 import { createQualificationCanvasStub } from '../generalImageWorker/qualification/harness';
 import {
@@ -199,6 +199,8 @@ const NEON_REGISTERED_MIN_WORKERS = 3;
 export const NEON_SHARED_PROTOCOL_KEY = '5-neon' as const;
 const isNeonGeminiModel = (model: string | null): boolean =>
   model !== null && (model === 'gemini-4-neon' || /^gemini-4-neon-(low|medium|high|xhigh)$/.test(model));
+/** Protocol 5-neon's registered planner/critic model; its archived baselines were measured with it. */
+const NEON_PROTOCOL_MODEL = 'gemini-4-neon-low';
 const evalTaskTimeoutMs = (seconds: number) => Math.min(seconds * 1000, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 export const DEFAULT_EVAL_CONCURRENCY = 1;
@@ -838,7 +840,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--operation-plan-effort') && (!usesCandidateBaseline || !score || operationPlanEffort === null)) {
     throw new Error('--operation-plan-effort requires a paired candidate score and low or medium.');
   }
-  const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : null);
+  // Development runs default to the engine's own planner (agy Gemini 4 Hydrogen low, owner 2026-12-05). Registered scoring
+  // keeps the Sol protocol its archived baselines and judge were registered with; Protocol 5-neon is selected explicitly.
+  const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER);
   if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
     throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
   }
@@ -982,12 +986,12 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
   const plannerTurnTimeoutSec = rawPlannerTurnTimeoutSec === null
     ? sharedBaseline ? REGISTERED_PLANNER_TIMEOUT_SEC : null : Number(rawPlannerTurnTimeoutSec);
-  const plannerModel = val('--planner-model') ?? (neonProtocol ? AGY_CLI_DEFAULT_MODEL : registered ? CODEX_JUDGE_MODEL : null);
+  const plannerModel = val('--planner-model') ?? (neonProtocol ? NEON_PROTOCOL_MODEL : registered ? CODEX_JUDGE_MODEL : null);
   const plannerExecutable = val('--planner-executable');
   if (plannerExecutable !== null && !isAbsolute(plannerExecutable)) {
     throw new Error('Invalid --planner-executable value; path must be absolute.');
   }
-  const criticModel = val('--critic-model') ?? (neonProtocol ? AGY_CLI_DEFAULT_MODEL : registered ? CODEX_JUDGE_MODEL : null);
+  const criticModel = val('--critic-model') ?? (neonProtocol ? NEON_PROTOCOL_MODEL : registered ? CODEX_JUDGE_MODEL : null);
   const criticExecutable = val('--critic-executable');
   if (criticExecutable !== null && !isAbsolute(criticExecutable)) {
     throw new Error('Invalid --critic-executable value; path must be absolute.');

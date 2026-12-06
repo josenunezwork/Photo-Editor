@@ -4,6 +4,7 @@ import { keepProjectMethodResults, undoProjectMethodResult } from './projectMeth
 import { automationJobOutcomeLabel } from './jobOutcomeCopy';
 import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
+import { decodeStoredCandidate, encodeStoredCandidate } from './projectMethodCandidateCodec';
 import { AutomationJobCoordinator } from './coordinator';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { IDBObjectStore } from 'fake-indexeddb';
@@ -348,17 +349,19 @@ it('retains detached candidates and Keep receipts during ordinary Jobs garbage c
 
 it('detects changed detached pixels on read before publication', async () => {
   const s = await setup(); await s.coordinator.runNext();
-  await new Promise<void>((resolve, reject) => {
+  const candidateStore = <T,>(mode: IDBTransactionMode, run: (store: globalThis.IDBObjectStore) => IDBRequest<T>) => new Promise<T>((resolve, reject) => {
     const open = s.indexedDb.open(s.databaseName);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
-      const db = open.result; const tx = db.transaction('methodCandidates', 'readwrite'); const store = tx.objectStore('methodCandidates');
-      const get = store.get('method:method-job:0');
-      get.onsuccess = () => { const record = get.result as import('./projectMethodTypes').ProjectMethodCandidateRecord;
-        record.candidate.preview.rgba[0] = record.candidate.preview.rgba[0]! ^ 255; store.put(record); };
-      tx.oncomplete = () => { db.close(); resolve(); }; tx.onerror = () => { db.close(); reject(tx.error); };
+      const db = open.result; const tx = db.transaction('methodCandidates', mode); const request = run(tx.objectStore('methodCandidates'));
+      tx.oncomplete = () => { db.close(); resolve(request.result); }; tx.onerror = () => { db.close(); reject(tx.error); };
     };
   });
+  // Rows are stored compressed: tamper with the decoded pixels and write the row back in the stored shape.
+  const record = (await decodeStoredCandidate(await candidateStore('readonly', store => store.get('method:method-job:0'))))!;
+  record.candidate.preview.rgba[0] = record.candidate.preview.rgba[0]! ^ 255;
+  const { row } = await encodeStoredCandidate(record);
+  await candidateStore('readwrite', store => store.put(row));
   expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
   expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['storage-refused']);
   expect(s.publication.publish).not.toHaveBeenCalled();

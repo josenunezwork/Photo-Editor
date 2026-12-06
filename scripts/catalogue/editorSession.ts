@@ -25,6 +25,7 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
 }
 
 import { PersistentPhotoWorker } from './batchSupervisor';
+import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 
 export interface CatalogueEditorSession {
   readonly startupMs: number;
@@ -167,8 +168,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
     if (!resolvedOrigin) throw new Error('Local Vite loopback server unavailable.');
     origin = resolvedOrigin;
 
-    browser = await chromium.launch({
-      headless: true,
+    browser = await chromium.launch(headlessLaunchOptions({
       channel: 'chromium',
       args: [
         '--enable-webgl',
@@ -177,7 +177,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
         '--disable-background-networking',
         '--disable-component-update',
       ],
-    });
+    }));
     const context = await browser.newContext();
     const allowedOrigin = new URL(origin).origin;
     await context.route('**/*', route => {

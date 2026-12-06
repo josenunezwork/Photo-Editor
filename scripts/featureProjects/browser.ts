@@ -6,6 +6,7 @@ import type { Layer } from '@/model/Layer';
 import type { renderTextToPixels } from '@/lib/text/text';
 import type { renderVectorToPixels } from '@/lib/vector/vector';
 import { demand } from '../productFeatures/contract';
+import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 
 export const EDITOR_SHA = 'e5c23fea3afbaca3077632a70ce76536dc58b2fe';
 export const EDITOR_STORE_SHA256 = '146c87e5939a952ae2cc1199bf48326b08f72822d7e0a03f558a65e835413a8c';
@@ -21,9 +22,8 @@ export async function editorIdentity(page: Page) {
 }
 export async function openEditor(url: string, backend: Backend = 'metal') {
   const profile = await mkdtemp(join(await realpath(tmpdir()), 'feature-project-browser-'));
-  const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-networking', '--disable-component-update', '--disable-default-apps',
-    ...(backend === 'swiftshader' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args,
+  const args = ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-networking', '--disable-component-update', '--disable-default-apps'];
+  const context = await chromium.launchPersistentContext(profile, { ...headlessLaunchOptions({ channel: 'chromium', args, env: backend === 'swiftshader' ? { GIMPSHOP_BROWSER_GPU: '0' } : process.env }),
     serviceWorkers: 'block', viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1, acceptDownloads: true });
   const close = async () => { await context.close(); await rm(profile, { recursive: true, force: true }); };
   try {

@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/library/projectPhotoPrep.worker.ts",
+  "qualified": "3c0e7851ef5e372b83fb0eef27dae6dfb8f9aaed289b7064d7b5fe4155566021",
+  "equivalent": "b11d0f87a93cdb449682d2e7fa2faa8116c6e1552cdceccd10a829f24945bb69",
+  "reason": "Reply envelope only (ok or skipped with a reason); every product written to the prep store is computed by unchanged code."
+}

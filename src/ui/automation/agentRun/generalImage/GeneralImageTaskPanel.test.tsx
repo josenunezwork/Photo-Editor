@@ -276,6 +276,23 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.dispose).toHaveBeenCalled();
   });
 
+  it.each([[null, 2_000_000], [false, 0]] as const)('offers the image service on a project-seeded request by default (saved preference %s)', async (choice, expectedImageMicros) => {
+    if (choice !== null) usePaidImageGenerationPreference.getState().setChoice(choice);
+    const task = controller();
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
+    const capture = { binding: { documentId: 'learning-doc', revision: 1, generation: 1 }, sourceKey: 'learning-source', asset: source };
+    const context = { projectId: 'project-1', goal: 'Recolor', visualRequirements: [{ id: 'keep', text: 'Keep the lettering' }] };
+    const seed = { status: 'ready', owner: {} as never, capture, context, isCurrent: () => true, validateCurrent: vi.fn(async () => true) } as Extract<OpenCollectionLearningSourceResult, { status: 'ready' }>;
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal={collectionLearningRequestGoal(context.goal, context.visualRequirements)} collectionHandoff={{ kind: 'develop-method', source: seed }} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: serviceWorker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', choice === null);
+    expect(task.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(task.start).mock.calls[0]![0]).toEqual(expect.objectContaining({ binding: capture.binding, maxImageCostMicros: expectedImageMicros }));
+  });
+
   it('refuses a stale learning seed and permits only a fresh user capture afterward', async () => {
     const task = controller();
     methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });

@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImag
 import { isRecord } from '@/lib/guards';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -479,6 +480,29 @@ async function reduceRunCapabilitySet(
   return summaries;
 }
 
+const SOURCE_HEADER_BYTES = 512 * 1024;
+/** Pixel count of the largest photo, read from file headers; undefined when any photo's size cannot be read. */
+async function largestSourcePixels(input: string, entries: readonly string[]): Promise<number | undefined> {
+  const prefix = new Uint8Array(SOURCE_HEADER_BYTES);
+  let largest = 0;
+  for (const name of entries) {
+    if (!isSupportedInput(name)) continue;
+    try {
+      const file = await open(join(input, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const info = await file.stat();
+        // The run holds anything that is not a regular file without decoding it.
+        if (!info.isFile()) continue;
+        const { bytesRead } = await file.read(prefix, 0, prefix.byteLength, 0);
+        const size = parseImageMetadataDimensionsFromPrefix(prefix.subarray(0, bytesRead), info.size);
+        if (!size) return undefined;
+        largest = Math.max(largest, size.width * size.height);
+      } finally { await file.close(); }
+    } catch { return undefined; }
+  }
+  return largest || undefined;
+}
+
 async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out'>) {
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
   const input = await realpath(options.input);
@@ -706,19 +730,25 @@ async function runAdmittedRoleProgramMethodFiles(
 }
 
 export async function runMethodFiles(options: MethodRunOptions) {
-  const jobs = methodWorkerCount(options.jobs);
-  const workers: readonly MethodWorkerSlot[] = Array.from({ length: jobs }, () =>
-    options.execute ? undefined : createMethodWorker(),
-  );
+  // An explicit job count is final and is refused before any path is read; the automatic count waits for the sources.
+  const requestedJobs = options.jobs === undefined ? undefined : methodWorkerCount(options.jobs);
+  const workers: MethodWorkerSlot[] = [];
   try {
-    return await runMethodFilesWithWorkers(options, workers);
+    return await runMethodFilesWithWorkers(options, requestedJobs, count => {
+      while (workers.length < count) workers.push(options.execute ? undefined : createMethodWorker());
+      return workers;
+    });
   } finally {
     await Promise.all(workers.map(worker => worker?.close()));
   }
 }
 
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
-async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: readonly MethodWorkerSlot[]) {
+async function runMethodFilesWithWorkers(
+  options: MethodRunOptions,
+  requestedJobs: number | undefined,
+  openWorkers: (count: number) => readonly MethodWorkerSlot[],
+) {
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
@@ -758,9 +788,103 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
+  const learnsCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined;
+  /** The fields of `run.json` in their saved order; the three arguments are the ones that cost a pass over the set. */
+  const makeBinding = (prepared: {
+    readonly recurringCaptions?: unknown; readonly brandMarksDigest?: string; readonly capabilitySummariesDigest?: string;
+  }) => ({ schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
+    ...(options.catalogueRelease ? { catalogueRelease: { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep',
+      fallback: 'keep-native-only' } } : {}),
+    ...(prepared.recurringCaptions ? { recurringCaptions: prepared.recurringCaptions } : {}),
+    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(options.sources ? { sources: entries } : {}),
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
+    ...(subjectMapDigest ? { subjectMapDigest } : {}),
+    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
+      : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest: prepared.brandMarksDigest }
+        : prepared.brandMarksDigest ? { brandMarksDigest: prepared.brandMarksDigest } : {}),
+    ...(prepared.capabilitySummariesDigest ? { capabilitySummariesDigest: prepared.capabilitySummariesDigest } : {}),
+    subjectAdmission });
+  type AutoBrandMarksReceipt = {
+    readonly mode: 'auto'; readonly photos: number; readonly distinctPhotos?: number; readonly unreadablePhotos?: number;
+    readonly templates: number; readonly checked?: false; readonly notCheckedReason?: 'too-few-photos';
+  };
+  type BrandMarksReceipt = 'off' | AutoBrandMarksReceipt | {
+    readonly mode: 'file'; readonly source: string; readonly digest: string; readonly photos: number; readonly templates: number;
+  };
+  const importedMarksReceipt = importedMarks && {
+    mode: 'file' as const, source: importedMarks.source, digest: importedMarks.digest,
+    photos: importedMarks.markSet.photos, templates: importedMarks.markSet.templates.length,
+  };
+  const makeReceipt = (rows: readonly MethodRunRow[], brandMarks: BrandMarksReceipt) => ({
+    schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
+    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
+    brandMarks, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
+    written: rows.filter(row => row.status === 'written').length,
+    needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
+    ...methodLifestyleHoldGroups(rows),
+  });
+
+  /**
+   * A finished run whose saved binding, journal and three reports already agree needs no worker, no set preparation
+   * and no caption scan. The journal read has just proved every original and output byte, so the values learned
+   * from the set are the saved ones; every other binding field is recomputed, and the reports are rebuilt from the
+   * journal and compared byte for byte. Any disagreement returns null and the full path decides.
+   */
+  const resumeCompletedRun = async () => {
+    if (!savedBinding || !receiptRows || truncateTo !== undefined || saveMarksPath
+      || reports.size !== METHOD_REPORT_NAMES.length) return null;
+    let saved: unknown, savedReceipt: unknown;
+    try {
+      saved = JSON.parse(new TextDecoder().decode(savedBinding));
+      savedReceipt = JSON.parse(new TextDecoder().decode(reports.get('receipt.json')!));
+    } catch { return null; }
+    if (!isRecord(saved) || !isRecord(savedReceipt) || learnsCaptions !== isRecord(saved.recurringCaptions)) return null;
+    const expected = makeBinding({
+      ...(learnsCaptions ? { recurringCaptions: saved.recurringCaptions } : {}),
+      ...(importedMarks ? { brandMarksDigest: importedMarks.digest }
+        : typeof saved.brandMarksDigest === 'string' ? { brandMarksDigest: saved.brandMarksDigest } : {}),
+      ...(typeof saved.capabilitySummariesDigest === 'string' ? { capabilitySummariesDigest: saved.capabilitySummariesDigest } : {}),
+    });
+    if (hash(new TextEncoder().encode(JSON.stringify(expected) + '\n')) !== hash(savedBinding)) return null;
+    const learned = savedReceipt.brandMarks;
+    const brandMarks: BrandMarksReceipt | null = options.brandMarks === 'off' ? 'off' : importedMarksReceipt
+      ?? (isRecord(learned) && learned.mode === 'auto' && typeof learned.photos === 'number'
+        && typeof learned.templates === 'number' ? learned as AutoBrandMarksReceipt : null);
+    if (!brandMarks) return null;
+    const rows = entries.map(name => previous.get(name)!);
+    const receipt = makeReceipt(rows, brandMarks);
+    const artifacts = await methodReportArtifacts(input, destination, receipt, target);
+    for (const [name, bytes] of reports) if (!matchesMethodReport(bytes, artifacts[name])) return null;
+    for (const [index, row] of rows.entries()) {
+      options.signal?.throwIfAborted();
+      if (row.sourceSha256 !== null) {
+        await verifyMethodOriginal(join(input, row.source), row.sourceSha256, maximumBytes).catch(() => {
+          throw resumeMismatch('resume-source-hash-mismatch', row.source);
+        });
+      }
+      await options.onProgress?.({ completed: index + 1, count: rows.length, skipped: true, row });
+    }
+    return receipt;
+  };
+  const remaining = entries.filter(name => {
+    const prior = previous.get(name);
+    return !prior || retryMethodHold(prior, matteDirectory !== undefined);
+  }).length;
+  if (remaining === 0 && entries.length > 0) {
+    const completed = await resumeCompletedRun();
+    if (completed) return completed;
+  }
+  // Workers start only now. The set scans (marks, captions, capability set) visit every photo, so the pool is sized to
+  // the set; photo work is dispatched to no more of those workers than there are photos left to run. An explicit job
+  // count caps both.
+  const scanWorkers = openWorkers(Math.max(1, Math.min(entries.length,
+    requestedJobs ?? methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, entries)))));
+  const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
-    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers, options.signal);
+    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, scanWorkers, options.signal);
   } catch (error) {
     options.signal?.throwIfAborted();
     if (!learnBrandMarks) throw error;
@@ -796,8 +920,8 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   }
   const { setRasters } = preparedSet;
   const markSet = importedMarks?.markSet ?? preparedSet.markSet;
-  const recurringCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined
-    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal) : null;
+  const recurringCaptions = learnsCaptions
+    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal, scanWorkers) : null;
   const captionMethod = recurringCaptions?.setting ? { ...invocation.method,
     artifact: { ...invocation.method.artifact, marginText: recurringCaptions.setting } } : undefined;
   const brandMarksDigest = importedMarks?.digest ?? (markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet))));
@@ -811,20 +935,11 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
-  const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    ...(options.catalogueRelease ? { catalogueRelease: { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep',
-      fallback: 'keep-native-only' } } : {}),
+  const binding = makeBinding({
     ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
-    ...(options.sources ? { sources: entries } : {}),
-    ...(options.allowSmaller ? { allowSmaller: true } : {}),
-    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
-    ...(subjectMapDigest ? { subjectMapDigest } : {}),
-    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
-      : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest }
-        : brandMarksDigest ? { brandMarksDigest } : {}),
+    ...(brandMarksDigest ? { brandMarksDigest } : {}),
     ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
-    subjectAdmission };
+  });
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
@@ -836,32 +951,19 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
   const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
   const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
-  const brandMarksReceipt = options.brandMarks === 'off'
-    ? 'off' as const
-    : importedMarks ? {
-        mode: 'file' as const, source: importedMarks.source, digest: importedMarks.digest,
-        photos: importedMarks.markSet.photos, templates: importedMarks.markSet.templates.length,
-      }
-    : {
-        mode: 'auto' as const,
-        photos: markSet!.photos,
-        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
-        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
-        templates: markSet!.templates.length,
-        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
-      };
-  const makeReceipt = (rows: readonly MethodRunRow[]) => ({
-    schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
-    ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
-    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
-    written: rows.filter(row => row.status === 'written').length,
-    needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
-    ...methodLifestyleHoldGroups(rows),
-  });
+  const brandMarksReceipt: BrandMarksReceipt = options.brandMarks === 'off' ? 'off' : importedMarksReceipt ?? {
+    mode: 'auto' as const,
+    photos: markSet!.photos,
+    ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
+    ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
+    templates: markSet!.templates.length,
+    ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
+  };
+  const receiptFor = (rows: readonly MethodRunRow[]) => makeReceipt(rows, brandMarksReceipt);
 
   if (reports.size) {
-    const latest = await methodReportArtifacts(input, destination, makeReceipt(entries.map(name => previous.get(name)!)), target);
-    const committed = receiptRows && await methodReportArtifacts(input, destination, makeReceipt(receiptRows), target);
+    const latest = await methodReportArtifacts(input, destination, receiptFor(entries.map(name => previous.get(name)!)), target);
+    const committed = receiptRows && await methodReportArtifacts(input, destination, receiptFor(receiptRows), target);
     for (const [name, bytes] of reports) {
       const accepted = name === 'receipt.json' ? committed?.[name] ?? [] : [...latest[name], ...(committed?.[name] ?? [])];
       if (!matchesMethodReport(bytes, accepted)) throw resumeMismatch('A report does not match the journal', name);
@@ -990,11 +1092,11 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   };
 
   try {
-    await runOrderedMethodBatch(entries, workers, preparePhoto, publishPhoto);
+    await runOrderedMethodBatch(entries, photoWorkers, preparePhoto, publishPhoto);
   } finally {
     await journal.close();
   }
-  const receipt = makeReceipt(rows);
+  const receipt = receiptFor(rows);
   await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt, target), reports);
   // Saved last, so an interrupted or refused run never leaves a set behind for another folder to trust.
   if (saveMarksPath && markSet) await writeBrandMarkFile(saveMarksPath, markSet);

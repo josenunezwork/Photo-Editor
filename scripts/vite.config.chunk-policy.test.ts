@@ -1082,6 +1082,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/matteEdge.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/matteExpr.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/matteWriteScope.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodAuthoringLimits.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-task'],

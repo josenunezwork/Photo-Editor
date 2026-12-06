@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { engineSetupCommand } from './generalImageConnectionCopy';
+import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
+import { ENGINE_CONNECTION_COPY, engineSetupCommand } from './generalImageConnectionCopy';
 
 it('names the repository folder and quotes spaces and apostrophes for the terminal', () => {
   expect(engineSetupCommand('/tmp/photo editor', 'engine')).toBe("cd '/tmp/photo editor' && npm run engine");
@@ -51,3 +52,10 @@ it('waits for setup to be read before accessing the worker origin', async () => 
     vi.resetModules();
   }
 });
+
+it('names every planner that can set up a look instead of requiring OpenAI', () => {
+  const sentence = ENGINE_CONNECTION_COPY.methodUnavailable;
+  for (const recipient of PROJECT_METHOD_AUTHORING_RECIPIENTS) expect(sentence).toContain(PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES[recipient]);
+  expect(sentence).toBe('Setting up your look needs an image engine whose planner is OpenAI, OpenAI via Codex or Google via Antigravity.');
+});
+

@@ -59,6 +59,17 @@ export function projectMethodKeepPoolLimits(count: number, capacity: PoolCapacit
 
 export const projectMethodKeepWorkingBytes = (pixels: number) => 48 * MiB + 36 * pixels;
 
+/**
+ * How long one posted photo may stay unanswered. A cold worker loads its module
+ * graph inside the fixed minute; ten seconds per megapixel is many times a
+ * contended render. Expiry only moves that photo to the editor path.
+ */
+export const projectMethodKeepDeadlineMs = (workingBytes: number) =>
+  60_000 + Math.ceil(Math.max(0, workingBytes - 48 * MiB) / 36 / 1_000_000 * 10_000);
+
+/** Worker errors or expiries in a row, with no result between them, that end the pool. */
+const CONSECUTIVE_FAILURE_LIMIT = 3;
+
 function workerOrder(work: readonly (ProjectMethodKeepWork | null)[]): number[] {
   const order: number[] = [];
   const camera: number[] = [];
@@ -89,12 +100,24 @@ function retainedBytes(result: ProjectMethodKeepWorkResult | null): number {
 interface ActiveWorker {
   readonly worker: Worker;
   finish?: (result: ProjectMethodKeepWorkResult | null) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  proven?: boolean;
+}
+
+export interface ProjectMethodKeepPoolStats {
+  /** Workers started in place of one that errored or ran out of time. */
+  readonly replacedWorkers: number;
+  /** Photos whose worker errored or ran out of time; the editor path prepares them. */
+  readonly fallbackPhotos: number;
+  /** The pool stopped after repeated failures, so every later photo takes the editor path. */
+  readonly disposedForFailures: boolean;
 }
 
 export interface ProjectMethodKeepPreparation {
   takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: ProjectMethodKeepWorkResult | null }>;
   release(index: number): void;
   dispose(): void;
+  stats(): ProjectMethodKeepPoolStats;
 }
 
 export function createProjectMethodKeepPool(
@@ -114,6 +137,11 @@ export function createProjectMethodKeepPool(
   let reserved = 0;
   let next = 0;
   let stopped = false;
+  let consecutiveFailures = 0;
+  let lostWorkers = 0;
+  let replacedWorkers = 0;
+  let fallbackPhotos = 0;
+  let disposedForFailures = false;
   let wakePublisher: (() => void) | undefined;
 
   const dispose = () => {
@@ -145,9 +173,14 @@ export function createProjectMethodKeepPool(
       let slot = [...active].find(candidate => !candidate.finish);
       if (!slot) {
         if (active.size >= limits.workers) return;
+        // After a failure, every worker still on its first photo may fail the same way.
+        // Spawning past the limit would start one worker per photo when the entry point cannot load.
+        const unproven = [...active].filter(candidate => candidate.finish && !candidate.proven).length;
+        if (consecutiveFailures > 0 && consecutiveFailures + unproven >= CONSECUTIVE_FAILURE_LIMIT) return;
         try {
           slot = { worker: makeWorker() };
           active.add(slot);
+          if (lostWorkers > replacedWorkers) replacedWorkers++;
         } catch {
           dispose();
           return;
@@ -160,7 +193,14 @@ export function createProjectMethodKeepPool(
       const entry: { bytes: number; result?: ProjectMethodKeepWorkResult | null } = { bytes: request.workingBytes };
       pending.set(index, entry);
       reserved += entry.bytes;
+      let settled = false;
       const finish = (result: ProjectMethodKeepWorkResult | null) => {
+        // One photo settles once. A reply that arrives after its expiry must not
+        // replace the fallback, or Keep would prepare the photo on both paths.
+        if (settled) return;
+        settled = true;
+        clearTimeout(workerSlot.timer);
+        workerSlot.timer = undefined;
         finishDispatch();
         workerSlot.finish = undefined;
         if (!stopped) {
@@ -179,22 +219,40 @@ export function createProjectMethodKeepPool(
         wakePublisher?.();
       };
       const failed = () => {
+        if (!active.has(workerSlot)) return;
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
         worker.terminate();
         active.delete(workerSlot);
+        lostWorkers++;
+        // An idle worker that dies owes no photo; the next dispatch starts another.
+        if (settled || stopped) return;
         finish(null);
-        // A worker that cannot load its entry point must not trigger a spawn for every photo.
-        dispose();
+        fallbackPhotos++;
+        // The failed photo stays on the editor path. A replacement worker serves the next
+        // photo, unless failures repeat with no result between them: a worker that cannot
+        // load its entry point must not trigger a spawn for every photo.
+        if (++consecutiveFailures >= CONSECUTIVE_FAILURE_LIMIT) {
+          disposedForFailures = true;
+          dispose();
+        } else fill();
       };
       workerSlot.finish = finish;
       worker.onmessage = (event: MessageEvent<ProjectMethodKeepWorkResult>) => {
+        if (settled) return;
+        if (event.data) {
+          consecutiveFailures = 0;
+          workerSlot.proven = true;
+        }
         finish(event.data);
         fill();
       };
       worker.onerror = failed;
       worker.onmessageerror = failed;
       const post = (reviewRaster?: ProjectMethodKeepWork['reviewRaster']) => {
-        if (stopped) return;
-        try { worker.postMessage(reviewRaster ? { ...request, reviewRaster } : request); } catch { failed(); }
+        if (stopped || settled) return;
+        try { worker.postMessage(reviewRaster ? { ...request, reviewRaster } : request); } catch { failed(); return; }
+        // The allowance covers the worker's own time, not the wait for the review raster.
+        workerSlot.timer = setTimeout(failed, projectMethodKeepDeadlineMs(request.workingBytes));
       };
       if (getReviewRaster) void measureProjectMethodTiming('keep.review-handoff', () => getReviewRaster(request), request.ordinal).then(post, () => post());
       else post();
@@ -236,5 +294,6 @@ export function createProjectMethodKeepPool(
       wakePublisher?.();
     },
     dispose,
+    stats: () => ({ replacedWorkers, fallbackPhotos, disposedForFailures }),
   };
 }

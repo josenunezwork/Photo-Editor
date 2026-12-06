@@ -1,6 +1,6 @@
 {
   "file": "scripts/catalogue/methodRun.ts",
-  "qualified": "16984d42e1e57ff90ce44e89a8e256bcb292df07f2a4d75b83c6e4d367b5532a",
-  "equivalent": "3ba5d3950d23d8aaacaff68f52450b31f05da570b5e2450c3cd8d98ee2c566b1",
-  "reason": "The batch receipt groups lifestyle sources after the original status and bytes are known."
+  "qualified": "8fbc569f657195e2d4fb3c695c31318819f8f668a88c90d0ab21b56fba226b6a",
+  "equivalent": "c3cd885770498963ffbdbb8f8b19429362c531ea78fb03ea7247de80cc4aebcd",
+  "reason": "A finished run resumes from its verified journal and reports, and workers start after the journal is read; a photo that runs gets the same method, parameters, marks and captions. The set scans use workers sized to the set while photo work uses at most the photos left; each photo still gets the same method, parameters, marks and captions."
 }

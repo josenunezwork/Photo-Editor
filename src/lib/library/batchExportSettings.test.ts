@@ -4,6 +4,7 @@ import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
   LOOK_EXPORT_CARRY_FIELDS,
+  batchExportConflictPolicy,
   isTransparentLookBackground,
   lookBatchExportSettings,
   normalizeBatchExportSettings,
@@ -609,5 +610,54 @@ describe('batchExportSettings', () => {
     expect(result).toStrictEqual(ordinary);
     writeRememberedBatchExportSettings(result, storage);
     expect(readRememberedBatchExportSettings(storage)).toStrictEqual(ordinary);
+  });
+});
+
+describe('folder conflict policy settings', () => {
+  it('admits the three policies and maps unknown values and absence to keep-both', () => {
+    expect(batchExportConflictPolicy(normalizeBatchExportSettings({}))).toBe('keep-both');
+    for (const value of ['overwrite', 'REPLACE', 1, null, true, {}]) {
+      const settings = normalizeBatchExportSettings({ conflictPolicy: value });
+      expect(settings.conflictPolicy).toBeUndefined();
+      expect(batchExportConflictPolicy(settings)).toBe('keep-both');
+    }
+    expect(normalizeBatchExportSettings({ conflictPolicy: 'keep-both' })).toEqual(normalizeBatchExportSettings({}));
+    expect(normalizeBatchExportSettings({ conflictPolicy: 'skip' }).conflictPolicy).toBe('skip');
+    expect(normalizeBatchExportSettings({ conflictPolicy: 'replace' }).conflictPolicy).toBe('replace');
+  });
+
+  it('reads an existing record without a policy unchanged', () => {
+    const storage = memoryStorage();
+    const legacy = JSON.stringify({ format: 'png', quality: 80, namingPattern: 'sku', customPrefix: 'p', sourceChoice: 'edited' });
+    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, legacy);
+    const settings = readRememberedBatchExportSettings(storage);
+    expect(settings).not.toHaveProperty('conflictPolicy');
+    expect(batchExportConflictPolicy(settings)).toBe('keep-both');
+    writeRememberedBatchExportSettings(settings, storage);
+    expect(storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY)).not.toContain('conflictPolicy');
+  });
+
+  it('remembers skip but never persists replace, while this export still gets replace', () => {
+    const storage = memoryStorage();
+    writeRememberedBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'skip' }, storage);
+    expect(readRememberedBatchExportSettings(storage).conflictPolicy).toBe('skip');
+
+    const forThisExport = writeRememberedBatchExportSettings(
+      { ...DEFAULT_BATCH_EXPORT_SETTINGS, quality: 75, conflictPolicy: 'replace' },
+      storage,
+    );
+    expect(forThisExport.conflictPolicy).toBe('replace');
+    const stored = storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY) ?? '';
+    expect(stored).not.toContain('replace');
+    expect(JSON.parse(stored)).toMatchObject({ quality: 75 });
+    expect(batchExportConflictPolicy(readRememberedBatchExportSettings(storage))).toBe('keep-both');
+  });
+
+  it('does not restore replace from a record that holds it', () => {
+    const storage = memoryStorage();
+    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify({ conflictPolicy: 'replace', quality: 70 }));
+    const settings = readRememberedBatchExportSettings(storage);
+    expect(batchExportConflictPolicy(settings)).toBe('keep-both');
+    expect(settings.quality).toBe(70);
   });
 });

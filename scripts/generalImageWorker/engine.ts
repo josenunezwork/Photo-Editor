@@ -20,6 +20,7 @@ import {
   installedPythonTools, mergeEngineSettings, readEngineSettings, writeEngineSettings,
   prepareEngineLaunch,
 } from './engineSettings';
+import { GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER } from './launcherBackend';
 
 const given = process.argv.slice(2);
 if (given.includes('--bench-dry-run')) {
@@ -58,7 +59,8 @@ if (!checks.every(check => check.ok)) { process.stderr.write('The engine was not
 const profileAt = args.indexOf('--planner-executable-profile');
 const plannerUsesInstalledProfile = profileAt >= 0 && args[profileAt + 1] === INSTALLED_PROFILE;
 if (plannerUsesInstalledProfile) {
-  const provider = args[args.indexOf('--planner-provider') + 1] ?? '';
+  const providerAt = args.indexOf('--planner-provider');
+  const provider = providerAt >= 0 ? (args[providerAt + 1] ?? '') : GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER;
   const executableAt = args.indexOf('--planner-executable');
   const executable = executableAt >= 0
     ? args[executableAt + 1]!

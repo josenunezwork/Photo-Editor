@@ -1004,6 +1004,22 @@ export class IndexedDbTileStore {
     return value ?? null;
   }
 
+  /** The named documents read in one readonly transaction; a missing id maps to `null`. */
+  async loadDocumentsById<Payload = unknown>(documentIds: readonly string[]): Promise<Map<string, TileDocumentRecord<Payload> | null>> {
+    const wanted = [...new Set(documentIds)];
+    const records = new Map<string, TileDocumentRecord<Payload> | null>();
+    if (wanted.length === 0) return records;
+    const db = await this.open();
+    try {
+      const store = db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE);
+      const values = await Promise.all(wanted.map((id) => idbRequest<TileDocumentRecord<Payload> | undefined>(store.get(id))));
+      values.forEach((value, index) => records.set(wanted[index]!, value ?? null));
+      return records;
+    } finally {
+      this.release(db);
+    }
+  }
+
   async loadDocuments<Payload = unknown>(): Promise<Array<TileDocumentRecord<Payload>>> {
     const db = await this.open();
     const values = await idbRequest<Array<TileDocumentRecord<Payload>>>(

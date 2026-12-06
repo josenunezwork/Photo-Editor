@@ -1075,7 +1075,34 @@ export async function loadProjectDocumentSnapshotHeader(
 ): Promise<ProjectDocumentSnapshotHeader | null> {
   if (!idbAvailable()) return null;
   if (mode === 'include-pending') await snapshotMutationQueue;
-  const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
+  return decodeProjectDocumentSnapshotHeader(tileDocumentId,
+    await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId));
+}
+
+/**
+ * Many {@link loadProjectDocumentSnapshotHeader} reads in one readonly transaction, for capacity estimates over a
+ * whole review. Each id gets the single read's header or `null`; a header the single read would refuse by throwing
+ * is `null` for that id only, so one corrupt snapshot never hides the others.
+ */
+export async function loadProjectDocumentSnapshotHeaders(
+  tileDocumentIds: readonly string[],
+  mode: ProjectSnapshotReadMode = 'include-pending',
+): Promise<Map<string, ProjectDocumentSnapshotHeader | null>> {
+  const ids = [...new Set(tileDocumentIds)];
+  const headers = new Map<string, ProjectDocumentSnapshotHeader | null>(ids.map(id => [id, null]));
+  if (ids.length === 0 || !idbAvailable()) return headers;
+  if (mode === 'include-pending') await snapshotMutationQueue;
+  const records = await snapshotStore.loadDocumentsById<ProjectDocumentSnapshotPayload>(ids);
+  for (const id of ids) {
+    headers.set(id, await decodeProjectDocumentSnapshotHeader(id, records.get(id) ?? null).catch(() => null));
+  }
+  return headers;
+}
+
+async function decodeProjectDocumentSnapshotHeader(
+  tileDocumentId: string,
+  record: TileDocumentRecord<ProjectDocumentSnapshotPayload> | null,
+): Promise<ProjectDocumentSnapshotHeader | null> {
   const payload = record?.payload;
   if (!record || !payload || payload.version !== 1 || !payload.document || !Array.isArray(record.resourceIds)) {
     return null;

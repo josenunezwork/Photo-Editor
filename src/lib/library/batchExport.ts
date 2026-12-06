@@ -197,6 +197,8 @@ interface ProjectExportPreparation {
   extension?: string;
   /** Let independent photo preparation overlap the ordered writes. */
   prepareAhead?: boolean;
+  /** How many photos may be prepared at once ahead of the writes (default 3). */
+  prepareWindow?: number;
   /** Optional custom filename planner (e.g. sequence/prefix patterns with format extension). */
   planFileNames?: (documents: readonly LibraryDocumentRef[]) => BatchExportPlanEntry[];
   /**
@@ -311,7 +313,7 @@ async function executeProjectExport(
   };
   const prepared = new Map<BatchExportPlanEntry, Promise<PreparedExport>>();
   const fillWindow = (start: number) => {
-    for (const entry of plan.slice(start, start + PREPARED_EXPORT_WINDOW)) {
+    for (const entry of plan.slice(start, start + Math.max(1, deps.prepareWindow ?? PREPARED_EXPORT_WINDOW))) {
       const ref = byId.get(entry.id);
       if (ref && !prepared.has(entry)) prepared.set(entry, prepare(ref));
     }

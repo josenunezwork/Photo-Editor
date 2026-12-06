@@ -14,7 +14,7 @@ import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/auto
 import { codexImageName } from './codexCliProcess';
 
 export const METHOD_AUTHORING_LIMITS = Object.freeze({ calls: PROJECT_METHOD_AUTHORING.calls, capMicros: PROJECT_METHOD_AUTHORING.capMicros, milliseconds: PROJECT_METHOD_AUTHORING.milliseconds, images: 12, imageBytes: PROJECT_METHOD_AUTHORING.previewBytes, pixels: 2000000 });
-export type MethodAuthoringRecipient = 'openai' | 'gemini' | 'codex-cli' | 'claude-cli';
+export type MethodAuthoringRecipient = 'openai' | 'gemini' | 'codex-cli' | 'claude-cli' | 'agy-cli';
 export type MethodAuthoringStage = 'preflight' | 'generation' | MethodAuthoringRecipient;
 export interface MethodAuthoringImage {
   readonly id: string;
@@ -64,7 +64,7 @@ function admit(admission: MethodAuthoringAdmission): void {
   const images = admission.samples;
   const subjects = images.filter(i => i.role === 'sample' || i.role === 'reference');
   if (!identity(admission.runId) || !text(admission.request, 8000) || !admission.request.trim() || !text(admission.references, 4000)
-    || !['openai', 'gemini', 'codex-cli', 'claude-cli'].includes(admission.recipient)
+    || !['openai', 'gemini', 'codex-cli', 'claude-cli', 'agy-cli'].includes(admission.recipient)
     || !count(admission.capMicros, METHOD_AUTHORING_LIMITS.capMicros) || !Number.isSafeInteger(admission.expiresAt)
     || admission.expiresAt <= Date.now() || admission.expiresAt > Date.now() + METHOD_AUTHORING_LIMITS.milliseconds
     || images.filter(i => i.role === 'sample').length < 3 || subjects.length > 5 || images.length > METHOD_AUTHORING_LIMITS.images || new Set(images.map(i => i.id)).size !== images.length) throw new Error('Invalid method authoring sample admission.');
@@ -233,6 +233,8 @@ export interface MethodAuthorCall {
   readonly reservedMicros: number;
   status: 'reserved' | 'actual' | 'uncertain';
   chargedMicros: number;
+  /** Named for every author other than OpenAI, whose records keep the shape they always had. */
+  recipient?: MethodAuthoringRecipient;
   contractDigest?: string;
   usage?: MethodAuthorUsage;
 }
@@ -274,7 +276,8 @@ export function createMethodAuthoringRun(input: MethodAuthoringAdmission, option
         || ledger.calls.reduce((n, c) => n + c.reservedMicros, 0) + author.reserveMicros > admission.capMicros
         || ledger.calls.reduce((n, c) => n + c.chargedMicros, 0) + author.reserveMicros > admission.capMicros) throw new MethodAuthoringCapExceeded('The authoring cost cap cannot cover another reservation.');
       busy = true;
-      const call: MethodAuthorCall = { ordinal: ledger.calls.length + 1, model: author.model, reservedMicros: author.reserveMicros, chargedMicros: author.reserveMicros, status: 'reserved', contractDigest: digest(contract) };
+      const call: MethodAuthorCall = { ordinal: ledger.calls.length + 1, model: author.model, reservedMicros: author.reserveMicros, chargedMicros: author.reserveMicros, status: 'reserved',
+        ...(author.recipient === 'openai' ? {} : { recipient: author.recipient }), contractDigest: digest(contract) };
       ledger.calls.push(call);
       try {
         try {

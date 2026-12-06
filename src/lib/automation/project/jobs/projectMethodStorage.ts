@@ -16,6 +16,7 @@ import {
   type AutomationJobMutationResult,
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
+import { decodeStoredCandidate, encodeStoredCandidate } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { projectMethodPublicationId } from './projectMethodTypes';
@@ -188,8 +189,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const checkedPlan = verifiedWorkerPlan ?? (await ports.load(jobId)).job?.plan;
       if (!checkedPlan || checkedPlan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
         || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate))) return { status: 'invalid-transition' };
-      const bytes = methodCandidateByteLength(candidate);
-      if (bytes > 1024 ** 3) return { status: 'invalid-transition' };
+      // The per-candidate refusal stays on raw bytes; the store and its totals count the compressed row.
+      if (methodCandidateByteLength(candidate) > 1024 ** 3) return { status: 'invalid-transition' };
+      // Compress before the transaction: awaiting a stream inside it would let IndexedDB auto-commit.
+      const { row: storedRow, storedBytes: bytes } = await encodeStoredCandidate(candidate);
       const planJson = canonicalJson(checkedPlan);
       const reviewing = 'reviewFailure' in authority;
       const runCommit = () => ports.transact<ProjectMethodStageResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
@@ -251,7 +254,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             metrics: { processed: nextSummary.processed, skipped: nextSummary.skipped, exported: nextSummary.exported } }
           : artifact) : record.artifacts;
         const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary, artifacts });
-        await requestResult(candidates.add(candidate));
+        await requestResult(candidates.add(storedRow));
         await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes + bytes }));
         await requestResult(items.put(nextItem));
         await requestResult(jobs.put(next));
@@ -389,9 +392,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const snapshot = await ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readonly', async ({ store }) => ({
         job: decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId))),
         item: decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([jobId, ordinal]))),
-        candidate: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as ProjectMethodCandidateRecord | undefined,
+        stored: await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).get(`method:${jobId}:${ordinal}`)) as unknown,
       }));
-      const { job, item, candidate } = snapshot;
+      const { job, item, stored } = snapshot;
+      // Decompress after the transaction has settled. A legacy raw row decodes as itself.
+      const candidate = stored === undefined ? null : await decodeStoredCandidate(stored);
       if (!job || !item?.methodResult || !candidate || candidate.jobId !== jobId || candidate.ordinal !== ordinal
         || item.methodResult.candidateId !== candidate.id || item.methodResult.payloadDigest !== candidate.payloadDigest
         || item.methodResult.executionJson !== canonicalJson(candidate.receipt)

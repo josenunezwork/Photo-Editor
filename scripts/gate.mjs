@@ -132,9 +132,9 @@ export function classifyUnitTest(file) {
   if (!/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) throw new Error(`Not a test file: ${file}`);
   if (mandatoryEditorGuards.has(file)) return 'editor-unit';
   const groups = TEST_GROUPS.filter(group => group.testPrefixes.some(prefix => file.startsWith(prefix)) || group.testFiles.includes(file));
-  // A test beside the repository's own scripts (not under a pipeline directory) guards the editor's tooling: it
-  // runs with the editor units by default, so a new one never stops the gate before it starts.
-  if (groups.length === 0 && /^scripts\/[^/]+$/.test(file)) return 'editor-unit';
+  // A script test no group claims (beside the repository's scripts or in a new script directory) runs with the
+  // editor units by default, so a new one never stops the gate before it starts. Overlaps still refuse.
+  if (groups.length === 0 && file.startsWith('scripts/')) return 'editor-unit';
   if (groups.length !== 1) throw new Error(`Unclassified or overlapping test: ${file}`);
   return groups[0].id;
 }
@@ -492,6 +492,22 @@ export function scopeLine(scope, units, ran) {
   return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
 }
 
+/**
+ * The pin check. A landing (`GATE_PINS_ONLY=generated`, set by the lander) has already regenerated the generated
+ * pins on the merged tree and refreshes the heavy pins (whole-source hash, bundle baseline) after the tests, so
+ * checking the heavy pins first would fail every landing that touches source by construction.
+ */
+export function pinCheckArgs(env = process.env) {
+  const only = env.GATE_PINS_ONLY?.trim();
+  return ['run', 'pins', '--', '--check', ...(only ? ['--only', only] : [])];
+}
+
+/** The bundle check: budgets always; the exact baseline-pin match only when the gate also checks the heavy pins. */
+export function bundleBudgetArgs(env = process.env) {
+  const only = env.GATE_PINS_ONLY?.trim();
+  return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
+}
+
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
@@ -721,7 +737,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (options.plan) return;
   const started = Date.now();
   const pinResult = options.only ? { results: [], skipped: [] } : await runSteps([
-    { name: 'pins', command: NPM, args: ['run', 'pins', '--', '--check'], env: {} },
+    { name: 'pins', command: NPM, args: pinCheckArgs(), env: {} },
   ], options.failFast);
   if (options.failFast && pinResult.results.some(result => result.code)) {
     for (const id of selected) console.log(`NOT RUN ${id}`);
@@ -806,7 +822,7 @@ export async function main(argv = process.argv.slice(2)) {
     unitFiles: [REAL_CATALOGUE_TEST], unitReport: catalogueReport,
   }] : [];
   const buildChecks = !options.only ? [
-    { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts', '--verify-baseline-pin'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
+    { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
   ] : [];
   const steps = [

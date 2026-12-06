@@ -2174,7 +2174,22 @@ export class AutomationJobsDatabase {
     });
   }
 
-  async recoverStaleRunning(): Promise<AutomationJobRecoveryResult> {
+  /**
+   * Interrupts running jobs no live runner can still own. Without options only
+   * an expired lease qualifies. `exclusiveOwnerId` is passed by a caller that
+   * holds the shared execution Web Lock (`automationExecutionGate`): every
+   * claim and renewal happens inside that lock, so a running job leased to any
+   * other owner is orphaned by a closed or crashed tab and is recovered now
+   * instead of at expiry. A job leased to the caller's own owner id is left to
+   * expiry, because only that runner can know whether it is still working.
+   */
+  async recoverStaleRunning(options: Readonly<{ exclusiveOwnerId?: string }> = {}): Promise<AutomationJobRecoveryResult> {
+    const exclusiveOwnerId = options.exclusiveOwnerId;
+    if (exclusiveOwnerId !== undefined && (typeof exclusiveOwnerId !== 'string' || exclusiveOwnerId === '')) {
+      throw new Error('Instant recovery requires the lock holder\'s owner id.');
+    }
+    const orphaned = (record: Extract<AutomationJobRecord, { status: 'running' }>): boolean =>
+      exclusiveOwnerId !== undefined && record.lease.ownerId !== exclusiveOwnerId;
     const scan = await this.transact(AUTOMATION_JOBS_STORE, 'readonly', async ({ store }) => {
       const raw = await requestResult(store(AUTOMATION_JOBS_STORE).getAll());
       const recoveryCandidateIds: string[] = [];
@@ -2187,7 +2202,7 @@ export class AutomationJobsDatabase {
           continue;
         }
         if (record.status === 'running'
-          && (record.lease.expiresAt <= now || needsLeaseDeadlineReanchor(record, now))) {
+          && (record.lease.expiresAt <= now || needsLeaseDeadlineReanchor(record, now) || orphaned(record))) {
           recoveryCandidateIds.push(record.id);
         }
       }
@@ -2205,11 +2220,12 @@ export class AutomationJobsDatabase {
           const now = this.now;
           // Renewal or another recovery may have won after the read-only scan.
           if (record.status !== 'running') return { recovered: 0, corrupt: 0 };
-          if (needsLeaseDeadlineReanchor(record, now)) {
+          const orphan = orphaned(record);
+          if (!orphan && needsLeaseDeadlineReanchor(record, now)) {
             await requestResult(jobs.put(assertRecordStorable(reanchorLeaseDeadline(record, now), this.policy)));
             return { recovered: 0, corrupt: 0 };
           }
-          if (record.lease.expiresAt > now) return { recovered: 0, corrupt: 0 };
+          if (!orphan && record.lease.expiresAt > now) return { recovered: 0, corrupt: 0 };
           const items = store(AUTOMATION_JOB_ITEMS_STORE);
           await this.markExpiredActiveItem(items, record, now);
           let next = interruptActiveBatchSummary(interruptExpiredJob(record, now));
