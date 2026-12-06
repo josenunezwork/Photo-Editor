@@ -9,7 +9,7 @@ export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
   check: 'Check Set…',
   checkTooltip: 'Spot photos whose background, size, or framing stand out',
-  catalogueCheck: 'Catalogue Check',
+  catalogueCheck: 'Check Set',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
