@@ -39,13 +39,24 @@ import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncCo
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
-import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import {
+  HUB_PROJECT_ROLLUP_KINDS,
+  PROJECTS_SECTION_COPY,
+  libraryLoadErrorCanRetry,
+  type HubProjectRollupKind,
+} from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubPhotoEntry } from './HubPhotoEntry';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
+import {
+  ProjectStatusProbes,
+  useHubProjectStatuses,
+  type HubProjectStatus,
+  type HubProjectStatusSummary,
+} from './hubProjectStatus';
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
@@ -82,16 +93,79 @@ export function projectDeletionFocusTarget(
   return visibleProjectIds[index + 1] ?? visibleProjectIds[index - 1] ?? null;
 }
 
+const ROLLUP_RANK: Readonly<Record<HubProjectRollupKind, number>> = {
+  running: 0,
+  stopped: 1,
+  review: 2,
+  'new-photos': 3,
+  'stale-look': 4,
+};
+
+/** Status dot tones match the card strip (`ProjectCard`) using Graphite tokens. */
+const STATUS_DOT_CLASS: Readonly<Record<HubProjectRollupKind, string>> = {
+  running: 'bg-ask',
+  stopped: 'bg-warn',
+  review: 'bg-ask',
+  'new-photos': 'bg-muted',
+  'stale-look': 'bg-warn',
+};
+
+function isRollupKind(kind: HubProjectStatus['kind']): kind is HubProjectRollupKind {
+  return kind in ROLLUP_RANK;
+}
+
+/** True when at least one active project carries an action-needing hub status. */
+export function hasWaitingProjectStatus(summary: HubProjectStatusSummary): boolean {
+  return HUB_PROJECT_ROLLUP_KINDS.some((kind) => summary[kind] > 0);
+}
+
+/** Defaults to "Needs you first" only when something is waiting and the person has not chosen a sort. */
+export function effectiveProjectSortOrder(
+  chosen: ProjectSortOrder | null,
+  summary: HubProjectStatusSummary,
+): ProjectSortOrder {
+  return chosen ?? (hasWaitingProjectStatus(summary) ? 'needs-you' : 'updated');
+}
+
+/** Priority rank per project id for `sortProjects(..., 'needs-you', rank)`, ignoring stale incarnations. */
+export function projectStatusRankMap(
+  projects: readonly Pick<LibraryProject, 'id' | 'createdAt'>[],
+  statuses: readonly HubProjectStatus[],
+): Map<string, number> {
+  const createdById = new Map(projects.map((project) => [project.id, project.createdAt] as const));
+  const ranks = new Map<string, number>();
+  for (const status of statuses) {
+    if (createdById.get(status.projectId) !== status.projectCreatedAt) continue;
+    if (isRollupKind(status.kind)) ranks.set(status.projectId, ROLLUP_RANK[status.kind]);
+  }
+  return ranks;
+}
+
+/** Keeps projects whose current hub status kind is in `selected`; an empty set returns every project. */
+export function filterProjectsByStatus(
+  projects: readonly LibraryProject[],
+  statuses: readonly HubProjectStatus[],
+  selected: ReadonlySet<HubProjectRollupKind>,
+): LibraryProject[] {
+  if (selected.size === 0) return [...projects];
+  const byId = new Map(statuses.map((status) => [status.projectId, status] as const));
+  return projects.filter((project) => {
+    const status = byId.get(project.id);
+    if (!status || status.projectCreatedAt !== project.createdAt) return false;
+    return isRollupKind(status.kind) && selected.has(status.kind);
+  });
+}
+
 /**
- * The hub sort Select options (`data-project-sort`). Order and labels mirror the
- * design brief: Updated (default) / Name / Created / Stored Size. Size uses the
- * complete local Library footprint and sends legacy unknowns to the end.
+ * The hub sort Select options (`data-project-sort`). "Needs you first" sits ahead
+ * of Updated so typeahead from Updated still jumps forward to Name.
  */
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
-  { value: 'updated', label: 'Updated' },
-  { value: 'name', label: 'Name' },
-  { value: 'created', label: 'Created' },
-  { value: 'size', label: 'Stored Size' },
+  { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
+  { value: 'updated', label: PROJECTS_SECTION_COPY.sortUpdated },
+  { value: 'name', label: PROJECTS_SECTION_COPY.sortName },
+  { value: 'created', label: PROJECTS_SECTION_COPY.sortCreated },
+  { value: 'size', label: PROJECTS_SECTION_COPY.sortSize },
 ];
 
 interface CardIngestRequest {
@@ -189,6 +263,7 @@ export function ProjectsSection() {
   const allProjects = useLibraryStore((state) => state.projects);
   const projects = useMemo(() => projectsInView(allProjects, 'active'), [allProjects]);
   const { jobsByProject, lookLabels, refreshLooks } = useProjectWaitingInputs(projects);
+  const { statuses, summary } = useHubProjectStatuses();
   const [requestedLifecycleView, setLifecycleView] = useState<ProjectLifecycleView>('active');
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -213,7 +288,8 @@ export function ProjectsSection() {
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const actions = useCanvasActions();
-  const canImportFolder = Boolean(actions) && supportsDirectoryPicker();
+  const hasDirectoryPicker = supportsDirectoryPicker();
+  const canImportFolder = Boolean(actions) && hasDirectoryPicker;
   const [importingFolder, setImportingFolder] = useState(false);
   const duplicate = useProjectDuplicateWorkflow();
   const creationFocusProject = useRef<string | null>(null);
@@ -230,13 +306,15 @@ export function ProjectsSection() {
   const importResults = useProjectImportResults();
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
-  // Session only: the sort order, color filter and place in the list come back after a visit to
-  // another hub section, from a module-level bookmark that is never written to browser storage, so
-  // a reload still starts at Updated, every color, the top (IMP8 rejected persisting hub view state).
-  // (IMP10 removed the local name-filter input — the hub header search is now the
-  // single search surface across names, notes, and documents.)
-  const [sortOrder, setSortOrder] = useState<ProjectSortOrder>(() => readProjectHubBrowseState().sortOrder);
+  // Session only: the sort order, color filter, status chips and place in the list come back after
+  // a visit to another hub section or project detail, from a module-level bookmark that is never
+  // written to browser storage (see ADR 0194).
+  const [chosenSortOrder, setChosenSortOrder] = useState<ProjectSortOrder | null>(() => {
+    const saved = readProjectHubBrowseState();
+    return saved.sortOrderChosen ? saved.sortOrder : null;
+  });
   const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set(readProjectHubBrowseState().colorTags));
+  const [statusFilter, setStatusFilter] = useState<ReadonlySet<HubProjectRollupKind>>(() => new Set(readProjectHubBrowseState().statusKinds));
   const listScrollRef = useRef<HTMLDivElement>(null);
   // Set once this showing of the list has been put back in place; nothing is bookmarked before that.
   const listRestoredRef = useRef(false);
@@ -747,10 +825,21 @@ export function ProjectsSection() {
     // Before the Library is read every tag looks unused, which would drop a filter being restored.
     if (hydrated) setColorFilter((current) => reconcileProjectColorFilter(current, usedColorTags));
   }, [hydrated, usedColorTags]);
-  // Color-tag membership filter over the sorted list. An empty color set means
-  // "no color filter" (see {@link filterProjectsByColor}).
-  const visibleProjects = filterProjectsByColor(sortProjects(projects, sortOrder), colorFilter);
+  // Status and color filters narrow only the rendered view (AND between groups);
+  // probes and project actions always read the full active `projects` list.
+  const sortOrder = effectiveProjectSortOrder(chosenSortOrder, summary);
+  const statusRank = useMemo(() => projectStatusRankMap(projects, statuses), [projects, statuses]);
+  const visibleProjects = useMemo(
+    () => filterProjectsByStatus(
+      filterProjectsByColor(sortProjects(projects, sortOrder, statusRank), colorFilter),
+      statuses,
+      statusFilter,
+    ),
+    [projects, sortOrder, statusRank, colorFilter, statuses, statusFilter],
+  );
   const colorFilterActive = colorFilter.size > 0;
+  const statusFilterActive = statusFilter.size > 0;
+  const visibleRollupKinds = HUB_PROJECT_ROLLUP_KINDS.filter((kind) => summary[kind] > 0);
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
@@ -796,9 +885,14 @@ export function ProjectsSection() {
   const listPlaceRef = useRef({ capture: captureListPlace, restore: restoreListPlace });
   useLayoutEffect(() => { listPlaceRef.current = { capture: captureListPlace, restore: restoreListPlace }; });
   useLayoutEffect(() => {
-    rememberProjectHubBrowseState({ sortOrder, colorTags: [...colorFilter] });
+    rememberProjectHubBrowseState({
+      sortOrder: chosenSortOrder ?? 'updated',
+      sortOrderChosen: chosenSortOrder !== null,
+      colorTags: [...colorFilter],
+      statusKinds: [...statusFilter],
+    });
     listPlaceRef.current.capture();
-  }, [sortOrder, colorFilter]);
+  }, [chosenSortOrder, colorFilter, statusFilter]);
   // One attempt per showing of the list, once the Library is read and the cards are laid out.
   useLayoutEffect(() => {
     if (!listShown) return;
@@ -907,6 +1001,23 @@ export function ProjectsSection() {
     });
   };
 
+  const toggleStatusFilter = (kind: HubProjectRollupKind) => {
+    setStatusFilter((current) => {
+      const next = new Set(current);
+      if (next.has(kind)) {
+        next.delete(kind);
+      } else {
+        next.add(kind);
+      }
+      return next;
+    });
+  };
+
+  const clearAllFilters = () => {
+    setColorFilter(new Set());
+    setStatusFilter(new Set());
+  };
+
   // A first project is published only once its photos are read, so an import in flight is not an
   // empty Library: its progress strip stands alone instead of beside "No projects yet".
   const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
@@ -971,6 +1082,7 @@ export function ProjectsSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+      <ProjectStatusProbes jobsByProject={jobsByProject} lookLabels={lookLabels} projects={projects} />
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
         if (archivedSearchId) selectHubProject(null);
@@ -1038,12 +1150,14 @@ export function ProjectsSection() {
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
-          <HubPhotoEntry compact={!hasNothing} prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
+          {hasNothing ? (
+            <HubPhotoEntry compact={false} prominent={false} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
+          ) : null}
           {/* Grid-scoped toolbar: renders only over the grid (never above
               ProjectDetail) and only when the library is non-empty — the empty
               state carries its own create CTA, so the toolbar is suppressed there. */}
           {!hasNothing ? (
-            <header className="mt-3 flex flex-wrap items-center gap-3 gap-y-2 py-3">
+            <header className="mt-1 flex flex-wrap items-center gap-3 gap-y-2 py-2">
               <h2 className="mr-1 text-[15px] font-medium text-primary">{START_SECTION_COPY.recentProjects}</h2>
               <span className="numeric whitespace-nowrap text-[11px] text-muted" data-project-count>
                 {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
@@ -1101,9 +1215,9 @@ export function ProjectsSection() {
                 {importFolderButton}
                 <div data-project-sort={sortOrder}>
                   <Select
-                    className="w-28"
+                    className="w-36"
                     label="Sort projects"
-                    onChange={(value) => setSortOrder(value as ProjectSortOrder)}
+                    onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
                     options={PROJECT_SORT_OPTIONS}
                     value={sortOrder}
                   />
@@ -1148,6 +1262,56 @@ export function ProjectsSection() {
             </header>
           ) : null}
 
+          {!hasNothing ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pb-2">
+              {visibleRollupKinds.length > 0 || statusFilterActive ? (
+                <div
+                  aria-label={PROJECTS_SECTION_COPY.statusFilterGroup}
+                  className="flex flex-wrap items-center gap-1.5"
+                  data-project-status-filter="true"
+                  role="group"
+                >
+                  {visibleRollupKinds.map((kind) => {
+                    const count = summary[kind];
+                    const active = statusFilter.has(kind);
+                    return (
+                      <button
+                        aria-pressed={active}
+                        className={
+                          'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                          (active
+                            ? 'border-accent-muted bg-accent-muted text-primary'
+                            : 'border-border bg-[var(--control-fill)] text-secondary hover:bg-hover hover:text-primary')
+                        }
+                        data-project-status-chip={kind}
+                        key={kind}
+                        onClick={() => toggleStatusFilter(kind)}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
+                        <span>{PROJECTS_SECTION_COPY.statusChipLabel(kind)}</span>{' '}
+                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{count}</span>
+                      </button>
+                    );
+                  })}
+                  {statusFilterActive ? (
+                    <button
+                      className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
+                      data-project-status-reset="true"
+                      onClick={clearAllFilters}
+                      type="button"
+                    >
+                      {PROJECTS_SECTION_COPY.showAll}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <p className="text-[11px] text-muted" data-hub-drop-hint="true">
+                {PROJECTS_SECTION_COPY.dropHint}
+              </p>
+            </div>
+          ) : null}
+
           <div className="min-h-0 flex-1 py-2">
             {hasNothing ? (
               <div className="pt-2">
@@ -1163,19 +1327,47 @@ export function ProjectsSection() {
                         {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                       </p>
                       <div className="mt-4 flex flex-wrap items-center gap-2">
-                        <button
-                          aria-busy={creation.pending}
-                          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                          data-project-create-first="true"
-                          disabled={creation.busy}
-                          title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                          onClick={event => creation.begin(event.currentTarget)}
-                          type="button"
-                        >
-                          <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                          {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
-                        </button>
-                        {importFolderButton}
+                        {hasDirectoryPicker ? (
+                          <>
+                            <button
+                              aria-busy={importingFolder || undefined}
+                              aria-disabled={!canImportFolder || importingFolder || undefined}
+                              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
+                              data-project-import-folder-first="true"
+                              onClick={() => void importFolder()}
+                              title={PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES)}
+                              type="button"
+                            >
+                              <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
+                              {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolderPrimary}
+                            </button>
+                            <button
+                              aria-busy={creation.pending}
+                              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                              data-project-create-first="true"
+                              disabled={creation.busy}
+                              title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
+                              onClick={event => creation.begin(event.currentTarget)}
+                              type="button"
+                            >
+                              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                              {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirstEmpty}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            aria-busy={creation.pending}
+                            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                            data-project-create-first="true"
+                            disabled={creation.busy}
+                            title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
+                            onClick={event => creation.begin(event.currentTarget)}
+                            type="button"
+                          >
+                            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1208,6 +1400,7 @@ export function ProjectsSection() {
                           ? () => stopIngest(project.id)
                           : undefined
                       }
+                      hubStatus
                       project={project}
                       waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />
@@ -1215,13 +1408,16 @@ export function ProjectsSection() {
                 </div>
               ) : projects.length > 0 ? (
                 <div className="rounded border border-border bg-panel-raised p-4 text-[12px] text-secondary" data-project-filter-empty="true">
-                  <p>{colorFilterActive
-                    ? PROJECTS_SECTION_COPY.filteredEmpty(usedColorTags.filter((tag) => colorFilter.has(tag)))
+                  <p>{colorFilterActive || statusFilterActive
+                    ? PROJECTS_SECTION_COPY.filteredEmpty(
+                      usedColorTags.filter((tag) => colorFilter.has(tag)),
+                      HUB_PROJECT_ROLLUP_KINDS.filter((kind) => statusFilter.has(kind)),
+                    )
                     : 'No projects match the current filters.'}</p>
                   <button
                     className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
                     data-project-filter-reset="true"
-                    onClick={() => setColorFilter(new Set())}
+                    onClick={clearAllFilters}
                     type="button"
                   >
                     {PROJECTS_SECTION_COPY.showAll}

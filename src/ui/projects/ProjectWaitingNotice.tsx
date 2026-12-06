@@ -35,14 +35,15 @@ export function ProjectWaitingReviewMenu({ batches, children, onOpen }: {
   </DropdownMenu.Root>;
 }
 
-function waitingAppearance(destination: ProjectWaitingDestination) {
+function waitingAppearance(destination: ProjectWaitingDestination, resumable = false) {
   const isNew = destination.kind === 'new-photos';
   const isReview = destination.kind === 'review';
   const section = isReview ? destination.section : null;
   const isStale = destination.kind === 'stale-look';
   const tone = isStale || section === 'checks' || section === 'stopped' ? 'bg-warn' : isReview ? 'bg-ask' : 'bg-muted';
   const action = isNew ? COPY.applyToPhotos(destination.photoIds.length)
-    : isStale ? COPY.retryStaleLook : section === 'progress' ? COPY.viewWaiting : COPY.reviewWaiting;
+    
+    : isStale ? COPY.retryStaleLook : resumable ? COPY.resumeOrReview : section === 'progress' ? COPY.viewWaiting : COPY.reviewWaiting;
   return { isNew, isReview, tone, action };
 }
 
@@ -53,7 +54,7 @@ function WaitingAction({ waiting, labelId, distinguishReview, onOpen }: {
   readonly onOpen: OpenWaiting;
 }) {
   const { destination, reviewBatches } = waiting;
-  const { isReview, action } = waitingAppearance(destination);
+  const { isReview, action } = waitingAppearance(destination, waiting.resumable);
   const button = <button aria-describedby={distinguishReview ? undefined : labelId}
     aria-label={distinguishReview ? COPY.reviewWaitingFor(waiting.label) : undefined}
     className="focus-ring min-h-7 shrink-0 rounded px-1 font-medium text-primary underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
@@ -71,8 +72,8 @@ export function ProjectWaitingNotice({ waiting, secondaryWaiting = null, onOpen,
   const labelId = useId();
   const secondaryLabelId = useId();
   const { destination } = waiting;
-  const primary = waitingAppearance(destination);
-  const secondary = secondaryWaiting ? waitingAppearance(secondaryWaiting.destination) : null;
+  const primary = waitingAppearance(destination, waiting.resumable);
+  const secondary = secondaryWaiting ? waitingAppearance(secondaryWaiting.destination, secondaryWaiting.resumable) : null;
   const distinguishReview = primary.isReview && secondary?.isReview === true;
   const isArrival = destination.kind === 'new-photos' && destination.arrivals;
   return <div aria-labelledby={labelId} className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-secondary"

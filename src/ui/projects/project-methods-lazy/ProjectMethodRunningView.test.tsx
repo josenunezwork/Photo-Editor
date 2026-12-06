@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
+import { nextRunPace, ProjectMethodRunningView, runningHoldReasons, runPaceText, type ProjectMethodRunningSummary } from './ProjectMethodRunningView';
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const summary = (patch: Partial<ProjectMethodRunningSummary> = {}): ProjectMethodRunningSummary => ({
+  completed: 55, total: 300, ready: 19, needsCheck: 36, holdReasons: [], ...patch,
+});
+
+it('shows a determinate progress bar and the walk-away line', () => {
+  render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+  const bar = screen.getByRole('progressbar', { name: COPY.progressLabel });
+  expect(bar.getAttribute('aria-valuenow')).toBe('55');
+  expect(bar.getAttribute('aria-valuemax')).toBe('300');
+  expect(screen.getByText(COPY.walkAway)).toBeTruthy();
+  expect(screen.getByText(COPY.estimating)).toBeTruthy();
+});
+
+it('shows a smoothed pace and time left once three photos settle after the first tick', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const { rerender } = render(<ProjectMethodRunningView recent={[]} summary={summary({ completed: 10 })} />);
+  // The first tick only primes: the time before it is unknown when Review opens mid-run.
+  for (const [at, completed] of [[1_000, 11], [1_200, 12], [1_400, 13]] as const) {
+    vi.setSystemTime(at);
+    rerender(<ProjectMethodRunningView recent={[]} summary={summary({ completed })} />);
+  }
+  expect(screen.getByText(COPY.estimating)).toBeTruthy();
+  vi.setSystemTime(1_600);
+  rerender(<ProjectMethodRunningView recent={[]} summary={summary({ completed: 14 })} />);
+  // 200 ms a photo: 300 a minute, 286 left take about 57 s.
+  expect(screen.getByText(COPY.pace(300, 57.2))).toBeTruthy();
+});
+
+it('mounts a bounded strip and the top live reasons for a 300-photo run, never 300 cards or hold chrome', () => {
+  const recent = Array.from({ length: 19 }, (_unused, index) => ({ id: `r${index}`, title: `Photo ${index}`, thumbnail: null }));
+  const holdReasons = runningHoldReasons([
+    { groupKey: 'margin-text', title: 'Margin text', rows: Array(12) },
+    { groupKey: 'small', title: 'Smaller than target size', rows: Array(20) },
+    { groupKey: 'many', title: 'More than one product', rows: Array(4) },
+  ]);
+  const { container } = render(<ProjectMethodRunningView recent={recent} summary={summary({ holdReasons })} />);
+  expect(container.querySelectorAll('[data-project-method-running-recent] li')).toHaveLength(6);
+  expect(container.querySelectorAll('[data-project-method-result]')).toHaveLength(0);
+  expect(screen.getByText(COPY.ready(19))).toBeTruthy();
+  expect(screen.getByText(COPY.needsCheck(36))).toBeTruthy();
+  expect([...container.querySelectorAll('[data-project-method-running-reasons] li')].map(item => item.textContent)).toEqual([
+    COPY.reason('Smaller than target size', 20), COPY.reason('Margin text', 12), COPY.reason('More than one product', 4),
+  ]);
+  expect(screen.queryByText(REVIEW_COPY.unresolvedStatus(0, 36))).toBeNull();
+  expect(screen.queryByText(/held/u)).toBeNull();
+});
+
+it('shows retries only when the run summary carries them', () => {
+  const { rerender } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+  expect(screen.queryByText(COPY.retried(2))).toBeNull();
+  rerender(<ProjectMethodRunningView recent={[]} summary={summary({ retried: 2 })} />);
+  expect(screen.getByText(COPY.retried(2))).toBeTruthy();
+});
+
+it('starts the pace over when the count goes backwards', () => {
+  let pace = nextRunPace(null, 0, 0);
+  for (let completed = 1; completed <= 5; completed += 1) pace = nextRunPace(pace, completed, completed * 100);
+  expect(runPaceText(pace, 10)).toBe(COPY.pace(600, 0.5));
+  pace = nextRunPace(pace, 2, 1_000);
+  expect(runPaceText(pace, 10)).toBe(COPY.estimating);
+});

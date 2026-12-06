@@ -7,6 +7,7 @@ import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMetho
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
+import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT } from './projectMethodInspectorCopy';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -54,6 +55,32 @@ it('fits the whole large original and the whole result in the same sized frames 
   }
   fireEvent.click(screen.getByRole('button', { name: COPY.whole }));
   expectWholePhoto();
+});
+
+it('opens a passing sample at native scale from Inspect, exposing an off-centre corner marker without accepting', async () => {
+  const { trial, result } = await passedSample();
+  const width = 64, height = 48;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  rgba.set([19, 231, 77, 255], ((height - 1) * width + width - 1) * 4);
+  const candidate = { ...result.candidate, width, height, preview: { width, height, rgba } };
+  const put = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: put } as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const onAccept = vi.fn();
+  render(<ul><ProjectMethodSampleCard accepted={false} busy={false} onAccept={onAccept} onReject={vi.fn()} photo={undefined} rejected={false}
+    trial={{ refId: 'Shoe', witness: trial.sample, trial: { ...trial, result: { ...result, candidate } }, reason: null }} /></ul>);
+  const opener = screen.getByRole('button', { name: INSPECT.inspect });
+  fireEvent.click(opener);
+  const after = screen.getByRole<HTMLCanvasElement>('img', { name: INSPECT.after });
+  expect([after.style.width, after.style.height]).toEqual([`${width}px`, `${height}px`]);
+  const painted = put.mock.calls.at(-1)![0] as { data: Uint8ClampedArray; width: number; height: number };
+  expect([painted.width, painted.height]).toEqual([width, height]);
+  expect(Array.from(painted.data.slice(((height - 1) * width + width - 1) * 4, ((height - 1) * width + width) * 4))).toEqual([19, 231, 77, 255]);
+  expect(screen.getByRole('button', { name: INSPECT.actual }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onAccept).not.toHaveBeenCalled();
 });
 
 it('centres review details on the transformed subject in the smaller draft grid', async () => {

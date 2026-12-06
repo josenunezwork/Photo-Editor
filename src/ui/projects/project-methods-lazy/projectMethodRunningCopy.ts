@@ -1,0 +1,18 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+const timeLeft = (seconds: number) => seconds < 60 ? `about ${Math.max(1, Math.round(seconds))} s left`
+  : `about ${Math.round(seconds / 60)} min left`;
+
+export const PROJECT_METHOD_RUNNING_COPY = {
+  progressLabel: 'Photos prepared or checked',
+  pace: (perMinute: number, secondsLeft: number) => `About ${countNoun(perMinute, 'photo')} a minute · ${timeLeft(secondsLeft)}`,
+  estimating: 'Working out the time left…',
+  ready: (count: number) => `Ready (${count})`,
+  needsCheck: (count: number) => `Need a check (${count})`,
+  retried: (count: number) => `Retried (${count})`,
+  reasonsHeading: 'Why photos need a check so far',
+  reason: (title: string, count: number) => `${title} (${count})`,
+  walkAway: 'Safe to switch tabs or run in the background. Keep this browser tab open until the run finishes.',
+  recentHeading: 'Just prepared',
+  runInBackground: 'Run in Background',
+} as const;

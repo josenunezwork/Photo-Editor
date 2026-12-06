@@ -6,6 +6,7 @@ import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -76,6 +77,11 @@ interface ProjectCardProps {
   onOpen: (id: string, destination?: ProjectWaitingDestination) => void;
   onOpenIntent?: () => void;
   waitingInputs?: ProjectWaitingInputs;
+  /**
+   * The hub's `ProjectStatusProbes` computes this project's status; the card reads it from there
+   * and never runs the waiting hook itself. Without it the card runs the hook as before.
+   */
+  hubStatus?: boolean;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
   duplicateBusy?: boolean;
@@ -118,12 +124,25 @@ function CardLookWaiting({ project, inputs, cull, onOpen }: {
   project: LibraryProject; inputs: ProjectWaitingInputs; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
 }) {
   const { waiting, secondaryWaiting } = useProjectWaiting(project, inputs);
-  const status = waiting ?? cull;
+  return <CardWaitingStrip projectId={project.id} status={waiting ?? cull} secondaryWaiting={secondaryWaiting} onOpen={onOpen} />;
+}
+
+/** The hub already computed this project's status; until it reports, the card shows its cull prompt. */
+function CardHubWaiting({ project, cull, onOpen }: {
+  project: LibraryProject; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+}) {
+  const status = useHubProjectStatus(project);
+  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} />;
+}
+
+function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen }: {
+  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+}) {
   if (!status) return null;
-  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={project.id} status={status} onOpen={onOpen} />;
+  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} />;
   return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
     {primary}
-    <CardWaitingButton projectId={project.id} status={secondaryWaiting} onOpen={onOpen} />
+    <CardWaitingButton projectId={projectId} status={secondaryWaiting} onOpen={onOpen} />
   </div> : primary;
 }
 
@@ -161,6 +180,7 @@ export function ProjectCard({
   onOpen,
   onOpenIntent,
   waitingInputs,
+  hubStatus = false,
   onDuplicate,
   duplicateBusy = false,
   dropActive = false,
@@ -289,7 +309,9 @@ export function ProjectCard({
       </button>
 
       {!shownIngestPhase ? (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
-        ? <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
+        ? hubStatus
+          ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} />
+          : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
         : cull ? <CardWaitingButton projectId={project.id} status={cull} onOpen={onOpen} /> : null
         : null}
 

@@ -1,6 +1,8 @@
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
+import { useLibraryStore } from '@/state/libraryStore';
+import { findProjectContainingPhotos, type FolderMatch } from './hubFolderMatch';
 
 /**
  * Several photos dropped on the open Project Hub become one new project instead of one editor tab each.
@@ -85,6 +87,11 @@ export interface DropProjectRequest {
   readonly omitted?: number;
   /** Opens the admitted files as editor tabs. */
   readonly openInTabs: () => void;
+  /**
+   * When present, photos that a stored project already holds (same linked files) skip project creation and
+   * this runs with that project instead. Anything uncertain still creates the project.
+   */
+  readonly onAlreadyInProject?: (match: FolderMatch) => void;
 }
 
 // Drops wait here while Projects loads and while an earlier drop still owns the progress controls.
@@ -92,9 +99,42 @@ const pending: DropProjectRequest[] = [];
 const listeners = new Set<() => void>();
 let reading = false;
 
-export function requestDropProject(request: DropProjectRequest): void {
+// Requests that may match an existing project are checked in arrival order; later ones wait behind them,
+// so the queue keeps the order the drops happened in.
+let matching: Promise<void> | null = null;
+let matchingCount = 0;
+
+function enqueueDropProject(request: DropProjectRequest): void {
   pending.push(request);
   notifyDropProjectQueue();
+}
+
+async function enqueueUnlessMatched(request: DropProjectRequest): Promise<void> {
+  let match: FolderMatch | null = null;
+  if (request.onAlreadyInProject) {
+    match = await findProjectContainingPhotos(useLibraryStore.getState().projects, request.handles);
+  }
+  if (match) {
+    try { request.onAlreadyInProject?.(match); } catch { enqueueDropProject(request); }
+    return;
+  }
+  enqueueDropProject(request);
+}
+
+export function requestDropProject(request: DropProjectRequest): void {
+  // Only a stored project with linked photos can match; with none, the request queues at once as before.
+  const needsCheck = request.onAlreadyInProject !== undefined && request.handles.some((handle) => handle != null)
+    && useLibraryStore.getState().projects.some((project) => project.archivedAt === undefined && project.deletedAt === undefined
+      && project.documents.some((doc) => doc.source.kind === 'handle'));
+  if (!needsCheck && matchingCount === 0) {
+    enqueueDropProject(request);
+    return;
+  }
+  matchingCount += 1;
+  matching = (matching ?? Promise.resolve())
+    .then(() => (needsCheck ? enqueueUnlessMatched(request) : enqueueDropProject(request)))
+    .catch(() => enqueueDropProject(request))
+    .finally(() => { matchingCount -= 1; });
 }
 
 export function takeDropProjectRequest(): DropProjectRequest | null {

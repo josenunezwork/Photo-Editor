@@ -7,7 +7,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -28,6 +28,8 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { saveTextFile } from '@/lib/export/encode';
@@ -35,7 +37,7 @@ import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -55,6 +57,7 @@ import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
 import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
+import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 
 interface DecisionContext {
   readonly project: LibraryProject;
@@ -233,6 +236,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
+  /** The card's `Fix this photo…` menu, owned by Review; it shares the card's tab stop. */
+  readonly renderFixMenu?: (row: ProjectMethodResultRow, tabIndex: number) => ReactNode;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onRetryChangedPhoto?: (photoId: string) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
@@ -277,6 +282,16 @@ function isRowKeepSizeEligible(
   return Math.max(source.width / bandW, source.height / bandH) >= minFill;
 }
 
+const EDITED_COPY = {
+  keepMyEdit: 'Keep my edit',
+  keepMyEditHelp: 'Counts your own edit of this photo as the fix. Nothing is saved or changed.',
+  keepFailed: 'Your edit could not be kept on this device. Nothing changed.',
+  fixedSection: (count: number) => `Fixed by you (${count})`,
+  fixedNote: 'You edited these after the run and kept your edit.',
+  fixedPill: 'Fixed by you',
+  takeBack: 'Take back',
+} as const;
+
 export function focusProjectMethodResultCard(card: HTMLElement): void {
   const details = card.closest<HTMLDetailsElement>('details');
   if (details) details.open = true;
@@ -300,6 +315,7 @@ export function ProjectMethodNeedCheckGroups({
   openCapabilitySandbox,
   onOpenInEditor,
   onOpenInAsk,
+  renderFixMenu,
   onTryGroupAgain,
   onRetryChangedPhoto,
   onSelectInProject,
@@ -333,6 +349,13 @@ export function ProjectMethodNeedCheckGroups({
     readonly loading: boolean;
   }>({ key: '', result: null, loading: false });
   const [tickedMarginMarks, setTickedMarginMarks] = useState<ReadonlySet<string>>(() => new Set());
+  // Delivery ticks are stored as the rows a person unticked, so an untouched group decides every eligible row.
+  const [untickedRows, setUntickedRows] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRowTick = useCallback((key: string) => setUntickedRows(current => {
+    const next = new Set(current);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  }), []);
   const completedMarginScan = useRef<{
     readonly key: string;
     readonly project: LibraryProject;
@@ -350,8 +373,27 @@ export function ProjectMethodNeedCheckGroups({
   const eligiblePhotoIds = useMemo(() => new Set(projectMethodPhotos(project).map(photo => photo.id)), [project]);
 
   const unresolved = delivery?.partition.unresolved ?? rows;
+  const { id: projectId, createdAt: projectCreatedAt } = project;
+  const [fixRead, setFixRead] = useState(() => loadFixes({ id: projectId, createdAt: projectCreatedAt }));
+  const [keepFailedOrdinal, setKeepFailedOrdinal] = useState<number | null>(null);
+  useEffect(() => {
+    setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt }));
+    return subscribeFixes(() => setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt })));
+  }, [projectId, projectCreatedAt]);
+  const fixesList = useMemo<readonly ProjectMethodFix[]>(() => fixRead.ok ? fixRead.fixes : [], [fixRead]);
+  const { rest: unresolvedChecks, fixed: fixedByYou } = useMemo(
+    () => splitFixedByYou(unresolved, fixesList, project, jobId), [unresolved, fixesList, project, jobId]);
+  const keepMyEdit = (row: ProjectMethodResultRow) => {
+    const photo = refs.get(row.documentRefId);
+    const head = row.recordedHead;
+    const ok = Boolean(photo && head && recordFix({ id: projectId, createdAt: projectCreatedAt }, {
+      jobId, ordinal: row.ordinal, kind: 'by-hand',
+      recordedHead: { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount },
+    }, photo));
+    setKeepFailedOrdinal(ok ? null : row.ordinal);
+  };
   const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
-  const groups = useMemo(() => groupNeedCheckRows(unresolved, groupOptions), [unresolved, groupOptions]);
+  const groups = useMemo(() => groupNeedCheckRows(unresolvedChecks, groupOptions), [unresolvedChecks, groupOptions]);
   const [confirmation, setConfirmation] = useState<{
     snapshot: GroupDecisionSnapshot;
     opener: HTMLButtonElement;
@@ -401,7 +443,11 @@ export function ProjectMethodNeedCheckGroups({
       return head && sameProjectMethodSourceHead(head, row.recordedHead);
     })) return 'stale';
     const result = confirmation.store.setGroupDecision(snapshot);
-    if (result.ok) confirmationSucceeded.current = true;
+    if (result.ok) {
+      confirmationSucceeded.current = true;
+      // The photos left undecided become the whole group again for the next decision.
+      setUntickedRows(previous => new Set([...previous].filter(key => !members.has(key))));
+    }
     return result.ok ? null : result.reason;
   };
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
@@ -672,13 +718,18 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const tab = roving.tabIndex(row.documentRefId);
+    const tickKey = groupDecisionRowKey(row);
+    const ticked = tickable && !untickedRows.has(tickKey);
+    const heading = <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
+    const canKeepMyEdit = group.kind === 'source-changed' && terminal && fixRead.ok && Boolean(row.recordedHead)
+      && Boolean(ref && ref.source.kind !== 'placeholder' && projectMethodFixHead(ref));
     const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
       && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
     const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
@@ -710,9 +761,29 @@ export function ProjectMethodNeedCheckGroups({
         id={`${groupId}-photo-${row.ordinal}`}
         key={row.ordinal}
         onFocus={() => setActiveOrdinal(row.ordinal)}
+        onKeyDown={tickable ? event => {
+          // Space on the card itself ticks it; on a control inside the card Space keeps its own meaning.
+          if (event.target !== event.currentTarget || event.key !== ' ' || event.ctrlKey || event.metaKey
+            || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          toggleRowTick(tickKey);
+        } : undefined}
         tabIndex={tab}
       >
-        <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
+        {tickable ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <input
+              aria-label={SELECT_COPY.include(title)}
+              checked={ticked}
+              className="focus-ring shrink-0 accent-accent"
+              data-project-method-check-tick={row.documentRefId}
+              onChange={() => toggleRowTick(tickKey)}
+              tabIndex={tab}
+              type="checkbox"
+            />
+            {heading}
+          </div>
+        ) : heading}
         <figure className="grid min-w-0 grid-cols-1 gap-1">
           {!pointCutoutOpen && (draft || inspectableMask) ? (
             <div
@@ -814,6 +885,7 @@ export function ProjectMethodNeedCheckGroups({
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
         ) : null}
         {marginMarksHeld ? <p className="text-[12px] text-secondary">{COPY.marginMarksUnavailable}</p> : null}
+        {keepFailedOrdinal === row.ordinal ? <p className="text-[12px] text-primary" role="status">{EDITED_COPY.keepFailed}</p> : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             {canRetryChangedPhoto ? <button
@@ -824,6 +896,16 @@ export function ProjectMethodNeedCheckGroups({
               type="button"
             >
               {COPY.applyAgain}
+            </button> : null}
+            {canKeepMyEdit ? <button
+              tabIndex={tab}
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => keepMyEdit(row)}
+              title={EDITED_COPY.keepMyEditHelp}
+              type="button"
+            >
+              {EDITED_COPY.keepMyEdit}
             </button> : null}
             <button
                 tabIndex={tab}
@@ -846,6 +928,7 @@ export function ProjectMethodNeedCheckGroups({
                 {COPY.openInAsk}
               </button>
             ) : null}
+            {renderFixMenu?.(row, tab)}
           </div>
         ) : null}
       </li>
@@ -862,7 +945,7 @@ export function ProjectMethodNeedCheckGroups({
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
           || event.nativeEvent.isComposing
           || !(event.target instanceof Element)
-          || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
+          || event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
         const key = event.key.toLowerCase();
         // Home and End keep their usual meaning outside a card, where they scroll the dialog.
         const edge = (key === 'home' || key === 'end') && event.target.closest('[data-project-method-result]');
@@ -905,6 +988,10 @@ export function ProjectMethodNeedCheckGroups({
         const deliveryRows = delivery && terminal && group.kind !== 'source-changed'
           ? group.rows.flatMap(row => row.recordedHead && delivery.partition.eligible.has(row)
             ? [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }] : []) : [];
+        const offersDelivery = Boolean(delivery?.scope) && deliveryRows.length > 0;
+        const tickableKeys = new Set(offersDelivery ? deliveryRows.map(groupDecisionRowKey) : []);
+        const tickedRows = deliveryRows.filter(entry => !untickedRows.has(groupDecisionRowKey(entry)));
+        const tickHelpId = `${groupId}-${index}-ticks`;
         const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
@@ -1099,16 +1186,17 @@ export function ProjectMethodNeedCheckGroups({
               {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || smallerResultOrdinals.length > 0
                 || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote || deliveryRows.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  {delivery?.scope && deliveryRows.length > 0 ? needCheckDeliveryChoices(group.kind).map(kind =>
-                    <button aria-describedby={`${groupId}-${index}`} className={BUTTON} disabled={busy} key={kind} type="button" onClick={event => {
-                      if (!delivery.scope) return;
+                  {delivery?.scope && offersDelivery ? needCheckDeliveryChoices(group.kind).map(kind =>
+                    <button aria-describedby={`${groupId}-${index} ${tickHelpId}`} className={BUTTON} disabled={busy || tickedRows.length === 0}
+                      key={kind} type="button" onClick={event => {
+                      if (!delivery.scope || tickedRows.length === 0) return;
                       confirmationSucceeded.current = false;
                       setConfirmation({
                         opener: event.currentTarget, store: delivery.store, scope: delivery.scope,
-                        position: orderedChecks.findIndex(row => row.ordinal === deliveryRows[0]?.ordinal),
-                        snapshot: captureGroupDecision(jobId, group.groupKey, kind, deliveryRows),
+                        position: orderedChecks.findIndex(row => row.ordinal === tickedRows[0]?.ordinal),
+                        snapshot: captureGroupDecision(jobId, group.groupKey, kind, tickedRows),
                       });
-                    }}>{DECISION_COPY[kind](deliveryRows.length)}</button>
+                    }}>{SELECT_COPY.delivery(kind, tickedRows.length, deliveryRows.length)}</button>
                   ) : null}
                   {canTurnOffStep && heldCapability ? (
                     <button
@@ -1201,8 +1289,27 @@ export function ProjectMethodNeedCheckGroups({
                   {TEACH_COPY.turnOffStepVersionEffect}
                 </p>
               ) : null}
+              {offersDelivery ? (
+                <div className="flex flex-wrap items-center gap-2" data-project-method-check-ticks={group.groupKey}>
+                  <span className="grid text-[11px] text-secondary" id={tickHelpId}>
+                    <span>{SELECT_COPY.ticked(tickedRows.length, deliveryRows.length)}</span>
+                    <span>{SELECT_COPY.help}</span>
+                  </span>
+                  {deliveryRows.length > 1 ? <>
+                    <button className={BUTTON} disabled={tickedRows.length === deliveryRows.length} type="button"
+                      onClick={() => setUntickedRows(current => new Set([...current].filter(key => !tickableKeys.has(key))))}>
+                      {SELECT_COPY.tickAll}
+                    </button>
+                    <button className={BUTTON} disabled={tickedRows.length === 0} type="button"
+                      onClick={() => setUntickedRows(current => new Set([...current, ...tickableKeys]))}>
+                      {SELECT_COPY.untickAll}
+                    </button>
+                  </> : null}
+                </div>
+              ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false))}
+                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false,
+                  tickableKeys.has(groupDecisionRowKey(row))))}
               </ul>
             </div>
           </details>
@@ -1225,6 +1332,32 @@ export function ProjectMethodNeedCheckGroups({
             if (result?.ok) setUndoFocusOrdinal(entries[0]?.ordinal ?? null);
           }}>{DECISION_COPY.undo}</button>
         </div>)}
+      </details> : null}
+      {fixedByYou.length ? <details className="group rounded border border-border bg-panel p-3" data-project-method-fixed-by-you="true" open>
+        <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
+            <span>{EDITED_COPY.fixedSection(fixedByYou.length)}</span>
+          </span>
+          <span className="text-[12px] text-secondary">{EDITED_COPY.fixedNote}</span>
+        </summary>
+        <ul className="grid gap-1.5 pt-2.5">
+          {fixedByYou.map(row => {
+            const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
+            return <li className="flex flex-wrap items-center gap-2 text-[12px]" data-project-method-fixed-photo={row.documentRefId} key={row.ordinal}>
+              <span className="truncate text-primary" title={title}>{title}</span>
+              <span className="font-medium text-primary">{EDITED_COPY.fixedPill}</span>
+              {terminal ? <button
+                className={BUTTON}
+                disabled={busy}
+                onClick={() => { clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal); }}
+                type="button"
+              >
+                {EDITED_COPY.takeBack}
+              </button> : null}
+            </li>;
+          })}
+        </ul>
       </details> : null}
       {undoError ? <p role="alert" className="text-[12px] text-primary">{undoError === 'stale' ? DECISION_COPY.undoChanged : DECISION_COPY.storage}</p> : null}
       {confirmation ? <ProjectMethodGroupDecision busy={busy} snapshot={confirmation.snapshot}

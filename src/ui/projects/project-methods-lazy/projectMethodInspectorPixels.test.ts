@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { clampInspectorPan, detailOutputWindow, outputToSourcePoint, sampleBeforeWindow, visibleOutputWindow } from './projectMethodInspectorPixels';
+import { clampInspectorPan, detailOutputWindow, initialInspectorPan, outputToSourcePoint, sampleBeforeWindow, visibleOutputWindow } from './projectMethodInspectorPixels';
 
 it('maps rounded rectangular preview axes independently', () => {
   const window = detailOutputWindow({ width: 1001, height: 777 }, { width: 640, height: 497 }, { x: 500, y: 388 })!;
@@ -28,4 +28,38 @@ it.each([{ width: 1000, height: 1300 }, { width: 1300, height: 1000 }])('reaches
     expect(visible.y).toBe(y === 0 ? 0 : output.height - viewport.height);
   }
   expect(clampInspectorPan({ x: -1000, y: -1000 }, { width: 100, height: 80 }, viewport, 1)).toEqual({ x: 200, y: 160 });
+});
+
+it('centres initialInspectorPan on the transformed source box, clamps at edges, centres small canvases, and falls back on null transform', () => {
+  const viewport = { width: 1000, height: 600 };
+  const output = { width: 2000, height: 2000 };
+  // Product box [600..1400] x [700..1300] -> centre (1000, 1000).
+  const centred = initialInspectorPan({ ...output, source: { width: 800, height: 600 }, transform: { scale: 1, translateX: 600, translateY: 700 } }, viewport, 1);
+  expect(centred).toEqual({ x: -500, y: -700 });
+  const visible = visibleOutputWindow(centred, output, viewport, 1);
+  expect({ x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 }).toEqual({ x: 1000, y: 1000 });
+
+  // Off-centre scaled product: [1100..1600] x [800..1200] -> centre (1350, 1000).
+  const shifted = initialInspectorPan({ ...output, source: { width: 1000, height: 800 }, transform: { scale: 0.5, translateX: 1100, translateY: 800 } }, viewport, 1);
+  expect(shifted).toEqual({ x: -850, y: -700 });
+
+  // Product at top-left edge and bottom-right edge clamp to canvas bounds.
+  expect(initialInspectorPan({ ...output, source: { width: 200, height: 200 }, transform: { scale: 1, translateX: 0, translateY: 0 } }, viewport, 1))
+    .toEqual({ x: 0, y: 0 });
+  expect(initialInspectorPan({ ...output, source: { width: 200, height: 200 }, transform: { scale: 1, translateX: 1800, translateY: 1800 } }, viewport, 1))
+    .toEqual({ x: -1000, y: -1400 });
+
+  // Transformed source extending beyond the output is clipped to the output before taking its centre.
+  expect(initialInspectorPan({ ...output, source: { width: 400, height: 400 }, transform: { scale: 1, translateX: -100, translateY: 1700 } }, viewport, 1))
+    .toEqual({ x: 0, y: -1400 });
+
+  // Canvas smaller than the viewport stays centred.
+  expect(initialInspectorPan({ width: 400, height: 300, source: { width: 200, height: 200 }, transform: { scale: 1, translateX: 0, translateY: 0 } }, viewport, 1))
+    .toEqual({ x: 300, y: 150 });
+
+  // Null or invalid transform falls back to the output centre.
+  expect(initialInspectorPan({ ...output, source: { width: 800, height: 600 }, transform: null }, viewport, 1))
+    .toEqual({ x: -500, y: -700 });
+  expect(initialInspectorPan({ ...output, source: { width: 800, height: 600 }, transform: { scale: 0, translateX: 0, translateY: 0 } }, viewport, 1))
+    .toEqual({ x: -500, y: -700 });
 });

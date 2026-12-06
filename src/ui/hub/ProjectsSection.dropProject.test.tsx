@@ -185,7 +185,7 @@ describe('importing a folder from Projects', () => {
     vi.stubGlobal('showDirectoryPicker', picker);
     renderProjects();
 
-    const importButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolder });
+    const importButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary });
     await act(async () => { fireEvent.click(importButton); });
     expect(picker).toHaveBeenCalledTimes(1);
     expect(showToast).not.toHaveBeenCalled();
