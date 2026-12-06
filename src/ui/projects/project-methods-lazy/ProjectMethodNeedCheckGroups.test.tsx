@@ -11,7 +11,7 @@ import { useProjectMethodGroupDecisions } from './projectMethodGroupDecisions';
 import { splitNeedCheckDecisions } from './projectMethodNeedCheckModel';
 import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } from './ProjectMethodNeedCheckGroups';
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON } from './projectMethodsStyles';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import * as reviewResolve from './projectMethodReviewResolve';
 import {
@@ -57,6 +57,11 @@ function row(ordinal: number, documentRefId: string, extra: Partial<ProjectMetho
   };
 }
 
+/** Opens a group's More menu, which holds Select in the Project and the group's check list. */
+function openMore(group: HTMLElement) {
+  fireEvent.keyDown(group.querySelector<HTMLButtonElement>('[data-project-method-group-more]')!, { key: 'Enter' });
+}
+
 describe('ProjectMethodNeedCheckGroups', () => {
   it('opens an inline source picker only for cutout holds and passes the clicked image point to retry', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -90,6 +95,28 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(project).toEqual(before);
   });
 
+  it('pins its step row flush under Review\'s pinned header, as one opaque block with a hairline', () => {
+    // jsdom lays nothing out: Review's header is 49 px tall and pinned at -16 px; the step row is 45 px tall.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-project-method-review-navigation') ? 49
+        : this.hasAttribute('data-project-method-check-steps') ? 45 : 0;
+    });
+    render(<section data-project-method-review="ready">
+      <nav data-project-method-review-navigation="true" style={{ position: 'sticky', top: '-16px' }} />
+      <ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a'])} rows={[row(0, 'a')]}
+        busy={false} connected={false} terminal />
+    </section>);
+    const steps = screen.getByRole('navigation', { name: REVIEW_COPY.stepThroughChecks });
+    // -16 + 49 - 1: overlaps the header's hairline so nothing shows between the two pinned rows.
+    expect(steps.style.top).toBe('32px');
+    expect(steps.className).toContain('bg-panel');
+    expect(steps.className).toContain('border-b');
+    // Cards and group headings scroll to just below both rows (32 + 45 + 24).
+    const queue = document.querySelector<HTMLElement>('[data-project-method-check-groups]')!;
+    expect(queue.style.getPropertyValue('--check-sticky-clear')).toBe('101px');
+    expect(document.querySelector('[data-project-method-result]')!.className).toContain('scroll-mt-[var(--check-sticky-clear,6rem)]');
+  });
+
   it('downloads all held rows or just the chosen reason group as a local CSV', () => {
     const download = vi.spyOn(fileExport, 'saveTextFile').mockImplementation(() => undefined);
     render(<ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a', 'b'])}
@@ -100,7 +127,8 @@ describe('ProjectMethodNeedCheckGroups', () => {
     fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.downloadCheckList }));
     expect(download).toHaveBeenLastCalledWith('check-list.csv', expect.stringContaining('Photo a,Unclear edges,320,320'), 'text/csv;charset=utf-8');
     expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
-    fireEvent.click(screen.getByRole('button', {
+    openMore(document.querySelector<HTMLElement>('[data-project-method-check-group="would-enlarge"]')!);
+    fireEvent.click(screen.getByRole('menuitem', {
       name: REVIEW_COPY.downloadGroupCheckList(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title),
     }));
     expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
@@ -285,29 +313,31 @@ describe('ProjectMethodNeedCheckGroups', () => {
     fireEvent.click(jump);
     expect(document.activeElement).toBe(groupEls[2]!.querySelector('summary'));
 
-    // 3-photo enlarge group: both Try Again and Select are shown as plain buttons and pass exact group IDs.
+    // 3-photo enlarge group: Try Again is a plain button; Select is in the group's More menu. Both pass exact group IDs.
     const enlargeGroup = within(groupEls[0]!);
     expect(enlargeGroup.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title, 3))).toBeTruthy();
     const tryAgainButton = enlargeGroup.getByRole('button', { name: COPY.tryGroupAgain(3) });
-    const selectEnlargeButton = enlargeGroup.getByRole('button', { name: COPY.selectGroupInProject(3) });
     expect(tryAgainButton.className).toBe(BUTTON);
-    expect(selectEnlargeButton.className).toBe(BUTTON);
+    expect(enlargeGroup.queryByRole('button', { name: COPY.selectGroupInProject(3) })).toBeNull();
     fireEvent.click(tryAgainButton);
     expect(onTryGroupAgain).toHaveBeenCalledExactlyOnceWith(['s1', 's2', 's3']);
-    fireEvent.click(selectEnlargeButton);
+    openMore(groupEls[0]!);
+    fireEvent.click(screen.getByRole('menuitem', { name: COPY.selectGroupInProject(3) }));
     expect(onSelectInProject).toHaveBeenCalledWith(['s1', 's2', 's3']);
 
-    // 3-photo busy-scene group: settings cannot fix a busy scene, so only Select in Project is shown.
+    // 3-photo busy-scene group: settings cannot fix a busy scene, so only Select in Project is offered.
     const busyGroup = within(groupEls[1]!);
     expect(busyGroup.queryByRole('button', { name: COPY.tryGroupAgain(3) })).toBeNull();
-    fireEvent.click(busyGroup.getByRole('button', { name: COPY.selectGroupInProject(3) }));
+    openMore(groupEls[1]!);
+    fireEvent.click(screen.getByRole('menuitem', { name: COPY.selectGroupInProject(3) }));
     expect(onSelectInProject).toHaveBeenCalledWith(['b1', 'b2', 'b3']);
 
     // 2-photo cropped group: retryable reason with < 3 photos explains plainly and offers Select in Project (ordered nearest-miss first: c2 then c1).
     const croppedGroup = within(groupEls[2]!);
     expect(croppedGroup.queryByRole('button', { name: COPY.tryGroupAgain(2) })).toBeNull();
     expect(croppedGroup.getByText(COPY.tryGroupTooFew)).toBeTruthy();
-    fireEvent.click(croppedGroup.getByRole('button', { name: COPY.selectGroupInProject(2) }));
+    openMore(groupEls[2]!);
+    fireEvent.click(screen.getByRole('menuitem', { name: COPY.selectGroupInProject(2) }));
     expect(onSelectInProject).toHaveBeenCalledWith(['c2', 'c1']);
 
     // Per-card Open in Editor remains intact.
@@ -404,7 +434,9 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const logoGroup = within(logoGroupEl!);
     expect(logoGroup.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, 2))).toBeTruthy();
     expect(logoGroup.getByText(PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].fix)).toBeTruthy();
-    expect(logoGroup.getByRole('button', { name: COPY.selectGroupInProject(2) })).toBeTruthy();
+    openMore(logoGroupEl!);
+    expect(screen.getByRole('menuitem', { name: COPY.selectGroupInProject(2) })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     expect(logoGroup.getByText(COPY.tryGroupTooFew)).toBeTruthy();
 
     const uncertainCardEl = screen.getByRole('heading', { name: 'Photo uncertain-1' }).closest('li')!;
@@ -434,7 +466,8 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(group.getByText(COPY.checkCanvasEnlargement(1000, 1000, '3.13×'))).toBeTruthy();
     const actions = container.querySelectorAll('[data-project-method-group-action]');
     expect(actions[0]?.textContent).toBe(COPY.trySmallerResults(1));
-    expect(actions[0]?.className).toBe(PRIMARY);
+    // Group actions are secondary: Review's footer holds the screen's one primary.
+    expect(actions[0]?.className).toBe(BUTTON);
     expect(actions[1]?.className).toBe(BUTTON);
   });
 
@@ -512,7 +545,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(marginGroup.getByText(COPY.marginMarkOnPhotos(1))).toBeTruthy();
     const initialBtn = marginGroup.getByRole<HTMLButtonElement>('button', { name: COPY.leaveOutTickedMarks(0) });
     expect(initialBtn.disabled).toBe(true);
-    expect(initialBtn.className).toBe(PRIMARY);
+    expect(initialBtn.className).toBe(BUTTON);
 
     // Ticking only mark A makes ordinal 0 eligible, while ordinal 1 (which also has mark B) stays held.
     fireEvent.click(checkboxA);

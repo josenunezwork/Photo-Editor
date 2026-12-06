@@ -963,22 +963,30 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   renderReview({ onOpenInAsk, onOpenInEditor: vi.fn() });
   const check = await screen.findByRole('region', { name: COPY.checksSection(1) });
   const photoActions = within(within(check).getByRole('listitem'));
+  // Need a check cards show Open in Editor and the "…" Fix menu; Ask is an item of that menu.
+  const askItem = () => {
+    fireEvent.keyDown(photoActions.getByRole('button', { name: FIX_COPY.trigger }), { key: 'Enter' });
+    return screen.queryByRole('menuitem', { name: new RegExp(`^${FIX_COPY.ask}`) });
+  };
+  const closeMenu = () => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, FIX_COPY.trigger]);
-  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(askItem()).toBeNull();
+  closeMenu();
 
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   setConnection('found');
-  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(askItem()).toBeNull();
+  closeMenu();
   setConnection('connected');
-  const ask = within(check).getByRole('button', { name: COPY.openInAsk });
-  expect(screen.getAllByRole('button', { name: COPY.openInAsk })).toEqual([ask]);
-  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk, FIX_COPY.trigger]);
-  fireEvent.click(ask);
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, FIX_COPY.trigger]);
+  expect(screen.queryAllByRole('button', { name: COPY.openInAsk })).toEqual([]);
+  fireEvent.click(askItem()!);
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('b');
   expect(fetchSpy).not.toHaveBeenCalled();
   expect(keep).not.toHaveBeenCalled();
   setConnection('interrupted');
-  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(askItem()).toBeNull();
+  closeMenu();
 });
 it('never renders a stored thumbnail that is not a bounded local image', async () => {
   items.value[0] = item(0, 'skipped', { needsCheck: true });
@@ -2037,6 +2045,7 @@ it('toggle, restore and close never publish or fetch', async () => {
 it.each([
   ['editor', 'onOpenInEditor', COPY.openInEditor],
   ['export', 'onExportKept', COPY.exportKept],
+  // Select in the Project lives in its Need a check group's More menu.
   ['selection', 'onSelectInProject', COPY.selectGroupInProject(1)],
   ['Teach return', 'onTeachStep', TEACH_COPY.teachStepAction],
 ] as const)('restores a Hold when the %s owner remounts Review', async (_owner, prop, label) => {
@@ -2050,7 +2059,9 @@ it.each([
   const first = renderReview({ project: reviewProject, [prop]: exitReview });
   await first.findByRole('button', { name: COPY.keepPassing(4) });
   fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
-  fireEvent.click(screen.getByRole('button', { name: label }));
+  const more = document.querySelector<HTMLButtonElement>('[data-project-method-group-more]');
+  if (prop === 'onSelectInProject' && more) fireEvent.keyDown(more, { key: 'Enter' });
+  fireEvent.click(screen.getByRole(prop === 'onSelectInProject' ? 'menuitem' : 'button', { name: label }));
   expect(exitReview).toHaveBeenCalledTimes(1);
 
   const reopened = renderReview({ project: reviewProject });
