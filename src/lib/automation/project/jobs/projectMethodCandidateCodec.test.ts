@@ -119,4 +119,27 @@ describe('compact candidate rows', () => {
       preview: await sha256Bytes(c.preview.rgba), mask: await sha256Bytes(c.mask), logo: await sha256Bytes(c.logo!.rgba),
     })).toBe(await methodCandidatePayloadDigest(c, record.receipt, record.nativePixels));
   });
+
+  it('round-trips a plane several feed chunks long and keeps the byte accounting', async () => {
+    // 1280 x 1024 gives a 5 MiB source plane, five 1 MiB feed chunks.
+    const record = syntheticRecord(1280, 1024);
+    expect(record.candidate.source.rgba.byteLength).toBe(5 * 1024 * 1024);
+    const { row, storedBytes } = await encodeStoredCandidate(record);
+    expect(row.candidate.source.rgba.byteLength).toBe(5 * 1024 * 1024);
+    expect(storedBytes).toBeGreaterThan(0);
+    const back = await decodeStoredCandidate(throughStore(row));
+    expect(back).not.toBeNull();
+    expect(Buffer.compare(back!.candidate.source.rgba, record.candidate.source.rgba)).toBe(0);
+    expect(Buffer.compare(back!.candidate.mask, record.candidate.mask)).toBe(0);
+  });
+
+  it('refuses a plane whose recorded length is absurd or beyond its dimensions without allocating', async () => {
+    const { row } = await encodeStoredCandidate(syntheticRecord(16, 16));
+    const absurd = throughStore(row) as CompactStoredCandidate & { candidate: { source: { rgba: { byteLength: number } } } };
+    absurd.candidate.source.rgba.byteLength = 2 ** 40;
+    expect(await decodeStoredCandidate(absurd)).toBeNull();
+    const oversize = throughStore(row) as CompactStoredCandidate & { candidate: { mask: { byteLength: number } } };
+    oversize.candidate.mask.byteLength = 16 * 16 + 1;
+    expect(await decodeStoredCandidate(oversize)).toBeNull();
+  });
 });

@@ -53,12 +53,34 @@ async function drain(readable: ReadableStream<Uint8Array>, limit: number): Promi
   return out;
 }
 
-async function pipe(bytes: Uint8Array, transform: CompressionStream | DecompressionStream, limit: number): Promise<Uint8Array | null> {
+/** Input is fed in slices this size so no single stream write is a long main-thread task. */
+const FEED_CHUNK_BYTES = 1 << 20;
+/** No plane of a real photo comes near this; it bounds a row whose own sizes are missing or absurd. */
+const MAX_PLANE_BYTES = 1 << 30;
+
+const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+async function feed(bytes: Uint8Array, transform: CompressionStream | DecompressionStream): Promise<void> {
   const writer = transform.writable.getWriter();
-  // Writing and reading run together: awaiting the write first would deadlock on backpressure.
-  void writer.write(bytes as Uint8Array<ArrayBuffer>).catch(() => undefined);
-  void writer.close().catch(() => undefined);
-  return drain(transform.readable, limit);
+  try {
+    for (let offset = 0; offset < bytes.byteLength; offset += FEED_CHUNK_BYTES) {
+      await writer.ready;
+      // Not awaiting the write itself: it settles when the reader takes the data, and the reader runs alongside.
+      void writer.write(bytes.subarray(offset, Math.min(offset + FEED_CHUNK_BYTES, bytes.byteLength)) as Uint8Array<ArrayBuffer>).catch(() => undefined);
+      await yieldToEventLoop();
+    }
+    await writer.close();
+  } catch {
+    await writer.abort().catch(() => undefined);
+  }
+}
+
+async function pipe(bytes: Uint8Array, transform: CompressionStream | DecompressionStream, limit: number): Promise<Uint8Array | null> {
+  // Writing and reading run together: awaiting the whole feed first would deadlock on backpressure.
+  const fed = feed(bytes, transform);
+  const out = await drain(transform.readable, limit);
+  await fed;
+  return out;
 }
 
 async function encodePlane(plane: Uint8Array | Float32Array): Promise<CompactCandidatePlane> {
@@ -68,10 +90,17 @@ async function encodePlane(plane: Uint8Array | Float32Array): Promise<CompactCan
   return { deflateRaw, byteLength: raw.byteLength };
 }
 
-async function decodeBytes(plane: unknown): Promise<Uint8Array | null> {
+/** Raw size a plane of `pixels` pixels and `bytesPerPixel` implies, when the row's own dimensions are usable. */
+function impliedBytes(width: unknown, height: unknown, bytesPerPixel: number): number | undefined {
+  return Number.isSafeInteger(width) && Number.isSafeInteger(height) && (width as number) > 0 && (height as number) > 0
+    ? (width as number) * (height as number) * bytesPerPixel : undefined;
+}
+
+async function decodeBytes(plane: unknown, expected?: number): Promise<Uint8Array | null> {
   if (!plane || typeof plane !== 'object') return null;
   const { deflateRaw, byteLength } = plane as Partial<CompactCandidatePlane>;
   if (!(deflateRaw instanceof Uint8Array) || !Number.isSafeInteger(byteLength) || byteLength! < 0) return null;
+  if (byteLength! > MAX_PLANE_BYTES || (expected !== undefined && byteLength! > expected)) return null;
   const raw = await pipe(deflateRaw, new DecompressionStream('deflate-raw'), byteLength!);
   return raw && raw.byteLength === byteLength ? raw : null;
 }
@@ -128,11 +157,20 @@ export async function decodeStoredCandidate(row: unknown): Promise<ProjectMethod
     if (!storedCandidate || typeof storedCandidate !== 'object' || !storedCandidate.source || !storedCandidate.preview) return null;
     const { logo: storedLogo, deferredRaster: storedRaster, ...stored } = storedCandidate;
     const storedCleaned = storedRaster?.cleanedRgba;
+    // The mask and native planes are source-sized; a shadow or cleaned plane may be candidate-sized, so it gets the larger bound.
+    const sourcePixels = impliedBytes(stored.source.width, stored.source.height, 1);
+    const canvasPixels = impliedBytes(stored.width, stored.height, 1);
+    const shadowPixels = sourcePixels !== undefined && canvasPixels !== undefined ? Math.max(sourcePixels, canvasPixels) : undefined;
+    const scaled = (n: number | undefined) => (n === undefined ? undefined : n * 4);
     const [sourceRgba, mask, shadowAlpha, logoRgba, previewRgba, cleaned, foreground, alphaBytes] = await Promise.all([
-      decodeBytes(stored.source.rgba), decodeBytes(stored.mask), stored.shadowAlpha ? decodeBytes(stored.shadowAlpha) : null,
-      storedLogo ? decodeBytes(storedLogo.rgba) : null, decodeBytes(stored.preview.rgba),
-      storedCleaned ? decodeBytes(storedCleaned) : null,
-      storedNative ? decodeBytes(storedNative.foreground) : null, storedNative ? decodeBytes(storedNative.alpha) : null,
+      decodeBytes(stored.source.rgba, impliedBytes(stored.source.width, stored.source.height, 4)),
+      decodeBytes(stored.mask, sourcePixels),
+      stored.shadowAlpha ? decodeBytes(stored.shadowAlpha, shadowPixels) : null,
+      storedLogo ? decodeBytes(storedLogo.rgba, impliedBytes(storedLogo.width, storedLogo.height, 4)) : null,
+      decodeBytes(stored.preview.rgba, impliedBytes(stored.preview.width, stored.preview.height, 4)),
+      storedCleaned ? decodeBytes(storedCleaned, scaled(shadowPixels)) : null,
+      storedNative ? decodeBytes(storedNative.foreground, scaled(sourcePixels)) : null,
+      storedNative ? decodeBytes(storedNative.alpha, scaled(sourcePixels)) : null,
     ]);
     if (!sourceRgba || !mask || !previewRgba || (stored.shadowAlpha && !shadowAlpha) || (storedLogo && !logoRgba)
       || (storedCleaned && !cleaned) || (storedNative && (!foreground || !alphaBytes || alphaBytes.byteLength % 4 !== 0))) return null;
