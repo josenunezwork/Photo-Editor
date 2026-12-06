@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodReviewRasters.ts",
   "qualified": "6a472ac0627f8353fded6da6500206f1fd2e393dc21dc0087fc381df31e7cff5",
-  "equivalent": "b25981ad01c45a112e4e3f4a80cfef0c06b2f2e63cffcc9cdef5007db457a20e",
-  "reason": "Inspection borrows verified rasters; serial Keep parity and timeout retry remain unchanged."
+  "equivalent": "88ffb891fe6f9eab64c5796415413193adcccb1943a4371991cf9f50c713a211",
+  "reason": "Inspection evicts least-recently-used finished background rasters and prefetches neighbours; Keep-selected rasters are never evicted, and serial Keep parity and timeout retry remain unchanged."
 }
