@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The menu surface itself: how tall it is allowed to grow, and how legible the
-// two secondary columns (shortcut chord, unavailable-reason chip) are once they
+// secondary column (shortcut chord) and the unavailable-reason reveal are once they
 // land on the raised surface every menu actually renders on.
 //
 // These assertions read the rendered element rather than an exported constant so
@@ -47,32 +47,28 @@ describe('Dropdown menu surface height', () => {
   });
 });
 
-describe('Dropdown unavailable-reason chip', () => {
-  it('reveals the whole sentence the truncated chip only shows a fragment of', async () => {
-    // The full sentence already reaches assistive technology through the item's
-    // aria-label; a sighted reader got a fragment and no way to see the rest.
-    // A native title is the reveal the command palette uses for this same chip —
-    // a Radix tooltip inside an open menu fights the menu's own focus layer.
+describe('Dropdown unavailable reason', () => {
+  it('draws a disabled item as one row with no permanent reason text', async () => {
+    // The reason used to be a chip on a second row, which made a menu of 20-character
+    // labels 410px wide. It now reveals on hover and stays in the accessible name.
     await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down' }]);
 
-    const chip = screen.getByText(LONG_REASON);
-
-    expect(chip.getAttribute('title')).toBe(LONG_REASON);
-    expect(chip.className).not.toContain('truncate');
-    expect(chip.className).not.toContain('max-w-[200px]');
-    expect(chip.className).toContain('whitespace-normal');
-  });
-
-  it('keeps the reason announced once, with the reveal on an inner span', async () => {
-    await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down' }]);
-
+    expect(screen.queryByText(LONG_REASON)).toBeNull();
     const expected = dropdownItemDisabledMeta('Merge Down', true, LONG_REASON).ariaLabel ?? '';
     const item = screen.getByRole('menuitem', { name: expected });
 
-    // Asserted rather than assumed: a title on the item itself would be a second
-    // description of the same fact sitting next to the accessible name.
     expect(item.getAttribute('title')).toBeNull();
     expect(item.getAttribute('aria-label')).toBe(expected);
+    expect(item.className).toContain('min-h-7');
+  });
+
+  it('reveals the whole sentence as a tooltip on hover', async () => {
+    const user = userEvent.setup();
+    await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down' }]);
+
+    await user.hover(screen.getByRole('menuitem', { name: /Merge Down/ }));
+
+    expect((await screen.findByRole('tooltip')).textContent).toContain(LONG_REASON);
   });
 
   it('adds no reveal to an available item', async () => {
@@ -81,38 +77,11 @@ describe('Dropdown unavailable-reason chip', () => {
     expect(screen.getByRole('menuitem', { name: 'Merge Down' }).getAttribute('title')).toBeNull();
   });
 
-  it('gives the reason its own row under the label instead of a peer beside it', async () => {
-    // The worst pair in the menu tree: a 39-character label whose own name was drawn at 178 of
-    // the 240px it needs, because a `shrink-0` chip beside it took 198px first. About 33
-    // characters fit in that chip, so 30 of the tree's 33 visible reasons were cut mid-word.
-    const label = 'Merge Selected as HDR (Exposure Fusion)';
-    const reason = 'Select 2 to 8 visible raster layers before merging them to one HDR';
-    expect(label).toHaveLength(39);
-    expect(reason).toHaveLength(66);
+  it('keeps menus between 220 and 320px wide', async () => {
+    const menu = await openMenu([{ label: 'Canvas Size…' }]);
 
-    await openMenu([{ disabled: true, disabledReason: reason, label }]);
-
-    const chip = screen.getByText(reason);
-    const column = chip.parentElement;
-    const dimmedLabel = screen.getByText(label).parentElement;
-
-    // The sentence wraps in the menu's own width rather than being cut at 200px.
-    expect(chip.className).not.toContain('truncate');
-    expect(chip.className).not.toContain('max-w-[200px]');
-    expect(chip.getAttribute('title')).toBe(reason);
-
-    // In the label's column, not the right-hand cluster: the column is the growing half of the
-    // row, and the cluster it left is the one that still refuses to shrink. The column wraps —
-    // a short reason sits beside its label, a long one drops under it — rather than stacking
-    // unconditionally, which grew Edit from 557 to 719 px and hid Preferences at 1280×720.
-    expect(column?.className).toContain('flex-wrap');
-    expect(column?.className).not.toContain('flex-col');
-    expect(column?.className).not.toContain('shrink-0');
-    expect(chip.previousElementSibling).toBe(dimmedLabel);
-
-    // Round 3's finding survives the move: dimming the reason composited it to about 2.74.
-    expect(dimmedLabel?.className).toContain('group-data-[disabled]:opacity-55');
-    expect(dimmedLabel?.contains(chip)).toBe(false);
+    expect(menu.className).toContain('min-w-[220px]');
+    expect(menu.className).toContain('max-w-[min(320px,');
   });
 });
 
@@ -131,20 +100,14 @@ describe('Dropdown secondary-column legibility', () => {
     expect(shortcut.className).not.toContain('text-muted');
   });
 
-  it('dims the label and the chord without dimming the reason for unavailability', async () => {
+  it('dims the label and the chord of a disabled item', async () => {
     await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down', shortcut: '⌘E' }]);
 
     const item = screen.getByRole('menuitem', { name: /Merge Down/ });
-    const chip = screen.getByText(LONG_REASON);
 
-    // The dimming moved off the row so the chip keeps full opacity: composited
-    // under the row's old 55% it measured about 2.74.
     expect(item.className).not.toContain('data-[disabled]:opacity-55');
     expect(item.className).toContain('group');
-    expect(screen.getByText('Merge Down').closest('span')?.parentElement?.className)
-      .toContain('group-data-[disabled]:opacity-55');
+    expect(screen.getByText('Merge Down').parentElement?.className).toContain('group-data-[disabled]:opacity-55');
     expect(screen.getByText('⌘E').className).toContain('group-data-[disabled]:opacity-55');
-    expect(chip.className).not.toContain('opacity-55');
-    expect(chip.className).toContain('text-secondary');
   });
 });
