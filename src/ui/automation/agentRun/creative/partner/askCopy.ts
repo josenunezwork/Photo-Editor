@@ -9,6 +9,13 @@ import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
 /** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+/**
+ * ASKTOUR: a row in More Options. Menu-style (left-aligned, no border until hover) so a list of launchers reads as a
+ * menu, one height, instead of a stack of same-weight buttons; 28 px at a fine pointer, 44 px at a coarse one.
+ */
+export const ASK_MENU_ROW_CLASS = 'focus-ring flex min-h-7 w-full items-center justify-start rounded-[8px] border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+/** A row's reason or meaning, attached directly under its label. */
+export const ASK_MENU_ROW_NOTE_CLASS = 'px-2 text-[11px] leading-4 text-secondary';
 export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
@@ -73,6 +80,7 @@ export const ASK_COPY = Object.freeze({
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
+  optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'Engine' },
   dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
@@ -126,14 +134,14 @@ export const ASK_COPY = Object.freeze({
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
   draftPreview: 'Draft Preview',
-  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
+  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   noDraftToKeep: 'Make a draft first, then keep the result you want.',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
-  keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
+  keeping: 'Keeping this draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
   stop: 'Stop', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words and the earlier direction are retained.',
@@ -246,15 +254,15 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'stale-region': 'Review this area again on the current photo.',
   'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
   'ownership-changed': 'Your photo changed. Continue from the photo you see now.',
-  'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
+  'proof-unavailable': 'The full-size draft is still being checked. Keep is ready when that finishes.',
   capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
   // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
-  cancelled: 'The action was cancelled. Your request is retained.',
-  busy: 'Wait for this step to finish, then try again.',
+  cancelled: 'Cancelled. Your request is saved.',
+  busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
-  'provider-unavailable': 'The selected model is unavailable. Your local request and draft are retained.',
+  'provider-unavailable': 'The model Ask uses isn’t responding. Your request and draft are saved; try again in a moment.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
 };
@@ -293,9 +301,9 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
-    interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
-    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
-    paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',
+    interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
+    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: 'Stopped. Ask for another change when you’re ready.',
   };
   return phases[view.execution];
 }
