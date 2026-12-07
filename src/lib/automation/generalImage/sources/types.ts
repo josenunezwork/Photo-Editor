@@ -62,6 +62,12 @@ export interface GenerativeSourceRequest {
   readonly rgbCrop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly ring: Uint8Array;
+  /**
+   * The paid removal's soft zone on the `rgbCrop` grid (one byte per pixel, nonzero = inside): `core` is always
+   * replaced; `alpha` minus `core` is weighted by the carrier composition before its seam blend and pixel lock;
+   * `protect` is never written and is kept out of the drift fit.
+   */
+  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
 }
 
 export interface AssetMarkReplaceContext {
