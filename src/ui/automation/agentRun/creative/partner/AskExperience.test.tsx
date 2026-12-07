@@ -216,7 +216,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(onDraftChange).not.toHaveBeenCalled();
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
-    // Without the engine's word that the image route is available, Place in a Scene… and Remove… are dead ends: hidden.
+    // Without the engine's word that the image route is available, Remove… is a dead end: hidden.
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: false })} />);
