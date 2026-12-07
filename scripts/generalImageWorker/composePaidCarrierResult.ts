@@ -186,6 +186,8 @@ export interface GenerativeSoftZone {
 const SOFT_ZONE_RING_PX = 6;
 const SOFT_ZONE_SIGMA_FLOOR = 1;
 const SOFT_ZONE_NOISE_MULTIPLE = 3;
+/** Below this many clean ring samples the noise estimate is not trusted and no soft-zone pixel is taken. */
+const SOFT_ZONE_MIN_RING_SAMPLES = 64;
 
 function maxChannelStep(a: Uint8Array, b: Uint8Array, pixel: number): number {
   const p = pixel * 4;
@@ -196,7 +198,8 @@ function maxChannelStep(a: Uint8Array, b: Uint8Array, pixel: number): number {
  * Soft-zone weighting. Inside zone minus core, a generated pixel is taken only where it differs from the source by
  * more than 3 sigma of the ring noise (the generated-vs-source residual on the clean ring just outside the zone), so a
  * cast shadow or halo the core matte missed is removed while quiet surface keeps its source bytes. The core is always
- * taken; protected pixels are never in the result. Returns the write scope (one byte per pixel) for the later stages.
+ * taken; protected pixels are never in the result. Pass the generated pixels after drift correction. With fewer than
+ * 64 clean ring samples no soft-zone pixel is taken. Returns the write scope (one byte per pixel) for the later stages.
  */
 export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, softZone: GenerativeSoftZone, width: number, height: number): { write: Uint8Array; measurements: Record<string, number> } {
   const pixels = width * height, { core, protectedPixels } = softZone;
@@ -208,13 +211,14 @@ export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Arr
   for (let i = 0; i < pixels; i++) {
     if (ring[i] && !zone[i] && !protectedPixels?.[i] && source[i * 4 + 3]) residuals.push(maxChannelStep(source, generated, i));
   }
+  const trusted = residuals.length >= SOFT_ZONE_MIN_RING_SAMPLES;
   residuals.sort((a, b) => a - b);
   const median = residuals.length ? residuals[residuals.length >> 1]! : 0;
   const sigma = Math.max(SOFT_ZONE_SIGMA_FLOOR, 1.4826 * median);
   const threshold = SOFT_ZONE_NOISE_MULTIPLE * sigma;
   const taken = new Uint8Array(pixels);
   for (let i = 0; i < pixels; i++) {
-    if (inZone[i] && !core[i] && maxChannelStep(source, generated, i) > threshold) taken[i] = 1;
+    if (trusted && inZone[i] && !core[i] && maxChannelStep(source, generated, i) > threshold) taken[i] = 1;
   }
   // One pixel of growth inside the soft zone closes speckle at a halo's soft edge before the seam blend.
   const grown = dilateSquare(taken, width, height, 1);
@@ -224,7 +228,7 @@ export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Arr
     if (!inZone[i]) continue;
     if (core[i]) { write[i] = 255; coreCount++; } else if (grown[i]) { write[i] = 255; takenCount++; } else kept++;
   }
-  return { write, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneSigma: Math.round(sigma * 100) / 100 } };
+  return { write, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneSigma: Math.round(sigma * 100) / 100, softZoneRingSamples: residuals.length } };
 }
 
 function alphaMask(plane: Uint8Array): Uint8Array {
@@ -251,6 +255,8 @@ export interface GenerativeZoneComposition {
   readonly driftReference?: Uint8Array | null;
   /** Caller's drift acceptance on (uncorrected, corrected) candidates; defaults to the inner seam mean/p95 check. */
   readonly acceptDrift?: (raw: Uint8Array, corrected: Uint8Array) => boolean;
+  /** Caller's seam-blend acceptance on (unblended, blended) composites; defaults to the inner seam mean/p95 check. */
+  readonly acceptBlend?: (unblended: Uint8Array, blended: Uint8Array) => boolean;
 }
 
 /**
@@ -302,7 +308,17 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
   const poisson = screenedPoissonBlend({ width, height, data: composite }, write, sigmaFlat !== null ? { sigmaFlat } : undefined);
   measurements.seamBlendBoundarySamples = poisson.boundarySamples;
   measurements.seamBlendDrivenSamples = poisson.drivenSamples;
-  const blended = poisson.raster.data === composite ? composite : poisson.raster.data.slice();
+  // Keep the blend only where it measurably improves the seam (an ink fringe outside the zone must not pull the plate).
+  let blendApplied = poisson.raster.data !== composite;
+  if (blendApplied) {
+    if (input.acceptBlend) blendApplied = input.acceptBlend(composite, poisson.raster.data);
+    else {
+      const before = smoothBoundarySteps(composite, write, width, height), after = smoothBoundarySteps(poisson.raster.data, write, width, height);
+      blendApplied = before.samples >= 32 && after.mean < before.mean && after.p95 <= before.p95;
+    }
+  }
+  measurements.seamBlendApplied = blendApplied ? 1 : 0;
+  const blended = blendApplied ? poisson.raster.data.slice() : composite;
   const writeRgba = alphaMask(write);
   const grain = applyGenerativeRingGrain(source, blended, writeRgba, width, height, sigmaFlat !== null ? { physics: { sigmaFlat } } : undefined);
   if (grain.addedSigma > 0) measurements.grainAppliedSigma = Math.round(grain.addedSigma * 1e6) / 1e6;

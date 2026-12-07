@@ -435,6 +435,18 @@ export class CleanPlateMisalignedError extends Error {
   }
 }
 
+/** A clean-plate return whose composed plate adds isolated detail the source does not support. */
+export class CleanPlateHallucinationError extends Error {
+  readonly code = 'clean-plate-hallucination' as const;
+  readonly evidence: Readonly<Record<string, number | undefined>>;
+
+  constructor(evidence: Readonly<Record<string, number | undefined>>) {
+    super(`Gemini returned a clean plate with unsupported detail (isolatedEdgeComponents=${evidence.isolatedEdgeComponents}).`);
+    this.name = 'CleanPlateHallucinationError';
+    this.evidence = evidence;
+  }
+}
+
 export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<ReturnType<typeof prepareCleanPlateFrame>>,
   'reference' | 'transportedSource' | 'roi' | 'guide' | 'mask'>, candidate: Raster) {
   const { reference, transportedSource, roi, guide, mask } = plan;
@@ -455,12 +467,14 @@ export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<Return
   }
   // Every paid return shares one composition: ring drift against the transported surround Gemini saw, B13 seam
   // blend, ring grain, the hallucination measure and the pixel lock, before the native locked paste.
-  const guidePlane = Uint8Array.from({ length: guide.length / 4 }, (_, i) => guide[4 * i + 3] ? 255 : 0);
+  // Only opaque returned pixels may be edited: a transparent or partly transparent provider pixel is never pasted.
+  const guidePlane = Uint8Array.from({ length: guide.length / 4 }, (_, i) => guide[4 * i + 3] && pixels[4 * i + 3] === 255 ? 255 : 0);
+  const opaqueReturn = (plane: Uint8Array) => plane.map((value, i) => value && pixels[4 * i + 3] === 255 ? value : 0);
   // On a resampled reference grid the native mask edge falls between guide pixels; grow the zone so the bilinear
   // resize back never mixes unedited (ink) reference pixels into the native edge. The native paste below still locks.
   const resampled = reference.width !== roi.width || reference.height !== roi.height;
   const editable = resampled
-    ? dilate(guidePlane, reference.width, reference.height, Math.ceil(Math.max(roi.width / reference.width, reference.width / roi.width)) + 1)
+    ? opaqueReturn(dilate(guidePlane, reference.width, reference.height, Math.ceil(Math.max(roi.width / reference.width, reference.width / roi.width)) + 1))
     : guidePlane;
   const composed = composeGenerativeZone({
     source: reference.data, candidate: pixels, width: reference.width, height: reference.height,
@@ -471,20 +485,38 @@ export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<Return
       const after = measureCleanPlateSeams(reference, { ...reference, data: corrected }, guidePlane);
       return before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
     },
+    // The seam blend is kept on the same evidence: measureCleanPlateSeams only samples smooth exterior pixels, so an
+    // ink fringe just outside the mask cannot vote for pulling the plate toward it.
+    acceptBlend: (unblended, blended) => {
+      const before = measureCleanPlateSeams(reference, { ...reference, data: unblended }, guidePlane);
+      const after = measureCleanPlateSeams(reference, { ...reference, data: blended }, guidePlane);
+      return before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
+    },
   });
+  // The pasted patch carries the returned alpha, so pasteLocked skips every pixel the provider did not return opaque.
+  const patch = composed.pixels;
+  for (let i = 3; i < patch.length; i += 4) patch[i] = pixels[i]!;
   pixels.fill(0);
   const { driftDeltaEOutsideBefore, driftDeltaEOutsideAfter, driftCalibrationPixels, driftSkipCode, driftApplied } = composed.measurements;
   const appliedToPlate = driftApplied === 1;
-  const draft = pasteLocked(source, resizeRgbaBilinear({ ...reference, data: composed.pixels }, roi.width, roi.height), roi, mask);
-  assertCleanPlateScope(source, draft, mask);
-  const compose = {
+  const evidence = {
     outsideWrites: composed.measurements.outsideWrites!, seamBlendDrivenSamples: composed.measurements.seamBlendDrivenSamples!,
-    seamBlendBoundarySamples: composed.measurements.seamBlendBoundarySamples!, grainAppliedSigma: composed.measurements.grainAppliedSigma ?? 0,
+    seamBlendBoundarySamples: composed.measurements.seamBlendBoundarySamples!, seamBlendApplied: composed.measurements.seamBlendApplied!,
+    grainAppliedSigma: composed.measurements.grainAppliedSigma ?? 0,
     isolatedEdgeComponents: composed.measurements.isolatedEdgeComponents!, hallucinationFlagged: composed.measurements.hallucinationFlagged!,
     driftSeamBefore: composed.measurements.driftSeamBefore, driftSeamAfter: composed.measurements.driftSeamAfter,
   };
-  return { draft, registration, compose,
-    drift: { driftDeltaEOutsideBefore, driftDeltaEOutsideAfter, driftCalibrationPixels, driftSkipCode, appliedToPlate } };
+  // Refuse the plate the way the Ask path refuses a removal that adds unsupported detail.
+  if (evidence.hallucinationFlagged) {
+    patch.fill(0);
+    throw new CleanPlateHallucinationError(evidence);
+  }
+  const draft = pasteLocked(source, resizeRgbaBilinear({ ...reference, data: patch }, roi.width, roi.height), roi, mask);
+  patch.fill(0);
+  assertCleanPlateScope(source, draft, mask);
+  // Callers forward `drift` into the clean-plate record, so the composition evidence travels inside it.
+  return { draft, registration, compose: evidence,
+    drift: { driftDeltaEOutsideBefore, driftDeltaEOutsideAfter, driftCalibrationPixels, driftSkipCode, appliedToPlate, compose: evidence } };
 }
 
 function finish(source: Raster, base: Raster, rail: Raster, permission: Uint8Array, ink: CohortInk, protectedPixels?: Uint8Array) {

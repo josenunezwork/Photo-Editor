@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { composeGenerativeZone, composePaidCarrierResult } from './composePaidCarrierResult';
 
 // Synthetic textured surface: a dark mark in the tight core, a cast-shadow halo ring around it inside the soft zone,
-// and a protected print the generated carrier also changes. Pixels are generated here; no photograph is involved.
+// and a protected print the generated carrier also changes. softZone is a new input: before it existed the protected
+// print sat inside the paste mask by construction of this fixture, so its old output is not a defect on main. Pixels are generated here; no photograph is involved.
 const width = 192, height = 192;
 const inBox = (x: number, y: number, x0: number, x1: number) => x >= x0 && x < x1 && y >= x0 && y < x1;
 const isZone = (x: number, y: number) => inBox(x, y, 56, 136);
@@ -52,7 +53,7 @@ function audit(output: Uint8Array) {
   return { outsideWrites, protectedWrites, keptSoft, softUnchanged, haloMae: haloError / haloSamples };
 }
 
-it('Ask carrier composition removes a halo outside the core, keeps quiet soft-zone pixels, and never writes protected pixels', () => {
+it('the new softZone input removes a halo outside the core, keeps quiet soft-zone pixels, and leaves protected pixels unwritten', () => {
   const result = composePaidCarrierResult({
     source, frame: clean.slice(), mask: zoneRgba, width, height, target: { source, mask: zoneRgba, width, height },
     focus: null, fullFrame: true, gateMode: 'off', targetRects: null, patchKind: 'remove', prompt: 'Remove the mark.',
