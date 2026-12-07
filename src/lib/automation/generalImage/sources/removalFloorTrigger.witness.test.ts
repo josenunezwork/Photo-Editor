@@ -157,6 +157,188 @@ describe('measureRemovalDraftDefects + shouldEscalateRemoval', () => {
   });
 });
 
+/** Tan cardboard: warm base, fibre streaks along x, per-pixel noise (mostly luma). */
+function cardboardField(width: number, height: number, seed: number): Rgb[] {
+  const noise = rng(seed);
+  const out: Rgb[] = [];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const fibre = 4 * Math.sin(y * 1.3 + 0.7 * Math.sin(x * 0.09));
+      const n = (noise() - 0.5) * 8;
+      out.push([196 + fibre + n, 162 + fibre + n, 120 + fibre * 0.8 + n]);
+    }
+  }
+  return out;
+}
+
+const pixelOf = (raster: Raster, x: number, y: number): Rgb => {
+  const o = (y * raster.width + x) * 4;
+  return [raster.data[o]!, raster.data[o + 1]!, raster.data[o + 2]!];
+};
+
+describe('witness upgrade: classes the witness used to read as clean', () => {
+  const W = 140;
+  const H = 140;
+  const board = cardboardField(W, H, 23);
+  const boardAt = (x: number, y: number): Rgb => board[y * W + x]!;
+  const r0 = (x: number, y: number) => Math.hypot(x - 70, y - 70);
+  const stickerBefore = makeRaster(W, H, (x, y) => (r0(x, y) <= 18 ? [222, 34, 38] : boardAt(x, y)));
+  const stickerMatte = matteOf(W, H, (x, y) => r0(x, y) <= 18);
+  const cleanBoard = makeRaster(W, H, boardAt);
+
+  it('flags a faint 1.5 px red rim left just outside a sticker matte (chroma halo)', () => {
+    // A tinted rim of the sticker's red bled 1.5 px into the box: about 18 chroma units, almost no luma change.
+    const draft = makeRaster(W, H, (x, y) => {
+      const [r, g, b] = boardAt(x, y);
+      const rr = r0(x, y);
+      return rr > 18 && rr <= 19.5 ? [r + 24, g - 9, b - 4] : [r, g, b];
+    });
+    const witness = measureRemovalDraftDefects({ before: stickerBefore, draft, matte: stickerMatte });
+    expect(witness.kinds).toContain('chroma-halo');
+    expect(shouldEscalateRemoval(witness)).toMatchObject({ escalate: true });
+  });
+
+  it('keeps a clean textured fill of the same sticker clean', () => {
+    const witness = measureRemovalDraftDefects({ before: stickerBefore, draft: cleanBoard, matte: stickerMatte });
+    expect(witness.kinds).toEqual([]);
+  });
+
+  it('flags a dark grain-matched fill where a white cable crossed wood (inverted silhouette)', () => {
+    const onWhiteCable = (x: number, y: number) => x >= 12 && x < WOOD_W - 12 && Math.abs(y - cableCentre(x)) <= 3.5;
+    const before = makeRaster(WOOD_W, WOOD_H, (x, y) => (onWhiteCable(x, y) ? [236, 232, 224] : woodAt(x, y)));
+    const matte = matteOf(WOOD_W, WOOD_H, onWhiteCable);
+    // The fill copies the wood grain but sits 24 levels darker: a brown band traces the cable.
+    const draft = makeRaster(WOOD_W, WOOD_H, (x, y) => {
+      const [r, g, b] = woodAt(x, y);
+      return onWhiteCable(x, y) ? [r - 24, g - 24, b - 24] : [r, g, b];
+    });
+    const witness = measureRemovalDraftDefects({ before, draft, matte });
+    expect(witness.defect).toBe(true);
+    expect(witness.kinds).toContain('contour');
+    expect(witness.scores.invertedContour).not.toBeNull();
+    const clean = measureRemovalDraftDefects({ before, draft: makeRaster(WOOD_W, WOOD_H, woodAt), matte });
+    expect(clean.kinds).toEqual([]);
+  });
+
+  const GW = 160;
+  const GH = 120;
+  const gradientNoise = rng(31);
+  // A steep studio sweep: L rises ~75 levels across the frame, plus fine sensor noise.
+  const sweep: Rgb[] = Array.from({ length: GW * GH }, (_, i) => {
+    const x = i % GW;
+    const v = 150 + 0.62 * x + (gradientNoise() - 0.5) * 3;
+    return [v, v - 2, v - 6];
+  });
+  const sweepAt = (x: number, y: number): Rgb => sweep[y * GW + x]!;
+  const rg = (x: number, y: number) => Math.hypot(x - 80, y - 60);
+  const sweepBefore = makeRaster(GW, GH, (x, y) => (rg(x, y) <= 22 ? [30, 60, 200] : sweepAt(x, y)));
+  const sweepMatte = matteOf(GW, GH, (x, y) => rg(x, y) <= 24);
+
+  it('keeps a clean removal on a steep smooth gradient clean', () => {
+    const witness = measureRemovalDraftDefects({ before: sweepBefore, draft: makeRaster(GW, GH, sweepAt), matte: sweepMatte });
+    expect(witness.kinds).toEqual([]);
+  });
+
+  it('keeps a clean removal across a sharp soft-shadow ramp clean', () => {
+    // ~7 levels per pixel across the mark: a zeroth-order step reads the ramp itself as a seam.
+    const rampNoise = rng(41);
+    const ramp: Rgb[] = Array.from({ length: GW * GH }, (_, i) => {
+      const x = i % GW;
+      const t = Math.min(1, Math.max(0, (x - 62) / 36));
+      const v = 60 + 170 * t * t * (3 - 2 * t) + (rampNoise() - 0.5) * 3;
+      return [v, v - 3, v - 8];
+    });
+    const rampAt = (x: number, y: number): Rgb => ramp[y * GW + x]!;
+    const before = makeRaster(GW, GH, (x, y) => (rg(x, y) <= 12 ? [200, 40, 40] : rampAt(x, y)));
+    const matte = matteOf(GW, GH, (x, y) => rg(x, y) <= 14);
+    const witness = measureRemovalDraftDefects({ before, draft: makeRaster(GW, GH, rampAt), matte });
+    expect(witness.kinds).toEqual([]);
+  });
+
+  it('keeps a clean removal of a thin upright cable across a steep ramp clean', () => {
+    // Every edge crossing runs along a ~10 level/px slope: only a slope-extrapolated step reads ~0 here.
+    const rampNoise = rng(43);
+    const ramp: Rgb[] = Array.from({ length: GW * GH }, (_, i) => {
+      const x = i % GW;
+      const t = Math.min(1, Math.max(0, (x - 68) / 24));
+      const v = 60 + 170 * t * t * (3 - 2 * t) + (rampNoise() - 0.5) * 2;
+      return [v, v - 3, v - 8];
+    });
+    const rampAt = (x: number, y: number): Rgb => ramp[y * GW + x]!;
+    const upright = (x: number, y: number) => Math.abs(x - 80) <= 2 && y >= 10 && y < GH - 10;
+    const before = makeRaster(GW, GH, (x, y) => (upright(x, y) ? [20, 20, 24] : rampAt(x, y)));
+    const matte = matteOf(GW, GH, upright);
+    const witness = measureRemovalDraftDefects({ before, draft: makeRaster(GW, GH, rampAt), matte });
+    expect(witness.kinds).toEqual([]);
+  });
+
+  it('flags an isoluminant colour step at the matte edge on a gradient (chroma seam)', () => {
+    // Same luma as the sweep, shifted hue: a luma-only seam cannot see it.
+    const draft = makeRaster(GW, GH, (x, y) => {
+      const [r, g, b] = sweepAt(x, y);
+      return rg(x, y) <= 24 ? [r + 14, g - 4, b - 14] : [r, g, b];
+    });
+    const witness = measureRemovalDraftDefects({ before: sweepBefore, draft, matte: sweepMatte });
+    expect(witness.kinds).toContain('seam');
+  });
+
+  it('flags a dark smear in the middle of a textured fill whose edges blend in (interior smear)', () => {
+    const rw = (x: number, y: number) => Math.hypot(x - 100, y - 70);
+    const before = makeRaster(WOOD_W, WOOD_H, (x, y) => (rw(x, y) <= 26 ? [40, 140, 210] : woodAt(x, y)));
+    const matte = matteOf(WOOD_W, WOOD_H, (x, y) => rw(x, y) <= 28);
+    const draft = makeRaster(WOOD_W, WOOD_H, (x, y) => {
+      const [r, g, b] = woodAt(x, y);
+      const depth = 28 - rw(x, y);
+      if (depth <= 0) return [r, g, b];
+      const t = Math.min(1, depth / 10);
+      const k = 30 * t * t * (3 - 2 * t);
+      return [r - k, g - k, b - k];
+    });
+    const witness = measureRemovalDraftDefects({ before, draft, matte });
+    expect(witness.kinds).toContain('interior-smear');
+    const clean = measureRemovalDraftDefects({ before, draft: makeRaster(WOOD_W, WOOD_H, woodAt), matte });
+    expect(clean.kinds).toEqual([]);
+  });
+
+  it('flags a dark cast shadow left outside the matte after the object is gone', () => {
+    // A soft shadow hugging the lower-right of the removed object, up to ~10 px out.
+    const shadowDepth = (x: number, y: number) => {
+      const d = Math.hypot(x - 76, y - 76) - 18;
+      if (d >= 3) return 0;
+      return d <= -3 ? 1 : (3 - d) / 6;
+    };
+    const shade = (x: number, y: number): Rgb => {
+      const [r, g, b] = boardAt(x, y);
+      const k = 1 - 0.4 * shadowDepth(x, y);
+      return [r * k, g * k, b * k];
+    };
+    const before = makeRaster(W, H, (x, y) => (r0(x, y) <= 18 ? [222, 34, 38] : shade(x, y)));
+    const matte = matteOf(W, H, (x, y) => r0(x, y) <= 19);
+    const draft = makeRaster(W, H, (x, y) => (r0(x, y) <= 19 ? boardAt(x, y) : shade(x, y)));
+    const witness = measureRemovalDraftDefects({ before, draft, matte });
+    expect(witness.kinds).toContain('cast-shadow');
+    const noShadowBefore = makeRaster(W, H, (x, y) => (r0(x, y) <= 18 ? [222, 34, 38] : boardAt(x, y)));
+    expect(measureRemovalDraftDefects({ before: noShadowBefore, draft: cleanBoard, matte }).kinds).toEqual([]);
+  });
+
+  it('keeps clean controls clean: a dark product edge beside the mark is not a shadow', () => {
+    // A near-black product occupies the right of the frame, touching the removed sticker's surround.
+    const before = makeRaster(W, H, (x, y) => (r0(x, y) <= 18 ? [222, 34, 38] : x >= 96 ? [22, 22, 26] : boardAt(x, y)));
+    const matte = matteOf(W, H, (x, y) => r0(x, y) <= 19);
+    const draft = makeRaster(W, H, (x, y) => (r0(x, y) <= 19 ? boardAt(x, y) : pixelOf(before, x, y)));
+    expect(measureRemovalDraftDefects({ before, draft, matte }).kinds).toEqual([]);
+  });
+
+  it('keeps clean controls clean: a black product rim hugging the mark is not a shadow', () => {
+    // The same geometry as the cast shadow, but near-black: an object, not a partial darkening.
+    const rim = (x: number, y: number) => { const d = Math.hypot(x - 76, y - 76) - 18; return d < 0 && r0(x, y) > 19; };
+    const before = makeRaster(W, H, (x, y) => (r0(x, y) <= 18 ? [222, 34, 38] : rim(x, y) ? [20, 19, 18] : boardAt(x, y)));
+    const matte = matteOf(W, H, (x, y) => r0(x, y) <= 19);
+    const draft = makeRaster(W, H, (x, y) => (r0(x, y) <= 19 ? boardAt(x, y) : pixelOf(before, x, y)));
+    expect(measureRemovalDraftDefects({ before, draft, matte }).kinds).not.toContain('cast-shadow');
+  });
+});
+
 /**
  * Optional replay on saved paid-run crops (before/local/generated PNGs per case). Point
  * REMOVAL_WITNESS_REPLAY_DIR at a folder of case directories; the edited region is

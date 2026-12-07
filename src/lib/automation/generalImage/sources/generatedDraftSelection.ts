@@ -157,6 +157,28 @@ export function measureRetainedMarkContour(
   core: Uint8Array,
   requireEditedContour = false,
 ): number | null {
+  return measureMarkContourAgreement(before, after, core, requireEditedContour)?.signed ?? null;
+}
+
+export interface MarkContourAgreement {
+  /** Share of the source's outline step that survives with the same sign (clamped at 0): the retained contour. */
+  readonly signed: number;
+  /** |agreement| / energy: an outline the draft redraws with the step inverted (a dark fill over a light object) counts. */
+  readonly unsigned: number;
+  /** The draft's step along the source outline points the opposite way. */
+  readonly inverted: boolean;
+}
+
+/**
+ * Signed and unsigned outline agreement on the mark contour. `signed` equals
+ * `measureRetainedMarkContour`; `unsigned` also reads an inverted silhouette.
+ */
+export function measureMarkContourAgreement(
+  before: Raster,
+  after: Raster,
+  core: Uint8Array,
+  requireEditedContour = false,
+): MarkContourAgreement | null {
   const { width, height } = before;
   if (after.width !== width || after.height !== height || core.length !== width * height) return null;
   let energy = 0;
@@ -217,7 +239,9 @@ export function measureRetainedMarkContour(
   ) {
     return null;
   }
-  return pairs >= 32 && energy > 0 ? Math.max(0, agreement / energy) : null;
+  if (pairs < 32 || energy <= 0) return null;
+  const ratio = agreement / energy;
+  return { signed: Math.max(0, ratio), unsigned: Math.abs(ratio), inverted: ratio < 0 };
 }
 
 function rastersEqualInRect(a: Raster, b: Raster, roi: PixelRect): boolean {
