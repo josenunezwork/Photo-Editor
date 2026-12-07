@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5d5ca165e2571e549e075f58ac93f9b61d72b897",
-  "editorRevision": "5d5ca165e2571e549e075f58ac93f9b61d72b897",
+  "qualifiedBase": "d6de8d320ff6f1a970919d32ea66ecd7e58bb4bf",
+  "editorRevision": "d6de8d320ff6f1a970919d32ea66ecd7e58bb4bf",
   "files": [
     {
       "path": "index.html",
@@ -5561,8 +5561,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "07b7c69c0b60b9bc90d23f0332582636dcbbc7b1b04864321db2b4155781ddf2",
-      "bytes": 82381
+      "sha256": "b27aad8aed2782b3c47bd34cd24d0fb36d07fb2c6919f352596bacfdd9800690",
+      "bytes": 84386
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -5656,8 +5656,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/markSegmentGrounding.ts",
-      "sha256": "b9ac158181c5331fd5a45ec7afb07c4fc01ae8f06a26c9dabe4affa2fb60e490",
-      "bytes": 2693
+      "sha256": "b0d254e27cb926c54dba6534876e2878834d15e48b8bc3a361d0881c222e9722",
+      "bytes": 2784
     },
     {
       "path": "src/lib/automation/generalImage/markedSpotHeal.ts",
@@ -6281,8 +6281,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/removalRequest.ts",
-      "sha256": "f88a896cb17b17c9e0f69b7afc042cdcb17562f239c55e25af54516d20c89f54",
-      "bytes": 967
+      "sha256": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7",
+      "bytes": 1760
     },
     {
       "path": "src/lib/automation/generalImage/repairInputClient.ts",
@@ -8006,8 +8006,8 @@
     },
     {
       "path": "src/lib/command/spotHealRequest.ts",
-      "sha256": "b6808f99b8a98f5315e9901d98f7574d3681906baff1008d205bfe3da14d4207",
-      "bytes": 2511
+      "sha256": "348ef8f894a4549a8f618326092fa9f3caf14d46e85ccbdd9b5faa655676d755",
+      "bytes": 2740
     },
     {
       "path": "src/lib/cropToSelection.ts",
