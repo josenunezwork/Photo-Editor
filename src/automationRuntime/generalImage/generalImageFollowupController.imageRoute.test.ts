@@ -177,3 +177,42 @@ describe('product defaults and session-wide spend', () => {
     expect(sets.size).toBe(1);
   });
 });
+
+it('the controller snapshot carries the program attempts for the receipt', async () => {
+  const f = fixture(gemini);
+  await f.start(2_000_000);
+  expect(Array.isArray(f.controller.getSnapshot().programAttempts)).toBe(true);
+});
+
+it('each worker source outcome lands on the controller snapshot', async () => {
+  const workerSources = await import('./generalImageProgramWorkerSources');
+  const realSources = workerSources.createGeneralImageProgramWorkerSources;
+  let report = null as ((outcome: { kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string }) => void) | null;
+  const sourcesSpy = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((worker, ports) => {
+    report = ports.onWorkerSourceOutcome ?? null;
+    return realSources(worker, ports);
+  });
+  const run = flowModule.runLayerProgramFlow;
+  const flowSpy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => {
+    report?.({ kind: 'op:remove-mark', refused: false, removalMethod: 4, textureTiles: 3, summary: 'patch synthesis' });
+    return run(input);
+  });
+  onTestFinished(() => { sourcesSpy.mockRestore(); flowSpy.mockRestore(); });
+  const f = fixture(gemini);
+  await f.start(2_000_000);
+  expect(f.controller.getSnapshot().workerSourceOutcomes).toEqual([
+    { kind: 'op:remove-mark', refused: false, removalMethod: 4, textureTiles: 3, summary: 'patch synthesis' },
+  ]);
+});
+
+it('fringe growth from grounding lands on the controller snapshot', async () => {
+  const run = flowModule.runLayerProgramFlow;
+  const flowSpy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => {
+    input.onFringeGrowth?.([{ id: 'sticker', grownPx: 12, ringResidueBefore: 40, ringResidueAfter: 2 }]);
+    return run(input);
+  });
+  onTestFinished(() => flowSpy.mockRestore());
+  const f = fixture(gemini);
+  await f.start(2_000_000);
+  expect(f.controller.getSnapshot().fringeGrowth).toEqual([{ id: 'sticker', grownPx: 12, ringResidueBefore: 40, ringResidueAfter: 2 }]);
+});

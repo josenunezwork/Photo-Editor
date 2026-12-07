@@ -1,8 +1,8 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
+import { removalHighPassStd, repairFlattensRemoval, runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
 
 const FINDING = 'cable left as flat brown silhouette with white fringe';
@@ -215,4 +215,65 @@ it('(i) method batch pipelines never reach the engine flow, so they cannot gain 
   for (const name of sources) {
     expect(readFileSync(`${dir}/${name}`, 'utf8'), name).not.toMatch(/layerProgramFlow|generalImageTaskController|generalImageProgramTask/u);
   }
+});
+
+describe('live-run gaps (watch and sneaker)', () => {
+  it('(j) a free model turn that answers cannot-meet keeps the finding open for the one regional call', async () => {
+    const { input, dispatches, trace } = setup({
+      nextRepair: (_program: LayerProgram, doubt: Doubt) => ({ kind: 'model-prompt', layerId: doubt.layerId, mode: 'repair-layer', doubt, rung: 'model:repair-layer' }),
+    });
+    const propose: LayerProgramFlowInput['propose'] = async context => context.mode === 'plan' ? plan
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'No local tool can rebuild this texture.', deliverBestDraft: true, summary: 'Cannot.' };
+    await runLayerProgramFlow({ ...input, propose });
+    expect(dispatches, JSON.stringify(trace)).toHaveLength(1);
+    expect(trace).toContainEqual(expect.objectContaining({ route: 'review-finding', admitted: true }));
+  });
+
+  it('(j) the same cannot-meet stays free with consent off', async () => {
+    const { input, dispatches } = setup({ imageServicesAllowed: false,
+      nextRepair: (_program: LayerProgram, doubt: Doubt) => ({ kind: 'model-prompt', layerId: doubt.layerId, mode: 'repair-layer', doubt, rung: 'model:repair-layer' }) });
+    await runLayerProgramFlow({ ...input, propose: async context => context.mode === 'plan' ? plan
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'No.', deliverBestDraft: true, summary: 'No.' } });
+    expect(dispatches).toHaveLength(0);
+  });
+
+  it('(m) a flat fill (std about 0.9) never replaces a textured removal (std about 4.4)', () => {
+    const w = 40, h = 40;
+    const make = (amp: number) => {
+      const data = new Uint8Array(w * h * 4);
+      for (let i = 0; i < w * h; i++) {
+        const noise = ((i * 7919) % 13) - 6; // deterministic, zero-mean texture
+        const v = 128 + Math.round(noise * amp);
+        data.set([v, v, v, 255], i * 4);
+      }
+      return { width: w, height: h, data };
+    };
+    const roi = { x: 5, y: 5, width: 30, height: 30 };
+    const alpha = new Uint8Array(roi.width * roi.height);
+    for (let y = 4; y < 26; y++) alpha.fill(255, y * roi.width + 4, y * roi.width + 26);
+    const textured = make(1.5), flat = make(0.25);
+    const texturedStd = removalHighPassStd(textured, roi, alpha), flatStd = removalHighPassStd(flat, roi, alpha);
+    expect(texturedStd).toBeGreaterThan(3.5);
+    expect(flatStd).toBeLessThan(1.2);
+    const crop = (raster: { width: number; data: Uint8Array }) => {
+      const data = new Uint8Array(roi.width * roi.height * 4);
+      for (let y = 0; y < roi.height; y++) data.set(raster.data.subarray(((y + roi.y) * raster.width + roi.x) * 4, ((y + roi.y) * raster.width + roi.x + roi.width) * 4), y * roi.width * 4);
+      return { width: roi.width, height: roi.height, data };
+    };
+    // A textured photo surround: the flat fill loses; the textured draft stays.
+    expect(repairFlattensRemoval(textured, flat, roi, alpha, crop(textured))).toBe(true);
+    expect(repairFlattensRemoval(textured, textured, roi, alpha, crop(textured))).toBe(false);
+    expect(repairFlattensRemoval(flat, textured, roi, alpha, crop(textured))).toBe(false);
+    // A flat photo surround: texture in the prior draft is residue, so a flat fill may replace it.
+    expect(repairFlattensRemoval(textured, flat, roi, alpha, crop(flat))).toBe(false);
+  });
+});
+
+it('the scene-model resolver passes a part\'s fringe growth into the grounded outcome', async () => {
+  const { createSceneModelQueryResolver } = await import('./layerProgramFlow');
+  const part = { name: 'p1', unreliable: false, bounds: { normalized: { left: 1, top: 2, right: 3, bottom: 4 } },
+    metadata: { fringeGrownPx: 12, fringeRingBefore: 40, fringeRingAfter: 2 } };
+  const model = { groundPartQuery: async () => ({ status: 'resolved', parts: [part] }) } as unknown as Parameters<typeof createSceneModelQueryResolver>[0];
+  const outcome = await createSceneModelQueryResolver(model)({ id: 'q1', query: { kind: 'find', noun: 'sticker', count: 'one' } } as never, new AbortController().signal);
+  expect(outcome).toMatchObject({ kind: 'resolved', fringeGrowth: { grownPx: 12, ringResidueBefore: 40, ringResidueAfter: 2 } });
 });

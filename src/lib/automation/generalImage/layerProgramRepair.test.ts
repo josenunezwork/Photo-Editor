@@ -1251,3 +1251,18 @@ describe('measured mark residue after a removal', () => {
     expect(result?.markResidue).toBeUndefined();
   });
 });
+
+describe('flat touch-up over a removal (watch)', () => {
+  it('skips a match-ring touch-up whose box covers most of the removal layer', () => {
+    const layer = { id: 'l-cable', kind: 'patch', where: { part: 'cable' }, source: { inpaint: 'lama' }, detail: 'none' } as const;
+    const program = { intent: [{ id: 'i', layerId: 'l-cable', say: 'Remove the cable.' }], queries: [], reframe: null, attempts: [], steerEpoch: 0,
+      pre: [layer], post: [] } as unknown as LayerProgram;
+    const box = { left: 4000, top: 4000, right: 6000, bottom: 6000 };
+    const doubt: Doubt = { layerId: 'l-cable', primitive: 'seam', about: 'what', box, from: 'review', gating: true, note: 'Flat seam.' };
+    const unavailableSources = new Set(['source:inpaint:donor', 'source:inpaint:lama']);
+    const plain = nextRepairWithContext(program, doubt, { unavailableSources });
+    expect(plain).toMatchObject({ rung: 'host:touch-up-over', patch: { source: { fill: 'match-ring' } } });
+    const guarded = nextRepairWithContext(program, doubt, { unavailableSources, removalLayerBox: () => box });
+    expect(guarded).not.toMatchObject({ action: 'touch-up-over' });
+  });
+});

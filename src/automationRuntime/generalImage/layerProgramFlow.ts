@@ -53,6 +53,7 @@ import {
   confirmLayerProgramMattes,
   filterSkippedLayers,
   formatGroundingQuestion,
+  fringeGrowthOf,
   groundLayerProgramQueries,
   type GroundedQueryOutcome,
   type PartQueryResolver,
@@ -614,6 +615,8 @@ export interface LayerProgramFlowInput {
    * (rescue, surgery or regional repair). A losing paid patch is not cached, so a re-run must not buy it again.
    */
   readonly spentPaidRemovals?: Set<string>;
+  /** Fringe growth the grounding pass applied to removal mattes (receipt data only). */
+  readonly onFringeGrowth?: (growth: NonNullable<Awaited<ReturnType<typeof groundLayerProgramQueries>>['fringeGrowth']>) => void;
   readonly onJournal?: (stage: 'experiment', text: string, event?: GeneralImageActivityEvent) => void;
   readonly onRepairStarted?: () => void;
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
@@ -984,6 +987,43 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+/** Std of 3x3 high-pass luminance over the interior pixels of `roi` where `include(alpha)` holds. */
+export function removalHighPassStd(raster: Raster, roi: PixelRect, alpha: Uint8Array, include = (value: number) => value > 0): number {
+  const lum = (x: number, y: number) => {
+    const at = (Math.min(raster.height - 1, Math.max(0, y)) * raster.width + Math.min(raster.width - 1, Math.max(0, x))) * 4;
+    return 0.299 * raster.data[at]! + 0.587 * raster.data[at + 1]! + 0.114 * raster.data[at + 2]!;
+  };
+  let n = 0, sum = 0, sq = 0;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    // Interior pixels only: a 3x3 window that crosses the matte edge measures the seam, not the surface.
+    let interior = true;
+    for (let dy = -1; dy <= 1 && interior; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || !include(alpha[ny * roi.width + nx]!)) { interior = false; break; }
+    }
+    if (!interior) continue;
+    const gx = x + roi.x, gy = y + roi.y;
+    let mean = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mean += lum(gx + dx, gy + dy);
+    const value = lum(gx, gy) - mean / 9;
+    n++; sum += value; sq += value * value;
+  }
+  return n ? Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) : 0;
+}
+
+/**
+ * True when the candidate's removal area is clearly flatter than the draft it would replace, and the photo's own
+ * surround (the unwritten pixels of the patch crop) is textured. On a flat surround a flat fill is the right answer,
+ * and texture left in the prior draft is residue, not surface.
+ */
+export function repairFlattensRemoval(prior: Raster, candidate: Raster, roi: PixelRect, alpha: Uint8Array, surround: Raster): boolean {
+  const before = Math.min(removalHighPassStd(prior, roi, alpha),
+    removalHighPassStd({ ...surround, width: roi.width, height: roi.height }, { x: 0, y: 0, width: roi.width, height: roi.height }, alpha, value => value === 0));
+  return before >= REMOVAL_TEXTURE_MIN_STD && removalHighPassStd(candidate, roi, alpha) < before * REMOVAL_FLATTEN_RATIO;
+}
+const REMOVAL_TEXTURE_MIN_STD = 1.5;
+const REMOVAL_FLATTEN_RATIO = 0.5;
+
 function isPaidRepairRung(rung: string): boolean {
   return rung === 'model:generative-source' || rung === 'source:generative';
 }
@@ -2029,6 +2069,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         program = matteGrounding.program;
         onProgram?.(program);
       }
+      if (queryGrounding.fringeGrowth?.length) input.onFringeGrowth?.(queryGrounding.fringeGrowth);
       const grounding = {
         skippedLayerIds: [...queryGrounding.skippedLayerIds, ...matteGrounding.skippedLayerIds],
         doubts: Object.freeze([...queryGrounding.doubts, ...matteGrounding.doubts]),
@@ -3105,6 +3146,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               pendingForcedDoubt = target;
               continue;
             }
+            // A repair must not trade the removal's texture for a flat patch.
+            if (repairFlattensRemoval(prior, candidate, patch.roi, patch.alpha, patch.workingSource)) {
+              program = rollBackRepair(program, 'The repair painted a flatter fill than the draft it replaced.');
+              pendingForcedDoubt = target;
+              continue;
+            }
           }
         }
         const unconfirmedLayerIds = [...new Set([...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds])];
@@ -3969,6 +4016,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           competitionAlternatives: competitionAlternativesByLayer,
           // The ladder may offer the paid step only when one regional call on this removal layer can be dispatched.
           imageServicesAllowed: regionalRepairOffered(program, [repairDoubt.layerId], execution ?? bestExecution),
+          removalLayerBox: layerId => {
+            const patch = (execution ?? bestExecution)?.retainedPatches.find(item => item.layerId === layerId);
+            return patch ? pixelRectToNormRect(patch.roi, patch.sourceSize.width, patch.sourceSize.height) : null;
+          },
           unavailableSources,
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
@@ -4305,8 +4356,30 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       continue;
     }
 
+    // The model turn was this finding's free rung. When it can do no more for a reviewed defect on a removal layer,
+    // the finding stays open and goes to the one regional paid call (all guards in regionalRepairRefusal).
+    const regionalAfterFreeTurn = async (layerId: string): Promise<boolean> => {
+      // Only a reviewed synthesis defect (texture, residue, silhouette) qualifies, as on the ladder's own paid step.
+      if (repairDoubt.from !== 'review' || !repairDoubt.repairable || repairDoubt.about !== 'what'
+        || repairDoubt.primitive === 'protected-detail' || repairDoubt.primitive === 'composition'
+        || !program || regionalRepairRefusal(program, layerId, repairDraft) !== null) return false;
+      const dispatched = await dispatchRegionalRepair('review-finding', program, layerId,
+        `surrounding surface texture with no trace of ${repairDoubt.note}`, repairDraft);
+      if (dispatched) {
+        evaluatingRepair = bestExecution !== null;
+        onProgram?.(program);
+      }
+      return dispatched;
+    };
     if (parsedRepair.kind === 'layer-program-repair-findings') {
       const byId = new Map(parsedRepair.decisions.map(decision => [decision.findingId, decision]));
+      const primaryFinding = openFindings.find(finding => finding.findingId === repairDoubt.findingId);
+      if (primaryFinding && byId.get(primaryFinding.findingId)?.decision === 'cannot'
+        && await regionalAfterFreeTurn(primaryFinding.targetLayerId)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        continue;
+      }
       const accountedFor = new Set(triedOperations);
       let stopReason = parsedRepair.summary;
       for (const finding of openFindings) {
@@ -4353,6 +4426,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         outcome: 'cannot-meet', reason: parsedRepair.reason, costMicros: 0,
       });
       onProgram?.(program);
+      if (await regionalAfterFreeTurn(step.layerId)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        continue;
+      }
       if (repairDoubt.findingId && !input.nextRepair) {
         findings.exhaust(repairDoubt);
         findings.declareCannot(repairDoubt, program);
@@ -4458,6 +4536,7 @@ export function createSceneModelQueryResolver(sceneModel: SceneModel, nativeMark
         kind: 'resolved' as const,
         id: entry.id,
         reliable: first ? !first.unreliable : true,
+        ...fringeGrowthOf(first),
         ...(result.unconfirmed ? { unconfirmed: true as const } : {}),
         box: first
           ? Object.freeze({

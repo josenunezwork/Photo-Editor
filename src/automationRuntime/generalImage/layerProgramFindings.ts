@@ -33,6 +33,17 @@ export function createFindingLedger() {
         }
         used.add(findingId);
         findingFrames.set(findingId, frame);
+        // A re-review may word or place the same defect differently. Rungs already tried on the same layer lineage
+        // for the same kind of defect stay tried, so the ladder does not restart at its first free rung.
+        if (!tried.has(findingId)) {
+          const carried = new Set<string>();
+          for (const old of previous) {
+            if (!old.findingId || old.findingId === findingId || old.from !== doubt.from || old.primitive !== doubt.primitive
+              || !lineage.has(old.layerId)) continue;
+            for (const rung of tried.get(old.findingId) ?? []) carried.add(rung);
+          }
+          if (carried.size) tried.set(findingId, carried);
+        }
         return { ...doubt, findingId };
       });
       return { ...verdict, doubts };

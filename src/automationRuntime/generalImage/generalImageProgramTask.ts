@@ -291,6 +291,7 @@ export interface GeneralImageFrameHandoff {
 }
 
 const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
+const WORKER_SOURCE_OUTCOME_LIMIT = 32;
 
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
@@ -1212,6 +1213,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       signal,
       upscale: upscaleReframe,
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
+      onWorkerSourceOutcome: outcome => {
+        if (!current()) return;
+        ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome })]
+          .slice(-WORKER_SOURCE_OUTCOME_LIMIT)) });
+      },
       dispatchGenerativeSource,
     });
 
@@ -2075,6 +2081,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
       if (current() && ports.view().regionalRepairTrace) ports.set({ regionalRepairTrace: undefined });
+      if (current() && ports.view().programAttempts) ports.set({ programAttempts: undefined });
+      if (current() && ports.view().workerSourceOutcomes) ports.set({ workerSourceOutcomes: undefined });
+      if (current() && ports.view().fringeGrowth) ports.set({ fringeGrowth: undefined });
       flowOutcome = await runLayerProgramFlow({
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
@@ -2101,6 +2110,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         // readImageRouteBlocker decides consent, availability and the full regional per-call ceiling.
         regionalRepairInstruction: steerDirection && regionalRouteOpen() && requestsRemovalRepair(steerDirection) ? steerDirection : null,
         spentPaidRemovals: activeSession.spentPaidRemovals ??= new Set(),
+        onFringeGrowth: growth => { if (current()) ports.set({ fringeGrowth: Object.freeze(growth.map(item => Object.freeze({ ...item }))) }); },
         onRegionalRepairTrace: event => {
           if (!current() || activeSession.steerEpoch !== flowEpoch) return;
           regionalRepairTrace = Object.freeze([...(regionalRepairTrace ?? []), event].slice(-PAID_RESCUE_TRACE_LIMIT));
@@ -2337,6 +2347,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             );
             ports.set({
               layerProgram: prog,
+              programAttempts: prog.attempts,
               steerEpoch: prog.steerEpoch,
               ...(reqs.length > 0 ? { requirements: Object.freeze(reqs) } : {}),
             });
