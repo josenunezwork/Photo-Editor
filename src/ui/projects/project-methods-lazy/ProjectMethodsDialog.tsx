@@ -40,7 +40,7 @@ import { ChevronLeft } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
-import { rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
+import { rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrls, deleteProjectMethodVersion, projectMethodRunStart,
@@ -92,6 +92,7 @@ import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
+import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -338,6 +339,9 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
 }
 
 // ── 2. Looks dialog ────────────────────────────────────────
+
+/** Where focus lands after Apply Look returns to the page: the run status when the page has one, else the launcher. */
+const RUN_STATUS_TARGETS = '[data-project-method-run-status], [data-project-method-band], [data-project-methods-open]';
 
 export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
@@ -1494,7 +1498,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (editor === 'rekeep-fresh') return COPY.keepOutcome['rekeep-fresh'];
     return projectMethodSourceHasUnsavedEdit(project.id, ref) ? COPY.saveBeforeApplyAgain : null;
   };
-  const run = async () => {
+  /** A whole-project run hands the person back to the grid; scoped runs keep their in-dialog review. */
+  const leavesAfterApply = Boolean(runTarget) && !scopedRunIds && !newPhotos && effectiveRunScope === 'project';
+  const leaveAfterSubmit = useRef(false);
+  const run = async (watchHere = false) => {
     if (!runTarget || runTarget.stale || runProgress) return;
     const ids = runIds;
     if (!ids.length) return;
@@ -1512,6 +1519,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const offlineOnly = fixedScope || runTarget.offlineOnly ? true : undefined;
     const applyingUncoveredPhotos = Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting')));
     const browserOnly = offlineOnly || applyingUncoveredPhotos || runTarget.version.provenance.model === 'on-device' ? true : runTarget.browserOnly;
+    leaveAfterSubmit.current = leavesAfterApply && !watchHere;
     await startProjectMethodRun(project.id, ids.length, async (progress, signal) => {
       const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress,
         {
@@ -1530,14 +1538,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   useEffect(() => {
     if (!start || start.state === 'reading') return;
     consumeProjectMethodRunStart(project.id, start);
-    if (start.state === 'submitted') {
+    const leave = leaveAfterSubmit.current;
+    leaveAfterSubmit.current = false;
+    if (start.state === 'submitted' && leave) {
+      rememberClosedProjectMethodRun(project.id, start.jobId);
+      onClose();
+      window.setTimeout(() => {
+        document.querySelector<HTMLElement>(RUN_STATUS_TARGETS)?.focus();
+      }, 100);
+    } else if (start.state === 'submitted') {
       setMessage(start.unreadable.length ? COPY.runSkipped(start.unreadable.length) : null);
       setJobId(start.jobId); setAffectedPhotoIds(null); setView('review'); onReviewJob?.(start.jobId);
     } else {
       setMessage(start.state === 'stopped' ? COPY.runIntakeStopped : COPY.runFailed);
       if (!runTarget) setView('list');
     }
-  }, [onReviewJob, project.id, runTarget, start]);
+  }, [onClose, onReviewJob, project.id, runTarget, start]);
   const applyAgain = async (documentRefId: string, undoneOperationId?: string) => {
     if (!reviewedPlan?.projectMethod?.targets.some(target => target.documentRefId === documentRefId)
       || !projectPhotoIds.includes(documentRefId)) return;
@@ -1787,7 +1803,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   </div> : undefined;
 
   const runFooter = view === 'run' && runTarget && !runProgress && !runTarget.stale ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
-    <p className="min-w-0 flex-1 text-[11px] text-secondary">{COPY.runHelp}</p>
+    <p className="min-w-0 flex-1 text-[11px] text-secondary">{leavesAfterApply ? COPY.runHelpOnPage : COPY.runHelp}</p>
+    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={runIds.length === 0} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
     <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button>
   </div> : undefined;
 
@@ -2154,10 +2171,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 const suggestedHere = suggestedIds.has(id);
                 const unavailable = !hasPreview;
                 const title = ref?.title ?? id;
-                // A reason the grid notes already say once shows as the dot alone on each tile.
+                // Every flagged tile says the same short word; a shared reason is spelled out once above the grid.
                 const markWord = note?.kind === 'checking' ? COPY.sampleChecking
                   : note?.kind === 'unchecked' ? COPY.sampleCheckUnavailableShort
-                    : note && note.reason !== sharedReason?.reason ? COPY.sampleNeedsCheckShort : null;
+                    : note ? COPY.sampleNeedsCheckShort : null;
                 return <li className="min-w-0" key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(title)} aria-pressed={chosen}
                   className="focus-ring group grid h-full w-full min-w-0 content-start gap-1 rounded-lg p-1 text-left transition-colors duration-150 hover:bg-panel-raised aria-pressed:bg-accent-surface"
                   data-project-method-sample-option={id}

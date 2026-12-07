@@ -407,6 +407,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
   stopRun: 'Stop',
   runStopping: 'Stopping…',
+  runHelpOnPage: 'Results are prepared on this device and wait for you. Progress shows on each photo in the project. No photo changes until you keep it.',
   runIntakeStopped: 'Stopped before preparing results.',
   runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
