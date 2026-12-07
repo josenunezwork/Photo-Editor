@@ -175,6 +175,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         goal: 'Clean up the table',
         remainingModelCostMicros: 500_000,
         remainingImageCostMicros: 1_952_877,
+        imageRouteAvailable: true,
       }),
       preview: () => null,
       pixels: () => null,

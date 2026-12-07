@@ -1926,7 +1926,7 @@ describe('Ask production workspace host', () => {
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   });
 
-  it('retains image-service starting points while connected without changing the remembered sharing choice', async () => {
+  it('hides image-service starting points while the engine gives no route signal, without changing the remembered sharing choice', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     engineConnection.state = { phase: 'connected', worker: null };
     sessionFixture();
@@ -1936,12 +1936,13 @@ describe('Ask production workspace host', () => {
     const remembered = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
     try {
       act(() => generalImageSessionSetup.set(remembered));
-      expect(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeTruthy();
+      expect(screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
       expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
       act(() => generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
-      for (const starter of ASK_IMAGE_STARTERS) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
+      for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
       act(() => generalImageSessionSetup.clear());
-      expect(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
       expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
     } finally { generalImageSessionSetup.clear(); }
   });
