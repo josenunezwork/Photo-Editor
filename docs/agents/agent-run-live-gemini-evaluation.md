@@ -40,7 +40,8 @@ accuracy, secure redaction, project batching, or Jobs execution. Keep every clai
 - Use a clean isolated worktree with its own copy of `node_modules`; never share the Vite dependency cache with
   another running worktree.
 - Confirm port 4197 is free.
-- Take credentials only from the photo-editor key wrapper (`~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini --`), never the shared-profile `run.zsh` or `load.zsh`. Never print, inspect, copy, or persist their values.
+- Run the provider through your own key wrapper, scoped to this project's Gemini key; never through a shell that
+  has a shared key profile loaded. Never print, inspect, copy, or persist key values.
 - Use only the fixed generated 64 × 48 fixture in `tests/e2e/agent-run-live-fixtures.ts`. Do not use user files,
   project names, EXIF, paths, hosted content, or private imagery.
 - Run `npm run typecheck` and the focused scorer/wrapper tests before spending a provider call. The wrapper performs
@@ -53,8 +54,7 @@ Choose one exact title from `LIVE_BROWSER_EVALUATION_TEST_TITLES` in
 `scripts/agent-run-live-browser-eval.ts`, then run it through the strict wrapper:
 
 ```bash
-~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
-  --profile photo-editor --aliases gemini -- \
+<your-key-wrapper> \
   npm run automation:agent-gemini-browser-eval -- \
   --live \
   --allow-remote-content \
@@ -84,9 +84,9 @@ The three admitted selectors are deliberately copyable and exhaustive:
 
 | Scenario | Exact command |
 | --- | --- |
-| Opacity 42% | `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini applies the exact active-layer opacity request with a reviewed local mutation"` |
-| Flip horizontal | `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"` |
-| Gaussian Blur (registry defaults) | `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation"` |
+| Opacity 42% | `<your-key-wrapper> npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini applies the exact active-layer opacity request with a reviewed local mutation"` |
+| Flip horizontal | `<your-key-wrapper> npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"` |
+| Gaussian Blur (registry defaults) | `<your-key-wrapper> npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation"` |
 
 ## Optional screenshot evidence — integration required
 
@@ -97,8 +97,7 @@ semantic assertions pass. Once that integration exists, the operator command for
 
 ```bash
 GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN=2026-08-12-gaussian-blur-01 \
-  ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
-    --profile photo-editor --aliases gemini -- \
+  <your-key-wrapper> \
   npm run automation:agent-gemini-browser-eval -- \
   --live \
   --allow-remote-content \
