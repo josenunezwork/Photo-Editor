@@ -1,5 +1,5 @@
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check } from 'lucide-react';
 import { ProjectRoleMethods } from './ProjectRoleMethods';
 import { programMemoryStorageKeyForProject } from '@/lib/automation/generalImage/programMemoryStorage';
@@ -84,6 +84,7 @@ import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
 import { ProjectMethodMiddleName } from './ProjectMethodMiddleName';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { sampleReadinessText, sharedSampleReason } from './projectMethodSampleNotes';
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
@@ -140,12 +141,22 @@ const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-ful
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
 
+/** A calm, read-only stepper beside the step title: numbered steps, the current one filled, finished ones checked. */
 function ProjectMethodStepTrail({ current }: { current: number }) {
-  return <ol aria-label={COPY.stepTrailLabel} className="flex shrink-0 items-center gap-2 text-[11px] text-secondary" data-project-method-step-trail="true">
-    {COPY.stepTrail.map((step, index) => <li aria-current={index === current ? 'step' : undefined} className="flex items-center gap-2" key={step}>
-      {index > 0 ? <span aria-hidden="true">·</span> : null}
-      <span className={index === current ? 'font-medium text-primary' : undefined}>{step}</span>
-    </li>)}
+  return <ol aria-label={COPY.stepTrailLabel} className="flex shrink-0 items-center gap-1.5" data-project-method-step-trail="true">
+    {COPY.stepTrail.map((step, index) => {
+      const state = index < current ? 'done' : index === current ? 'current' : 'upcoming';
+      return <li aria-current={state === 'current' ? 'step' : undefined} className="flex items-center gap-1.5" data-project-method-step-state={state} key={step}>
+        {index > 0 ? <span aria-hidden="true" className={`h-px w-4 ${index <= current ? 'bg-accent' : 'bg-border'}`} /> : null}
+        <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums ${
+          state === 'current' ? 'bg-action text-white' : state === 'done' ? 'bg-accent-surface text-accent' : 'border border-border text-secondary'}`}
+          data-project-method-step-number={state === 'done' ? undefined : 'true'}>
+          {state === 'done' ? <Check className="h-3 w-3" /> : index + 1}
+        </span>
+        <span className={`text-[12px] ${state === 'current' ? 'font-semibold text-primary' : 'text-secondary'}`} data-project-method-step-label="true">{step}</span>
+        {state === 'done' ? <span className="sr-only">{` (${COPY.stepDone})`}</span> : null}
+      </li>;
+    })}
   </ol>;
 }
 type RunScope = 'affected' | 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
@@ -206,6 +217,14 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
     <p className="text-[12px] text-secondary">{COPY.smallerThanOriginalPhotos(photos.length, origin.width, origin.height, size.width, size.height)}</p>
     <button className={BUTTON} onClick={() => onSelect(photos.map(photo => photo.id))} type="button">{COPY.selectLargerPhotos}</button>
   </div> : null;
+}
+
+/** One row of the Choose Samples notes list: a small dot, then the note. */
+function SampleNote({ children, warn = false }: { readonly children: ReactNode; readonly warn?: boolean }) {
+  return <li className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
+    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${warn ? 'bg-warn' : 'bg-secondary'}`} />
+    <div className="min-w-0">{children}</div>
+  </li>;
 }
 
 function engineLookName(request: string): string {
@@ -1027,16 +1046,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const suggestionChange = removedSuggestions.length === 1 && addedSuggestions.length === 1
     ? COPY.sampleSuggestionChanged(sampleTitle(removedSuggestions[0]!), sampleTitle(addedSuggestions[0]!))
     : removedSuggestions.length ? COPY.sampleSuggestionsChanged(removedSuggestions.length) : null;
-  // A suggestion is dropped only because its check refused it; say which photo and why, so the count never just falls.
-  const droppedReasons = removedSuggestions.flatMap(id => {
+  // A suggestion is dropped only because its check refused it. Its reason is on its tile; when nothing replaced it the
+  // footer counts it, so the count never just falls.
+  const droppedCount = removedSuggestions.filter(id => {
     const exact = exactSubjects?.get(id);
-    const refusal = exact?.subjectRefusal ?? options?.find(option => option.sample.id === id)?.subjectRefusal;
-    const reason = exact === null ? COPY.sampleCheckUnavailable
-      : refusal ? projectMethodReasonText([refusal.reason], refusal.route) : null;
-    return reason ? [COPY.sampleSuggestionDropped(sampleTitle(id), reason)] : [];
-  });
-  const suggestionNotice = [droppedReasons.length && !addedSuggestions.length ? null : suggestionChange, ...droppedReasons.slice(0, 2),
-    ...(droppedReasons.length > 2 ? [COPY.sampleSuggestionsDroppedMore(droppedReasons.length - 2)] : [])].filter(Boolean).join(' ') || null;
+    return exact === null || Boolean(exact?.subjectRefusal ?? options?.find(option => option.sample.id === id)?.subjectRefusal);
+  }).length;
+  const suggestionNotice = droppedCount && !addedSuggestions.length ? COPY.sampleSuggestionsDropped(droppedCount) : suggestionChange;
   const tooFewPassed = !selectedSamples && suggested.length < 3 && allChosenChecked && brandMarksReady
     && currentInventory?.pending.length === 0;
   const checkedSubstitute = substituteId && exactSubjects?.has(substituteId) ? substituteId : undefined;
@@ -1081,6 +1097,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const definitelyRefused = brandMarksReady
     ? (assessedOptions?.filter(option => option.subjectRefusal || exactSubjects?.get(option.sample.id) === null).length ?? 0)
     : 0;
+  // Each tile's check state: a short mark on the tile, the whole reason as its description and hover text.
+  const sampleNotes = new Map(shownSampleOptions.map(option => {
+    const id = option.sample.id, chosen = samples.includes(id), exact = exactSubjects?.get(id), refusal = option.subjectRefusal;
+    const stillChecking = (!brandMarksReady && (chosen || Boolean(refusal)))
+      || (brandMarksReady && chosen && options !== null && exact === undefined);
+    const reason = !stillChecking && refusal ? projectMethodReasonText([refusal.reason], refusal.route) : null;
+    const note = stillChecking ? { kind: 'checking' as const, text: COPY.sampleChecking, reason }
+      : reason ? { kind: 'needs-check' as const, text: COPY.sampleNeedsCheck(reason), reason }
+        : exact === null ? { kind: 'unchecked' as const, text: COPY.sampleCheckUnavailable, reason } : null;
+    return [id, note] as const;
+  }));
+  const sharedReason = view === 'samples' ? sharedSampleReason([...sampleNotes.values()].map(note => note?.reason ?? null)) : null;
+  const logosNotChecked = !markSet?.templates.length && Boolean(markSet && markSet.photos > 0
+    && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses);
+  const smallerShown = Boolean(pickerSize && pickerSmaller.length);
+  const shrunkShown = Boolean(pickerSize && pickerShrunk.length && representativeProjectMethodSize(pickerShrunk));
+  const fewFindable = scopeIds.length >= 3 && currentInventory?.pending.length === 0 && Boolean(assessedOptions)
+    && (assessedOptions?.length ?? 0) - definitelyRefused < 3;
   const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setMessage(null); setEngineSpend(null); setReplacing(null); };
   const retryStale = async (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) => {
     if (startingReproof.current) return;
@@ -1734,13 +1768,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   </div>;
 
   const samplesFooter = view === 'samples' && !choosingSizeGroup && scopeIds.length >= 3 ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
-    <div className="grid gap-0.5">
-      <p className="text-[11px] tabular-nums text-secondary" data-project-method-sample-readiness="true" id="project-method-sample-readiness" role="status">
-        {sampleCheckStatus ?? COPY.sampleCount(samples.length)}
-        {selection && !selection.canTry ? ` ${samples.length > 5 ? COPY.sampleMaximum : tooFewPassed ? COPY.sampleTooFewPassed(suggested.length) : COPY.sampleMinimum}` : ''}
-        {sampleCheckStatus && !allChosenChecked && !selectedSamples ? ` ${COPY.sampleSuggestionsProvisional}` : ''}
-        {suggestionNotice ? ` ${suggestionNotice}` : ''}
+    <div className="grid gap-0.5" data-project-method-sample-readiness="true" id="project-method-sample-readiness" role="status">
+      <p className="text-[13px] font-medium tabular-nums text-primary" data-project-method-sample-count="true">
+        {sampleReadinessText(samples.length, selection ? selection.canTry : undefined, tooFewPassed && selection && !selection.canTry ? suggested.length : null)}
       </p>
+      {sampleCheckStatus || suggestionNotice ? <p className="text-[11px] tabular-nums text-secondary">
+        {sampleCheckStatus ? <span>{sampleCheckStatus}{!allChosenChecked && !selectedSamples ? ` ${COPY.sampleSuggestionsProvisional}` : ''}</span> : null}
+        {sampleCheckStatus && suggestionNotice ? ' ' : null}
+        {suggestionNotice ? <span>{suggestionNotice}</span> : null}
+      </p> : null}
       {usableOptions.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
       {keptTrials.length && version ? <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p> : null}
     </div>
@@ -1821,10 +1857,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onClick={() => { setRoleReturnView(view); setView('role'); }}>{ROLE_COPY.open}</button> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
-      {(back && !backInTitleBar) || stepTrailIndex !== undefined ? <div className="flex min-h-7 items-center justify-between gap-4" data-project-method-step-header="true">
+      {(back && !backInTitleBar) || stepTrailIndex !== undefined ? <div className="flex min-h-7 flex-wrap items-center gap-x-5 gap-y-2" data-project-method-step-header="true">
       {back && !backInTitleBar ? backControl : null}
-      {stepTitle ? <span aria-hidden="true" className="min-w-0 flex-1 truncate text-[15px] font-semibold text-primary" data-project-method-step-title="true">{stepTitle}</span> : <span className="flex-1" />}
+      {stepTitle ? <span aria-hidden="true" className="min-w-0 truncate text-[15px] font-semibold text-primary" data-project-method-step-title="true">{stepTitle}</span> : null}
       {stepTrailIndex !== undefined ? <ProjectMethodStepTrail current={stepTrailIndex} /> : null}
+      <span className="flex-1" />
       </div> : null}
 
       {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className="grid gap-3">
@@ -2036,8 +2073,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {/* Tiles sit on the dialog tone: no section box around the picker (one border level). */}
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* One toolbar row: the instruction on the left, Find and Open a Look File on the right. */}
+        <div className="flex flex-wrap items-center justify-between gap-2" data-project-method-sample-toolbar="true">
           <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
+          {!choosingSizeGroup ? <p className="min-w-0 text-[13px] text-primary">{COPY.samplesHelp} <span className="text-secondary">{samplesScopeText}.</span></p> : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {orderedSampleOptions.length > 0 && scopeIds.length >= 3 && !choosingSizeGroup ? <>
               {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
@@ -2071,28 +2110,30 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
               onClick={continueFromSamples} type="button">{reproof.next ? COPY.tryOnSamples : COPY.retrySetUp}</button> : null}
           </div> : null}
-          <p className="text-[12px] text-secondary">{COPY.samplesHelp} {samplesScopeText}.</p>
-          {sampleSizeMix ? <p className="text-[11px] text-secondary">{sampleSizeMix}</p> : null}
+          {sampleSizeMix || logosNotChecked || smallerShown || shrunkShown || sizeChoice?.kind === 'all' || fewFindable || sharedReason
+            ? <ul aria-label={COPY.sampleNotesLabel} className="grid gap-1.5" data-project-method-sample-notes="true">
+              {sampleSizeMix ? <SampleNote>{sampleSizeMix}</SampleNote> : null}
+              {sharedReason ? <SampleNote warn><span data-project-method-sample-shared-reason="true">{COPY.sampleSharedNeedsCheck(sharedReason.count, sharedReason.reason)}</span></SampleNote> : null}
+              {fewFindable ? <SampleNote>{COPY.fewFindableSamples}</SampleNote> : null}
+              {logosNotChecked ? <SampleNote><span data-project-method-brand-marks="not-checked">{COPY.logosNotCheckedTooFew}</span></SampleNote> : null}
+              {smallerShown ? <SampleNote><SmallerPhotosNotice onSelect={selectSmaller} photos={pickerSmaller} size={pickerSize} /></SampleNote> : null}
+              {shrunkShown ? <SampleNote><MuchSmallerResultNotice onSelect={selectSmaller} photos={pickerShrunk} size={pickerSize} /></SampleNote> : null}
+              {sizeChoice?.kind === 'all' ? <SampleNote><div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {sampleOtherSizeCount ? <span>{COPY.mixedSizesOthers(sampleOtherSizeCount)}</span> : null}
+                <button className={BUTTON} onClick={() => { setInventory(null); setManualSamples(null); setSizeChoice(null); }} type="button">
+                  {COPY.makeLookForEachSize}
+                </button>
+              </div></SampleNote> : null}
+            </ul> : null}
           {markSet?.templates.length ? (
             <ProjectMethodDetectedMarks
               forecast="match"
               markSet={markSet}
               scopeLabel={markScopeLabel}
             />
-          ) : markSet && markSet.photos > 0 && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses ? (
-            <p className="text-[12px] text-secondary" data-project-method-brand-marks="not-checked">{COPY.logosNotCheckedTooFew}</p>
           ) : null}
-          <SmallerPhotosNotice onSelect={selectSmaller} photos={pickerSmaller} size={pickerSize} />
-          <MuchSmallerResultNotice onSelect={selectSmaller} photos={pickerShrunk} size={pickerSize} />
-          {sizeChoice?.kind === 'all' ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {sampleOtherSizeCount ? <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(sampleOtherSizeCount)}</p> : null}
-            <button className={BUTTON} onClick={() => { setInventory(null); setManualSamples(null); setSizeChoice(null); }} type="button">
-              {COPY.makeLookForEachSize}
-            </button>
-          </div> : null}
           {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
             {(!currentInventory || currentInventory.pending.length > 0) ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(options?.length ?? 0, scopeIds.length)}</p> : null}
-            {currentInventory?.pending.length === 0 && assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
             <ul className="grid grid-cols-6 gap-2" onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
@@ -2107,19 +2148,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             }}>
               {shownSampleOptions.map(option => {
                 const id = option.sample.id, chosen = samples.includes(id), ref = documentById.get(id);
-                const { hasPreview, subjectRefusal } = option;
-                const exact = exactSubjects?.get(id);
-                const stillChecking = (!brandMarksReady && (chosen || Boolean(subjectRefusal)))
-                  || (brandMarksReady && chosen && options !== null && exact === undefined);
-                const note = stillChecking ? COPY.sampleChecking
-                  : subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
-                    : exact === null ? COPY.sampleCheckUnavailable : null;
+                const { hasPreview } = option;
+                const note = sampleNotes.get(id) ?? null;
                 const noteId = `project-method-sample-note-${id}`;
                 const suggestedHere = suggestedIds.has(id);
                 const unavailable = !hasPreview;
                 const title = ref?.title ?? id;
+                // A reason the grid notes already say once shows as the dot alone on each tile.
+                const markWord = note?.kind === 'checking' ? COPY.sampleChecking
+                  : note?.kind === 'unchecked' ? COPY.sampleCheckUnavailableShort
+                    : note && note.reason !== sharedReason?.reason ? COPY.sampleNeedsCheckShort : null;
                 return <li className="min-w-0" key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(title)} aria-pressed={chosen}
-                  className="focus-ring group grid h-full w-full min-w-0 content-start gap-1 rounded-lg text-left"
+                  className="focus-ring group grid h-full w-full min-w-0 content-start gap-1 rounded-lg p-1 text-left transition-colors duration-150 hover:bg-panel-raised aria-pressed:bg-accent-surface"
                   data-project-method-sample-option={id}
                   onFocus={() => setFocusedSampleId(id)} tabIndex={id === sampleTabStop ? 0 : -1}
                   onClick={() => setManualSamples(chosen ? samples.filter(item => item !== id) : [...samples, id])} type="button">
@@ -2127,13 +2167,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     {hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}
                     {unavailable ? <span className="px-1 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span> : null}
                     {suggestedHere ? <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[11px] text-white">{COPY.suggested}</span> : null}
-                    {chosen ? <span aria-hidden="true" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-action text-white"><Check className="h-3 w-3" /></span> : null}
+                    {/* The check sits top-left like the project grid's: filled when chosen, an empty ring on hover or focus. */}
+                    <span aria-hidden="true" className={`absolute left-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full transition-opacity duration-150 ${chosen
+                      ? 'bg-action text-white shadow-sm'
+                      : 'border-2 border-white bg-black/25 opacity-0 shadow-sm group-hover:opacity-100 group-focus-visible:opacity-100'}`}
+                      data-project-method-sample-check={chosen ? 'chosen' : 'available'}>
+                      {chosen ? <Check className="h-3 w-3" /> : null}
+                    </span>
                   </span>
                   <ProjectMethodMiddleName className="text-[11px] text-secondary" name={title} />
                   {/* Every tile reserves this line so rows are even; the whole note stays the button's description. */}
-                  <span className="flex min-h-4 min-w-0 items-center gap-1 text-[11px] text-secondary" id={note ? noteId : undefined} title={note ?? undefined}>
-                    {note && subjectRefusal && !stillChecking ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}
-                    {note ? <span className="min-w-0 truncate">{note}</span> : null}</span>
+                  <span className="flex min-h-4 min-w-0 items-center gap-1 text-[11px] text-secondary">
+                    {note ? <span className="flex min-w-0 items-center gap-1" data-project-method-sample-status={note.kind} title={note.text}>
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.kind === 'needs-check' ? 'bg-warn' : 'bg-secondary'}`} />
+                      {/* When the short word is the whole note (Checking…), it is the description itself. */}
+                      {markWord === note.text ? <span className="min-w-0 truncate" id={noteId}>{markWord}</span>
+                        : markWord ? <span aria-hidden="true" className="min-w-0 truncate">{markWord}</span> : null}
+                    </span> : null}
+                    {note && markWord !== note.text ? <span className="sr-only" id={noteId}>{note.text}</span> : null}
+                  </span>
                 </button></li>;
               })}
             </ul>
