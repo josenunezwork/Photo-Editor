@@ -1,14 +1,22 @@
 {
-  "base": "06b7d5dee8da9c68c07c09022c9be1ba6e402469bc7e462be338d93efb696370",
-  "accepted": "495f67dfdf032c62564552731cf2836c6351e64de70971d463e761c26b0d9ed1",
+  "base": "495f67dfdf032c62564552731cf2836c6351e64de70971d463e761c26b0d9ed1",
+  "accepted": "fcc13ad8dacb9c5634791c5ba33f0eb8d62491ff27c7a5f594c521215e721993",
   "declarations": [
     {
-      "lane": "w2-sam",
+      "lane": "consistfail",
       "files": [
-        "scripts/generalImageWorker/sam31Runner.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts"
       ],
-      "kind": "equivalent",
-      "reason": "The runner sends a sourceRef for an already-encoded photo, keeps the warm child on cancel and leaves the checkpoint hash to the native child; the masks returned for the same pixels and prompts are the same, so no saved Look can produce different output."
+      "kind": "identity-change",
+      "reason": "A photo the classical finder measures as a busy scene, refused only for finder reasons (more-than-one-product, no-subject, not-separated, subject-prompt-not-found, model-unsure, edge-disagreement, segmenter/object model unavailable), is now held as not-separated on the busy-scene route so it is reported as a busy background. Same photos are held; no route, admission, matte or written output changes. Hold reason text for those photos changes."
+    },
+    {
+      "lane": "greyfringe",
+      "files": [
+        "src/lib/selection/subjectBackgroundFill.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "Background replacement now re-measures coverage in the matte's rim band from colour when the photo's backdrop differs visibly from the Look's background (a grey or off-white backdrop made white). Rim pixels that read as backdrop lose coverage, so a saved Look's output pixels and matte change on those photos; photos whose backdrop already matches the background keep the matte's coverage."
     }
   ],
   "legacyIdentity": []

@@ -755,7 +755,7 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   await screen.findByText(COPY.importedLookBanner(fileMethod.name));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false));
-  expect(screen.getByText(COPY.scope(118, false), { exact: false })).toBeTruthy();
+  expect(screen.getByText(COPY.scope(118, false), { exact: false }).textContent).toMatch(/118 photos in this project\.$/);
 });
 
 it('scopes Try Again from a need-check group to just those photos through proof, run, and return to review', async () => {

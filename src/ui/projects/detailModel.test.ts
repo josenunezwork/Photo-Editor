@@ -5,6 +5,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   batchExportLabel,
   buildMetadataRows,
+  showLayerCountRow,
   captureLine,
   CULL_FILTER_OPTIONS,
   cullFilterEmptyMessage,
@@ -262,15 +263,16 @@ describe('formatTimesOpened', () => {
 });
 
 describe('buildMetadataRows', () => {
-  it('builds the disclosure rows with an em dash for a never-opened project', () => {
+  it('leaves out the rows that would read "—" or "Never" for a project nobody has opened', () => {
     const now = 5_000;
     const rows = buildMetadataRows(makeProject({ createdAt: 1_000, updatedAt: 2_000 }), now);
-    expect(rows.map((row) => row.key)).toEqual(['created', 'lastOpened', 'timesOpened']);
-    const lastOpened = rows.find((row) => row.key === 'lastOpened');
-    expect(lastOpened?.value).toBe('—');
-    expect(lastOpened?.tooltip).toBe('');
-    const timesOpened = rows.find((row) => row.key === 'timesOpened');
-    expect(timesOpened?.value).toBe('Never');
+    expect(rows.map((row) => row.key)).toEqual(['created']);
+  });
+
+  it('shows the layer count only when some photo has more than one layer', () => {
+    expect(showLayerCountRow(0, 0)).toBe(false);
+    expect(showLayerCountRow(3, 3)).toBe(false);
+    expect(showLayerCountRow(3, 4)).toBe(true);
   });
 
   it('renders opened counters when present', () => {

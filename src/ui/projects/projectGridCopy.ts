@@ -8,6 +8,7 @@ export const PROJECT_GRID_COPY = {
     kept: 'Kept',
     fixed: 'Fixed',
   },
+  runStates: { waiting: 'Waiting', working: 'Working' },
   details: (title: string) => `Photo details: ${title}`,
   photoIdentity: (title: string, productLabel: string) => `${productLabel} · ${title}`,
   select: (title: string) => `Select photo: ${title}`,
