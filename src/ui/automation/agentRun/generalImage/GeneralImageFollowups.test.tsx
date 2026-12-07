@@ -84,3 +84,14 @@ it('keeps the step strip and Undo once there are two steps', () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
   expect(send).toHaveBeenCalledExactlyOnceWith(COPY.undo);
 });
+
+it('says why a refinement gave nothing keepable and what to try next', () => {
+  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: COPY.unsupported, goal: 'Make it warmer', remainingModelCostMicros: 0, remainingImageCostMicros: 0 }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
+  const reason = 'This request used all of its model calls.';
+  const rendered = render(<GeneralImageFollowups session={session} failureReason={reason} />);
+  expect(screen.getByRole('status').textContent).toBe(`${reason} ${COPY.unsupportedNext}`);
+  expect(screen.queryByText(/I couldn’t make that change/)).toBeNull();
+  rendered.rerender(<GeneralImageFollowups session={session} />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.unsupported);
+  expect(COPY.unsupported).toContain(COPY.unsupportedNext.split('. ')[1]!);
+});

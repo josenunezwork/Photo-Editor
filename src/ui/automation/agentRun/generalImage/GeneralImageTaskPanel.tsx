@@ -50,7 +50,7 @@ import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaP
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { generalImageFailureCause, generalImageFollowupFailureReason, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -85,6 +85,8 @@ import {
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
+import { generalImageDraftSettle } from './generalImageDraftSettle';
+import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
@@ -472,7 +474,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const partialDraftNote = selected?.layerProgram && state.view?.phase === 'partial'
     && state.view.delivery?.candidateId === selected.id
     && ['repair-failed', 'cannot-meet'].includes(state.view.delivery.stopReason ?? '')
-    ? state.view.summary : null;
+    ? generalImagePlainNote(state.view.summary) : null;
   const criticWarning = !partialDraftNote && criticRejected && state.view && !['published', 'stopped', 'expired', 'failed'].includes(state.view.phase)
     ? RESULT_COPY.criticNotSatisfied(selectedHeadline)
     : null;
@@ -482,20 +484,28 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     : selected && state.view?.selectedKeepCheck === 'failed' ? RESULT_COPY.checkFailed : null;
   const retainedDraftNote = selected?.layerProgram && state.view?.delivery?.candidateId === selected.id
     && ['stopped', 'deadline-minor'].includes(state.view.delivery.stopReason ?? '')
-    ? state.view.summary : null;
-  const resultAdvice = keepCheckMessage ?? (selected?.upscale
+    ? generalImagePlainNote(state.view.summary) : null;
+  // Names the draft in view and whether Keep should wait for its check or for the round still running.
+  const draftSettle = generalImageDraftSettle(state.view, presentedSelected);
+  const checkedAlternativeId = draftSettle?.checkedAlternative?.id ?? null;
+  const checkedAlternative = draftSettle?.checkedAlternative && checkedAlternativeId ? {
+    label: RESULT_COPY.showCheckedDraft(draftSettle.checkedAlternative.number),
+    note: RESULT_COPY.checkedDraftAvailable(draftSettle.checkedAlternative.number),
+    onShow: () => state.controller?.selectCandidate(checkedAlternativeId),
+  } : null;
+  const resultAdvice = keepCheckMessage ?? (draftSettle?.state === 'working' && !selected?.upscale ? draftSettle.note : null) ?? (selected?.upscale
     ? selected.reviewSummary !== selected.summary ? selected.reviewSummary
       : state.view?.unmet.includes(UPSCALE_COPY.sharpnessUnverified) ? UPSCALE_COPY.sharpnessUnverified : null
     : selected
     ? selected.localFallback
       ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback
       : selected.review === 'pending'
-        ? canKeepGeneralImageSelection({ selected, view: state.view }) && !resultSwapPending ? RESULT_COPY.checkingDraft : RESULT_COPY.step.checking
+        ? RESULT_COPY.draftChecking(draftSettle?.number ?? 1)
         : selected.review === 'unreviewed' && selected.reviewRevision === null
           ? null
           : headlineShowsReview
             ? null
-            : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback))
+            : generalImagePlainNote(RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback)))
     : null);
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
   const stageSource = state.view?.taskId ? state.view.source : source;
@@ -1830,10 +1840,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const rawGateNotes = (view?.delivery?.candidateId === selected?.id ? view?.delivery?.notes : undefined)
     ?? selected?.deliveryGateNotes
     ?? [];
-  const deliveryGateNotes = rawGateNotes
+  // "What to check" under a result: plain sentences only, at most two across the gate and verification notes.
+  const deliveryGateNotes = generalImageWhatToCheck(rawGateNotes
     .filter(note => !(view?.terminalReason === 'people-unchecked' && note.trim().toLowerCase() === 'people could not be checked'))
-    .map(generalImageDeliveryGateNoteCopy)
-    .filter(Boolean);
+    .map(generalImageDeliveryGateNoteCopy));
+  const verificationNotes = generalImageWhatToCheck(selected?.verificationNotes ?? [])
+    .filter(note => !deliveryGateNotes.includes(note))
+    .slice(0, Math.max(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT - deliveryGateNotes.length));
   const taskError = state.error ?? view?.error ?? null;
   const upscaleAdvice = selected?.upscale && (view?.phase === 'ready' || view?.phase === 'partial') ? upscaleFollowUpNotice : null;
   function changeAllowImageServices(allowed: boolean, reason?: 'reconnect') {
@@ -1865,7 +1878,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   // One element, mounted in exactly one of two places below depending on whether the draft has a layer program.
   const followupsSection = followups && view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase)
-    ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} /> : null;
+    ? <GeneralImageFollowups keptUndone={keptUndone} failureReason={generalImageFollowupFailureReason(view)} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} /> : null;
   const retryRecipient =state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
@@ -2267,7 +2280,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected?.reviewRevision === view.intentRevision
-                ? selected.verificationNotes?.map(note => <p key={note} data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
+                ? verificationNotes.map(note => <p key={note} data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {retainedDraftNote && view.phase !== 'published' && view.phase !== 'partial' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
               {!retainedDraftNote && (!partialDraftNote || keepCheckMessage) && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
@@ -2298,9 +2311,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 onTryOnDevice={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}
                 onNewRequest={requestNewAssignment}
                 onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
-                checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined}
-                diagnosticInDetails={view.phase === 'partial' && Boolean(view.layerProgram) && !view.modelRefusalCause
-                  && view.notice === null && taskError === null && selected?.hardChecks === 'passed'} /> : null}
+                checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null}
               {view.notice?.kind === 'needs-clean-source' && view.notice.imageBoundMicros > 0 && allowImageServices && imageService
                 && (view.phase === 'ready' || view.phase === 'partial') ? (
                   <div className="grid gap-1">
@@ -2504,6 +2515,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onDraftDecodeFailed={restorePaintedDraft}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
+        keepPrimary={draftSettle?.keepPrimary ?? true}
+        checkedAlternative={checkedAlternative}
         criticWarning={criticWarning}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}
         busy={loadingAsset || pairing || starting || view.transitionPending}
@@ -2515,6 +2528,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
       {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
+        keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={continueHoldSummary} sendHoldSummary={sendHoldSummary} answerHoldSummary={answerHoldSummary} proceedHoldSummary={proceedHoldSummary}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}

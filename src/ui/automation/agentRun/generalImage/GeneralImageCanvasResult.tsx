@@ -79,6 +79,12 @@ export interface GeneralImageDraftComparisonControl {
   readonly onSelect: (mode: 'local' | 'enhanced') => void;
 }
 
+export interface GeneralImageCheckedAlternative {
+  readonly label: string;
+  readonly note: string;
+  readonly onShow: () => void;
+}
+
 export interface GeneralImageCanvasResultProps {
   readonly options?: ReactNode;
   readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
@@ -90,6 +96,10 @@ export interface GeneralImageCanvasResultProps {
   readonly sourceCapture?: GeneralImageCapture | null;
   /** The action bar's own Keep label, or null when its conditions do not allow keeping. */
   readonly keepLabel: string | null;
+  /** False while the draft's check or a repair round is running, or the check flagged it: Keep stays, without the accent. */
+  readonly keepPrimary?: boolean;
+  /** Another draft that passed its check, offered as the accent action when the one in view has not. */
+  readonly checkedAlternative?: GeneralImageCheckedAlternative | null;
   readonly keepDescriptionId?: string;
   readonly busy: boolean;
   /** True while Keep is applying full-size pixels to the document; shows progress on the photo if it exceeds 300 ms. */
@@ -693,7 +703,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -803,6 +813,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const canPrepare = host !== null && matches(requested);
   const presented = host !== null && shown !== null;
   const swapPending = (canPrepare || presented) && shown !== requested;
+  // One accent at a time: a checked alternative takes it, and an unsettled or flagged draft never holds it.
+  const keepAccent = keepPrimary && !criticWarning && !checkedAlternative;
   const decodeFailure = useRef(onDraftDecodeFailed);
   decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
@@ -960,7 +972,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
         /> : null}
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+        {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
           onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
           onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
@@ -971,6 +984,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
         {options}
       </div>
+      {checkedAlternative ? <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> : null}
       {criticWarning ? <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> : null}
       {viewport.zoom >= 1 && isDownscaledDraft ? <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> : null}
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}

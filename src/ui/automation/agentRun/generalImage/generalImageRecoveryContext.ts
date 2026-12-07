@@ -134,3 +134,14 @@ export function generalImageStartOverLoses(view: GeneralImageTaskView): boolean 
   if (view.phase === 'published') return false;
   return view.candidates.some(candidate => candidate.hardChecks === 'passed' && !view.steps.some(step => step.candidateId === candidate.id));
 }
+
+/**
+ * Why a refinement pass gave nothing keepable, from closed values only. The follow-up wrapper shows the last good
+ * result as `ready` after such a pass, so the failed pass's closed causes are read whatever the presented phase is.
+ */
+export function generalImageFollowupFailureReason(view: GeneralImageTaskView | null): string | null {
+  if (!view) return null;
+  if (view.imageServiceFailure) return GENERAL_IMAGE_SERVICE_FAILURE_COPY[view.imageServiceFailure];
+  if (view.modelRefusalCause) return MODEL_COPY.refusal[view.modelRefusalCause];
+  return view.terminalReason && view.terminalReason !== 'accepted' ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] ?? null : null;
+}
