@@ -406,7 +406,6 @@ export const SCRATCH_PATH_BACKLOG: Readonly<Record<string, number>> = {};
  * ratchet means no seventeenth joins them.
  */
 export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
-  'src/engine/Compositor.ts': 1,
   'src/lib/automation/agent/execution/agentExactStoreCommand.ts': 1,
   'src/lib/automation/agent/project/agentProjectLookGrant.ts': 1,
   'src/lib/automation/agent/run/agentRunPlan.ts': 1,
