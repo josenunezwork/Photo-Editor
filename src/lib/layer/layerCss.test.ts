@@ -7,7 +7,6 @@ import {
   layerClipboardPayload,
   layerCss,
   layerCssClassName,
-  layerCssClipboardPayload,
   layerCssSelector,
   layerHtml,
   layerHtmlCss,
@@ -111,11 +110,10 @@ describe('layerCss', () => {
   it('builds clipboard payloads for Properties handoff actions', () => {
     const layer = createRasterLayer({ height: 50, name: 'Card Art', width: 100 });
 
-    expect(layerCssClipboardPayload(layer)).toMatchObject({
+    expect(layerClipboardPayload('css', layer)).toMatchObject({
       successMessage: layerCssCopySuccess(layer.name),
       text: layerCss(layer, '.card-art'),
     });
-    expect(layerClipboardPayload('css', layer).text).toBe(layerCss(layer, '.card-art'));
     expect(layerClipboardPayload('html', layer)).toMatchObject({
       successMessage: layerHtmlCopySuccess(layer.name),
       text: layerHtml(layer),
