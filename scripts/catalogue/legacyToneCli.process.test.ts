@@ -81,7 +81,10 @@ it('keeps existing catalogue CLI tone outputs byte-identical to 9eeaea790', asyn
   const base = resolve(await mkdtemp('.tmp/catalogue-tone-parity-'));
   const actual: Record<string, string> = {};
   try {
-    for (const scope of [[], ['--tone-scope=whole-set']]) {
+    // Every scope and tone writes to its own output directory and the CLIs share no state, so the two scopes
+    // run concurrently, and within a scope the two prepare runs (which only read the shared fixtures) do too.
+    // Each chain keeps its own order: report, then fix from that report, then the prepare runs.
+    await Promise.all([[], ['--tone-scope=whole-set']].map(async scope => {
       const name = scope.length ? 'whole-set' : 'default';
       const report = join(base, name + '-report'), fixed = join(base, name + '-fixed');
       const input = join(fixtures, 'inputs');
@@ -89,7 +92,7 @@ it('keeps existing catalogue CLI tone outputs byte-identical to 9eeaea790', asyn
       await cli('consistencyCli.ts', ['--report', join(report, 'report.json'), '--out', fixed], 2);
       actual['report-' + name] = await outputDigest(report, input);
       actual['fix-' + name] = await outputDigest(fixed, input, digest(await readFile(join(report, 'report.json'))));
-      for (const tone of ['none', 'match']) {
+      await Promise.all(['none', 'match'].map(async tone => {
         const out = join(base, name + '-' + tone);
         const specFile = out + '.json';
         const original = JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8'));
@@ -97,8 +100,8 @@ it('keeps existing catalogue CLI tone outputs byte-identical to 9eeaea790', asyn
         await cli('cli.ts', ['--listings', join(fixtures, 'listings.json'), '--assets', fixtures, '--spec', specFile,
           '--out', out, '--local-only', '--on-error', 'report-and-continue', ...scope]);
         actual['prepare-' + name + '-' + tone] = await outputDigest(out, fixtures);
-      }
-    }
+      }));
+    }));
     expect(actual).toEqual(baselineDigests.cli);
   } finally {
     await rm(base, { recursive: true, force: true });

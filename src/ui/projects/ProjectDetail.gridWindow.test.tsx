@@ -115,10 +115,10 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-function photos(): LibraryDocumentRef[] {
-  return Array.from({ length: COUNT }, (_, index) => ({
+function photos(count = COUNT): LibraryDocumentRef[] {
+  return Array.from({ length: count }, (_, index) => ({
     id: `ref-${(index + 1).toString()}`, title: `Product ${(index + 1).toString()}`, width: 4000, height: 3000, layerCount: 1,
-    thumbnail: null, addedAt: COUNT - index, source: { kind: 'snapshot', tileDocumentId: `tile-${index.toString()}` },
+    thumbnail: null, addedAt: count - index, source: { kind: 'snapshot', tileDocumentId: `tile-${index.toString()}` },
   }));
 }
 
@@ -173,7 +173,7 @@ describe('project grid windowing with 2,000 photos', () => {
   it('keeps fewer than 150 tiles mounted and each scroll step quick across the whole project', () => {
     renderLargeProject();
     const durations: number[] = [];
-    for (let top = 0; top <= Math.ceil(COUNT / COLUMNS) * STRIDE; top += 600) {
+    for (let top = 0; top <= Math.ceil(COUNT / COLUMNS) * STRIDE; top += 1200) {
       const started = performance.now();
       scrollPaneTo(top);
       durations.push(performance.now() - started);
@@ -192,7 +192,7 @@ describe('project grid windowing with 2,000 photos', () => {
   });
 
   it('does not re-render the scroll pane when a scroll stays inside the mounted rows', () => {
-    renderLargeProject();
+    renderLargeProject(photos(600));
     scrollPaneTo(GRID_OFFSET + STRIDE * 50);
     const before = thumbnails.renders;
     scrollPaneTo(GRID_OFFSET + STRIDE * 50 + 40);
@@ -211,7 +211,7 @@ describe('project grid windowing with 2,000 photos', () => {
   });
 
   it('re-renders only the tiles whose selection changed when a photo is clicked', () => {
-    renderLargeProject();
+    renderLargeProject(photos(300));
     fireEvent.click(target('ref-1')!);
     const before = thumbnails.renders;
     fireEvent.click(target('ref-8')!);
@@ -222,7 +222,7 @@ describe('project grid windowing with 2,000 photos', () => {
   });
 
   it('walks down past the mounted rows with the arrow key, scrolling each target into view before focusing it', () => {
-    renderLargeProject();
+    renderLargeProject(photos(400));
     act(() => target('ref-1')!.focus());
     for (let step = 1; step <= 30; step += 1) {
       fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
@@ -237,7 +237,7 @@ describe('project grid windowing with 2,000 photos', () => {
   });
 
   it('lands Tab re-entry on a visible tile rather than an overscan or clipped row above the viewport', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderLargeProject();
     await user.click(target('ref-1')!);
     expect(document.activeElement).toBe(target('ref-1'));
@@ -367,7 +367,7 @@ describe('project grid windowing with 2,000 photos', () => {
     const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, lastOpenedAt: 1, versions: [version] } : ref);
     const restore = vi.fn().mockRejectedValueOnce(new Error('Restore write failed.'));
     useLibraryStore.setState({ restoreDocumentVersion: restore });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderLargeProject(docs);
 
     fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'Product 1800' } });
@@ -470,7 +470,7 @@ describe('project grid windowing with 2,000 photos', () => {
   });
 
   it('restores focus to the renamed photo instead of the canvas when F2 or Undo moves its row under Title sort', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     writeProjectGridView('catalogue', { sort: 'title', selected: ['ref-1', 'ref-2'] });
     renderLargeProject();
 

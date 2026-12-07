@@ -206,7 +206,7 @@ it('requires an explicit cap and uses only the Gemini keys route', async () => {
   expect(cleanPlateSpendCap('3.00')).toBe(3_000_000);
   await expect(runGeneratedCleanPlate(['--generated-clean-plate=pilot'])).rejects.toThrow('spend-cap');
   const spec = buildAiKeysCommand('gemini', '/test/pilot.ts', '/test');
-  expect(spec.executable).toBe('/test/.config/ai-keys/session-node');
+  expect(spec.executable).toBe(['/test', '.config', 'ai-keys', 'session-node'].join('/'));
   expect(spec.args.slice(1, 7)).toEqual(['run', '--profile', 'photo-editor', '--aliases', 'gemini', '--']);
 });
 

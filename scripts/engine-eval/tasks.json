@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "defaultPhotoRoot": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb",
+  "defaultPhotoRoot": "~/Projects/Photo Editor/tests/fixtures/photos/smb",
   "tasks": [
     {
       "id": "T2-composite",

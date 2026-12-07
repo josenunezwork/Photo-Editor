@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-c4i7/.tmp/c4i7/baseline-test
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-c4i7/.tmp/c4i7/baseline-test
 
  ✓ scripts/generalImageWorker/service.layerProgram.process.test.ts (36 tests | 35 skipped) 12033ms
    ✓ worker HTTP LayerProgram contract > keeps and undoes 'user-masked reframe' at native size through the worker and canvas host  12033ms

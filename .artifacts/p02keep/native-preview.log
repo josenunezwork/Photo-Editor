@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
 stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > retains subpixel textured shifts in the authorized ring and keeps all preservation checks exact
 ring calibration: reached=576 triggered=128 adversarialRejected=1

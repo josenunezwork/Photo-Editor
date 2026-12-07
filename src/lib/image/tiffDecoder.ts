@@ -1,0 +1,542 @@
+/**
+ * Baseline TIFF decoder: pure, no DOM, loaded on demand (`decodeImageSurface`, `bulkIngest`).
+ *
+ * Reads the first image (page) of a classic TIFF and returns straight-alpha 8-bit RGBA with the
+ * file's Orientation applied, the same payload the PNG path hands the editor.
+ *
+ * Supported: strips or tiles, chunky or planar; compression none, LZW, Deflate (8 and 32946),
+ * PackBits; horizontal predictor; unsigned integer samples of 8 or 16 bits (and 1/2/4 bits for
+ * greyscale and palette); WhiteIsZero, BlackIsZero, RGB, palette and CMYK (InkSet CMYK); one
+ * extra sample as alpha, associated (un-premultiplied here) or unassociated/unspecified (GIMP's
+ * default reading of an unspecified extra sample).
+ *
+ * Conversions to the 8-bit surface:
+ *   - 16-bit samples: round(v * 255 / 65535), after un-premultiplying associated alpha at full depth.
+ *   - CMYK: the naive device conversion R = (255 - C)(255 - K) / 255 (likewise G from M, B from Y),
+ *     rounded. The editor has no CMYK conversion of its own (CMYK JPEG is decoded by the browser).
+ *   - Palette: a 16-bit colour map entry is read as v >> 8, as libtiff and GIMP do.
+ *   - An embedded ICC profile (tag 34675) is not applied: the pixels are read as sRGB and `warnings`
+ *     says so (the document colour summary does too, `colorProfile.extractTiffProfile`).
+ *
+ * Not supported (TiffDecodeError 'unsupported'): BigTIFF, JPEG/old-JPEG/CCITT compression, YCbCr
+ * and CIELab, floating-point or signed samples, FillOrder 2.
+ *
+ * Every loop is bounded by the input length or the declared output size, so a corrupt or truncated
+ * file throws a TiffDecodeError instead of hanging. Chunk byte ranges may not overlap, so decode work
+ * and memory follow the file's own bytes, not a header that reuses one strip many times.
+ */
+import { Unzlib } from 'fflate';
+
+export type TiffDecodeErrorCode = 'not-tiff' | 'truncated' | 'corrupt' | 'unsupported' | 'too-large';
+
+export class TiffDecodeError extends Error {
+  readonly code: TiffDecodeErrorCode;
+  constructor(code: TiffDecodeErrorCode, message: string) {
+    super(message);
+    this.name = 'TiffDecodeError';
+    this.code = code;
+  }
+}
+
+export interface DecodedTiff {
+  readonly width: number;
+  readonly height: number;
+  /** Straight-alpha RGBA, 8 bits per channel, row-major, Orientation applied. */
+  readonly data: Uint8Array;
+  /** The file's bits per sample before conversion (8 or 16, or 1/2/4 for greyscale/palette). */
+  readonly sourceBitsPerSample: number;
+  /** Non-fatal problems (an embedded colour profile that was not applied). Empty for a clean decode. */
+  readonly warnings: readonly string[];
+}
+
+/** Same ceiling as the editor's ImageData surfaces. */
+const MAX_DIMENSION = 32_767;
+/**
+ * 2^28 pixels: well beyond a GPU texture, but bounded. Peak memory is (2 x samples + 4) bytes per pixel
+ * (the 16-bit sample intermediate plus the RGBA result); an allocation the engine refuses is 'too-large'.
+ */
+const MAX_PIXELS = 268_435_456;
+const MAX_IFD_ENTRIES = 4_096;
+
+const TAG = {
+  width: 256, height: 257, bitsPerSample: 258, compression: 259, photometric: 262, fillOrder: 266,
+  stripOffsets: 273, orientation: 274, samplesPerPixel: 277, rowsPerStrip: 278, stripByteCounts: 279,
+  planarConfig: 284, predictor: 317, colorMap: 320, tileWidth: 322, tileLength: 323, tileOffsets: 324,
+  tileByteCounts: 325, inkSet: 332, extraSamples: 338, sampleFormat: 339, iccProfile: 34675,
+} as const;
+
+const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
+
+interface Entry { readonly type: number; readonly count: number; readonly valueOffset: number }
+
+class Reader {
+  readonly view: DataView;
+  constructor(readonly bytes: Uint8Array, readonly little: boolean) {
+    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  need(offset: number, length: number, what: string): void {
+    if (!Number.isSafeInteger(offset) || offset < 0 || length < 0 || offset + length > this.bytes.length) {
+      throw new TiffDecodeError('truncated', `TIFF ${what} lies beyond the end of the file.`);
+    }
+  }
+  u16(offset: number): number { this.need(offset, 2, 'header'); return this.view.getUint16(offset, this.little); }
+  u32(offset: number): number { this.need(offset, 4, 'header'); return this.view.getUint32(offset, this.little); }
+}
+
+function readHeader(bytes: Uint8Array): { reader: Reader; entries: Map<number, Entry> } {
+  if (bytes.length < 8) throw new TiffDecodeError(bytes.length < 4 ? 'not-tiff' : 'truncated', 'The file is too short to be a TIFF.');
+  const little = bytes[0] === 0x49 && bytes[1] === 0x49;
+  if (!little && !(bytes[0] === 0x4d && bytes[1] === 0x4d)) throw new TiffDecodeError('not-tiff', 'The file is not a TIFF.');
+  const reader = new Reader(bytes, little);
+  const magic = reader.u16(2);
+  if (magic === 43) throw new TiffDecodeError('unsupported', 'BigTIFF files are not supported.');
+  if (magic !== 42) throw new TiffDecodeError('not-tiff', 'The file is not a TIFF.');
+  const ifd = reader.u32(4);
+  const count = reader.u16(ifd);
+  if (count === 0 || count > MAX_IFD_ENTRIES) throw new TiffDecodeError('corrupt', 'The TIFF image directory is malformed.');
+  reader.need(ifd + 2, count * 12, 'image directory');
+  const entries = new Map<number, Entry>();
+  for (let index = 0; index < count; index += 1) {
+    const at = ifd + 2 + index * 12;
+    const tag = reader.u16(at);
+    const type = reader.u16(at + 2);
+    const valueCount = reader.u32(at + 4);
+    const size = TYPE_SIZE[type];
+    if (!size) continue; // Unknown field types are skipped, as the specification asks.
+    const total = size * valueCount;
+    entries.set(tag, { type, count: valueCount, valueOffset: total <= 4 ? at + 8 : reader.u32(at + 8) });
+  }
+  return { reader, entries };
+}
+
+function readValues(reader: Reader, entry: Entry | undefined, limit = Number.MAX_SAFE_INTEGER): number[] {
+  if (!entry) return [];
+  const size = TYPE_SIZE[entry.type]!;
+  const count = Math.min(entry.count, limit);
+  reader.need(entry.valueOffset, size * count, 'field');
+  const values: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const at = entry.valueOffset + index * size;
+    switch (entry.type) {
+      case 1: case 2: case 6: case 7: values.push(reader.bytes[at]!); break;
+      case 3: case 8: values.push(reader.view.getUint16(at, reader.little)); break;
+      case 4: case 9: case 13: values.push(reader.view.getUint32(at, reader.little)); break;
+      default: values.push(0);
+    }
+  }
+  return values;
+}
+
+function single(reader: Reader, entries: Map<number, Entry>, tag: number, fallback: number): number {
+  return readValues(reader, entries.get(tag), 1)[0] ?? fallback;
+}
+
+/** Display size (after Orientation) without decoding pixels. */
+export function readTiffDimensions(bytes: Uint8Array): { width: number; height: number } {
+  const { reader, entries } = readHeader(bytes);
+  const width = single(reader, entries, TAG.width, 0);
+  const height = single(reader, entries, TAG.height, 0);
+  checkSize(width, height);
+  const orientation = single(reader, entries, TAG.orientation, 1);
+  return orientation >= 5 && orientation <= 8 ? { width: height, height: width } : { width, height };
+}
+
+function checkSize(width: number, height: number): void {
+  if (width < 1 || height < 1) throw new TiffDecodeError('corrupt', 'The TIFF has no image size.');
+  if (width > MAX_DIMENSION || height > MAX_DIMENSION || width * height > MAX_PIXELS) {
+    throw new TiffDecodeError('too-large', `The TIFF is too large to open (${width} × ${height}).`);
+  }
+}
+
+// ── Decompression ────────────────────────────────────────────────────────────
+
+/** TIFF LZW: MSB-first codes, 9–12 bits, early change. Output is bounded by `expected`. */
+export function decodeTiffLzw(input: Uint8Array, expected: number): Uint8Array {
+  if (input.length >= 2 && input[0] === 0x00 && (input[1]! & 0x01) === 0x01) {
+    throw new TiffDecodeError('unsupported', 'Old-style TIFF LZW is not supported.');
+  }
+  const out = new Uint8Array(expected);
+  const prefix = new Int32Array(4096);
+  const suffix = new Uint8Array(4096);
+  const first = new Uint8Array(4096);
+  const length = new Int32Array(4096);
+  for (let code = 0; code < 256; code += 1) { suffix[code] = code; first[code] = code; length[code] = 1; prefix[code] = -1; }
+  let next = 258;
+  let width = 9;
+  let previous = -1;
+  let written = 0;
+  let bitBuffer = 0;
+  let bitCount = 0;
+  let position = 0;
+  const totalBits = input.length * 8;
+  let consumedBits = 0;
+  while (written < expected && consumedBits + width <= totalBits) {
+    while (bitCount < width) { bitBuffer = ((bitBuffer << 8) | input[position++]!) >>> 0; bitCount += 8; }
+    const code = (bitBuffer >>> (bitCount - width)) & ((1 << width) - 1);
+    bitCount -= width;
+    bitBuffer &= (1 << bitCount) - 1;
+    consumedBits += width;
+    if (code === 257) break;
+    if (code === 256) { next = 258; width = 9; previous = -1; continue; }
+    let entry: number;
+    if (previous === -1) {
+      if (code > 255) throw new TiffDecodeError('corrupt', 'The TIFF LZW data is corrupt.');
+      out[written++] = code;
+      previous = code;
+      continue;
+    }
+    if (code < next) entry = code;
+    else if (code === next) entry = previous;
+    else throw new TiffDecodeError('corrupt', 'The TIFF LZW data is corrupt.');
+    // Emit the string for `entry` (and, for the KwKwK case, its first byte again).
+    const len = length[entry]!;
+    const start = written;
+    let cursor = entry;
+    for (let index = len - 1; index >= 0; index -= 1) {
+      if (start + index < expected) out[start + index] = suffix[cursor]!;
+      cursor = prefix[cursor]!;
+    }
+    written = Math.min(expected, start + len);
+    if (code === next && written < expected) out[written++] = first[entry]!;
+    if (next < 4096) {
+      prefix[next] = previous;
+      suffix[next] = first[entry]!;
+      first[next] = first[previous]!;
+      length[next] = length[previous]! + 1;
+      next += 1;
+    }
+    if (next + 1 >= (1 << width) && width < 12) width += 1;
+    previous = code;
+  }
+  return written === expected ? out : out.subarray(0, written);
+}
+
+export function decodePackBits(input: Uint8Array, expected: number): Uint8Array {
+  const out = new Uint8Array(expected);
+  let read = 0;
+  let written = 0;
+  while (read < input.length && written < expected) {
+    const header = (input[read++]! << 24) >> 24;
+    if (header >= 0) {
+      const count = Math.min(header + 1, expected - written, input.length - read);
+      out.set(input.subarray(read, read + count), written);
+      read += header + 1;
+      written += count;
+    } else if (header !== -128) {
+      if (read >= input.length) break;
+      const value = input[read++]!;
+      const count = Math.min(1 - header, expected - written);
+      out.fill(value, written, written + count);
+      written += count;
+    }
+  }
+  return written === expected ? out : out.subarray(0, written);
+}
+
+/** Upper bound on decoded bytes per encoded byte, per compression (LZW: 4096-byte strings per 12-bit code). */
+const MAX_EXPANSION: Record<number, number> = { 1: 1, 5: 2_731, 8: 1_032, 32946: 1_032, 32773: 64 };
+
+/**
+ * Inflates at most `expected` bytes. The input is fed in growing slices (1 KiB, doubling to 64 KiB) and
+ * inflation stops once `expected` bytes exist, so the work is bounded by the strip's size plus one
+ * slice's expansion, never by what a zlib bomb would inflate to. Bytes past `expected` are dropped, as
+ * libtiff does (a writer may pad the last strip).
+ */
+function inflateBounded(input: Uint8Array, expected: number): Uint8Array {
+  const out = new Uint8Array(expected);
+  let written = 0;
+  const stream = new Unzlib((chunk) => {
+    const take = Math.min(chunk.length, expected - written);
+    if (take > 0) out.set(take === chunk.length ? chunk : chunk.subarray(0, take), written);
+    written += take;
+  });
+  try {
+    for (let read = 0, slice = 1024; read < input.length && written < expected; slice = Math.min(slice * 2, 65_536)) {
+      const end = Math.min(input.length, read + slice);
+      stream.push(input.subarray(read, end), end === input.length);
+      read = end;
+    }
+  } catch {
+    throw new TiffDecodeError('corrupt', 'The TIFF Deflate data is corrupt.');
+  }
+  return written === expected ? out : out.subarray(0, written);
+}
+
+function decompress(compression: number, input: Uint8Array, expected: number): Uint8Array {
+  switch (compression) {
+    case 1: return input.subarray(0, expected);
+    case 5: return decodeTiffLzw(input, expected);
+    case 8:
+    case 32946: return inflateBounded(input, expected);
+    case 32773: return decodePackBits(input, expected);
+    default:
+      throw new TiffDecodeError('unsupported', `TIFF compression ${compression} is not supported.`);
+  }
+}
+
+// ── Decode ───────────────────────────────────────────────────────────────────
+
+interface Layout {
+  readonly width: number;
+  readonly height: number;
+  readonly bits: number;
+  readonly samples: number;
+  readonly planar: boolean;
+  readonly little: boolean;
+}
+
+/** Unpacks one decoded row into `target` (sample values) and undoes the horizontal predictor. */
+function unpackRow(
+  source: Uint8Array, offset: number, layout: Layout, samplesInRow: number, stride: number, predictor: boolean,
+  target: Uint16Array, targetOffset: number,
+): void {
+  const { bits } = layout;
+  if (bits === 8) {
+    for (let index = 0; index < samplesInRow; index += 1) target[targetOffset + index] = source[offset + index]!;
+  } else if (bits === 16) {
+    for (let index = 0; index < samplesInRow; index += 1) {
+      const at = offset + index * 2;
+      target[targetOffset + index] = layout.little ? source[at]! | (source[at + 1]! << 8) : (source[at]! << 8) | source[at + 1]!;
+    }
+  } else {
+    const mask = (1 << bits) - 1;
+    for (let index = 0; index < samplesInRow; index += 1) {
+      const bit = index * bits;
+      const byte = source[offset + (bit >> 3)]!;
+      target[targetOffset + index] = (byte >> (8 - bits - (bit & 7))) & mask;
+    }
+  }
+  if (predictor) {
+    const mask = bits === 16 ? 0xffff : 0xff;
+    for (let index = stride; index < samplesInRow; index += 1) {
+      target[targetOffset + index] = (target[targetOffset + index]! + target[targetOffset + index - stride]!) & mask;
+    }
+  }
+}
+
+export function decodeTiff(bytes: Uint8Array): DecodedTiff {
+  try {
+    return decodeTiffUnchecked(bytes);
+  } catch (error) {
+    // Any allocation the engine refuses (intermediate, RGBA, orientation copy) is a size refusal.
+    if (error instanceof RangeError) throw new TiffDecodeError('too-large', 'The TIFF is too large to open.');
+    throw error;
+  }
+}
+
+function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
+  const { reader, entries } = readHeader(bytes);
+  const get = (tag: number, fallback: number) => single(reader, entries, tag, fallback);
+  const width = get(TAG.width, 0);
+  const height = get(TAG.height, 0);
+  checkSize(width, height);
+
+  const samples = get(TAG.samplesPerPixel, 1);
+  const bitsList = readValues(reader, entries.get(TAG.bitsPerSample), 16);
+  const bits = bitsList[0] ?? 1;
+  if (samples < 1 || samples > 8 || bitsList.some((value) => value !== bits)) {
+    throw new TiffDecodeError('unsupported', 'TIFF sample layouts with mixed or many channels are not supported.');
+  }
+  const photometric = get(TAG.photometric, -1);
+  const compression = get(TAG.compression, 1);
+  const predictor = get(TAG.predictor, 1);
+  const planar = get(TAG.planarConfig, 1) === 2;
+  if (get(TAG.fillOrder, 1) !== 1) throw new TiffDecodeError('unsupported', 'TIFF FillOrder 2 is not supported.');
+  if (readValues(reader, entries.get(TAG.sampleFormat), 8).some((value) => value !== 1)) {
+    throw new TiffDecodeError('unsupported', 'Floating-point or signed TIFF samples are not supported.');
+  }
+  if (predictor !== 1 && !(predictor === 2 && (bits === 8 || bits === 16))) {
+    throw new TiffDecodeError('unsupported', `TIFF predictor ${predictor} is not supported.`);
+  }
+
+  let colourSamples: number;
+  switch (photometric) {
+    case 0: case 1: case 3: colourSamples = 1; break;
+    case 2: colourSamples = 3; break;
+    case 5:
+      if (get(TAG.inkSet, 1) !== 1) throw new TiffDecodeError('unsupported', 'Only CMYK separated TIFFs are supported.');
+      colourSamples = 4;
+      break;
+    default:
+      throw new TiffDecodeError('unsupported', `TIFF photometric interpretation ${photometric} is not supported.`);
+  }
+  const subByteOk = colourSamples === 1 && samples === 1 && (bits === 1 || bits === 2 || bits === 4);
+  if (samples < colourSamples || !(bits === 8 || bits === 16 || subByteOk)) {
+    throw new TiffDecodeError('unsupported', `TIFF with ${samples} × ${bits}-bit samples is not supported.`);
+  }
+  const extra = readValues(reader, entries.get(TAG.extraSamples), 8);
+  const hasAlpha = samples > colourSamples;
+  const associated = hasAlpha && extra[0] === 1;
+
+  const layout: Layout = { width, height, bits, samples, planar, little: reader.little };
+
+  // Chunk geometry: strips are full-width tiles.
+  const tiled = entries.has(TAG.tileWidth);
+  const chunkWidth = tiled ? get(TAG.tileWidth, 0) : width;
+  const chunkHeight = tiled ? get(TAG.tileLength, 0) : Math.min(height, get(TAG.rowsPerStrip, height) || height);
+  if (chunkWidth < 1 || chunkHeight < 1 || chunkWidth > MAX_DIMENSION * 2 || chunkHeight > MAX_DIMENSION * 2) {
+    throw new TiffDecodeError('corrupt', 'The TIFF tile or strip size is malformed.');
+  }
+  const across = Math.ceil(width / chunkWidth);
+  const down = Math.ceil(height / chunkHeight);
+  const planes = planar ? samples : 1;
+  const chunkCount = across * down * planes;
+  const offsets = readValues(reader, entries.get(tiled ? TAG.tileOffsets : TAG.stripOffsets), chunkCount);
+  const counts = readValues(reader, entries.get(tiled ? TAG.tileByteCounts : TAG.stripByteCounts), chunkCount);
+  if (offsets.length < chunkCount) throw new TiffDecodeError('corrupt', 'The TIFF is missing image data offsets.');
+
+  const samplesPerRowPixel = planar ? 1 : samples;
+  const rowBytes = Math.ceil((chunkWidth * samplesPerRowPixel * bits) / 8);
+  const chunkRows = (chunk: number) => {
+    const y0 = Math.floor((chunk % (across * down)) / across) * chunkHeight;
+    return tiled ? chunkHeight : Math.min(chunkHeight, height - y0);
+  };
+  // Validate every chunk against the file before allocating: a header that declares a huge image
+  // over a few bytes of data is refused here, not by an out-of-memory allocation. Chunks may not share
+  // bytes: otherwise one strip (or one zlib bomb) could be named thousands of times.
+  const expansion = MAX_EXPANSION[compression];
+  if (expansion === undefined) throw new TiffDecodeError('unsupported', `TIFF compression ${compression} is not supported.`);
+  // A compressed chunk with no byte count spans to the next chunk's start (or the end of the file), and
+  // decode reads exactly that span: nested zlib streams a few bytes apart can then never share one tail.
+  const starts = [...new Set(offsets.slice(0, chunkCount))].sort((left, right) => left - right);
+  const nextStart = (offset: number) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (starts[mid]! <= offset) low = mid + 1;
+      else high = mid;
+    }
+    return low < starts.length ? starts[low]! : bytes.length;
+  };
+  const chunkBytes = (chunk: number, expected: number) => {
+    const offset = offsets[chunk]!;
+    return counts[chunk] ?? (compression === 1 ? expected : nextStart(offset) - offset);
+  };
+  const ranges: [start: number, end: number][] = [];
+  for (let chunk = 0; chunk < chunkCount; chunk += 1) {
+    const expected = chunkRows(chunk) * rowBytes;
+    const offset = offsets[chunk]!;
+    const count = chunkBytes(chunk, expected);
+    reader.need(offset, count, 'image data');
+    if (count * expansion + 64 < expected) throw new TiffDecodeError('truncated', 'The TIFF image data ends early.');
+    ranges.push([offset, offset + Math.max(count, 1)]);
+  }
+  ranges.sort((left, right) => left[0] - right[0]);
+  for (let index = 1; index < ranges.length; index += 1) {
+    if (ranges[index]![0] < ranges[index - 1]![1]) throw new TiffDecodeError('corrupt', 'The TIFF image data chunks overlap.');
+  }
+  let values: Uint16Array;
+  try {
+    values = new Uint16Array(width * height * samples);
+  } catch {
+    throw new TiffDecodeError('too-large', `The TIFF is too large to open (${width} × ${height}).`);
+  }
+  const row = new Uint16Array(chunkWidth * samplesPerRowPixel);
+
+  for (let chunk = 0; chunk < chunkCount; chunk += 1) {
+    const plane = Math.floor(chunk / (across * down));
+    const within = chunk % (across * down);
+    const x0 = (within % across) * chunkWidth;
+    const y0 = Math.floor(within / across) * chunkHeight;
+    const rows = chunkRows(chunk);
+    const expected = rows * rowBytes;
+    const offset = offsets[chunk]!;
+    const count = chunkBytes(chunk, expected);
+    const decoded = decompress(compression, bytes.subarray(offset, offset + count), expected);
+    if (decoded.length < expected) throw new TiffDecodeError('truncated', 'The TIFF image data ends early.');
+    const columns = Math.min(chunkWidth, width - x0);
+    for (let y = 0; y < rows && y0 + y < height; y += 1) {
+      unpackRow(decoded, y * rowBytes, layout, chunkWidth * samplesPerRowPixel, samplesPerRowPixel, predictor === 2, row, 0);
+      const base = ((y0 + y) * width + x0) * samples;
+      if (planar) {
+        for (let x = 0; x < columns; x += 1) values[base + x * samples + plane] = row[x]!;
+      } else {
+        values.set(row.subarray(0, columns * samples), base);
+      }
+    }
+  }
+
+  const rgba = toRgba(values, layout, photometric, colourSamples, hasAlpha, associated,
+    photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : []);
+  const warnings = (entries.get(TAG.iccProfile)?.count ?? 0) > 0
+    ? ['The embedded colour profile was not applied; the colours were read as sRGB.']
+    : [];
+  return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, warnings };
+}
+
+function toRgba(
+  values: Uint16Array, layout: Layout, photometric: number, colourSamples: number,
+  hasAlpha: boolean, associated: boolean, colorMap: readonly number[],
+): Uint8Array {
+  const { width, height, samples, bits } = layout;
+  const max = (1 << bits) - 1;
+  const to8 = (value: number) => Math.round((value * 255) / max);
+  const out = new Uint8Array(width * height * 4);
+  const levels = 1 << bits;
+  if (photometric === 3 && colorMap.length < 3 * levels) throw new TiffDecodeError('corrupt', 'The TIFF palette is missing.');
+  const colour = [0, 0, 0];
+  for (let pixel = 0; pixel < width * height; pixel += 1) {
+    const at = pixel * samples;
+    const alphaRaw = hasAlpha ? values[at + colourSamples]! : max;
+    switch (photometric) {
+      case 0: colour[0] = colour[1] = colour[2] = max - values[at]!; break;
+      case 1: colour[0] = colour[1] = colour[2] = values[at]!; break;
+      case 2: colour[0] = values[at]!; colour[1] = values[at + 1]!; colour[2] = values[at + 2]!; break;
+      case 3: {
+        const index = values[at]!;
+        // Palette entries are 16-bit; libtiff and GIMP read them as v >> 8 (exact for both the
+        // v * 256 and v * 257 conventions), held here in this image's sample range.
+        colour[0] = ((colorMap[index]! >> 8) * max) / 255;
+        colour[1] = ((colorMap[levels + index]! >> 8) * max) / 255;
+        colour[2] = ((colorMap[2 * levels + index]! >> 8) * max) / 255;
+        break;
+      }
+      case 5: {
+        const k = values[at + 3]!;
+        colour[0] = ((max - values[at]!) * (max - k)) / max;
+        colour[1] = ((max - values[at + 1]!) * (max - k)) / max;
+        colour[2] = ((max - values[at + 2]!) * (max - k)) / max;
+        break;
+      }
+    }
+    if (associated) {
+      for (let channel = 0; channel < 3; channel += 1) {
+        colour[channel] = alphaRaw === 0 ? 0 : Math.min(max, (colour[channel]! * max) / alphaRaw);
+      }
+    }
+    const target = pixel * 4;
+    out[target] = to8(colour[0]!);
+    out[target + 1] = to8(colour[1]!);
+    out[target + 2] = to8(colour[2]!);
+    out[target + 3] = to8(alphaRaw);
+  }
+  return out;
+}
+
+function orient(data: Uint8Array, width: number, height: number, orientation: number): { width: number; height: number; data: Uint8Array } {
+  if (orientation <= 1 || orientation > 8) return { width, height, data };
+  const swap = orientation >= 5;
+  const outWidth = swap ? height : width;
+  const outHeight = swap ? width : height;
+  const out = new Uint8Array(data.length);
+  const source = new Uint32Array(data.buffer, data.byteOffset, width * height);
+  const target = new Uint32Array(out.buffer, out.byteOffset, width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let column: number;
+      let line: number;
+      switch (orientation) {
+        case 2: column = width - 1 - x; line = y; break;
+        case 3: column = width - 1 - x; line = height - 1 - y; break;
+        case 4: column = x; line = height - 1 - y; break;
+        case 5: column = y; line = x; break;
+        case 6: column = height - 1 - y; line = x; break;
+        case 7: column = height - 1 - y; line = width - 1 - x; break;
+        default: column = y; line = width - 1 - x; break; // 8
+      }
+      target[line * outWidth + column] = source[y * width + x]!;
+    }
+  }
+  return { width: outWidth, height: outHeight, data: out };
+}

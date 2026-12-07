@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, basename } from 'node:path';
@@ -11,7 +12,7 @@ const rawBytes = await readFile(join(independent, 'BANK.json'));
 if (sha256(rawBytes) !== 'ce6ee79adf17f70b549c785b9c418cb36f3a13f668a130e945c6dbd13a6bd7c2') throw Error('independent-bank-changed');
 const bank = JSON.parse(rawBytes.toString()) as { assets: Asset[] };
 await mkdir(out); const originals = join(out, 'originals'), canonical = join(out, 'canonical'); await mkdir(originals); await mkdir(canonical);
-const publication = '/Users/josenunez/Projects/Photo Editor Research/camera-intake-20261106/qualification/appearance/integration-review-ready/alternate-release';
+const publication = `${homedir()}/Projects/Photo Editor Research/camera-intake-20261106/qualification/appearance/integration-review-ready/alternate-release`;
 const receiptPath = join(publication, 'report.json'), receiptBytes = await readFile(receiptPath);
 const camera = JSON.parse(receiptBytes.toString()) as { rows: { sourceSha256: string; candidate: string | null; candidateSha256: string | null; status: string; width: number; height: number }[] };
 const mappings: unknown[] = [], geometryRows: unknown[] = [];

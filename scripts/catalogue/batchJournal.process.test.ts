@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { BatchJournal, SeparationCheckpoints, batchLock, refuseHeldOutPath, type BatchRow } from './batchJournal';
 import { hash } from './identity';
@@ -35,10 +35,16 @@ it('refuses an oversized checkpoint before reading and adds no bytes to a full c
   }
 });
 
-it('resumes a CPU catalogue after interruption on either side of checkpoint publication', async () => {
-  await mkdir('.tmp', { recursive: true });
-  const root = refuseHeldOutPath(await mkdtemp(resolve('.tmp/catalogue-checkpoint-crash-')));
-  try {
+describe('resumes a CPU catalogue after interruption on either side of checkpoint publication', () => {
+  // One clean run is shared; the two kill/resume scenarios use their own output folders and run side by side.
+  let prepared = null as Promise<{ root: string; command: string[]; expected: Manifest['rows'][number] }> | null;
+  const readRow = async (out: string) => {
+    const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8')) as Manifest;
+    return manifest.rows[0]!;
+  };
+  const prepare = () => prepared ??= (async () => {
+    await mkdir('.tmp', { recursive: true });
+    const root = refuseHeldOutPath(await mkdtemp(resolve('.tmp/catalogue-checkpoint-crash-')));
     const inputs = join(root, 'inputs'), spec = join(root, 'spec.json'), listings = join(root, 'listings.json');
     await mkdir(inputs);
     const width = 240, height = 240;
@@ -53,16 +59,20 @@ it('resumes a CPU catalogue after interruption on either side of checkpoint publ
     }));
     const command = [viteNode, resolve('scripts/catalogue/cli.ts'), '--assets', inputs, '--listings', listings,
       '--spec', spec, '--local-only', '--on-error', 'report-and-continue'];
-    const readRow = async (out: string) => {
-      const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8')) as Manifest;
-      return manifest.rows[0]!;
-    };
     const clean = join(root, 'clean');
     await execute(process.execPath, [...command, '--out', clean], { timeout: 90_000 });
     const expected = await readRow(clean);
     expect(expected.outputs).toHaveLength(1);
+    return { root, command, expected };
+  })();
+  beforeAll(() => prepare(), 90_000);
+  afterAll(async () => {
+    if (prepared) await rm((await prepared.catch(() => ({ root: '' }))).root || '.tmp/none-', { recursive: true, force: true });
+  });
 
-    for (const point of ['before', 'after'] as const) {
+  for (const point of ['before', 'after'] as const) {
+    it.concurrent('resumes after a SIGKILL ' + point + ' checkpoint publication', async () => {
+      const { root, command, expected } = await prepare();
       const hook = join(root, point + '.mjs'), out = join(root, point);
       await writeFile(hook, `
         import fs from 'node:fs/promises';
@@ -88,11 +98,9 @@ it('resumes a CPU catalogue after interruption on either side of checkpoint publ
       expect(Object.hasOwn(report.images[0].timingsMs, 'segment')).toBe(point === 'before');
       expect(await readdir(join(out, '.batch-pending'))).toEqual([]);
       expect(await readdir(join(out, '.batch-locks'))).toEqual([]);
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true });
+    }, 240_000);
   }
-}, 240_000);
+});
 
 async function interruptedRun(root: string, input: string, clean: string, checkpoint: string) {
   const hook = join(root, checkpoint + '.mjs');
@@ -153,10 +161,12 @@ async function interruptedRun(root: string, input: string, clean: string, checkp
   expect(await readFile(join(out, 'shared-overlay.json'), 'utf8')).toBe(await readFile(join(clean, 'shared-overlay.json'), 'utf8'));
 }
 
-it('resumes the overlay CLI after three SIGKILL points around atomic publish and row sync', async () => {
-  await mkdir('.tmp', { recursive: true });
-  const root = await mkdtemp(resolve('.tmp/batch-crash-'));
-  try {
+describe('resumes the overlay CLI after three SIGKILL points around atomic publish and row sync', () => {
+  // One clean run is shared; the three kill/resume scenarios use their own output folders and run side by side.
+  let prepared = null as Promise<{ root: string; input: string; clean: string }> | null;
+  const prepare = () => prepared ??= (async () => {
+    await mkdir('.tmp', { recursive: true });
+    const root = await mkdtemp(resolve('.tmp/batch-crash-'));
     const input = join(root, 'input'), clean = join(root, 'clean');
     await mkdir(input);
     for (const [index, name] of names.entries()) {
@@ -168,11 +178,20 @@ it('resumes the overlay CLI after three SIGKILL points around atomic publish and
     for (const name of names.slice(0, 6)) {
       expect(hash(await readFile(join(clean, 'images', name)))).not.toBe(hash(await readFile(join(input, name))));
     }
-    for (const point of ['before-rename', 'after-rename', 'after-sync']) await interruptedRun(root, input, clean, point);
-  } finally {
-    await rm(root, { recursive: true, force: true });
+    return { root, input, clean };
+  })();
+  beforeAll(() => prepare(), 60_000);
+  afterAll(async () => {
+    if (prepared) await rm((await prepared.catch(() => ({ root: '' }))).root || '.tmp/none-', { recursive: true, force: true });
+  });
+
+  for (const point of ['before-rename', 'after-rename', 'after-sync']) {
+    it.concurrent('resumes the overlay CLI after SIGKILL at ' + point, async () => {
+      const { root, input, clean } = await prepare();
+      await interruptedRun(root, input, clean, point);
+    }, 60_000);
   }
-}, 60_000);
+});
 
 it('excludes a live writer, repairs a torn append, and invalidates a changed or damaged row', async () => {
   await mkdir('.tmp', { recursive: true });

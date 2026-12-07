@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
@@ -9,7 +10,7 @@ import {
   runProjectRoleMethodFiles, writeRoleMethodContactSheet,
 } from './projectRoleMethodFiles';
 
-const DEVELOPMENT_MAILBOXES = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/catalogue-full/mailboxes';
+const DEVELOPMENT_MAILBOXES = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/catalogue-full/mailboxes`;
 const out = resolve('.tmp/g2learn');
 
 async function dimensions(path: string) {

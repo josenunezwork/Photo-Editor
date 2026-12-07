@@ -9,7 +9,7 @@
     "libjpegTurbo": "3.0.0"
   },
   "source": {
-    "path": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/59-High_School_3_Tier.jpg",
+    "path": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/59-High_School_3_Tier.jpg",
     "sha256": "b64a44f4753617d34d23e01845f495d015924cfe876c2355b65f3093a1ecd16b",
     "unchanged": true,
     "profile": "U.S. Web Coated (SWOP) v2",
@@ -27,9 +27,9 @@
           "catalogue:consistency",
           "--",
           "--input",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/input",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/input",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure",
           "--concurrency",
           "1"
         ],
@@ -43,7 +43,7 @@
           "errors": 0,
           "unverifiedViews": 0,
           "unverifiedFolders": 0,
-          "out": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure"
+          "out": "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure"
         }
       },
       {
@@ -52,9 +52,9 @@
           "catalogue:fix",
           "--",
           "--report",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure/report.json",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure/report.json",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/fix",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/fix",
           "--concurrency",
           "1"
         ],
@@ -72,7 +72,7 @@
           "partial": 1,
           "backgroundConsistent": 0,
           "unverifiedFolders": 0,
-          "out": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/fix"
+          "out": "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/fix"
         }
       },
       {
@@ -82,7 +82,7 @@
           "--",
           "create",
           "--file",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
           "--name",
           "Locker studio",
           "--size",
@@ -93,7 +93,7 @@
         "codecCalls": 0,
         "summary": {
           "type": "created-look",
-          "file": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
+          "file": "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
           "methodDigest": "208cf4c8d117a961d01fe5af7070f8587801e5f9b5178f8df8b563ec8b3662bb"
         }
       },
@@ -104,11 +104,11 @@
           "--",
           "run",
           "--method",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
           "--in",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/input",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/input",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/method",
+          "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/method",
           "--sources",
           "59-High_School_3_Tier.jpg",
           "--json",
@@ -189,8 +189,8 @@
     "browserVersion": "149.0.7827.55",
     "defaultFixOutputMatched": true,
     "observed": "The CMYK pipe render has darker shadows and a bluer carpet. Lockers and hardware align with the Chromium source. Fix letterboxes the whole frame.",
-    "screenshotLeft": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-final/review-left.png",
-    "screenshotRight": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-final/review-right.png"
+    "screenshotLeft": "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-final/review-left.png",
+    "screenshotRight": "~/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-final/review-right.png"
   },
   "verification": {
     "failingFirst": {

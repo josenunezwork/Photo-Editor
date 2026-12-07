@@ -131,4 +131,4 @@ The specification needs a native control that produces at least two passing cand
 
 The pre-mortem caught cases 9 and 12. Retry latency exceeded the threshold with the other local jobs running and passed its isolated repeat. The native catalogue case proved preservation for one delivered candidate and failed its coverage requirement. Held-out paths were not opened. Provider calls and spend were zero.
 
-Numeric results are in `g2ink-replay.json`. Photo artifacts are under `/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual`. The lane leaves source pins and live smoke qualification to the integrator.
+Numeric results are in `g2ink-replay.json`. Photo artifacts are under `~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual`. The lane leaves source pins and live smoke qualification to the integrator.

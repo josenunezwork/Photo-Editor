@@ -285,7 +285,7 @@
     {
       "file": "src/lib/library/projectDocuments.ts",
       "row": "608c2872fabe4f5ca30dd255a1b1d2b09a6debd77162ca67358d7b785cbf287f",
-      "accepted": "dd7a51612d6e8e77b398fbe5ad2c3025b95db39ab5bfef3f5be2817c3da540a7"
+      "accepted": "89b6e04bb5c1172e214f1158e8af085e598baeb728650398e74221db7ae74c0f"
     },
     {
       "file": "src/lib/library/projectPhotoHead.ts",
@@ -445,7 +445,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "3d9aed940516b0265a22963f3c1be53850732cc0d8bca98971a4bef2f7ca2e9f",
-      "accepted": "3d9aed940516b0265a22963f3c1be53850732cc0d8bca98971a4bef2f7ca2e9f"
+      "accepted": "062afae5c10b94bd1adf8e96fa060c7729cc6c346456aaece486de94fadbf3c6"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
@@ -455,7 +455,7 @@
     {
       "file": "src/lib/image/decodeImageSurface.ts",
       "row": "5fd9e3f097067ae1412ef893380ffba2613e3f47a0bb3b23d6895f820ebca57f",
-      "accepted": "5fd9e3f097067ae1412ef893380ffba2613e3f47a0bb3b23d6895f820ebca57f"
+      "accepted": "674d746f7a7e48a1edc1d8c4c63217092ca579409487615315e45f119009f7bc"
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
@@ -480,7 +480,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63",
-      "accepted": "624ca6049ea93e79f8dca1260808bb6e941dfe1054c765a443129bb96f63bc5d"
+      "accepted": "cd1f1cf108339fa98f4a4fcbd36793554bd14de1cb965f1df6199a32866d6378"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -505,7 +505,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "8fbc569f657195e2d4fb3c695c31318819f8f668a88c90d0ab21b56fba226b6a",
-      "accepted": "c3cd885770498963ffbdbb8f8b19429362c531ea78fb03ea7247de80cc4aebcd"
+      "accepted": "a8ced772defa1ed1e6e39ada89b06741c087ae76fe6df5aa843bd614d2821a66"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",

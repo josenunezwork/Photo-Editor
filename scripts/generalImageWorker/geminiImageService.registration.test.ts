@@ -209,13 +209,13 @@ describe('Gemini carrier global registration and resampled alignment reference',
     const rotatedReply = encodeTransformedCarrierJpeg(targetEdited, plan.focus!.width, plan.focus!.height, plan.mapping, 0, 0, 1.0, 4, 85);
     await expect(runEdit(w, h, source, mask, 'LOCAL EDIT: Make the glass interior look real.', rotatedReply)).rejects.toMatchObject({
       reason: 'misaligned-candidate',
-      message: 'The result did not line up with your photo.',
+      message: expect.stringMatching(/^The result did not line up with your photo\. \[check [a-z-]+: [a-zA-Z]+=-?[\d.]+(, [a-zA-Z]+=-?[\d.]+)*\]$/),
     });
 
     const zoomedReply = encodeTransformedCarrierJpeg(targetEdited, plan.focus!.width, plan.focus!.height, plan.mapping, 0, 0, 1.08, 0, 85);
     await expect(runEdit(w, h, source, mask, 'LOCAL EDIT: Make the glass interior look real.', zoomedReply)).rejects.toMatchObject({
       reason: 'misaligned-candidate',
-      message: 'The result did not line up with your photo.',
+      message: expect.stringMatching(/^The result did not line up with your photo\. \[check [a-z-]+: [a-zA-Z]+=-?[\d.]+(, [a-zA-Z]+=-?[\d.]+)*\]$/),
     });
   }, 30000);
 

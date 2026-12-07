@@ -9,19 +9,22 @@ async function cli(args: string[]) {
     .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
 }
 
-it('advertises the release command and exits one for invalid arguments', async () => {
-  const help = await cli(['--help']);
+it.concurrent('advertises the release command and exits one for invalid arguments', async () => {
+  // Three independent processes: start them together so the cost is one start-up, not three.
+  const [help, late, invalid] = await Promise.all([
+    cli(['--help']),
+    cli(['--in', 'unused', '--out', 'unused', '--help']),
+    cli(['--in', 'unused', '--out', 'unused', '--paid']),
+  ]);
   expect(help.code, help.stderr).toBe(0);
   expect(help.stdout).toContain('catalogue:release');
-  const late = await cli(['--in', 'unused', '--out', 'unused', '--help']);
   expect(late.code, late.stderr).toBe(0);
   expect(late.stdout).toContain('--dry-run');
-  const invalid = await cli(['--in', 'unused', '--out', 'unused', '--paid']);
   expect(invalid.code).toBe(1);
   expect(invalid.stderr).toContain('Unknown, repeated or missing argument');
 }, 120_000);
 
-it('completes an unreadable-photo batch with exit two, a held reason and identical resumed report', async () => {
+it.concurrent('completes an unreadable-photo batch with exit two, a held reason and identical resumed report', async () => {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-cli-'));
   try {

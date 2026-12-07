@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
  ❯ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts (2 tests | 2 failed) 27ms
    × an empty protected draft reaches repair without becoming keepable (repaired: false) 24ms

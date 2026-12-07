@@ -60,7 +60,7 @@ The current Images edit reference lists both configured models and background=op
 
 ## Offline measurements
 
-A02 uses the explicit archive call-fJ2TmH under /Users/josenunez/.gimpshop-tools/paid-receipts/emptymarginr/default-a02.YTL8qg2e/eval/paid-responses/. Its raw response hash is bda63513790efc49275338bb397534f1945545c9ca9aaf45ed09fb9b360e2218.
+A02 uses the explicit archive call-fJ2TmH under ~/.gimpshop-tools/paid-receipts/emptymarginr/default-a02.YTL8qg2e/eval/paid-responses/. Its raw response hash is bda63513790efc49275338bb397534f1945545c9ca9aaf45ed09fb9b360e2218.
 
 - Non-opaque pixels: 1,048,576/1,048,576; zero fully opaque pixels; 840,967 below alpha 32; mean alpha 47.5349.
 - Exterior RGB MAE: 107.4465 raw, 2.1500 flattened.
@@ -91,7 +91,7 @@ Both runs used Codex CLI Sol planning and the configured OpenAI GPT Image 2.6 se
 
 Neither Ask attempt returned a provider image or delivered a draft. The managed workers stopped, and ports 52352 and 52584 had no listeners on inspection.
 
-Permanent archives are /Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49 and live.yGb8uJ. Prelive logs and the corrected diagnostic are in prelive/openaialpha2. Both temporary evaluation directories were removed after successful copy-on-write archival. Scheduler logs are archived alongside them. No photo-derived image was committed.
+Permanent archives are ~/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49 and live.yGb8uJ. Prelive logs and the corrected diagnostic are in prelive/openaialpha2. Both temporary evaluation directories were removed after successful copy-on-write archival. Scheduler logs are archived alongside them. No photo-derived image was committed.
 
 ## Direct provider check
 
@@ -105,7 +105,7 @@ Scheduler job `0a1dca38cdb847248a6a410b87faf7e3` exited 0 at `801a01af9`. One di
 
 The adapter took 35.413 s, with response headers at 34.645 s. The evaluator reserved $0.25 before dispatch, settled **$0.061352** based on reported usage, and closed with $0 held. The worktree and archive filesystems had 5,170,524,160 bytes free at the preflight check. Acceptance required no retry.
 
-The private archive at `/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3/` holds the carrier, mask and raw PNG with their SHA-256 digests, the harness source, ledger, run receipt and scheduler output. The raw PNG's SHA-256 is `82e07b3d9e211286e2e2cb2b8aee468a2f842e3722e24dd36defa7b4471d2ecc`. The adapter wrote the live images directly to this archive.
+The private archive at `~/.gimpshop-tools/paid-receipts/openaialpha3/` holds the carrier, mask and raw PNG with their SHA-256 digests, the harness source, ledger, run receipt and scheduler output. The raw PNG's SHA-256 is `82e07b3d9e211286e2e2cb2b8aee468a2f842e3722e24dd36defa7b4471d2ecc`. The adapter wrote the live images directly to this archive.
 
 ## Decisions and remaining work
 

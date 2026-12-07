@@ -1,21 +1,23 @@
-// Real-catalogue parity, part 3 of 4: parity and designer captions on the upgraded lockers.
+// Real-catalogue parity, part 3 of 4: learner parity and designer captions on the upgraded lockers (the per-photo
+// absent-vs-check runs of the 99 are in methodLocalMarginText.catalogue-upgraded.runs-*.test.ts).
 // The shared corpus and checks are in methodLocalMarginTextCatalogue.ts; the parts are split by fixture so the
 // landing gate runs them side by side.
 import { describe, expect, it } from 'vitest';
 import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { buildLocalMethodMarkEvidence, cleanApprovedDetachedMarginMarks } from './methodBrandMarks';
 import { approveProposedMarksFromImages, buildLook } from './methodLocalMarginTextTestFixtures';
+import { verifyLearnerParity } from './methodLocalMarginTextUpgradedShard';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
-import { catalogueTimeoutMs, SMB_ROOT, replacementMark, upgradedLockers, verifySetParity } from './methodLocalMarginTextCatalogue';
+import { catalogueTimeoutMs, SMB_ROOT, replacementMark, upgradedLockers } from './methodLocalMarginTextCatalogue';
 
 const catalogueSuite = describe.skipIf(!SMB_ROOT).sequential;
 
 catalogueSuite('R3 real-catalogue parity when marginText is absent or check', { timeout: catalogueTimeoutMs }, () => {
-  it('keeps exact main parity on the 99 lockers with larger files substituted, groups designer-locker captions compactly, and matches caption-free check 13/13', async () => {
+  it('keeps exact fitted-raster and learned-mark parity on the 99 lockers with larger files substituted, groups designer-locker captions compactly, and matches caption-free check 13/13', async () => {
     const upgraded = await upgradedLockers(readSmbLockerPhotoNames);
     const mark = await replacementMark();
     expect(upgraded).toHaveLength(99);
-    const fitSet = await verifySetParity('lockers-99-upgraded', upgraded, mark);
+    const fitSet = verifyLearnerParity('lockers-99-upgraded', upgraded);
 
     const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
     expect(designerTargets).toHaveLength(13);
