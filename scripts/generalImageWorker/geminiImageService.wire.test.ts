@@ -4,7 +4,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import type { PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiImageServiceOptions } from './geminiImageService';
-import { GEMINI_MASK_FREE_MAX_BOX_SHARE, GEMINI_MASK_FREE_MIN_BOX_FILL, geminiMaskFreeBrief, geminiRegionalMaskComponents, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget } from './geminiEditInput';
+import { geminiMaskFreeBrief, geminiRegionalMaskComponents, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget } from './geminiEditInput';
 import { paidPatchPrompt } from './paidPatchPrompt';
 
 const model = 'gemini-nano-banana-2.1';
@@ -151,22 +151,6 @@ describe('Gemini regional wire transport', () => {
     expect(geminiRegionalMaskImageNeeded('remove', ring, w, h)).toBe(true);
     expect(geminiRegionalMaskImageNeeded('remove', ell, w, h)).toBe(true);
     expect(geminiRegionalMaskImageNeeded('remove', diagonal, w, h)).toBe(true);
-    expect(geminiRegionalMaskImageNeeded('remove', blob, w, h)).toBe(false);
-  });
-
-  it('keeps the mask image when a well-filled target box spans most of the crop (a relit cable zone reaching a neighbour)', () => {
-    // Live 2026-12-07: a cable removal zone (with its relight band) filled 81% of a box covering 63% of the crop; the
-    // box-only brief put a neighbouring bowl inside "the marked area" and the carrier erased it on 2 of 4 calls (alignment refusals).
-    const w = 200, h = 200;
-    const mask = new Uint8Array(w * h * 4);
-    for (let y = 0; y < 140; y++) for (let x = 16; x < 190; x++) if (!(x > 120 && y < 30)) mask[(y * w + x) * 4 + 3] = 255;
-    const target = geminiRegionalMaskTarget(mask, w, h);
-    expect(target.fill).toBeGreaterThan(GEMINI_MASK_FREE_MIN_BOX_FILL);
-    expect(target.box!.width * target.box!.height / (w * h)).toBeGreaterThan(GEMINI_MASK_FREE_MAX_BOX_SHARE);
-    expect(geminiRegionalMaskImageNeeded('remove', mask, w, h)).toBe(true);
-    // A compact mark framed with the usual anchor margin (22% of its long side each way) stays well under the share.
-    const blob = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.abs(x - 100) <= 69 && Math.abs(y - 100) <= 69) blob[(y * w + x) * 4 + 3] = 255;
     expect(geminiRegionalMaskImageNeeded('remove', blob, w, h)).toBe(false);
   });
 

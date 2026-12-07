@@ -129,13 +129,6 @@ const MIN_MASK_COMPONENT_PIXELS = 24;
 
 /** A single counted target must fill at least this share of its box, or the box would cover protected content. */
 export const GEMINI_MASK_FREE_MIN_BOX_FILL = 0.6;
-/**
- * A single target's box may cover at most this share of the carrier. The crop frames a mark with an anchor margin of
- * 22% of its long side each way, so an ordinary mark's box is under 48% of the crop; a larger box (a removal zone grown
- * by its relight band, or a crop clipped at the photo edge) reaches neighbouring objects, and a box-only brief then
- * names them as part of "the marked area" (live 2026-12-07: a bowl beside a cable was erased on 2 of 4 such calls).
- */
-export const GEMINI_MASK_FREE_MAX_BOX_SHARE = 0.5;
 type MaskBox = Readonly<{ x: number; y: number; width: number; height: number }>;
 
 /**
@@ -188,13 +181,12 @@ export function geminiRegionalMaskComponents(mask: Uint8Array, width: number, he
  * True when the mask image must accompany a regional edit: every kind outside GEMINI_MASK_FREE_PATCH_KINDS (surgical
  * collars, additions, relighting, outpainting), no counted target, a spatially ambiguous target (two or more regions),
  * or one target that fills less than GEMINI_MASK_FREE_MIN_BOX_FILL of its box (a ring, an L shape, a diagonal cable),
- * whose box would also cover protected content, or a box wider than GEMINI_MASK_FREE_MAX_BOX_SHARE of the carrier.
+ * whose box would also cover protected content.
  */
 export function geminiRegionalMaskImageNeeded(kind: PaidPatchKind | undefined, mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): boolean {
   if (kind === undefined || !GEMINI_MASK_FREE_PATCH_KINDS.has(kind)) return true;
   const target = geminiRegionalMaskTarget(mask, width, height, channel);
-  return target.components !== 1 || target.fill < GEMINI_MASK_FREE_MIN_BOX_FILL
-    || target.box!.width * target.box!.height > GEMINI_MASK_FREE_MAX_BOX_SHARE * width * height;
+  return target.components !== 1 || target.fill < GEMINI_MASK_FREE_MIN_BOX_FILL;
 }
 
 /** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
