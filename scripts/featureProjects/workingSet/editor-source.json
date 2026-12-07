@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f22496af80aaf1b97ec50f7f0149a60f360ad930",
-  "editorRevision": "f22496af80aaf1b97ec50f7f0149a60f360ad930",
+  "qualifiedBase": "10d2e76d9bbb23326b8dd4dcc9ab22b194c84360",
+  "editorRevision": "10d2e76d9bbb23326b8dd4dcc9ab22b194c84360",
   "files": [
     {
       "path": "index.html",
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "scripts/generalImageWorker/identityGate.ts",
-      "sha256": "a27318548f7079a4161540d6a96502da00c319b761febd704b5e74c0dccb96f5",
-      "bytes": 115244
+      "sha256": "2755c74702cdbbebd1b4e23adab364dd008aa74c9bc864a1fdade6e27343f8d9",
+      "bytes": 115299
     },
     {
       "path": "scripts/generalImageWorker/imageServiceFailure.ts",
@@ -2876,8 +2876,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "0dba2375687863d0955fcbdd87d527bfe44530a9b4784de29824178e8fce5426",
-      "bytes": 82451
+      "sha256": "6568c34c178abfda72dcdea26e131d88b9596cb079354390c4b12390e226f13e",
+      "bytes": 83934
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskDelivery.ts",
@@ -6326,8 +6326,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "f369eda3d6acfa76d748bddb343ea36458caaadf9bbe128b8c8bae58c3082590",
-      "bytes": 156825
+      "sha256": "f56dd04acfa6f72373bfaf9bc2d1c45abb119afe75be9bf7cc9864ce8a4b4703",
+      "bytes": 156894
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
