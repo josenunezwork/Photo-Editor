@@ -15,6 +15,10 @@ function memoryFolder(initial: readonly (readonly [string, string | null])[]) {
   const entries = new Map<string, string | null>(initial);
   const calls: string[] = [];
   const directory = {
+    async removeEntry(name: string) {
+      calls.push(`removeEntry ${name}`);
+      if (!entries.delete(name)) throw new DOMException('Missing', 'NotFoundError');
+    },
     async *keys() {
       calls.push('keys');
       yield* entries.keys();
@@ -36,6 +40,7 @@ function memoryFolder(initial: readonly (readonly [string, string | null])[]) {
             write: async (file: Blob) => {
               calls.push(`write ${name}`);
               pending = await file.text();
+              if (pending === 'disk-full') throw new DOMException('Full', 'QuotaExceededError');
             },
             close: async () => {
               calls.push(`close ${name}`);
@@ -195,5 +200,60 @@ describe('writeFolderFile', () => {
       await expect(write(folder, policy, 'a.jpg', 'new', { current: () => false })).resolves.toEqual({ status: 'stopped' });
       expect(folder.calls).toEqual([]);
     }
+  });
+
+  it('leaves no empty file behind when Stop lands during the write, and the next export reuses the name', async () => {
+    for (const policy of ['keep-both', 'skip', 'replace'] as const) {
+      const folder = memoryFolder([['other.jpg', 'old']]);
+      const names = await knownNames(folder.directory);
+      const stopped = await writeFolderFile(folder.directory, new File(['new'], 'a.jpg'), 'a.jpg', {
+        policy,
+        current: () => !folder.calls.includes('write a.jpg'),
+        names,
+        plannedNames: new Set(['a.jpg']),
+      });
+      expect(stopped).toEqual({ status: 'stopped' });
+      expect([...folder.entries]).toEqual([['other.jpg', 'old']]);
+      expect(names.has('a.jpg')).toBe(false);
+      await expect(write(folder, policy, 'a.jpg')).resolves.toEqual({ status: 'written', name: 'a.jpg' });
+    }
+  });
+
+  it('leaves no empty file behind when the write fails', async () => {
+    for (const policy of ['keep-both', 'skip', 'replace'] as const) {
+      const folder = memoryFolder([]);
+      await expect(write(folder, policy, 'a.jpg', 'disk-full')).rejects.toMatchObject({ name: 'QuotaExceededError' });
+      expect([...folder.entries]).toEqual([]);
+    }
+  });
+
+  it('skip reports a stop as stopped, not as an existing file', async () => {
+    const folder = memoryFolder([]);
+    const result = await write(folder, 'skip', 'a.jpg', 'new', {
+      current: () => !folder.calls.includes('getFile a.jpg'),
+    });
+    expect(result).toEqual({ status: 'stopped' });
+    expect([...folder.entries]).toEqual([]);
+  });
+
+  it('never removes a file that was there before a failed replace, even an empty one', async () => {
+    for (const old of ['old', '']) {
+      const folder = memoryFolder([['a.jpg', old]]);
+      await expect(write(folder, 'replace', 'a.jpg', 'disk-full')).rejects.toMatchObject({ name: 'QuotaExceededError' });
+      expect([...folder.entries]).toEqual([['a.jpg', old]]);
+      expect(folder.calls.some((call) => call.startsWith('removeEntry'))).toBe(false);
+    }
+  });
+
+  it('never removes a file another writer filled at the name it had just created', async () => {
+    const folder = memoryFolder([]);
+    const result = await write(folder, 'skip', 'a.jpg', 'new', {
+      current: () => {
+        if (folder.calls.includes('write a.jpg')) folder.entries.set('a.jpg', 'theirs');
+        return true;
+      },
+    });
+    expect(result).toEqual({ status: 'skipped-existing', name: 'a.jpg' });
+    expect([...folder.entries]).toEqual([['a.jpg', 'theirs']]);
   });
 });

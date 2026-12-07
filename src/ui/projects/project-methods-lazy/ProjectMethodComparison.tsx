@@ -7,7 +7,7 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { cropRgba, downscaleRgba, rgbaFitStyle, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
+import { cropRgba, downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
 import { detailOutputWindow, sampleBeforeWindow } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
 
@@ -63,10 +63,7 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
 // A square frame that fills its column; the photo sits on the panel tone with no letterbox fill.
 const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-lg';
 // The canvas is sized to the picture, so `bg-inset` shows only behind transparent pixels.
-const FITTED_IMAGE = 'absolute inset-0 h-full w-full bg-inset';
-// The fitted picture's own box: the Before/After chip and Inspect anchor to it, not to the letterbox around it.
-// Its hairline keeps a white result's edge visible on the light theme's near-white card.
-const FITTED_BOX = "relative max-h-full max-w-full after:pointer-events-none after:absolute after:inset-0 after:border after:border-border after:content-['']";
+const FITTED_IMAGE = 'max-h-full max-w-full bg-inset';
 const THUMBNAIL_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
 const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 bg-inset';
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
@@ -107,12 +104,6 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
     { value: 'detail', label: COPY.draftDetail },
     ...(comparison.logo ? [{ value: 'logo', label: COPY.logoDetail }] : []),
   ] : null;
-  // A native title, not Tooltip: Tooltip needs a TooltipProvider, which not every caller of this card has.
-  const inspectButton = onInspect ? <IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-40' : ''}`}
-          label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => { if (!inspectUnavailable) onInspect(event.currentTarget); }}
-          size="sm" tabIndex={tabIndex} title={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect}>
-          <Maximize2 aria-hidden="true" size={14} />
-        </IconButton> : null;
   return <>
     {/* One row: the name at the left, the view switch at the right. */}
     <div className="flex min-w-0 items-center gap-2">
@@ -124,26 +115,20 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
     {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
     <div className="grid min-w-0 grid-cols-2 gap-2">
       <figure className={IMAGE_FRAME}>
-        {pair && !actual ? <div className={FITTED_BOX} data-comparison-photo-box="before" style={rgbaFitStyle(pair.before)}>
-          <RgbaView className={imageClass} label={photoLabel(COPY.before)} pixels={pair.before} />
-          <figcaption className={CAPTION}>{COPY.before}</figcaption>
-        </div> : <>
-          {pair ? <RgbaView actual className={imageClass} label={photoLabel(COPY.before)} pixels={pair.before} />
-            : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={THUMBNAIL_IMAGE} fallback={null} value={thumbnail} />}
-          <figcaption className={CAPTION}>{COPY.before}</figcaption>
-        </>}
+        {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.before)} pixels={pair.before} />
+          : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={THUMBNAIL_IMAGE} fallback={null} value={thumbnail} />}
+        <figcaption className={CAPTION}>{COPY.before}</figcaption>
       </figure>
       <figure className={pair ? IMAGE_FRAME : `${IMAGE_FRAME} bg-inset`}>
-        {pair && !actual ? <div className={FITTED_BOX} data-comparison-photo-box="after" style={rgbaFitStyle(pair.after)}>
-          <RgbaView className={imageClass} label={photoLabel(COPY.after)} pixels={pair.after} />
-          <figcaption className={CAPTION}>{COPY.after}</figcaption>
-          {inspectButton}
-        </div> : <>
-          {pair ? <RgbaView actual className={imageClass} label={photoLabel(COPY.after)} pixels={pair.after} />
-            : <p className="min-w-0 break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
-          <figcaption className={CAPTION}>{COPY.after}</figcaption>
-          {inspectButton}
-        </>}
+        {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.after)} pixels={pair.after} />
+          : <p className="min-w-0 break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
+        <figcaption className={CAPTION}>{COPY.after}</figcaption>
+        {/* A native title, not Tooltip: Tooltip needs a TooltipProvider, which not every caller of this card has. */}
+        {onInspect ? <IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-40' : ''}`}
+          label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => { if (!inspectUnavailable) onInspect(event.currentTarget); }}
+          size="sm" tabIndex={tabIndex} title={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect}>
+          <Maximize2 aria-hidden="true" size={14} />
+        </IconButton> : null}
       </figure>
     </div>
   </>;

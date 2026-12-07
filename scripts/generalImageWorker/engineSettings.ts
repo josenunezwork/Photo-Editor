@@ -21,6 +21,8 @@ import { resolveClaudeCliRoutes } from './claudeCliProvider';
 import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
+import { chooseToolkitImage, localToolkitImages } from './toolkitImageChoice';
+import { parseToolkitInspect, TOOLKIT_INSPECT_FORMAT } from './toolkitInspect';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import {
   GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
@@ -36,7 +38,7 @@ import {
   type GeneralImagePlannerProvider,
 } from './launcherBackend';
 import { generalImageLauncherCredentials, launcherCredentialErrors, photoEditorSessionInstalled, resolveGeneralImageLauncherCredentialSource, type GeneralImageCredentialSource } from './launcherCredentials';
-import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
+import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
 const run = promisify(execFile);
 
@@ -588,8 +590,33 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   return checks;
 }
 
-/** Resolves the same launch arguments for doctor and the worker, including a credential-only local fallback. */
-export async function prepareEngineLaunch(args: readonly string[], ports: EngineDoctorPorts): Promise<{ args: string[]; checks: EngineCheck[] }> {
+/**
+ * Resolves the same launch arguments for doctor and the worker, including a credential-only local fallback and the
+ * sandbox image choice. `commandLine` is what the person typed, before saved settings were merged: only a
+ * docker-image given there is exempt from being replaced by an installed LaMa image (toolkitImageChoice.ts).
+ */
+export async function prepareEngineLaunch(args: readonly string[], ports: EngineDoctorPorts, commandLine: readonly string[] = args): Promise<{ args: string[]; checks: EngineCheck[] }> {
+  const tools = flag(args, 'qualified-python-tools');
+  // A qualification file pins one image id; switching images under it would silently withdraw the helpers.
+  if (tools !== null && tools !== INSTALLED_PYTHON_TOOLS) return prepareEngineLaunchFor(args, ports);
+  const configured = flag(args, 'docker-image');
+  const choice = chooseToolkitImage({
+    commandLineImage: flag(commandLine, 'docker-image'), configuredImage: configured,
+    localImages: await localToolkitImages(flag(args, 'docker-socket') ?? '/var/run/docker.sock', configured, ports.command),
+  });
+  let chosen = [...args];
+  if (choice.autoSelected) {
+    const at = chosen.indexOf('--docker-image');
+    chosen = at >= 0 ? [...chosen.slice(0, at + 1), choice.image, ...chosen.slice(at + 2)] : [...chosen, '--docker-image', choice.image];
+    if (tools === null) chosen.push('--qualified-python-tools', INSTALLED_PYTHON_TOOLS);
+  }
+  const prepared = await prepareEngineLaunchFor(chosen, ports);
+  const addition = choice.note ?? choice.warning;
+  if (addition === null) return prepared;
+  return { args: prepared.args, checks: prepared.checks.map(check => check.name === 'Sandbox image' && check.ok ? { ...check, detail: `${check.detail} ${addition}` } : check) };
+}
+
+async function prepareEngineLaunchFor(args: readonly string[], ports: EngineDoctorPorts): Promise<{ args: string[]; checks: EngineCheck[] }> {
   const automatic = !args.includes('--image-provider') && !args.includes('--image-providers');
   let hasGeminiKey = false, hasOpenAIKey = false;
   let discoveryFailure: CredentialFailure | null = null;
@@ -728,11 +755,8 @@ export async function installedPythonTools(args: readonly string[], ports: Pick<
   if (image === null) throw new Error(`qualified-python-tools ${INSTALLED_PYTHON_TOOLS} needs docker-image.`);
   const socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
   // Read the label and the image ID in the same inspection so a retag cannot split the evidence.
-  const [imageId, inpaintLabel] = (await ports.command('docker', [
-    '--host', `unix://${socket}`, 'image', 'inspect', '--format',
-    `{{.Id}} {{with index .Config "Labels"}}{{index . "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}{{end}}`, image,
-  ])).trim().split(/\s+/);
-  const qualification = qualificationFor(imageId ?? '', inpaintLabel);
+  const { imageId, inpaintRegion } = parseToolkitInspect(await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', TOOLKIT_INSPECT_FORMAT, image]));
+  const qualification = qualificationFor(imageId, inpaintRegion);
   if (!qualification) throw new Error(`The container runtime gave no usable image id for ${image}.`);
   const path = join(await mkdtemp(join(ports.temporaryDirectory, 'gimpshop-engine-')), 'python-tools.json');
   await writeFile(path, JSON.stringify(qualification) + '\n', { mode: 0o600, flag: 'wx' });

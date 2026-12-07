@@ -14,6 +14,7 @@ import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
+  askCaptureProviderTarget,
   planWholePhotoScale,
 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
@@ -50,7 +51,7 @@ import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaP
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { generalImageFailureCause, generalImageFollowupFailureReason, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -395,8 +396,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   useEffect(() => {
     if (!state.view?.taskId && state.worker && connection.phase === 'connected' && connection.worker?.workerId === state.worker.workerId
-      && (connection.worker.providerReady !== state.worker.providerReady || connection.worker.runtime !== state.worker.runtime)) void pair();
+      && (connection.worker.providerReady !== state.worker.providerReady || connection.worker.runtime !== state.worker.runtime
+        || (connection.worker.regionCapabilities?.length ?? 0) !== (state.worker.regionCapabilities?.length ?? 0))) void pair();
   // Only a connection poll that changes readiness rechecks setup; pairing itself reads the current address and choices.
+  // Object detection (SAM) loads after the engine prints its link; a task started without it cannot check a paid patch
+  // for people, so its arrival is a readiness change too.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pair` is redeclared on render and does not trigger a readiness change.
   }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
@@ -927,11 +931,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (locked || starting || loadingAsset || sourceSeed || !sourceCapture) {
       return;
     }
-    const workerTarget = allowImageServices && imageService
-      ? { ...imageService, candidateCount: 1 as const }
-      : state.worker
-        ? { provider: 'python', candidateCount: 1 as const }
-        : { candidateCount: 1 as const };
+    const workerTarget = askCaptureProviderTarget(state.worker, allowImageServices);
     const targetKey = `${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
     if (
       recapturedTargetRef.current?.capture === sourceCapture
@@ -1878,7 +1878,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   // One element, mounted in exactly one of two places below depending on whether the draft has a layer program.
   const followupsSection = followups && view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase)
-    ? <GeneralImageFollowups keptUndone={keptUndone} failureReason={generalImageFollowupFailureReason(view)} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} imageSpentMicros={view.imageCostMicros} /> : null;
+    ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} imageSpentMicros={view.imageCostMicros} /> : null;
   const retryRecipient =state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,

@@ -4,19 +4,30 @@
  * Each document has its own download, without a zip dependency. Each file goes
  * through the shared {@link import('@/lib/export/encode').downloadBlob} helper.
  *
- * The parts that are worth getting exactly right — turning titles into safe,
- * de-collided filenames, preserving document order, and aggregating per-document
- * failures into one summary — are pure and node-unit-tested here. The File
+ * Turning titles into safe, de-collided filenames lives in `batchExportNames.ts`
+ * (re-exported here). Preserving document order and aggregating per-document
+ * failures into one summary are pure and node-unit-tested here. The File
  * resolution (tile-snapshot reconstruction / handle re-read) and the download
  * side effect are injected via {@link ProjectExportDeps}, so the orchestrator is
  * testable with fakes and the Project panel stays UI-only.
  */
 
+import { planProjectExport, planUniqueExportNames, type BatchExportPlanEntry } from './batchExportNames';
 import { photoReplacementEpoch } from './projectPhotoHead';
-import type { LibraryDocumentProductMetadata, LibraryDocumentRef } from './types';
+import type { LibraryDocumentRef } from './types';
 import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+
+export {
+  batchExportBaseName,
+  decollideExportStems,
+  planProjectExport,
+  planUniqueExportNames,
+  sanitizeBatchExportStem,
+  type BatchExportPlanEntry,
+  type NamedExportSubject,
+} from './batchExportNames';
 
 const PNG_EXTENSION = '.png';
 
@@ -34,102 +45,6 @@ function linkedFileExportExtension(fileName: string): string {
   }
 
   return '.' + suffix;
-}
-
-/** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
-const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f\\/:*?"<>|]+/g;
-const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f\\/:*?"<>|.\s]+$/g;
-const TRAILING_EXTENSION = /\.[A-Za-z0-9]{1,16}$/;
-const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\s*\..*)?$/i;
-
-/**
- * Sanitize a document title into a safe base filename (no extension). Strips a
- * trailing extension, keeps valid filename characters (including hyphens,
- * underscores, and internal spaces) intact, replaces only characters a file
- * system cannot hold with `_`, and falls back to `document` when empty.
- */
-export function batchExportBaseName(title: string): string {
-  const withoutExtension = title
-    .replace(EDGE_UNSAFE_OR_DOT_SPACE, '')
-    .replace(TRAILING_EXTENSION, '');
-  const sanitized = sanitizeBatchExportStem(withoutExtension);
-  if (sanitized.length === 0) return 'document';
-  return WINDOWS_RESERVED_STEM.test(sanitized) ? `_${sanitized}` : sanitized;
-}
-
-export function sanitizeBatchExportStem(value: string): string {
-  return value.replace(EDGE_UNSAFE_OR_DOT_SPACE, '').replace(UNSAFE_FILENAME_CHARS, '_');
-}
-
-/** A planned per-document export: its source ref id, title, and unique filename. */
-export interface BatchExportPlanEntry {
-  id: string;
-  title: string;
-  fileName: string;
-}
-
-/** The minimum a queue entry needs to be named: an id to key it, a title, and optional matched product details. */
-export interface NamedExportSubject {
-  id: string;
-  title: string;
-  product?: LibraryDocumentProductMetadata;
-}
-
-/**
- * Assigns each subject a unique filename under one extension, preserving input
- * order. Names that would collide (compared case-insensitively, matching how a
- * download folder would silently clobber) receive ` (2)`, ` (3)`… suffixes before
- * the extension. Pure: no IndexedDB, canvas, or DOM contact.
- *
- * Extracted from {@link planProjectExport} rather than copied so the Designer
- * Team's delivery queue (which writes `.pdf` and `.svg` beside `.png`) shares one
- * collision rule with the project batch. Two implementations of "de-collide a
- * filename" is how one of them ends up silently clobbering.
- */
-export function decollideExportStems(
-  entries: readonly { id: string; title: string; stem: string }[],
-  extension: string,
-): BatchExportPlanEntry[] {
-  const usedLower = new Set<string>();
-  const plan: BatchExportPlanEntry[] = [];
-
-  for (const entry of entries) {
-    const base = entry.stem || 'document';
-    let fileName = `${base}${extension}`;
-    let suffix = 2;
-
-    while (usedLower.has(fileName.normalize('NFC').toLowerCase())) {
-      fileName = `${base} (${suffix.toString()})${extension}`;
-      suffix += 1;
-    }
-
-    usedLower.add(fileName.normalize('NFC').toLowerCase());
-    plan.push({ id: entry.id, title: entry.title, fileName });
-  }
-
-  return plan;
-}
-
-export function planUniqueExportNames(
-  subjects: readonly NamedExportSubject[],
-  extension: string,
-): BatchExportPlanEntry[] {
-  return decollideExportStems(
-    subjects.map((subject) => ({
-      id: subject.id,
-      title: subject.title,
-      stem: batchExportBaseName(subject.title),
-    })),
-    extension,
-  );
-}
-
-/**
- * Assigns each document a unique `.png` filename, preserving input order.
- * Behaviour is unchanged: this is {@link planUniqueExportNames} bound to PNG.
- */
-export function planProjectExport(documents: readonly LibraryDocumentRef[]): BatchExportPlanEntry[] {
-  return planUniqueExportNames(documents, PNG_EXTENSION);
 }
 
 /** A single document that could not be exported, with a short reason. */
@@ -441,7 +356,9 @@ async function executeProjectExport(
     }
   } catch (error) {
     if (!deps.delivery) throw error;
-    for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
+    // A ZIP that was never published delivered nothing; a folder keeps the photos it already holds.
+    const unpublished = deps.delivery.kind === 'zip' && writer?.finish ? written.splice(0) : [];
+    for (const entry of [...unpublished, ...plan.slice(processed)]) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
     processed = plan.length;
   } finally {
     // Keep the reservation until already-started reads settle, even when Stop discards them.

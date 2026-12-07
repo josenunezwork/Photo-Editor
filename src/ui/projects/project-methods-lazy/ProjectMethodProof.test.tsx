@@ -42,10 +42,8 @@ it('fits the whole large original and the whole result in the same sized frames 
     expect(before.parentElement?.className).toBe(after.parentElement?.className);
     for (const image of [before, after]) {
       // Both fill the same square frame along their longer side, at their own aspect.
-      // The photo's own box carries the fit, so the Before/After chip sits on the photo; the canvas fills that box.
-      const box = image.parentElement!;
-      expect(box.parentElement?.classList.contains('aspect-square')).toBe(true);
-      expect(box.style.width).toBe('100%');
+      expect(image.parentElement?.classList.contains('aspect-square')).toBe(true);
+      expect(image.style.width).toBe('100%');
     }
   };
 
@@ -124,9 +122,6 @@ it('collapses passed checks to a single disclosure and shows actionable feedback
   expect(screen.getByText(projectMethodSampleCheckText(check.metric, checkLabel, 'fail'))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.accept })).toBeNull();
   expect(screen.getByRole('button', { name: COPY.replace })).toBeTruthy();
-  // The card is a raised panel, so its button lifts above it instead of sinking to the field fill.
-  expect(screen.getByRole('button', { name: COPY.replace }).className).toContain('--control-button-fill-on-panel');
-  expect(screen.getByRole('button', { name: COPY.replace }).className).not.toMatch(/\bbg-input\b/u);
 });
 
 it('names the original size when one result edge is larger and explains padding or refusal', async () => {

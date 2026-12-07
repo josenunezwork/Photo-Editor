@@ -44,9 +44,9 @@ export function SavePreferencePanel({ payload, scope = 'assignment', onScopeChan
       <textarea id={`${id}-text`} className={CONTEXT_FIELD_CLASS} value={payload.text} readOnly={pending}
         onChange={event => { if (!pending) onWrittenTextChange(event.target.value); }} /></label>
     <fieldset disabled={pending} className="text-[12px] text-primary"><legend>{COPY.scope}</legend>
-      <label className="flex min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'assignment'}
+      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'assignment'}
         onChange={() => { if (!pending) onScopeChange('assignment'); }} />{COPY.thisEdit}</label>
-      <label className="flex min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'project'}
+      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="radio" name={`${id}-scope`} checked={scope === 'project'}
         onChange={() => { if (!pending) onScopeChange('project'); }} />{COPY.thisProject}</label>
     </fieldset>
     <p className="text-[12px] text-secondary">{scope === 'project' ? COPY.projectMeaning : COPY.editMeaning}</p>

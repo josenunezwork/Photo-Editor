@@ -379,6 +379,19 @@ const PAID_DETAIL_MARK_CONTOUR_PX = 2;
 const PAID_DETAIL_MARK_EDGE = 24;
 /** Fewest connected ridge pixels that count as a recovered stroke. */
 const PAID_DETAIL_MIN_STROKE_PX = 4;
+/**
+ * Share of the local draft's ridge pixels that strokes must make up. A synthesized texture (a match-ring fill with
+ * matched grain, an inpainter's invented grain) is dense with ridge pixels, and a few percent of them clump into short
+ * streaks that pass the stroke test by chance; a recovered seam or glyph is most of the ridges there are. Measured
+ * 2026-12-07 on a removed white cable: grain fill 6% of ridge pixels in streaks, a drawn seam line 100%.
+ */
+const PAID_DETAIL_MIN_STROKE_SHARE = 0.25;
+/**
+ * A seam step along the removal matte that traces the removed object's silhouette, not a faint fill seam: the same 12
+ * levels the contour measure takes as an edge. Measured 2026-12-07: a grain fill over a white cable stepped 18.7 against
+ * a surround of 2.9; a near-surround fill over a dark sticker stepped 9.3.
+ */
+const SILHOUETTE_MIN_SEAM_STEP = 12;
 
 /**
  * Per-zone-pixel flag for the removed object's structure band: pixels within a few px of an edge of the object (a
@@ -522,8 +535,10 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
     }
   }
   const removedFraction = localRecoveredEnergy > 0 ? 1 - paidRetainedEnergy / localRecoveredEnergy : 0;
-  return { recoveredPixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction, residuePixels,
-    vetoed: recoveredPixels >= 12 && localRecoveredEnergy >= 240 && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
+  const ridgePixels = candidates.size;
+  return { recoveredPixels, ridgePixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction, residuePixels,
+    vetoed: recoveredPixels >= 12 && localRecoveredEnergy >= 240 && recoveredPixels >= PAID_DETAIL_MIN_STROKE_SHARE * ridgePixels
+      && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
 }
 
 /** Use the retained raw patch and actual write alpha, matching Keep rather than blending a preview twice. */
@@ -2259,20 +2274,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
+  /**
+   * The draft-defect measures on a removal layer's retained patch, or null when there is no patch to measure. `other`
+   * measures another raster (a paid draft) under the same layer matte, so the two drafts are read on one footprint.
+   */
+  const removalDraftDefects = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined, other?: Raster,
+  ) => {
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!draft || !patch || layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal') return null;
+    const raster = other ?? (patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster);
+    if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
+    const core = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
+    const matte = layerSourceVerificationMatte(layer.source, { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
+    return measureRemovalDraftDefects({ before: workingSource, draft: raster, matte, ...(core?.some(Boolean) ? { core } : {}) });
+  };
   /** The draft-defect witness on a removal layer's retained patch, or null when there is no patch to measure. */
   const removalDraftWitness = (
     active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined,
   ): Readonly<{ escalate: boolean; reason: string }> | null => {
-    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
-    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
-    if (!draft || !patch || layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal') return null;
-    const raster = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
-    if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
-    const core = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
-    const matte = layerSourceVerificationMatte(layer.source, { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
-    return shouldEscalateRemoval(measureRemovalDraftDefects({
-      before: workingSource, draft: raster, matte, ...(core?.some(Boolean) ? { core } : {}),
-    }));
+    const defects = removalDraftDefects(active, layerId, draft);
+    return defects ? shouldEscalateRemoval(defects) : null;
   };
   const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
     witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
@@ -3363,6 +3386,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         let { measured, mattes, postMattes } = measure(execution);
         let replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         let candidateWasPaid = pendingPaidRepair !== null;
+        let paidWonComparison = false;
         if (pendingPaidRepair) {
           const evidence: PendingPaidRepair = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
@@ -3394,7 +3418,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const localContour = contourOf(evidence.incumbent), paidContour = contourOf(composite);
           const localWitness = localContour === null
             ? removalDraftWitness(evidence.localProgram, evidence.layer.id, evidence.localExecution) : null;
-          const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT : localWitness?.escalate === true;
+          // The contour measure reads only a same-sign step: a fill darker than the surround over a light object draws
+          // the object's silhouette with the step inverted and measures 0. The witness reads that silhouette as a seam or
+          // halo along the matte edge; when the paid draft, measured on the same matte, shows neither, the local
+          // draft is the one still showing the object.
+          const silhouetteKept = localContour !== null && localContour <= MARK_CONTOUR_LIMIT && (() => {
+            const local = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+            const traced = local?.kinds.filter(kind => kind === 'halo'
+              || (kind === 'seam' && local.scores.seamStep >= SILHOUETTE_MIN_SEAM_STEP)) ?? [];
+            if (!traced.length) return false;
+            const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
+            return paid !== null && !traced.some(kind => paid.kinds.includes(kind));
+          })();
+          const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
           const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
             paid: composite, roi, admittedAlpha: evidence.matte.alpha });
@@ -3412,7 +3448,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             input.onRegionalRepairTrace?.(Object.freeze({ route: evidence.regionalRoute, layerId: evidence.layer.id,
               admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
               ...(localWitness ? { witness: describeWitness(localWitness) } : {}),
-              reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}, paid ${paidContour ?? 'n/a'}; `
+              reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}${silhouetteKept ? ' (silhouette kept)' : ''}, paid ${paidContour ?? 'n/a'}; `
                 + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}.` }));
           }
           const halted = checkLive(program);
@@ -3453,6 +3489,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           paidCache.accept(evidence.source);
           if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
+          paidWonComparison = true;
           onProgram?.(program);
         }
         if (surgicalModelCheck && evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
@@ -4316,10 +4353,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           reviewedDrafts.set(reviewKey(execution, activeProgram), { verdict: visualVerdict, tracked: verdict.doubts });
         }
         workingVerdict = verdict;
-        const comparison = bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
+        // A paid patch that won the measured paid comparison stands: the critic's notes on it are advice (ADR 0107), and
+        // a longer list of them must not restore a draft the measurement ranked below it (one that still shows the
+        // removed object). Failed measured checks, or a protected-detail finding the prior draft did not have, still
+        // roll it back.
+        const paidStands = paidWonComparison && !measured.fastFailed && !verdict.doubts.some(doubt =>
+          doubt.primitive === 'protected-detail' && !bestVerdict?.doubts.some(old => old.findingId === doubt.findingId));
+        const comparison = paidStands ? -1 : bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
           resolvedTargetFinding: evaluatingRepair ? lastRepairTargetDoubt?.findingId : undefined,
         }) : -1;
-        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt && !paidStands
           && (measured.fastFailed || comparison >= 0 || verdict.worsenedFindingIds?.length)) {
           input.onRepairRolledBack?.(execution);
           program = rollBackRepair(program, 'The repair did not improve the reviewed draft.', comparison !== 0);

@@ -1,6 +1,0 @@
-{
-  "lane": "cq-model",
-  "files": ["src/model/Selection.ts"],
-  "kind": "equivalent",
-  "reason": "The five inline empty-selection constructions in the combine paths now call one helper with the same body (same zero buffer, null bounds, feather 0, uniform outside block summary); no mask value, bound or summary changes."
-}

@@ -331,3 +331,22 @@ it('keeps the resolved original suffix after a linked item gets a saved snapshot
   await runProjectExport([replaced], { resolveFile: async () => replacedHeadPng, download });
   expect(download).toHaveBeenLastCalledWith(replacedHeadPng, 'Photo.png');
 });
+
+it('reports no ZIP photo as written when the run fails before the ZIP is published', async () => {
+  const documents = ['a', 'b', 'c'].map(id => docRef({ id, title: id }));
+  const finish = vi.fn(async () => true);
+  let published = 0;
+  const result = await runControlledProjectExport(documents, {
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: { kind: 'zip', open: async () => ({ write: async () => true, finish }) },
+  }, {
+    current: () => true, sourceCurrent: () => true, sourceChangedReason: 'Source changed',
+    // Two calls per photo; the fourth is the one after the second photo was staged.
+    progress: () => { published += 1; if (published === 4) throw new Error('The view failed.'); },
+  });
+  expect(finish).not.toHaveBeenCalled();
+  expect(result.delivery?.written).toEqual([]);
+  expect(result.summary).toMatchObject({ total: 3, succeeded: 0 });
+  expect(result.summary.failed.map(failure => failure.id).sort()).toEqual(['a', 'b', 'c']);
+  expect(result.unrequested).toBe(0);
+});

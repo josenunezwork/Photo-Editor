@@ -246,7 +246,21 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     // The client pairs only with 48732; the fetch above carries its requests to this worker's own port.
     const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${workerOrigin}#${token}`), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
     let firstCandidateSeconds: number | null = null;
-    const watch = controller.subscribe(() => { if (firstCandidateSeconds === null && controller.getSnapshot().candidates.length > 0) firstCandidateSeconds = at(); });
+    // Each distinct program the task held, with the candidate it showed: which layer source made which draft.
+    const programs: unknown[] = []; let lastProgramKey = '';
+    const watch = controller.subscribe(() => {
+      const snapshot = controller.getSnapshot();
+      if (firstCandidateSeconds === null && snapshot.candidates.length > 0) firstCandidateSeconds = at();
+      const program = snapshot.layerProgram;
+      if (!program) return;
+      const layers = [...program.pre, ...program.post].map(layer => layer.kind === 'patch'
+        ? { id: layer.id, kind: layer.kind, where: layer.where, source: layer.source, ...(layer.over ? { over: layer.over } : {}), detail: layer.detail, ...(layer.blend ? { blend: layer.blend } : {}) }
+        : { id: layer.id, kind: layer.kind });
+      const key = JSON.stringify([layers, program.attempts.length, snapshot.selectedCandidateId, snapshot.candidates.length]);
+      if (key === lastProgramKey) return;
+      lastProgramKey = key;
+      programs.push({ seconds: at(), selectedCandidateId: snapshot.selectedCandidateId ?? null, candidates: snapshot.candidates.length, layers, attempts: program.attempts.length });
+    });
     if (options.prewarmPhoto && !await controller.prewarmPhoto?.(source, new AbortController().signal)) throw new Error('Photo warmup did not complete.');
     const started = Date.now(); taskStartedAt = started;
     for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
@@ -272,6 +286,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
     await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
+    await writeFile(join(options.out, 'programs.json'), JSON.stringify(programs, null, 2) + '\n');
     await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask, setupEvents: timeline.filter(event => event.endMs <= 0) }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();
