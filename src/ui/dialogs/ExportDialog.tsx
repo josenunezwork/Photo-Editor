@@ -37,7 +37,7 @@ import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportPreviewAssetLabe
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
@@ -2161,7 +2161,7 @@ export function ExportDialog({
                   <button
                     ref={primaryActionRef}
                     aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
-                    className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
+                    className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-1.5`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
                     onClick={(event) => {
                       if (!settledComplete) return;

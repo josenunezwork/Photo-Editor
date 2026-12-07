@@ -84,15 +84,20 @@ export function DocumentSizeDialog({
           widthInputRef={widthInputRef}
         />
         {includeDpi ? (
-          <DraftNumberInput
-            label="DPI"
-            min={1}
-            max={1200}
-            onCommit={setDpi}
-            value={dpi}
-          />
+          // Same label column as Fill below, so the two single-field rows line up.
+          <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="dpi">
+            <span aria-hidden="true" className="text-[11px] text-muted">DPI</span>
+            <DraftNumberInput
+              aria-label="DPI"
+              label=""
+              min={1}
+              max={1200}
+              onCommit={setDpi}
+              value={dpi}
+            />
+          </div>
         ) : null}
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="fill">
           <span className="text-[11px] text-muted">Fill</span>
           <Select
             label="Document fill"

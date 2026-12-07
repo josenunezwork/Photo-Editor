@@ -101,7 +101,7 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -472,6 +472,14 @@ describe('ExportDialog', () => {
     await selectValue(user, 'Export format', 'jpeg');
     expect(width()).toHaveProperty('value', '700');
     expect(metadata()).toHaveProperty('value', 'strip-all');
+  });
+
+  it('gives the Export action the same filled primary every other dialog uses', () => {
+    renderExportDialog();
+    const primary = document.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+    expect(primary?.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
+    expect(primary?.className).not.toContain('bg-accent-muted');
   });
 
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
