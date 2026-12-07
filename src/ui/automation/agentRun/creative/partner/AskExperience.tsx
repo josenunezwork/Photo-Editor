@@ -530,7 +530,7 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
     onClick={() => chooseStarter(starter)}>{starter.label}</button>;

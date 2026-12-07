@@ -159,4 +159,4 @@ export const CONTEXT_COPY = Object.freeze({
 
 /** A select in Context is one 28 px control like the rest of Ask; text fields keep the taller field. */
 export const CONTEXT_SELECT_CLASS = 'focus-ring h-7 w-full rounded border border-control bg-input px-3 text-[12px] leading-4 text-primary [@media(pointer:coarse)]:h-11';
-export const CONTEXT_FIELD_CLASS = 'focus-ring min-h-11 w-full rounded border border-control bg-input px-3 py-2 text-[12px] text-primary';
+export const CONTEXT_FIELD_CLASS = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 w-full rounded border border-control bg-input px-3 py-1 text-[12px] text-primary';

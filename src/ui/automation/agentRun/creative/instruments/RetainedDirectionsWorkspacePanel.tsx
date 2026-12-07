@@ -22,7 +22,7 @@ function BoundRetainedDirectionsWorkspacePanel({ host, disabled }: {
   const blocked = disabled || busy || state.status === 'stale' || !host.isCurrent();
   const start = state.status === 'idle' || state.status === 'screening' || (state.status === 'unavailable' && state.offers.length === 0);
   return <div className="space-y-2" aria-busy={busy}>
-    {start ? <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+    {start ? <button type="button" className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-border px-3 py-1 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
       disabled={blocked} onClick={() => { if (!blocked) void controller.screen(); }}>{copy.findDirections}</button>
       : <RetainedDirectionDeck offers={state.offers} state={state.retained} disabled={blocked}
         previewReadyCandidateId={state.previewReadyCandidateId} showingReference={state.showingReference}
