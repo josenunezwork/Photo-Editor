@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bb4f2f96b14593686ed5070aa24e56d011709156",
-  "editorRevision": "bb4f2f96b14593686ed5070aa24e56d011709156",
+  "qualifiedBase": "618fefd0af2cfe44a8bcb34e21513fa860a95f64",
+  "editorRevision": "618fefd0af2cfe44a8bcb34e21513fa860a95f64",
   "files": [
     {
       "path": "index.html",
@@ -2986,8 +2986,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "1bbf53f8d32a2219a5601886681ce939bfb483665b0f32706986029937b00fa3",
-      "bytes": 65073
+      "sha256": "4dd2e0489975136399297facd992ab2718d97a8fc3e6c192f5996eabfd757b59",
+      "bytes": 64105
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
@@ -3181,8 +3181,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "a6a955440e50f1b253dca43470abf987bdc6b5119e9f9f7b5c0e6e2d98ed1f3e",
-      "bytes": 113532
+      "sha256": "c0119de5204e632046618a6e28ad525bc0d22a96a68d7a5130aa26be3c30eff8",
+      "bytes": 116304
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
