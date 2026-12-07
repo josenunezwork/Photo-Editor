@@ -35,10 +35,10 @@ describe('growMatteOverFringe', () => {
     expect(growth).not.toBeNull();
     expect(growth!.ringResidueBefore).toBeGreaterThan(MIN_RESIDUE_PIXELS);
     expect(growth!.ringResidueAfter).toBeLessThanOrEqual(MIN_RESIDUE_PIXELS);
-    // Every added pixel is sticker; no white box pixel is taken.
-    let onBox = 0;
-    for (let i = 0; i < matte.length; i++) if (growth!.alpha[i]! >= 128 && !sticker[i]) onBox++;
-    expect(onBox).toBe(0);
+    // Every added pixel is sticker or the one-pixel solid margin just beyond it.
+    for (let i = 0; i < matte.length; i++) {
+      if (growth!.alpha[i]! >= 128 && !sticker[i]) expect(Math.hypot(i % W - 40, Math.floor(i / W) - 48)).toBeLessThan(16);
+    }
     expect(count(growth!.alpha)).toBeGreaterThan(count(matte));
     // The core is kept byte for byte.
     for (let i = 0; i < matte.length; i++) if (matte[i]) expect(growth!.alpha[i]).toBe(matte[i]);
@@ -93,6 +93,35 @@ describe('growMatteOverFringe', () => {
     const growth = growMatteOverFringe({ source: { width: W, height: H, data }, matte, residueThreshold: MIN_RESIDUE_PIXELS });
     expect(growth).not.toBeNull();
     expect(growth!.ringResidueAfter).toBeLessThanOrEqual(MIN_RESIDUE_PIXELS);
-    for (let i = 0; i < matte.length; i++) if (growth!.alpha[i]! >= 128) expect(cable[i]).toBe(1);
+    for (let i = 0; i < matte.length; i++) {
+      if (growth!.alpha[i]! >= 128) expect(Math.abs(i % W - 20 - Math.floor(i / W) * 0.5)).toBeLessThanOrEqual(5);
+    }
+  });
+  it('grows over a red rim around a white-centred sticker and writes it solid one pixel beyond', () => {
+    const data = new Uint8Array(W * H * 4);
+    const matte = new Uint8Array(W * H);
+    const dist = (i: number) => Math.hypot(i % W - 48, Math.floor(i / W) - 48);
+    for (let i = 0; i < W * H; i++) {
+      const d = dist(i);
+      // Light grey box, 4 px red rim (r 16..20), white centre.
+      data.set([...(d <= 16 ? [250, 250, 250] : d <= 20 ? [204, 28, 36] : [214, 212, 208]), 255], i * 4);
+      // The detector matte covers the centre and one pixel of rim, feathered inward like a soft SAM edge.
+      matte[i] = d <= 12 ? 255 : d <= 17 ? Math.round(255 - (d - 12) * 25) : 0;
+    }
+    const growth = growMatteOverFringe({ source: { width: W, height: H, data }, matte, residueThreshold: MIN_RESIDUE_PIXELS });
+    expect(growth).not.toBeNull();
+    for (let i = 0; i < W * H; i++) {
+      if (dist(i) <= 21) expect(growth!.alpha[i]).toBe(255);
+      if (dist(i) >= 23) expect(growth!.alpha[i]).toBe(0);
+    }
+    // A removal blend with this alpha leaves no rim colour anywhere in its footprint.
+    let red = 0;
+    for (let i = 0; i < W * H; i++) {
+      const a = growth!.alpha[i]! / 255;
+      if (!a) continue;
+      const r = data[i * 4]! * (1 - a) + 214 * a, g = data[i * 4 + 1]! * (1 - a) + 212 * a;
+      if (r - g > 40) red++;
+    }
+    expect(red).toBe(0);
   });
 });

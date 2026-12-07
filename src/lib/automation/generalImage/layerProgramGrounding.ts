@@ -20,8 +20,23 @@ import type {
   ResolveMatteFn,
 } from './layerProgramTypes';
 
+/** Measured growth of a removal matte over its object's fringe (see `growMatteOverFringe`). */
+export interface FringeGrowthReceipt {
+  readonly grownPx: number;
+  readonly ringResidueBefore: number;
+  readonly ringResidueAfter: number;
+}
+
+/** Reads the fringe growth a scene part recorded, for a resolver outcome: `...fringeGrowthOf(part)`. */
+export function fringeGrowthOf(part: Pick<ScenePart, 'metadata'> | null | undefined): { fringeGrowth?: FringeGrowthReceipt } {
+  const meta = part?.metadata;
+  const grownPx = meta?.fringeGrownPx, before = meta?.fringeRingBefore, after = meta?.fringeRingAfter;
+  if (typeof grownPx !== 'number' || typeof before !== 'number' || typeof after !== 'number') return {};
+  return { fringeGrowth: Object.freeze({ grownPx, ringResidueBefore: before, ringResidueAfter: after }) };
+}
+
 export type GroundedQueryOutcome =
-  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true }>
+  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true; fringeGrowth?: FringeGrowthReceipt }>
   | Readonly<{
       kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string;
       candidates: readonly LayerProgramPointCandidate[];
@@ -71,6 +86,8 @@ export interface GroundingResult {
   readonly protectOnlyMissingIds: readonly PartId[];
   readonly nonProtectSkippedLayerIds: readonly string[];
   readonly doubts: readonly Doubt[];
+  /** Removal mattes grown over their fringe, by query id; absent when none grew. */
+  readonly fringeGrowth?: readonly (FringeGrowthReceipt & { readonly id: PartId })[];
 }
 
 function exprReferencesPart(expr: MatteExpr, partId: PartId): boolean {
@@ -229,6 +246,7 @@ export async function groundLayerProgramQueries(
     return scope && 'part' in scope ? [scope.part] : [];
   }));
   const protectOnlyMissingIds: PartId[] = [];
+  const fringeGrowth: (FringeGrowthReceipt & { readonly id: PartId })[] = [];
   const nonProtectSkippedLayerIds = new Set<string>();
   let skipReframe = false;
   for (const entry of program.queries) {
@@ -280,6 +298,7 @@ export async function groundLayerProgramQueries(
     }
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
+      if (outcome.fringeGrowth) fringeGrowth.push(Object.freeze({ id: outcome.id, ...outcome.fringeGrowth }));
       if (outcome.unconfirmed) unconfirmedQueryIds.push(outcome.id);
       if (outcome.unconfirmed) for (const layer of affected) unconfirmedLayerIds.add(layer.id);
       continue;
@@ -315,6 +334,7 @@ export async function groundLayerProgramQueries(
     protectOnlyMissingIds: Object.freeze(protectOnlyMissingIds),
     nonProtectSkippedLayerIds: Object.freeze([...nonProtectSkippedLayerIds]),
     doubts: Object.freeze(doubts),
+    ...(fringeGrowth.length ? { fringeGrowth: Object.freeze(fringeGrowth) } : {}),
   });
 }
 

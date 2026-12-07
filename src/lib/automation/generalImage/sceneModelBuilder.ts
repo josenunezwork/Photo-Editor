@@ -1642,7 +1642,8 @@ class SceneModelImpl implements SceneModel {
       confidence: part.confidence, scoreKind: part.scoreKind, provenance: part.provenance, alreadyGrown: true,
       metadata: { ...part.metadata, fringeGrownPx: growth.grown, fringeRingBefore: growth.ringResidueBefore,
         fringeRingAfter: growth.ringResidueAfter },
-      ...(this.groundedCore(part) ? { markCore: this.groundedCore(part) } : {}),
+      // The grown matte is the object: its whole extent and rim are the core written at full alpha.
+      markCore: Uint8Array.from(growth.alpha, value => value >= 128 ? 255 : 0),
       ...(part.markTargets ? { markTargets: part.markTargets } : {}),
       ...(part.writeScope ? { writeScope: part.writeScope } : {}),
       ...(part.parentName ? { parentName: part.parentName } : {}),

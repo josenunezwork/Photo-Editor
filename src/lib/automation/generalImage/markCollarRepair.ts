@@ -378,7 +378,7 @@ export function markCollarProtectedParts(layer: Layer, atlas: PartAtlas, grid: M
 /** Per-photo outcome of growing a removal matte over the object's own fringe. */
 export interface MatteFringeGrowth {
   readonly alpha: Uint8Array;
-  /** Pixels added outside the original matte. */
+  /** Pixels added outside the original matte, including the one-pixel solid margin. */
   readonly grown: number;
   /** Object-coloured pixels in the one-pixel ring outside the original matte. */
   readonly ringResidueBefore: number;
@@ -411,16 +411,26 @@ export function growMatteOverFringe(input: Readonly<{
   if (matte.length !== n || data.length < n * 4) return null;
   const inside = new Uint8Array(n);
   let coreArea = 0;
-  const core: [number[], number[], number[]] = [[], [], []];
   for (let i = 0; i < n; i++) {
     if (matte[i]! < 128) continue;
     inside[i] = 1;
     coreArea++;
-    for (let c = 0; c < 3; c++) core[c]!.push(data[i * 4 + c]!);
   }
   if (coreArea < 16) return null;
+  // Fringe looks like the object at its edge, which can differ from its interior (a red rim around a
+  // white-centred sticker). Both the edge band's colour and the interior's count as the object.
+  const edge: [number[], number[], number[]] = [[], [], []];
+  const interior: [number[], number[], number[]] = [[], [], []];
+  for (let i = 0; i < n; i++) {
+    if (!inside[i]) continue;
+    let atEdge = false;
+    visitNeighbours(i, width, height, neighbour => { if (!inside[neighbour]) atEdge = true; });
+    const target = atEdge ? edge : interior;
+    for (let c = 0; c < 3; c++) target[c]!.push(data[i * 4 + c]!);
+  }
   const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
-  const object = core.map(median) as [number, number, number];
+  const references = [edge, interior].filter(sample => sample[0].length)
+    .map(sample => sample.map(median) as [number, number, number]);
   const maxRadius = input.maxRadius ?? Math.max(3, Math.min(12, Math.round(Math.sqrt(coreArea) * 0.1)));
   const reach = maxRadius + 4;
   let left = width, top = height, right = -1, bottom = -1;
@@ -481,9 +491,10 @@ export function growMatteOverFringe(input: Readonly<{
     }
     return Number.isFinite(best) ? best : colourDistance(o, global[0]! / global[3]!, global[1]! / global[3]!, global[2]! / global[3]!);
   };
+  const toObject = (i: number) => Math.min(...references.map(([r, g, b]) => colourDistance(i * 4, r, g, b)));
   const residue = (i: number): boolean => {
     const backdrop = toBackdrop(i);
-    return backdrop > FRINGE_TOLERANCE && colourDistance(i * 4, object[0], object[1], object[2]) < backdrop;
+    return backdrop > FRINGE_TOLERANCE && toObject(i) < backdrop;
   };
   // Any admitted weight counts: a person mask's feathered edge is still the area they marked.
   const admissible = (i: number) => !inside[i] && (!bound || bound[i]! > 0) && !protectedMask?.[i];
@@ -515,7 +526,19 @@ export function growMatteOverFringe(input: Readonly<{
     ring = ringResidue();
   }
   if (ring.length > residueThreshold) return null;
-  const alpha = matte.slice();
-  for (let i = 0; i < n; i++) if (inside[i] && matte[i]! < 128) alpha[i] = 255;
-  return { alpha, grown, ringResidueBefore, ringResidueAfter: ring.length };
+  // The grown matte is written whole: alpha 255 over the object and its rim, plus one solid pixel beyond it,
+  // so any feather can only run outward. The margin skips object-coloured pixels (a touching look-alike).
+  const alpha = new Uint8Array(n);
+  for (let i = 0; i < n; i++) alpha[i] = inside[i] ? 255 : matte[i]!;
+  let solidMargin = 0;
+  eachInWindow(i => {
+    if (inside[i] || alpha[i] === 255 || !admissible(i)) return;
+    if (toObject(i) <= FRINGE_TOLERANCE * 2) return;
+    let touches = false;
+    visitNeighbours(i, width, height, neighbour => { if (inside[neighbour]) touches = true; });
+    if (!touches) return;
+    alpha[i] = 255;
+    solidMargin++;
+  });
+  return { alpha, grown: grown + solidMargin, ringResidueBefore, ringResidueAfter: ring.length };
 }

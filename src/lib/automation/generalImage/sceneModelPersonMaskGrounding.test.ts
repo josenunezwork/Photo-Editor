@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
+import { fringeGrowthOf } from './layerProgramGrounding';
 import { buildTier0SceneModel } from './sceneModel';
 import type { SceneModelTools, SceneRawSegmentMask } from './sceneModelTypes';
 
@@ -96,11 +97,16 @@ describe('find grounding with a person mask', () => {
     let added = 0;
     for (let i = 0; i < alpha.length; i++) {
       if (alpha[i]! >= 128 && !tight[i]) added++;
-      if (alpha[i]! >= 128) expect(sticker[i]).toBe(255);
+      if (alpha[i]! >= 128) expect(Math.hypot(i % W - 90, Math.floor(i / W) - 45)).toBeLessThan(12);
     }
     expect(added).toBeGreaterThan(0);
     expect(Number(grown.metadata?.fringeRingAfter)).toBeLessThanOrEqual(24);
-    expect(grown.markCore && Array.from(grown.markCore).every((v, i) => (v >= 128) === (tight[i]! >= 128))).toBe(true);
+    // The grown matte is the full-alpha core, and its measurements reach the grounding outcome.
+    expect(grown.markCore && Array.from(grown.markCore).every((v, i) => v === (alpha[i]! >= 128 ? 255 : 0))).toBe(true);
+    expect(fringeGrowthOf(grown).fringeGrowth).toEqual({
+      grownPx: added, ringResidueBefore: expect.any(Number), ringResidueAfter: expect.any(Number),
+    });
+    expect(fringeGrowthOf(grown).fringeGrowth!.ringResidueBefore).toBeGreaterThan(24);
 
     const recoloured = scene(tools());
     await recoloured.groundPartQuery('sticker', stickerQuery, undefined,

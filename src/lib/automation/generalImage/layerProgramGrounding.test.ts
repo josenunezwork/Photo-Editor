@@ -5,6 +5,7 @@ import {
   applyPointDisambiguation,
   confirmLayerProgramMattes,
   filterSkippedLayers,
+  fringeGrowthOf,
   formatGroundingQuestion,
   groundLayerProgramQueries,
   parseGroundingAnswerPick,
@@ -214,5 +215,16 @@ describe('removal targets in grounding context', () => {
     expect(contexts.get('door')).not.toHaveProperty('removalTarget');
     expect(contexts.get('watch')).not.toHaveProperty('primaryTarget');
     expect(contexts.get('watch')).not.toHaveProperty('removalTarget');
+  });
+});
+
+describe('fringe growth receipts', () => {
+  it('collects measured fringe growth from resolved outcomes', async () => {
+    const result = await groundLayerProgramQueries(program, entry => ({
+      kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10, bottom: 10 },
+      ...(entry.id === 'tag' ? fringeGrowthOf({ metadata: { fringeGrownPx: 40, fringeRingBefore: 90, fringeRingAfter: 6 } }) : {}),
+    }), new AbortController().signal);
+    expect(result.fringeGrowth).toEqual([{ id: 'tag', grownPx: 40, ringResidueBefore: 90, ringResidueAfter: 6 }]);
+    expect(fringeGrowthOf({ metadata: { other: 1 } })).toEqual({});
   });
 });
