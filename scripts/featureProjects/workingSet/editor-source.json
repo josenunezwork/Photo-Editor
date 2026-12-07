@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aec8a16bba5b88a41de97eb68ba853acd6393ebb",
-  "editorRevision": "aec8a16bba5b88a41de97eb68ba853acd6393ebb",
+  "qualifiedBase": "2891beb1b7511ad812438425ce663bcd860704bc",
+  "editorRevision": "2891beb1b7511ad812438425ce663bcd860704bc",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "dc2b1e21b8aebc060a6ce3f2b588cbfcf0b938a126520ceee1e843d0611b8a63",
-      "bytes": 59059
+      "sha256": "625cdb276db322a3105d2993780f0304acb92b6c706402a5112c0661ab8bbc68",
+      "bytes": 59140
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -10456,13 +10456,13 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "7333ea2642e839d944e07c940d440450682f4f982ec756be2e9c6cb044253e99",
-      "bytes": 7692
+      "sha256": "8f7edd1ede8ba64a65a52e2963961dcc75c26c95215248b4fc4c110ad4f122b3",
+      "bytes": 7613
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "28368bc047e2b8378788842d1a8f4cdf33454719c0031eceabe1412c8c314433",
-      "bytes": 377238
+      "sha256": "9cdc47359d9fe834b90354f214a5595d3278ed773e1ec87404bea131016ad87d",
+      "bytes": 336347
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -10483,6 +10483,11 @@
       "path": "src/state/layerOpacityDraft.ts",
       "sha256": "f6cd58e88919a18f8960c631fc8f56fc28e830c45028d120297ee26f50598c95",
       "bytes": 3566
+    },
+    {
+      "path": "src/state/layerResourceBridge.ts",
+      "sha256": "acc0a82a67d2599065e2953a2e58cc4ffe37320f677549be17bb81ad857fdf66",
+      "bytes": 12032
     },
     {
       "path": "src/state/layerStateHelpers.ts",
@@ -10545,9 +10550,19 @@
       "bytes": 2799
     },
     {
+      "path": "src/state/slices/layerMaskSlice.ts",
+      "sha256": "75a7c77c11f797070904b23f77d14c6140aba1b10969e85fa6e9178428913489",
+      "bytes": 16271
+    },
+    {
       "path": "src/state/slices/layerPlacementSlice.ts",
       "sha256": "7736a2b6951c953f29e6a8eef5f5c30d45c337f18680aaa6f33b5151ba485cfd",
       "bytes": 10110
+    },
+    {
+      "path": "src/state/slices/layerStackSlice.ts",
+      "sha256": "3efa5fc1d770fc6431daf2f2bef573877b983171631180ee719fd71cc373a48f",
+      "bytes": 20755
     },
     {
       "path": "src/state/slices/layerStyleSelectionSlice.ts",
