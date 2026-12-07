@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "42b5548e37d5d321ff4246affbbefe3ac063820b",
-  "editorRevision": "42b5548e37d5d321ff4246affbbefe3ac063820b",
+  "qualifiedBase": "48db9c5ebd0f00bbbf3dded68aee026447856e23",
+  "editorRevision": "48db9c5ebd0f00bbbf3dded68aee026447856e23",
   "files": [
     {
       "path": "index.html",
@@ -12266,7 +12266,7 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts",
-      "sha256": "e9404593b451b017b301d4ba561ce6884ea32943d0b75d8b57bc4045da481004",
+      "sha256": "e3f258890e63ef4e76fc5cba33b234986beec7594148ae9f95ef5ef98dc45564",
       "bytes": 3445
     },
     {
