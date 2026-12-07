@@ -1,4 +1,4 @@
-# One real-GPU compile check for every shader, and destructive git denied for Claude agents
+# ADR 0210 — One real-GPU compile check for every shader, and destructive git denied for Claude agents
 
 - Status: accepted (owner approval 2026-12-06; recorded by lane enf-guards)
 - Amends in part: the 2026-11-21 removal of the browser suites. That removal stands; this adds one
