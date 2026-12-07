@@ -1,6 +1,7 @@
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
+import { auditHardwareInventory } from '@/lib/automation/generalImage/throughInkHardware';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
@@ -257,6 +258,45 @@ function boxMeanPlane(plane: Float32Array, width: number, height: number, r: num
 function misaligned(check: string, values: Readonly<Record<string, number>>, message: string = PIXEL_LOCK_COPY.misalignedCandidate): ImageServiceFailure {
   const measured = Object.entries(values).map(([key, value]) => `${key}=${Math.round(value * 100) / 100}`).join(', ');
   return new ImageServiceFailure('invalid', 'sent', `${message} [check ${check}: ${measured}]`, undefined, 'misaligned-candidate');
+}
+
+/**
+ * Hardware must never be invented or deleted by a paid removal. Audits the locked result against the target source
+ * inside the write scope (auditHardwareInventory, summary mode: bounded at any size, fails closed when it cannot run)
+ * and refuses with the named check `hardware-inventory`. The whole write scope is treated as occluded for the
+ * through-ink and clone checks (the mark's extent is not known here), and as visible for repeated hardware unless a
+ * soft-zone core names the mark. A lattice site under a cover the source never showed may still be left plain.
+ */
+export function refuseChangedHardware(
+  targetSource: Uint8Array,
+  result: Uint8Array,
+  lockMask: Uint8Array,
+  width: number,
+  height: number,
+  context: Readonly<{ frame: Uint8Array; frameWidth: number; frameHeight: number; focus: GeminiFocusWindow | null; core: Uint8Array | null }>,
+): Record<string, number> {
+  const pixels = width * height;
+  const scope = new Uint8Array(pixels);
+  for (let i = 0; i < pixels; i++) if (lockMask[i * 4 + 3]! > 0) scope[i] = 255;
+  const audit = auditHardwareInventory({
+    source: { width, height, data: targetSource },
+    draft: { width, height, data: result },
+    authorizedWriteMask: scope,
+    overlayMask: scope,
+    markCore: context.core ?? new Uint8Array(pixels),
+    retainRasters: false,
+    ...(context.focus ? { fullFrameContext: { raster: { width: context.frameWidth, height: context.frameHeight, data: context.frame }, x: context.focus.x, y: context.focus.y } } : {}),
+  });
+  const { stats } = audit;
+  const values = {
+    unaudited: stats.unaudited, erased: stats.erasedCount, duplicated: stats.duplicatedCount, invented: stats.hallucinatedCount,
+    latticeRemoved: stats.latticeRemoved, latticeAdded: stats.latticeAdded,
+  };
+  if (Object.values(values).some(value => value > 0)) {
+    const measured = Object.entries(values).filter(([, value]) => value > 0).map(([key, value]) => `${key}=${value}`).join(', ');
+    throw new ImageServiceFailure('invalid', 'sent', `The result changed the product's hardware in the marked area. [check hardware-inventory: ${measured}]`, undefined, 'overlay-structure-changed');
+  }
+  return { hardwareInventoryChecked: 1, hardwareInventoryTiles: stats.tiles, ...(stats.latticeFitted ? { hardwareLatticeFitted: 1 } : {}) };
 }
 
 function rgbStepAt(data: Uint8Array, first: number, second: number): number {
@@ -800,6 +840,13 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         if (report.hallucinationFlagged) {
           if (trace) trace.rejectedCheck = 'hallucination';
           throw new ImageServiceFailure('invalid', 'sent', 'The result adds unsupported detail in the marked area.', undefined, 'protected-product-check-failed');
+        }
+        try {
+          Object.assign(lockMeasurements, refuseChangedHardware(target.source, locked.pixels, lockMask, width, height,
+            { frame: source, frameWidth: input.width, frameHeight: input.height, focus, core: softZone?.core ?? null }));
+        } catch (error) {
+          if (trace) trace.rejectedCheck = 'hardware-inventory';
+          throw error;
         }
       }
       output = focus ? pasteGeminiFocusWindow(locked.pixels, source, mask!, focus, 0) : locked.pixels;

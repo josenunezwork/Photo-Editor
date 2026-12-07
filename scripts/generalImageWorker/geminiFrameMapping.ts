@@ -378,6 +378,36 @@ export function measureGeminiFocusWindowAnchors(
     maskAreaFraction: maskedPixels / area,
   });
 }
+/**
+ * Sides of a regional focus window that the photo frame clamps while the edit zone stays closer than the planned minimum
+ * margin to them. Elsewhere planGeminiFocusWindow keeps that margin, so anything a crop edge cuts lies clear of the edit;
+ * here the frame itself cuts it, and no shift or growth can show the neighbour whole or leave it out. The paid brief names
+ * these sides instead (paidPatchPrompt `frameEdges`).
+ */
+export function focusWindowFrameCutSides(
+  mask: Uint8Array,
+  sourceWidth: number,
+  sourceHeight: number,
+  focus: Readonly<{ x: number; y: number; width: number; height: number }>,
+): readonly ('top' | 'right' | 'bottom' | 'left')[] {
+  if (mask.length !== sourceWidth * sourceHeight * 4) return [];
+  let minX = sourceWidth, minY = sourceHeight, maxX = -1, maxY = -1;
+  for (let y = focus.y; y < focus.y + focus.height; y++) for (let x = focus.x; x < focus.x + focus.width; x++) {
+    if (mask[(y * sourceWidth + x) * 4 + 3] === 0) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (maxX < 0) return [];
+  const near = PAID_REGION_FOCUS_LIMITS.minMarginPixels;
+  const sides: ('top' | 'right' | 'bottom' | 'left')[] = [];
+  if (focus.y === 0 && minY < near) sides.push('top');
+  if (focus.x + focus.width === sourceWidth && sourceWidth - 1 - maxX < near) sides.push('right');
+  if (focus.y + focus.height === sourceHeight && sourceHeight - 1 - maxY < near) sides.push('bottom');
+  if (focus.x === 0 && minX < near) sides.push('left');
+  return sides;
+}
 /** Grows [start, end) to `length` about its centre, then shifts it inside [0, limit) without uncovering the original span. */
 function growSpan(start: number, end: number, length: number, limit: number): readonly [number, number] {
   const size = Math.min(limit, Math.max(end - start, length));

@@ -88,6 +88,7 @@ export class HistoryThumbnailCache {
     void capture(controller.signal).then((captured) => {
       if (controller.signal.aborted || this.pending.get(key) !== controller) return;
       this.pending.delete(key);
+      if (this.automaticCaptureKey === key) this.automaticCaptureKey = null;
       if (!captured || !captured.dataUrl) {
         this.failed.add(key);
         this.onChange();
@@ -106,6 +107,7 @@ export class HistoryThumbnailCache {
     }).catch(() => {
       if (controller.signal.aborted || this.pending.get(key) !== controller) return;
       this.pending.delete(key);
+      if (this.automaticCaptureKey === key) this.automaticCaptureKey = null;
       this.failed.add(key);
       this.onChange();
     });

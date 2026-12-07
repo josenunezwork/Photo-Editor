@@ -494,6 +494,7 @@
 }
 [data-ask-stage='true'] [data-automation-jobs-launcher] {
   bottom: calc(var(--editor-bottom-gutter, 0px) + 0.75rem);
+  right: calc(var(--editor-right-gutter, 0px) + 0.75rem);
   max-width: 2.75rem;
   padding: 0;
 }
@@ -803,7 +804,20 @@
   animation: engine-result-wipe-in 450ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+/* A tile being worked on: a thin accent edge that travels along the bottom of its photo. */
+.project-tile-working-edge {
+  background: linear-gradient(90deg, transparent 0%, var(--accent, currentColor) 50%, transparent 100%);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: project-tile-edge-travel calc(var(--motion-slow) * 6) var(--ease-out) infinite;
+}
+@keyframes project-tile-edge-travel {
+  from { background-position: -100% 0; }
+  to { background-position: 200% 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .project-tile-working-edge { animation: none; background-size: 100% 100%; }
   .engine-photo-sheen-band,
   .engine-result-reveal {
     animation: none !important;
@@ -830,5 +844,16 @@
     box-shadow:
       inset 0 0 0 2px var(--bg-input),
       0 0 0 3px var(--action-border);
+  }
+}
+
+@layer components {
+  /* Pure-CSS scroll hint: the panel-coloured "local" layers cover the shadows once the edge is reached. */
+  .dialog-scroll-hint {
+    background:
+      linear-gradient(var(--bg-panel) 30%, transparent) center top / 100% 32px no-repeat local,
+      linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 32px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll;
   }
 }

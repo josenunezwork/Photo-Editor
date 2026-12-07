@@ -643,18 +643,53 @@ export async function saveProjectDocumentSnapshotDetailed(input: ProjectDocument
 
 /** Final Keep staging only: the journal's preallocated identity is never replaced or overwritten. */
 export async function saveProjectDocumentSnapshotAtIdV1(input: ProjectDocumentSnapshotInput,
-  expectedNewTileDocumentId: string): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  expectedNewTileDocumentId: string, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (typeof expectedNewTileDocumentId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(expectedNewTileDocumentId)) throw new Error('The requested snapshot identity is invalid.');
-  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true);
+  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true, hashScope);
+}
+
+/**
+ * One batch's list of the stored pixel-resource hashes, shared by every save in the batch. Without it
+ * each save lists every stored hash again, which makes a large import quadratic in the photos stored.
+ * Start each batch with an empty object; the saves fill it. The list is only a hint: a save whose
+ * listed hash has since been deleted (a discarded photo, a peer tab) lists again and prepares anew.
+ */
+export interface ProjectSnapshotHashScope {
+  stored?: Promise<Set<string>>;
+}
+
+function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Promise<Set<string>> {
+  if (relist || !scope.stored) {
+    const listing = listProjectSnapshotCasHashes();
+    scope.stored = listing;
+    // A failed listing is not kept, so the next save in the batch lists again.
+    listing.catch(() => { if (scope.stored === listing) scope.stored = undefined; });
+  }
+  return scope.stored;
 }
 
 async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSnapshotInput,
-  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  tileDocumentId: string, createOnly: boolean, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
-  const knownHashes = await listProjectSnapshotCasHashes();
-  return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+  if (!hashScope) {
+    const knownHashes = await listProjectSnapshotCasHashes();
+    return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+  }
+  let prepared = prepareProjectDocumentSnapshot(input, await scopedStoredHashes(hashScope));
+  const written = new Set(prepared.casWrites.map(entry => entry.contentHash));
+  const reused = [...new Set(Object.values(prepared.resourceRefs).map(ref => ref.contentHash))].filter(hash => !written.has(hash));
+  if (reused.length > 0) {
+    const present = await snapshotStore.casResourceByteLengths(reused);
+    if (reused.some(hash => !present.has(hash))) {
+      prepared = prepareProjectDocumentSnapshot(input, await scopedStoredHashes(hashScope, true));
+    }
+  }
+  const saved = await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+  const stored = await hashScope.stored?.catch(() => undefined);
+  if (stored) for (const ref of Object.values(prepared.resourceRefs)) stored.add(ref.contentHash);
+  return saved;
 }
 
 export interface PreparedProjectDocumentSnapshot {

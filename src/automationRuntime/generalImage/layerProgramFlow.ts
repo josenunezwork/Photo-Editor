@@ -9,6 +9,7 @@ import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structura
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
+import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   buildRemovalZone,
@@ -1289,14 +1290,19 @@ export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer:
 }
 
 /**
- * What the one regional paid call is asked to leave no trace of: the grounded target when it has a name. A finding
- * describes what is wrong ("the cable and both plugs remain clearly visible as ghosts"), and an image model given
- * that sentence can redraw the parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them).
+ * The one regional paid call's brief for a reviewer finding, from structured fields only (paidRemovalBrief): the grounded
+ * target noun, else the target part's label, plus the reliable neighbours the crop shows. A finding describes what is
+ * wrong ("the cable and both plugs remain clearly visible as ghosts"); an image model given that sentence can redraw the
+ * parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them), and its wording changed every run.
+ * The finding is used only when the target has neither a noun nor a label.
  */
-function regionalRemovalInstruction(program: LayerProgram, layerId: string, note: string): string {
-  const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
-  const target = layer ? removalTargetNoun(program, layer) : null;
-  return `surrounding surface texture with no trace of ${target ? `the ${target}` : note}`;
+function regionalRemovalInstruction(
+  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, note: string,
+): string {
+  const fields = paidRemovalBriefFields({ where: layer.where, parts: scene.parts, roi, working });
+  const noun = removalTargetNoun(program, layer);
+  if (!noun && fields.target === PAID_REMOVAL_FALLBACK_TARGET) return `surrounding surface texture with no trace of ${note}`;
+  return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
 /** Which route takes a removal layer's pass-1 draft, read once per draft. */
@@ -2431,8 +2437,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
     witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
+  /** `instruction` `{ note }`: a reviewer finding, briefed by regionalRemovalInstruction instead of its sentence. */
   const dispatchRegionalRepair = async (
-    route: RegionalRepairTraceEvent['route'], active: LayerProgram, layerId: string, instruction: string,
+    route: RegionalRepairTraceEvent['route'], active: LayerProgram, layerId: string, instruction: string | Readonly<{ note: string }>,
     draft: LayerProgramExecutionResult | null,
   ): Promise<boolean> => {
     const trace = (gate: RegionalRepairGate | null, reason: string) => {
@@ -2462,7 +2469,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (input.allowPaidRemoval?.({ layerId, roi, core, alpha: admitted, canOverride: false }) === false) {
       return trace('feasibility', 'The surface needs a clean source photo.');
     }
-    const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(instruction), refs: [] } };
+    const brief = typeof instruction === 'string' ? instruction
+      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, instruction.note);
+    const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
     });
@@ -4866,8 +4875,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const draftProgram = program;
       const draft = execution ?? bestExecution;
       const refusal = regionalRepairRefusal(draftProgram, step.layerId, draft);
-      if (!refusal && await dispatchRegionalRepair('review-finding', draftProgram, step.layerId,
-        regionalRemovalInstruction(draftProgram, step.layerId, step.doubt.note), draft)) {
+      if (!refusal && await dispatchRegionalRepair('review-finding', draftProgram, step.layerId, { note: step.doubt.note }, draft)) {
         const dispatchHalted = checkLive(program);
         if (dispatchHalted) return dispatchHalted;
         evaluatingRepair = bestExecution !== null;
@@ -5036,8 +5044,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             + `free attempt ${freeAttemptMade ? 'made' : 'not made'}, ${assessTogether ? 'grouped' : 'single'} turn.` }));
         return false;
       }
-      const dispatched = await dispatchRegionalRepair('review-finding', program, layerId,
-        regionalRemovalInstruction(program, layerId, repairDoubt.note), repairDraft);
+      const dispatched = await dispatchRegionalRepair('review-finding', program, layerId, { note: repairDoubt.note }, repairDraft);
       if (dispatched) {
         evaluatingRepair = bestExecution !== null;
         onProgram?.(program);

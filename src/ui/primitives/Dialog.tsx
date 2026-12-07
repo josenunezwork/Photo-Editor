@@ -22,6 +22,8 @@ interface DialogProps {
   description?: ReactNode;
   descriptionClassName?: string;
   dismissable?: boolean;
+  /** Fades and shadows the body's clipped edge(s) while more content lies beyond them. */
+  scrollHint?: boolean;
   /** Actions pinned below the scrolling body, so the primary action is never scrolled out of view. */
   footer?: ReactNode;
   initialFocusRef?: RefObject<HTMLElement>;
@@ -99,6 +101,7 @@ export function Dialog({
   returnFocusFallback,
   returnFocusTarget,
   role = 'dialog',
+  scrollHint = false,
   showCloseButton = true,
   surfaceClassName,
   surfaceStyle,
@@ -205,7 +208,10 @@ export function Dialog({
               </Tooltip>
             ) : null}
           </div>
-          <div className={DIALOG_BODY_CLASS}>
+          <div
+            className={scrollHint ? `${DIALOG_BODY_CLASS} dialog-scroll-hint` : DIALOG_BODY_CLASS}
+            data-dialog-scroll-hint={scrollHint ? 'true' : undefined}
+          >
             {description ? (
               <DialogPrimitive.Description
                 className={

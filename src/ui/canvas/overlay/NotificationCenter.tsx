@@ -260,7 +260,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
               aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
-              className="focus-ring floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover),0_0_0_3px_color-mix(in_srgb,var(--accent-hover)_45%,transparent)] ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}
               type="button"

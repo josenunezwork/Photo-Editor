@@ -5014,7 +5014,7 @@ export class Compositor {
     maxSampleEdge = 192,
     signal?: AbortSignal,
   ): Promise<HistogramData | null> {
-    if (signal?.aborted || layer.type !== 'raster') {
+    if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
       return null;
     }
 
