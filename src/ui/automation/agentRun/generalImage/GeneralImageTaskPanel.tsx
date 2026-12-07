@@ -50,7 +50,7 @@ import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaP
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { generalImageFailureCause, generalImageFollowupFailureReason, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -1878,7 +1878,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   // One element, mounted in exactly one of two places below depending on whether the draft has a layer program.
   const followupsSection = followups && view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase)
-    ? <GeneralImageFollowups keptUndone={keptUndone} failureReason={generalImageFollowupFailureReason(view)} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} imageSpentMicros={view.imageCostMicros} /> : null;
+    ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} imageSpentMicros={view.imageCostMicros} /> : null;
   const retryRecipient =state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
