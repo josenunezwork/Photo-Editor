@@ -9,8 +9,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { shortenName } from '@/lib/shell/copyFormat';
+import { ChevronDown, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
@@ -39,6 +38,7 @@ import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
+import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
@@ -820,14 +820,16 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean,
+    shortTitle: string) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const tab = roving.tabIndex(row.documentRefId);
     const tickKey = groupDecisionRowKey(row);
     const ticked = tickable && !untickedRows.has(tickKey);
-    // Shortened once, in the middle, to what a card shows; the full name stays the heading's name and title.
-    const heading = <h4 aria-label={title} className="min-w-0 truncate text-[12px] font-medium text-primary" title={title}>{shortenName(title, CARD_NAME_MAX)}</h4>;
+    // Shortened once to what a card shows, keeping what tells it from its group's other names; the full name stays
+    // the heading's name and title.
+    const heading = <h4 aria-label={title} className="min-w-0 truncate text-[12px] font-medium text-primary" title={title}>{shortTitle}</h4>;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
@@ -840,12 +842,14 @@ export function ProjectMethodNeedCheckGroups({
     const target = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : undefined;
     const scale = group.kind === 'would-enlarge' ? canvasEnlargement(originalSize, target) : null;
     // One Meta line: why this photo is here when the card differs from its group, otherwise its size.
-    const metaLine = detail ?? (originalSize ? COPY.checkPhotoSize(originalSize.width, originalSize.height) : null);
+    const metaDetail = detail ?? (originalSize ? COPY.checkPhotoSize(originalSize.width, originalSize.height) : null);
     const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
     const preferredView = cardViewMode.get(row.ordinal);
     // A prepared result shows as Review's pair: Before on the left, After (or the step's mask) on the right.
     const pair = !pointCutoutOpen && Boolean(draft);
     const activeView = inspectableMask && preferredView === 'mask' ? 'mask' : draft ? 'draft' : 'original';
+    // The view switch names the original where a mask can be shown, and the cutout picker shows its own source.
+    const showsOriginal = !pointCutoutOpen && !pair && activeView === 'original' && !inspectableMask;
     const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
     const maskEntry = maskCacheKey ? maskPreviews.get(maskCacheKey) : undefined;
     const markNotFound = Boolean(row.failure?.failures.includes('mark-not-found'));
@@ -909,7 +913,8 @@ export function ProjectMethodNeedCheckGroups({
               )}
             </div>
           ) : activeView === 'mask' && maskFrame ? maskFrame : (
-            <OriginalThumbnail label={inspectableMask ? undefined : COPY.original} photo={ref} title={title} />
+            // An original says so in its Meta line, so no label covers a corner where marks and logos sit.
+            <OriginalThumbnail photo={ref} title={title} />
           )}
           {!pointCutoutOpen && activeView === 'mask' && inspectableMask && maskEntry?.status === 'ready' ? (
             <ProjectMethodMaskLegend
@@ -932,8 +937,12 @@ export function ProjectMethodNeedCheckGroups({
                 {heading}
               </div>
             ) : heading}
-            {metaLine ? <p className={`numeric text-[11px] text-secondary${tickable ? ' pl-[1.375rem]' : ''}`}
-              role={detail && row.peerBusy ? 'status' : undefined}>{metaLine}</p> : null}
+            {showsOriginal || metaDetail ? <p className={`numeric text-[11px] text-secondary${tickable ? ' pl-[1.375rem]' : ''}`}
+              data-project-method-card-meta="true" role={detail && row.peerBusy ? 'status' : undefined}>
+              {showsOriginal ? <span>{COPY.original}</span> : null}
+              {showsOriginal && metaDetail ? ' · ' : null}
+              {metaDetail ? <span>{metaDetail}</span> : null}
+            </p> : null}
           </div>
         </figure>
         {!pointCutoutOpen && inspectableMask ? (
@@ -1062,7 +1071,7 @@ export function ProjectMethodNeedCheckGroups({
           data-project-method-check-steps="true"
           ref={stepRow}
           style={{ top: sticky?.top ?? 0 }}>
-          <span className="flex shrink-0 items-center">
+          {orderedChecks.length > 1 ? <span className="flex shrink-0 items-center">
             <button aria-keyshortcuts="K" aria-label={REVIEW_COPY.previousCheck} className={ICON_GHOST} disabled={activeIndex === 0}
               onClick={() => stepCheck(-1)} title={REVIEW_COPY.previousCheck} type="button">
               <ChevronLeft aria-hidden="true" size={16} />
@@ -1071,11 +1080,11 @@ export function ProjectMethodNeedCheckGroups({
               onClick={() => stepCheck(1)} title={REVIEW_COPY.nextCheck} type="button">
               <ChevronRight aria-hidden="true" size={16} />
             </button>
-          </span>
-          {activeIndex >= 0 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
+          </span> : null}
+          {activeIndex >= 0 && orderedChecks.length > 1 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
             {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}
           </span> : null}
-          {groups.length > 1 ? <div aria-label={REVIEW_COPY.reasons} className="flex min-w-0 items-center gap-1" role="group">
+          {groups.length > 1 ? <div aria-label={REVIEW_COPY.reasons} className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group">
             {groups.map((group, index) => <button aria-current={group.groupKey === currentGroupKey ? 'true' : undefined}
               aria-label={REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}
               className={CHIP} key={group.groupKey} onClick={() => {
@@ -1088,6 +1097,11 @@ export function ProjectMethodNeedCheckGroups({
               <span className="numeric text-secondary">{group.rows.length}</span>
             </button>)}
           </div> : null}
+          <button aria-label={REVIEW_COPY.downloadAllCheckLists} className={`${GHOST} ml-auto shrink-0 gap-1.5`}
+            onClick={() => downloadChecks(groups)} title={REVIEW_COPY.downloadAllCheckLists} type="button">
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+            {REVIEW_COPY.checkListShort}
+          </button>
         </nav>
       ) : null}
       {groups.map((group, index) => {
@@ -1101,6 +1115,7 @@ export function ProjectMethodNeedCheckGroups({
         const tickableKeys = new Set(offersDelivery ? deliveryRows.map(groupDecisionRowKey) : []);
         const tickedRows = deliveryRows.filter(entry => !untickedRows.has(groupDecisionRowKey(entry)));
         const tickHelpId = `${groupId}-${index}-ticks`;
+        const shortTitles = shortenCardNames(group.rows.map(row => refs.get(row.documentRefId)?.title ?? row.documentRefId), CARD_NAME_MAX);
         const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
@@ -1205,7 +1220,7 @@ export function ProjectMethodNeedCheckGroups({
         return (
           // No box around a group: a one-line header, the reason, one action row, then the photos. Groups are 24 px apart.
           <details
-            className="group relative"
+            className="group"
             data-project-method-check-group={group.kind}
             data-project-method-check-group-capability={heldCapability?.capabilityId}
             data-project-method-check-group-key={group.groupKey}
@@ -1213,7 +1228,7 @@ export function ProjectMethodNeedCheckGroups({
             open
           >
             <summary id={`${groupId}-${index}`}
-              className={`focus-ring scroll-mt-[var(--check-sticky-clear,6rem)] flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded text-[13px] font-semibold text-primary select-none [&::-webkit-details-marker]:hidden${offersDelivery ? ' pr-56' : ''}`}
+              className={`focus-ring scroll-mt-[var(--check-sticky-clear,6rem)] flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded text-[13px] font-semibold text-primary select-none [&::-webkit-details-marker]:hidden`}
               role={group.kind === 'peer-busy' ? 'status' : undefined}>
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
               <span aria-hidden="true" className="min-w-0 truncate">{group.title}</span>
@@ -1221,21 +1236,6 @@ export function ProjectMethodNeedCheckGroups({
               <span className="sr-only">{COPY.needCheckGroupHeading(group.title, group.rows.length)}</span>
             </summary>
             <div className="grid gap-2 pt-1">
-              {offersDelivery ? (
-                // Sits on the header's line at the right; it lives in the open body so it is not inside the summary.
-                <div className="absolute right-0 top-0 flex h-7 items-center gap-2" data-project-method-check-ticks={group.groupKey}>
-                  <span className="numeric text-[11px] text-secondary" id={tickHelpId} title={SELECT_COPY.help}>
-                    <span>{SELECT_COPY.ticked(tickedRows.length, deliveryRows.length)}</span>
-                    <span className="sr-only"> {SELECT_COPY.help}</span>
-                  </span>
-                  {deliveryRows.length > 1 ? <button className={GHOST} type="button"
-                    onClick={() => setUntickedRows(current => tickedRows.length === deliveryRows.length
-                      ? new Set([...current, ...tickableKeys])
-                      : new Set([...current].filter(key => !tickableKeys.has(key))))}>
-                    {tickedRows.length === deliveryRows.length ? SELECT_COPY.tickNone : SELECT_COPY.tickAll}
-                  </button> : null}
-                </div>
-              ) : null}
               <p className="pl-5 text-[13px] text-secondary">{group.fix}</p>
               {isMarginTextGroup ? (
                 <div className="grid gap-2" data-project-method-margin-marks-review="true">
@@ -1392,6 +1392,21 @@ export function ProjectMethodNeedCheckGroups({
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>
+                {offersDelivery ? (
+                  // Beside the delivery buttons it qualifies, so what a choice covers is read where it is made.
+                  <div className="flex items-center gap-1" data-project-method-check-ticks={group.groupKey}>
+                    <span className="numeric pl-1 text-[11px] text-secondary" id={tickHelpId} title={SELECT_COPY.help}>
+                      <span>{SELECT_COPY.ticked(tickedRows.length, deliveryRows.length)}</span>
+                      <span className="sr-only"> {SELECT_COPY.help}</span>
+                    </span>
+                    {deliveryRows.length > 1 ? <button className={GHOST} type="button"
+                      onClick={() => setUntickedRows(current => tickedRows.length === deliveryRows.length
+                        ? new Set([...current, ...tickableKeys])
+                        : new Set([...current].filter(key => !tickableKeys.has(key))))}>
+                      {tickedRows.length === deliveryRows.length ? SELECT_COPY.tickNone : SELECT_COPY.tickAll}
+                    </button> : null}
+                  </div>
+                ) : null}
                 {showTooFewNote ? (
                   <p className="text-[11px] text-secondary">{COPY.tryGroupTooFew}</p>
                 ) : null}
@@ -1402,16 +1417,18 @@ export function ProjectMethodNeedCheckGroups({
                 </p>
               ) : null}
               <ul className={CARD_GRID}>
-                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false,
-                  tickableKeys.has(groupDecisionRowKey(row))))}
+                {group.rows.map((row, rowIndex) => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false,
+                  tickableKeys.has(groupDecisionRowKey(row)), shortTitles[rowIndex]!))}
               </ul>
             </div>
           </details>
         );
       })}
-      {resolved.length > 0 ? <details className="rounded border border-border p-3" data-project-method-resolved="true">
-        <summary className="focus-ring scroll-mt-16 cursor-pointer text-[13px] font-semibold text-primary" id={resolvedId} ref={resolvedSummary}>
-          {DECISION_COPY.resolved(resolved.length)}
+      {resolved.length > 0 ? <details className="group rounded border border-border p-3" data-project-method-resolved="true">
+        <summary className="focus-ring scroll-mt-16 flex cursor-pointer list-none items-center gap-1.5 rounded text-[13px] font-semibold text-primary select-none [&::-webkit-details-marker]:hidden"
+          id={resolvedId} ref={resolvedSummary}>
+          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
+          <span>{DECISION_COPY.resolved(resolved.length)}</span>
         </summary>
         {Array.from(undoBatches, ([decidedAt, entries]) => <div className="flex flex-wrap items-start gap-2 border-t border-border py-2" key={decidedAt}>
           <ul className="min-w-0 flex-1 space-y-1 text-[12px]" id={`${groupId}-decision-${decidedAt}`}>

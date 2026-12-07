@@ -35,6 +35,10 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   checkPosition: (position: number, count: number) => `${position} of ${count}`,
   downloadCheckList: 'Download check list (.csv)',
   downloadGroupCheckList: (group: string) => `Download check list (.csv) for ${group}`,
+  /** The step row's own download: one CSV of every reason group. */
+  downloadAllCheckLists: 'Download check list (.csv) for every reason',
+  /** That button's visible text; its name above contains it. */
+  checkListShort: 'Check list (.csv)',
   pointCutout: 'Click product to retry cutout',
   closePointCutout: 'Close cutout retry',
   pointCutoutPicker: (photo: string) => `Choose a point on the product in ${photo}`,

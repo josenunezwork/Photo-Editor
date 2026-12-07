@@ -2198,7 +2198,7 @@ it('keeps Resolved mounted with no active checks and exports kept and original I
     await screen.findByText(GROUP_COPY.resolved(2));
     expect(screen.getByRole('heading', { name: GROUP_COPY.decisionsSection })).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: GROUP_COPY.goToResolved }));
-    expect(document.activeElement).toBe(screen.getByText(GROUP_COPY.resolved(2)));
+    expect(document.activeElement).toBe(screen.getByText(GROUP_COPY.resolved(2)).closest('summary'));
     fireEvent.click(await reviewMoreItem(GROUP_COPY.exportReviewed));
     expect(onExportReviewed).toHaveBeenCalledExactlyOnceWith(['a'], ['b'], version.definition.name, expect.any(Boolean));
     expect(ports.publish).not.toHaveBeenCalled();
