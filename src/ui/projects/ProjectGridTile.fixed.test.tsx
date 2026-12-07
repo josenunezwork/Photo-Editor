@@ -46,6 +46,18 @@ describe('grid tile caption', () => {
     expect(container.querySelector('[data-project-photo-target]')?.parentElement?.contains(state)).toBe(false);
   });
 
+  it('insets the caption so a selected tile\'s ring clears the filename', () => {
+    const { container } = renderTile('none');
+    expect(container.querySelector('[data-project-doc-footer]')?.className).toMatch(/\bpx-1\.5\b/);
+  });
+
+  it('seats the thumbnail on a quiet panel mat, not the white inset surface', () => {
+    const { container } = renderTile('none');
+    const mat = container.querySelector('[data-project-photo-target]')!.parentElement!;
+    expect(mat.className).toContain('bg-panel');
+    expect(mat.className).not.toContain('bg-inset');
+  });
+
   it('shortens a long name once, by width, with a fixed tail so names that differ at the end stay distinct', () => {
     const a = { ...photo, id: 'a', title: 'Locker bank front view - walnut finish - 2400px.png' };
     const b = { ...photo, id: 'b', title: 'Locker bank front view - walnut finish - 1200px.png' };
