@@ -934,6 +934,14 @@ export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(
     if (!(error instanceof ImageServiceFailure) || !error.receipt) return error;
     return carryAdapterSettlementEvidence(error, new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, { ...error.receipt, pricingBasis: basis(model) }, error.receipts));
   };
+  // A catalog failure before any request is built is a not-sent model-unavailable failure, never a raw error.
+  const structuralIdentity = async (signal: AbortSignal): Promise<D> => {
+    try { return await services.structural.status(signal); }
+    catch (error) {
+      if (error instanceof ImageServiceFailure) throw error;
+      throw new ImageServiceFailure('model-unavailable', 'notSent');
+    }
+  };
   async function serve(service: GeminiRoutableService<D>, request: GeneralImageServiceRequest, signal: AbortSignal, identity: D): Promise<GeneralImageServiceResult> {
     try { return named(await service.imageEdit(request.imageService ? { ...request, imageService: identity } : request, signal), identity.model); }
     catch (error) { throw namedFailure(error, identity.model); }
@@ -960,11 +968,11 @@ export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(
         }
       }
     }
-    return serve(services.structural, request, signal, await services.structural.status(signal));
+    return serve(services.structural, request, signal, await structuralIdentity(signal));
   }
   return Object.freeze({
     status: async (signal: AbortSignal) => {
-      const identity = await services.structural.status(signal);
+      const identity = await structuralIdentity(signal);
       return { ...identity, executionRevision: identity.executionRevision + GEMINI_ROUTED_REVISION_SUFFIX };
     },
     imageEdit,

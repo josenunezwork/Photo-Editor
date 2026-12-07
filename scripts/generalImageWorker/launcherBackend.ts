@@ -146,6 +146,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (imageServiceDisabled && imageCost !== null) throw new Error('Cannot set --image-cost-micros when --image-provider none is selected.');
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || (imageProviders ?? [imageProvider]).includes('gemini') && imageCost < GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS)) throw new Error('Invalid --image-cost-micros value.');
   if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
+  for (const retired of ['--image-best-of', '--image-original-reference']) if (args.includes(retired)) throw new Error(retired + ' was retired; the Gemini image service no longer supports it.');
   const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-2.1';
   if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-2.1 or lite-first.');
   const operationPlanEffort = stringArgument('--operation-plan-reasoning-effort');

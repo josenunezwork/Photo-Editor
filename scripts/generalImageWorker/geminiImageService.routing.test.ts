@@ -21,6 +21,15 @@ function request(extra: Partial<GeneralImageServiceRequest> = {}): GeneralImageS
 }
 
 describe('Gemini image model routing', () => {
+  it('surfaces a failed structural catalog lookup as a not-sent model-unavailable failure from status and imageEdit', async () => {
+    const { structural, routed } = fakes();
+    structural.status.mockRejectedValue(new TypeError('catalog fetch failed'));
+    await expect(routed.status(signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'model-unavailable', dispatch: 'notSent' });
+    // A non-routine request skips Lite and reaches the structural lookup inside imageEdit.
+    await expect(routed.imageEdit(request({ patchKind: 'surgical-repair' }), signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'model-unavailable', dispatch: 'notSent' });
+    expect(structural.imageEdit).not.toHaveBeenCalled();
+  });
+
   it('reports the structural model and ceiling so holds and admission are unchanged', async () => {
     const { routed } = fakes();
     expect(await routed.status(signal())).toMatchObject({ model: STRUCTURAL.model, maxCostMicrosPerCall: STRUCTURAL.maxCostMicrosPerCall });
