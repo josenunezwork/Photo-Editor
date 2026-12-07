@@ -109,7 +109,7 @@ import {
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
 } from './projectToolbarStyles';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
@@ -2519,8 +2519,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
-      {/* The batch bar exports the projection; reject removal always names its whole-project scope. */}
-      {filterActive ? (
+      {/* The batch bar exports the projection; reject removal always names its whole-project scope.
+          With nothing shown the bar would hold one disabled button, so it waits for a match (reject removal excepted). */}
+      {filterActive && (visibleDocuments.length > 0 || photoQuery.query.flag === 'reject') ? (
         <div
           className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
           data-doc-batch-bar="true"
@@ -2677,7 +2678,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
-          <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : PROJECT_PHOTO_QUERY_COPY.empty}</p>
+          <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : projectPhotoQueryEmptyMessage(photoQuery.query, photosOnly)}</p>
           <button className="focus-ring mt-2 inline-flex h-8 items-center rounded border border-border bg-panel-raised px-2.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
             onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
             {PROJECT_PHOTO_QUERY_COPY.clear}

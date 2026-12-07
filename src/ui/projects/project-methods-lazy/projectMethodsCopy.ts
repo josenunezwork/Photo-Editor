@@ -61,7 +61,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   chooseSample: (title: string) => `Use ${title} as a sample`,
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
-  sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
+  sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen.`,
   sampleCheckProgress: (checked: number, total: number) => checked === total
     ? `${checked} of ${total} sample checks finished.`
     : `Checking samples on this device… ${checked} of ${total} checked.`,

@@ -623,6 +623,19 @@ export function ProjectHub(props: ProjectHubProps) {
     guardExportDeparture(() => setHubSection(section));
   };
 
+  // Choosing Projects again from a project page goes up to all projects, as Back and Escape do;
+  // setHubSection alone keeps hubProjectId, so the click would otherwise do nothing.
+  const chooseRailSection = (section: HubSection) => {
+    if (section === 'projects' && hubSection === 'projects' && hubProjectId !== null) {
+      guardExportDeparture(() => {
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
+        selectHubProject(null);
+      });
+      return;
+    }
+    navigate(section);
+  };
+
   const importFolderAsProject = () => {
     if (!actions) return;
     void pickFolderAsProject({
@@ -672,7 +685,7 @@ export function ProjectHub(props: ProjectHubProps) {
           data-hub-nav={compact ? undefined : meta.section}
           data-hub-section-focus={meta.section}
           key={meta.section}
-          onClick={() => navigate(meta.section)}
+          onClick={() => chooseRailSection(meta.section)}
           ref={(node) => {
             refs.current.set(meta.section, node);
           }}
