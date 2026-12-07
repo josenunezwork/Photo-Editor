@@ -1,0 +1,6 @@
+{
+  "lane": "heicicc",
+  "files": ["src/lib/image/colorProfile.ts"],
+  "kind": "equivalent",
+  "reason": "Only the display name of an embedded ICC v4 profile changes (its localized description is now read instead of falling back to the container label). Profile bytes, fingerprint, colour space and every pixel path are untouched, so no saved Look can produce different output or holds."
+}

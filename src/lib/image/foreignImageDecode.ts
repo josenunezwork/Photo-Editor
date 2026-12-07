@@ -9,6 +9,9 @@
  * like a PNG the person picked, so size limits, colour handling and provenance stay in one place.
  * libheif does not colour-manage: an embedded ICC profile (Display P3 on iPhone photos) is carried
  * into the PNG as `iCCP`, and the open path converts it to sRGB as it does for any tagged PNG.
+ * A file with no ICC profile but a wide-gamut `nclx` colour box (Display P3 or BT.2020, SDR) gets
+ * the equivalent ICC profile, so it takes the same route. Callers that want pixels rather than a
+ * file use `decodeForeignImageToSrgbPixels`, which makes the same conversion.
  *
  * Everything libheif allocates (the image handle, the decoded image and the context, which holds a
  * copy of the whole file) is released before returning. A failure is always a `ForeignImageDecodeError`.
@@ -16,6 +19,7 @@
 import { embedPngIccProfile } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { ForeignImageFormat } from './foreignImageFormat';
+import { iccProfileForNclx } from './nclxColorProfile';
 
 export class ForeignImageDecodeError extends Error {}
 
@@ -24,7 +28,10 @@ export interface DecodedHeic {
   height: number;
   /** Straight-alpha RGBA, 8 bits per channel, upright. */
   data: Uint8Array;
-  /** The embedded ICC profile, when the file has one. The pixels are still in that profile's space. */
+  /**
+   * The embedded ICC profile, or the profile equal to a wide-gamut `nclx` colour box when the file
+   * has no ICC. The pixels are still in that profile's space. Null means the pixels are read as sRGB.
+   */
   iccProfile: Uint8Array | null;
 }
 
@@ -40,11 +47,39 @@ const MAX_RETAINED_HEAP_BYTES = 192 * 1024 * 1024;
 
 const CANNOT_DECODE = 'This HEIC image could not be decoded.';
 
-export async function decodeForeignImageToPngFile(file: File, _format: ForeignImageFormat): Promise<File> {
-  const image = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
+async function pngFileOf(image: DecodedHeic, file: File): Promise<File> {
   let png: Uint8Array = encodeRgba8Png({ width: image.width, height: image.height, data: image.data }, { level: 1 });
   if (image.iccProfile) png = await embedPngIccProfile(png, image.iccProfile, 'Source ICC');
   return new File([png as Uint8Array<ArrayBuffer>], file.name, { type: 'image/png', lastModified: file.lastModified });
+}
+
+export async function decodeForeignImageToPngFile(file: File, _format: ForeignImageFormat): Promise<File> {
+  return pngFileOf(await decodeHeic(new Uint8Array(await file.arrayBuffer())), file);
+}
+
+/**
+ * Full-size straight-alpha sRGB pixels of a HEIC, for callers outside the editor open path
+ * (project previews, export of a linked file). A file with a colour profile goes through the same
+ * tagged PNG as the open path and the browser converts it; a file without one needs no conversion.
+ * Where the browser cannot do that (no bitmap decoder or no WebGL2, as in a worker), the pixels are
+ * returned unconverted rather than refusing a photo.
+ */
+export async function decodeForeignImageToSrgbPixels(file: File): Promise<{ width: number; height: number; data: Uint8Array }> {
+  const image = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
+  const plain = { width: image.width, height: image.height, data: image.data };
+  if (!image.iccProfile || typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
+  try {
+    const bitmap = await createImageBitmap(await pngFileOf(image, file), { colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
+    try {
+      const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
+      const converted = readExportBitmapPixels(bitmap);
+      return converted.width === image.width && converted.height === image.height ? converted : plain;
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return plain;
+  }
 }
 
 function checkSize(width: number, height: number, label: string): void {
@@ -77,6 +112,8 @@ interface LibHeif {
   heif_context_free(context: unknown): void;
   _heif_image_handle_get_raw_color_profile_size(handle: number): number;
   _heif_image_handle_get_raw_color_profile(error: number, handle: number, out: number): void;
+  _heif_image_handle_get_nclx_color_profile?(error: number, handle: number, out: number): void;
+  _heif_nclx_color_profile_free?(profile: number): void;
   _malloc(bytes: number): number;
   _free(pointer: number): void;
 }
@@ -136,7 +173,7 @@ async function decodeWith(lib: LibHeif, bytes: Uint8Array): Promise<DecodedHeic>
       if (channel.stride === rowBytes) data.set(channel.data.subarray(0, data.length));
       else for (let y = 0; y < height; y += 1) data.set(channel.data.subarray(y * channel.stride, y * channel.stride + rowBytes), y * rowBytes);
       if (image.is_premultiplied_alpha()) unpremultiply(data);
-      return { width, height, data, iccProfile: readIccProfile(lib, image) };
+      return { width, height, data, iccProfile: readIccProfile(lib, image) ?? readNclxProfile(lib, image) };
     } finally {
       if (result.image) lib.heif_image_release(result.image);
     }
@@ -181,6 +218,35 @@ function readIccProfile(lib: LibHeif, image: HeifImage): Uint8Array | null {
     return null;
   } finally {
     if (profile) lib._free(profile);
+    if (error) lib._free(error);
+  }
+}
+
+/** The ICC equivalent of the file's `nclx` colour box when that is a wide SDR gamut, or null. Never fails the open. */
+function readNclxProfile(lib: LibHeif, image: HeifImage): Uint8Array | null {
+  const handle = image.handle?.$$?.ptr;
+  if (typeof handle !== 'number' || handle === 0 || !lib._heif_image_handle_get_nclx_color_profile) return null;
+  let out = 0;
+  let error = 0;
+  let nclx = 0;
+  try {
+    out = lib._malloc(4); // struct heif_color_profile_nclx**
+    error = lib._malloc(16);
+    if (!out || !error) return null;
+    new DataView(lib.HEAPU8.buffer, lib.HEAPU8.byteOffset + out, 4).setUint32(0, 0, true);
+    lib._heif_image_handle_get_nclx_color_profile(error, handle, out);
+    // The heap may have grown during the call, so the views are made afresh.
+    const heap = lib.HEAPU8;
+    nclx = new DataView(heap.buffer, heap.byteOffset + out, 4).getUint32(0, true);
+    if (new DataView(heap.buffer, heap.byteOffset + error, 4).getInt32(0, true) !== 0 || !nclx || nclx + 12 > heap.byteLength) return null;
+    // { uint8 version; int32 color_primaries; int32 transfer_characteristics; ... }
+    const fields = new DataView(heap.buffer, heap.byteOffset + nclx, 12);
+    return iccProfileForNclx({ colorPrimaries: fields.getInt32(4, true), transferCharacteristics: fields.getInt32(8, true) });
+  } catch {
+    return null;
+  } finally {
+    if (nclx) lib._heif_nclx_color_profile_free?.(nclx);
+    if (out) lib._free(out);
     if (error) lib._free(error);
   }
 }
