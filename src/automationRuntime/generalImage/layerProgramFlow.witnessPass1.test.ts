@@ -38,7 +38,7 @@ function setup(local: LocalDraft, overrides: Partial<LayerProgramFlowInput> = {}
     // A SAM text-query target: unconfirmed, no mark core, so neither the clean-plate pass nor a mark admission applies.
     atlas: { ...f.flowInput.atlas, getMarkCore: () => null,
       getMask: (ref, grid, roi) => 'part' in ref && ref.part === 'bowl' ? bowl : f.flowInput.atlas.getMask(ref, grid, roi) },
-    groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, unconfirmed: query.id === 's1', box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+    groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, ...(query.id === 's1' ? { unconfirmed: true as const } : {}), box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
     scene: { ...f.flowInput.scene, markRemoval: undefined, parts: [
       { id: 's1', kind: 'object', label: 'cable', reliable: true, box: { left: 3300, top: 3100, right: 6700, bottom: 4200 } },
       { id: 'watch', kind: 'product', label: 'watch', reliable: true, box: { left: 3000, top: 4200, right: 7000, bottom: 6000 } },
@@ -133,7 +133,8 @@ for (const [gate, overrides] of [
 
 it('a flagged pass-1 draft makes no paid call when the runtime offers no image service', async () => {
   const base = setup('flat');
-  const { input, calls } = setup('flat', { scene: { ...base.input.scene, generativeEditAvailable: false } });
+  const { generativeEditAvailable: _available, ...withoutImageService } = base.input.scene;
+  const { input, calls } = setup('flat', { scene: withoutImageService });
   await runLayerProgramFlow(input);
   expect(calls.paid).toHaveLength(0);
 });
