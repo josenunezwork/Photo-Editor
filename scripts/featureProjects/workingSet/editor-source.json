@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "24364d9f365d468f2588e90224578efbc952b767",
-  "editorRevision": "24364d9f365d468f2588e90224578efbc952b767",
+  "qualifiedBase": "83921e424072eb45277d02777d5561eb4886bbca",
+  "editorRevision": "83921e424072eb45277d02777d5561eb4886bbca",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "6efb79cd71796bc4cdb549e4b54190a625bd25aa641556c4cf17526195aca11b",
-      "bytes": 59337
+      "sha256": "8fa5ed015be1c07f636fea191ad64c8795a1f585445fb1e2613245c8536a8db9",
+      "bytes": 59381
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -8776,8 +8776,8 @@
     },
     {
       "path": "src/lib/library/libraryDb.ts",
-      "sha256": "65fa34a66e67b57cf5046e4134ddee167e6e732db055bcd067663ffc79fa4c3d",
-      "bytes": 149037
+      "sha256": "93942b447a06390d2a16e42340d2c21fc123f9082acfa1f073dcded6ccec2273",
+      "bytes": 121252
     },
     {
       "path": "src/lib/library/libraryMaintenance.ts",
@@ -8788,6 +8788,11 @@
       "path": "src/lib/library/libraryNotifications.ts",
       "sha256": "fc7e855e232efbf361875ea72e8b8b988888031aff0e12a31215f15d5981b9ec",
       "bytes": 5368
+    },
+    {
+      "path": "src/lib/library/libraryRecordGuards.ts",
+      "sha256": "a571f5f475a7ef3b8186c5dc80582fe3e3b41785d96b1a30d44dfb6d75c0d6a2",
+      "bytes": 29515
     },
     {
       "path": "src/lib/library/libraryThumbnailUrls.ts",
@@ -10531,8 +10536,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "005330df416e313c5ae2a5f2f13427a1a2a36f641aaefb2c6b49c2a85d5ef9c6",
-      "bytes": 68799
+      "sha256": "312d352305271f7c929fe0b1572e95cfe7d9c295180f3df86f7842ad34fa3b54",
+      "bytes": 69199
     },
     {
       "path": "src/state/projectPhotoKeepHistory.ts",
