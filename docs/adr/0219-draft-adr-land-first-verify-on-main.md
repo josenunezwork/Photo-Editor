@@ -1,4 +1,4 @@
-# Draft ADR: land first, verify on main
+# ADR 0219 — Draft ADR: land first, verify on main
 
 Status: draft (lane adr-landverify), 2026-12-06. Decided by the owner.
 
