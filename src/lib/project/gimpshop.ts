@@ -679,8 +679,8 @@ function parseManifest(value: unknown): GimpshopManifest {
   const width = projectDimension(documentRecord.width, 'document.width');
   const height = projectDimension(documentRecord.height, 'document.height');
 
-  const parsedLayers = layersValue.map(parseLayerManifest);
-  assertUniqueManifestIds(parsedLayers);
+  const parsedLayers = reissueRepeatedEntryIds(layersValue.map(parseLayerManifest));
+  assertUniqueLayerIds(parsedLayers);
   const normalizedLayerMetadata = normalizeLayerClipping(parsedLayers);
   const layers = parsedLayers.map((layer, index) => ({
     ...layer,
@@ -705,7 +705,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
-      name: requiredString(documentRecord.name, 'document.name'),
+      name: documentRecord.name === '' ? 'Untitled' : requiredString(documentRecord.name, 'document.name'),
       width,
       height,
       dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
@@ -870,10 +870,14 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
-  const size = parseSize(record.size);
-  const sourceSize = record.sourceSize === undefined || record.sourceSize === null
-    ? size
-    : parseSize(record.sourceSize);
+  // A raster's `size` is its displayed geometry and is deliberately exact: scaling a layer to 50 %
+  // of an odd width, or past the canvas limit, is an ordinary edit. Only `sourceSize` names an
+  // allocation, so only it must be whole pixels within the limit. Demanding that of `size` too
+  // refused projects this app had just saved. A layer without `sourceSize` (pre-source-geometry
+  // archives, groups, adjustments) allocates from `size`, which therefore stays strict there.
+  const hasSourceSize = record.sourceSize !== undefined && record.sourceSize !== null;
+  const size = type === 'raster' && hasSourceSize ? parseDisplaySize(record.size) : parseSize(record.size);
+  const sourceSize = hasSourceSize ? parseSize(record.sourceSize) : size;
   const sourceProvenance = type === 'raster'
     ? parseRasterSourceProvenance(record.sourceProvenance)
     : undefined;
@@ -884,7 +888,8 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
 
   return {
     id: requiredString(record.id, 'layer.id'),
-    name: requiredString(record.name, 'layer.name'),
+    // An empty name is a saved state (an imported stack may carry one), not damage.
+    name: record.name === '' ? 'Layer' : requiredString(record.name, 'layer.name'),
     type,
     visible: booleanValue(record.visible, true),
     locked: booleanValue(record.locked, false),
@@ -1077,6 +1082,14 @@ function parseSize(value: unknown): Size {
   };
 }
 
+function parseDisplaySize(value: unknown): Size {
+  const record = expectRecord(value, 'size');
+  return {
+    w: positiveNumber(record.w, 'size.w'),
+    h: positiveNumber(record.h, 'size.h'),
+  };
+}
+
 function parseBounds(value: unknown): SelectionBounds | null {
   if (value === null || value === undefined) {
     return null;
@@ -1161,22 +1174,59 @@ function colorSettingsWithEmbeddedByteLength(
   };
 }
 
-function assertUniqueManifestIds(layers: readonly GimpshopLayerManifest[]): void {
+function assertUniqueLayerIds(layers: readonly GimpshopLayerManifest[]): void {
   const layerIds = new Set<string>();
-  const effectIds = new Set<string>();
-  const styleIds = new Set<string>();
 
   for (const layer of layers) {
     assertUniqueProjectId(layer.id, layerIds, 'layer');
-
-    for (const effect of layer.effects) {
-      assertUniqueProjectId(effect.id, effectIds, 'effect');
-    }
-
-    for (const style of layer.styles) {
-      assertUniqueProjectId(style.id, styleIds, 'layer style');
-    }
   }
+}
+
+/**
+ * Gives a repeated adjustment or layer-style id a fresh one instead of refusing the archive.
+ *
+ * Unlike a repeated layer id, which leaves `parentId` and every asset path ambiguous, a repeated
+ * effect or style id damages nothing in the file: each entry sits whole inside its own layer. And
+ * this app wrote such files itself — Duplicate Layer once shared the source's `effects` and
+ * `styles` arrays with the copy — so refusing them locked people out of projects they had saved.
+ * The first holder keeps its id; later holders get a deterministic one, so repeated loads agree.
+ */
+function reissueRepeatedEntryIds(layers: readonly GimpshopLayerManifest[]): GimpshopLayerManifest[] {
+  const reissue = <T extends { id: string }>(kind: 'effect' | 'style', pick: (layer: GimpshopLayerManifest) => readonly T[]) => {
+    const taken = new Set(layers.flatMap((layer) => pick(layer).map((entry) => entry.id)));
+    const seen = new Set<string>();
+
+    return (layer: GimpshopLayerManifest, layerIndex: number): T[] | null => {
+      let changed = false;
+      const entries = pick(layer).map((entry, entryIndex) => {
+        if (!seen.has(entry.id)) {
+          seen.add(entry.id);
+          return entry;
+        }
+
+        let attempt = 0;
+        let id = `${kind}-reissued-${layerIndex.toString()}-${entryIndex.toString()}`;
+        while (taken.has(id)) {
+          attempt += 1;
+          id = `${kind}-reissued-${layerIndex.toString()}-${entryIndex.toString()}-${attempt.toString()}`;
+        }
+        taken.add(id);
+        seen.add(id);
+        changed = true;
+        return { ...entry, id };
+      });
+
+      return changed ? entries : null;
+    };
+  };
+  const effectsFor = reissue('effect', (layer) => layer.effects);
+  const stylesFor = reissue('style', (layer) => layer.styles);
+
+  return layers.map((layer, index) => {
+    const effects = effectsFor(layer, index);
+    const styles = stylesFor(layer, index);
+    return effects || styles ? { ...layer, ...(effects ? { effects } : {}), ...(styles ? { styles } : {}) } : layer;
+  });
 }
 
 function assertUniqueProjectId(id: string, seen: Set<string>, kind: string): void {

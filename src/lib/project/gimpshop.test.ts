@@ -999,23 +999,35 @@ describe('project asset and identifier validation', () => {
     );
   });
 
-  it('rejects duplicate effect and layer-style ids independently', async () => {
-    const archive = await simpleProjectArchive();
-    const duplicateEffects = rewriteProjectArchive(archive, (manifest) => {
+  it('reopens a project whose layers repeat an effect or layer-style id, reissuing the later ones', async () => {
+    // Duplicate Layer once shared the source's effect and style lists with the copy, so this app
+    // saved such files itself; refusing them locked people out of their own projects.
+    const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
+      const copy = { ...manifest.layers[0]!, id: 'group-copy', name: 'Group copy' };
       manifest.layers[0]!.effects = [
         { id: 'same-effect', type: 'levels', params: {} },
         { id: 'same-effect', type: 'curves', params: {} },
       ];
+      manifest.layers[0]!.styles = [{ id: 'same-style', type: 'drop-shadow', params: {} }];
+      copy.effects = [{ id: 'same-effect', type: 'levels', params: {} }, { id: 'effect-reissued-1-0', type: 'curves', params: {} }];
+      copy.styles = [{ id: 'same-style', type: 'drop-shadow', params: {} }, { id: 'other-style', type: 'stroke', params: {} }];
+      manifest.layers.push(copy);
     });
-    const duplicateStyles = rewriteProjectArchive(archive, (manifest) => {
-      manifest.layers[0]!.styles = [
-        { id: 'same-style', type: 'drop-shadow', params: {} },
-        { id: 'same-style', type: 'stroke', params: {} },
-      ];
-    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const effects = parsed.document.layers.flatMap((layer) => layer.effects);
+    const styles = parsed.document.layers.flatMap((layer) => layer.styles);
 
-    await expect(parseGimpshopProject(projectFile(duplicateEffects))).rejects.toThrow(/duplicate effect id/i);
-    await expect(parseGimpshopProject(projectFile(duplicateStyles))).rejects.toThrow(/duplicate layer style id/i);
+    expect(effects.map((effect) => effect.type)).toEqual(['levels', 'curves', 'levels', 'curves']);
+    expect(styles.map((style) => style.type)).toEqual(['drop-shadow', 'drop-shadow', 'stroke']);
+    expect(new Set(effects.map((effect) => effect.id)).size).toBe(4);
+    expect(new Set(styles.map((style) => style.id)).size).toBe(3);
+    // First holders and already-unique entries keep their ids; a second load agrees with the first.
+    expect(effects[0]!.id).toBe('same-effect');
+    expect(effects[3]!.id).toBe('effect-reissued-1-0');
+    expect(styles[0]!.id).toBe('same-style');
+    expect(styles[2]!.id).toBe('other-style');
+    const again = await parseGimpshopProject(projectFile(archive));
+    expect(again.document.layers).toEqual(parsed.document.layers);
   });
 
   it('accepts a selection whose optional bounds were not persisted', async () => {

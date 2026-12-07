@@ -72,9 +72,21 @@ function sameReferences<T>(first: readonly T[], second: readonly T[]): boolean {
   return first.length === second.length && first.every((value, index) => value === second[index]);
 }
 
+/** A copy's adjustments and styles are the source's entries under fresh ids, so only `id` may differ. */
+function sameEntriesExceptId(expected: ReadonlyArray<{ id: string }>, actual: ReadonlyArray<{ id: string }>): boolean {
+  return expected === actual || (expected.length === actual.length && expected.every((entry, index) => {
+    const copy = actual[index] as unknown as Record<string, unknown>;
+    const source = entry as unknown as Record<string, unknown>;
+    const keys = Object.keys(source);
+    return keys.length === Object.keys(copy).length && keys.every((key) => key === 'id' || source[key] === copy[key]);
+  }));
+}
+
 function sameLayer(expected: Layer, actual: Layer): boolean {
   const keys = Object.keys(expected) as Array<keyof Layer>;
-  return keys.length === Object.keys(actual).length && keys.every((key) => expected[key] === actual[key]);
+  return keys.length === Object.keys(actual).length && keys.every((key) => key === 'effects' || key === 'styles'
+    ? sameEntriesExceptId(expected[key], actual[key])
+    : expected[key] === actual[key]);
 }
 
 /** Inspect model publication independently of resource copying; no GPU success follows from this witness. */
