@@ -4,6 +4,7 @@ import type { Point } from '@/model/types';
 import { updateLayerSet } from '@/state/layerStateHelpers';
 import { alignedLayerOffset, layerAlignTargetBounds, type LayerAlignBounds, type LayerAlignKind, type LayerAlignTarget } from './layerAlign';
 import { layerMovedToOffset, quadTransform } from './layerQuad';
+import { sameOwnFields } from './sameOwnFields';
 
 export const LAYER_ALIGNMENT_COMMAND_LABEL = 'Align layers';
 export const LAYER_ALIGNMENT_KINDS: readonly LayerAlignKind[] = ['left', 'horizontal-center', 'right', 'top', 'vertical-center', 'bottom'];
@@ -66,29 +67,24 @@ export function layerAlignmentMemberOffset(layer: Layer, bounds: LayerAlignBound
     && (!layer.quad || quadTransform(layerMovedToOffset(layer, offset))) ? offset : null;
 }
 
-function sameFields(a: object, b: object, except: readonly PropertyKey[] = []): boolean {
-  const keys = Reflect.ownKeys(a);
-  return keys.length === Reflect.ownKeys(b).length && keys.every((key) => Object.hasOwn(b, key)
-    && (except.includes(key) || Object.is(Reflect.get(a, key), Reflect.get(b, key))));
-}
 function sameQuad(a: LayerQuad | undefined, b: LayerQuad | undefined): boolean {
   if (a === b) return true;
-  return a !== undefined && b !== undefined && sameFields(a, b, ['corners'])
-    && sameFields(a.corners, b.corners, ['0', '1', '2', '3'])
-    && a.corners.every((corner, index) => b.corners[index] !== undefined && sameFields(corner, b.corners[index]!));
+  return a !== undefined && b !== undefined && sameOwnFields(a, b, ['corners'])
+    && sameOwnFields(a.corners, b.corners, ['0', '1', '2', '3'])
+    && a.corners.every((corner, index) => b.corners[index] !== undefined && sameOwnFields(corner, b.corners[index]!));
 }
 function successorMatches(before: Document, after: Document, offsets: ReadonlyMap<string, Point>): boolean {
   return before.layers.some((layer) => {
     const offset = offsets.get(layer.id);
     return offset && (offset.x !== layer.offset.x || offset.y !== layer.offset.y);
   }) && after !== before && after.revision === before.revision + 1
-    && sameFields(before, after, ['layers', 'revision']) && after.layers.length === before.layers.length
+    && sameOwnFields(before, after, ['layers', 'revision']) && after.layers.length === before.layers.length
     && before.layers.every((layer, index) => {
       const next = after.layers[index], offset = offsets.get(layer.id);
       if (!next) return false;
-      if (!offset || (offset.x === layer.offset.x && offset.y === layer.offset.y)) return sameFields(layer, next);
+      if (!offset || (offset.x === layer.offset.x && offset.y === layer.offset.y)) return sameOwnFields(layer, next);
       const expected = layerMovedToOffset(layer, offset);
-      return sameFields(expected, next, ['offset', 'quad']) && sameFields(expected.offset, next.offset)
+      return sameOwnFields(expected, next, ['offset', 'quad']) && sameOwnFields(expected.offset, next.offset)
         && sameQuad(expected.quad, next.quad);
     });
 }

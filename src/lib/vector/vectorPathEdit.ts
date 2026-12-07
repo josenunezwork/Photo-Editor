@@ -112,16 +112,14 @@ export function moveVectorAnchor(
   const dy = to.y - anchor.y;
   if (dx === 0 && dy === 0) return content;
 
-  const shift = (handle: { x: number; y: number } | null | undefined) => (
-    handle ? { x: handle.x + dx, y: handle.y + dy } : handle
-  );
+  const shift = (handle: Point): Point => ({ x: handle.x + dx, y: handle.y + dy });
 
   return withAnchor(content, ref, {
     ...anchor,
     x: to.x,
     y: to.y,
-    ...(anchor.hIn ? { hIn: shift(anchor.hIn) as Point } : {}),
-    ...(anchor.hOut ? { hOut: shift(anchor.hOut) as Point } : {}),
+    ...(anchor.hIn ? { hIn: shift(anchor.hIn) } : {}),
+    ...(anchor.hOut ? { hOut: shift(anchor.hOut) } : {}),
   });
 }
 
@@ -196,7 +194,6 @@ export function convertVectorAnchor(content: VectorContent, ref: VectorAnchorRef
   // the missing end instead, giving a tangent that points along the one real segment.
   const before = previous ?? anchor;
   const after = next ?? anchor;
-  if (!before || !after) return content;
 
   const dx = (after.x - before.x) / 3;
   const dy = (after.y - before.y) / 3;
@@ -214,8 +211,9 @@ export function convertVectorAnchor(content: VectorContent, ref: VectorAnchorRef
  * Removes an anchor.
  *
  * Returns `null` when the removal would leave geometry that is not drawable — a closed subpath
- * below three anchors, an open one below two, or a shape with no subpaths left. The caller decides
- * what that means (delete the subpath, delete the shape, or refuse); this function will not persist
+ * below three anchors or an open one below two — and for a ref that names no anchor. It never
+ * removes a subpath or a shape. The caller decides what `null` means (delete the subpath, delete
+ * the shape, or refuse); this function will not persist
  * a degenerate result, because `validateVectorContent` would accept it and the layer would render
  * as nothing with no explanation.
  */
@@ -241,18 +239,14 @@ export function vectorSelectionSummary(
     ))
   ));
   const anchorTotal = anchors.length;
+  // A stale ref reads exactly like no selection; `reconcileAnchorRef` is what clears it.
+  const noneSelected = anchorTotal === 1 ? '1 anchor · none selected' : `${anchorTotal.toString()} anchors · none selected`;
 
-  if (!ref) {
-    return anchorTotal === 1 ? '1 anchor · none selected' : `${anchorTotal.toString()} anchors · none selected`;
-  }
+  if (!ref) return noneSelected;
 
-  const position = anchors.findIndex((candidate) => (
-    candidate.shapeIndex === ref.shapeIndex
-    && candidate.subpathIndex === ref.subpathIndex
-    && candidate.anchorIndex === ref.anchorIndex
-  ));
+  const position = anchors.findIndex((candidate) => sameAnchorRef(candidate, ref));
   const anchor = position === -1 ? null : anchors[position]?.anchor;
-  if (!anchor) return `${anchorTotal.toString()} anchors · none selected`;
+  if (!anchor) return noneSelected;
 
   const kind = anchor.hIn || anchor.hOut ? 'smooth' : 'corner';
   return `Anchor ${(position + 1).toString()} of ${anchorTotal.toString()} · ${kind}`;

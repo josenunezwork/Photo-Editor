@@ -41,3 +41,55 @@ describe('OpExecutor Gaussian pyramid cleanup', () => {
     expect(release).toHaveBeenCalledWith(blurred);
   });
 });
+
+describe('OpExecutor effect-stack cleanup', () => {
+  type ApplyEffects = (
+    this: unknown,
+    source: { label: string },
+    effects: unknown[],
+    width: number,
+    height: number,
+    selectionClip?: unknown,
+  ) => unknown;
+  const applyEffects = (OpExecutor.prototype as unknown as { applyEffects: ApplyEffects }).applyEffects;
+  const node = (id: string, opacity = 1) => ({ id, type: 'invert', enabled: true, opacity, params: {} });
+  const fault = () => { throw new Error('simulated GPU draw failure'); };
+
+  it('releases the previous node result when a later node faults', () => {
+    const first: FramebufferStub = { texture: { label: 'first' } };
+    const release = vi.fn();
+    const executor = {
+      pool: { release },
+      activeEffectInputContext: null,
+      applyNode: vi.fn().mockReturnValueOnce(first).mockImplementationOnce(fault),
+    };
+
+    expect(() => applyEffects.call(executor, { label: 'source' }, [node('a'), node('b')], 4, 4)).toThrow('simulated GPU draw failure');
+    expect(release.mock.calls).toEqual([[first]]);
+  });
+
+  it('releases the node result when its fade or selection clip faults', () => {
+    const adjusted: FramebufferStub = { texture: { label: 'adjusted' } };
+    const faded: FramebufferStub = { texture: { label: 'faded' } };
+    const fadeRelease = vi.fn();
+    const fading = {
+      pool: { release: fadeRelease },
+      activeEffectInputContext: null,
+      applyNode: vi.fn(() => adjusted),
+      mixTextures: vi.fn(fault),
+    };
+    expect(() => applyEffects.call(fading, { label: 'source' }, [node('a', 0.5)], 4, 4)).toThrow('simulated GPU draw failure');
+    expect(fadeRelease.mock.calls).toEqual([[adjusted]]);
+
+    const clipRelease = vi.fn();
+    const clipping = {
+      pool: { release: clipRelease },
+      activeEffectInputContext: null,
+      applyNode: vi.fn(() => adjusted),
+      mixTextures: vi.fn(() => faded),
+      applySelectionClip: vi.fn(fault),
+    };
+    expect(() => applyEffects.call(clipping, { label: 'source' }, [node('a', 0.5)], 4, 4, { mask: {} })).toThrow('simulated GPU draw failure');
+    expect(clipRelease.mock.calls).toEqual([[adjusted], [faded]]);
+  });
+});

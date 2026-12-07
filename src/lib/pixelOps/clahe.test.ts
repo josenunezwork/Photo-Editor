@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { clahe, clipHistogram, lumaBin, mappingFromHistogram, type ClaheImage } from './clahe';
+import { clahe, clipHistogram, lumaBin, mappingFromHistogram } from './clahe';
+import type { RgbaImage } from './rgbaImage';
 
-function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): ClaheImage {
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -17,7 +18,7 @@ function makeImage(width: number, height: number, fill: (x: number, y: number) =
   return { width, height, data };
 }
 
-function lumaRange(img: ClaheImage): { min: number; max: number } {
+function lumaRange(img: RgbaImage): { min: number; max: number } {
   let min = 255;
   let max = 0;
   for (let i = 0; i < img.width * img.height; i += 1) {

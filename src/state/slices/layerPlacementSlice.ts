@@ -12,6 +12,7 @@ import {
   LAYER_FILL_LABELS,
   LAYER_FIT_LABELS,
   SELECTION_LAYER_ALIGN_LABELS,
+  type LayerAlignBounds,
   type LayerAlignKind,
   type LayerAlignTarget,
   type LayerAnchor,
@@ -64,6 +65,67 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     commitDocumentChange(label, (current) => current === document ? updateLayer(current, layerId, () => next) : current);
   };
 
+  // Align, anchor and center differ only in the offset they compute; the target is read inside the
+  // map so it moves whichever layer is active when History applies the command.
+  const commitOffsetWithin = (label: string, layerId: string | undefined, target: LayerAlignTarget,
+    offsetFor: (layer: Layer, bounds: LayerAlignBounds) => Point) => {
+    commitDocumentChange(label, (document) => {
+      const targetId = layerId ?? document.activeLayerId ?? undefined;
+      const layer = findLayerById(document.layers, targetId) ?? null;
+      const bounds = layerAlignTargetBounds(document, target);
+
+      if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
+        return document;
+      }
+
+      const nextOffset = offsetFor(layer, bounds);
+      if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
+        return document;
+      }
+
+      return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
+    });
+  };
+
+  // Fit and Fill differ only in whether the layer covers the bounds or sits inside them.
+  const commitScaleWithin = (layerId: string | undefined, target: LayerFitTarget, fill: boolean) => {
+    const label = fill ? LAYER_FILL_LABELS[target] : LAYER_FIT_LABELS[target];
+    const document = get().document;
+    const targetId = layerId ?? document?.activeLayerId ?? undefined;
+    const layer = findLayerById(document?.layers, targetId) ?? null;
+    const bounds = document ? layerAlignTargetBounds(document, target) : null;
+
+    if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+      return;
+    }
+
+    if (layer.quad) {
+      const next = layerQuadFittedTo(layer, bounds, fill);
+      if (next !== layer) commitDocumentChange(label, (current) => updateLayer(current, layer.id, () => next));
+      return;
+    }
+
+    const rect = fill ? filledLayerRect(layer, bounds) : fittedLayerRect(layer, bounds);
+
+    if (!rect) {
+      return;
+    }
+
+    if (
+      layer.offset.x === rect.offset.x &&
+      layer.offset.y === rect.offset.y &&
+      layer.size.w === rect.size.w &&
+      layer.size.h === rect.size.h
+    ) {
+      return;
+    }
+
+    commitDocumentChange(label, (current) => updateLayer(current, layer.id, (candidate) => ({
+      ...layerMovedToOffset(candidate, rect.offset),
+      size: rect.size,
+    })));
+  };
+
   return {
     setLayerOffset: (layerId, offset) => {
       if (!Number.isFinite(offset.x) || !Number.isFinite(offset.y)) {
@@ -84,59 +146,13 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
     },
     alignLayer: (layerId, kind, target = 'canvas') => {
       const label = target === 'selection' ? SELECTION_LAYER_ALIGN_LABELS[kind] : LAYER_ALIGN_LABELS[kind];
-
-      commitDocumentChange(label, (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-        const bounds = layerAlignTargetBounds(document, target);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
-          return document;
-        }
-
-        const nextOffset = alignedLayerOffset(layer, bounds, kind);
-        if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
-      });
+      commitOffsetWithin(label, layerId, target, (layer, bounds) => alignedLayerOffset(layer, bounds, kind));
     },
     snapLayerToAnchor: (layerId, anchor, target = 'canvas') => {
-      commitDocumentChange(layerAnchorLabel(anchor, target), (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-        const bounds = layerAlignTargetBounds(document, target);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
-          return document;
-        }
-
-        const nextOffset = anchoredLayerOffset(layer, bounds, anchor);
-        if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
-      });
+      commitOffsetWithin(layerAnchorLabel(anchor, target), layerId, target, (layer, bounds) => anchoredLayerOffset(layer, bounds, anchor));
     },
     centerLayer: (layerId, target = 'canvas') => {
-      commitDocumentChange(LAYER_CENTER_LABELS[target], (document) => {
-        const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = findLayerById(document.layers, targetId) ?? null;
-        const bounds = layerAlignTargetBounds(document, target);
-
-        if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
-          return document;
-        }
-
-        const nextOffset = centeredLayerOffset(layer, bounds);
-        if (layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => layerMovedToOffset(current, nextOffset));
-      });
+      commitOffsetWithin(LAYER_CENTER_LABELS[target], layerId, target, centeredLayerOffset);
     },
     resetLayerTransform: (layerId) => {
       commitDocumentChange('Reset layer transform', (document) => {
@@ -174,78 +190,8 @@ export function createLayerPlacementSlice<State extends LayerPlacementSliceState
         });
       });
     },
-    fitLayerToBounds: (layerId, target = 'canvas') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-      const bounds = document ? layerAlignTargetBounds(document, target) : null;
-
-      if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
-        return;
-      }
-
-      if (layer.quad) {
-        const next = layerQuadFittedTo(layer, bounds, false);
-        if (next !== layer) commitDocumentChange(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, () => next));
-        return;
-      }
-
-      const fitted = fittedLayerRect(layer, bounds);
-
-      if (!fitted) {
-        return;
-      }
-
-      if (
-        layer.offset.x === fitted.offset.x &&
-        layer.offset.y === fitted.offset.y &&
-        layer.size.w === fitted.size.w &&
-        layer.size.h === fitted.size.h
-      ) {
-        return;
-      }
-
-      commitDocumentChange(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...layerMovedToOffset(candidate, fitted.offset),
-        size: fitted.size,
-      })));
-    },
-    fillLayerToBounds: (layerId, target = 'canvas') => {
-      const document = get().document;
-      const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = findLayerById(document?.layers, targetId) ?? null;
-      const bounds = document ? layerAlignTargetBounds(document, target) : null;
-
-      if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
-        return;
-      }
-
-      if (layer.quad) {
-        const next = layerQuadFittedTo(layer, bounds, true);
-        if (next !== layer) commitDocumentChange(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, () => next));
-        return;
-      }
-
-      const filled = filledLayerRect(layer, bounds);
-
-      if (!filled) {
-        return;
-      }
-
-      if (
-        layer.offset.x === filled.offset.x &&
-        layer.offset.y === filled.offset.y &&
-        layer.size.w === filled.size.w &&
-        layer.size.h === filled.size.h
-      ) {
-        return;
-      }
-
-      commitDocumentChange(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
-        ...layerMovedToOffset(candidate, filled.offset),
-        size: filled.size,
-      })));
-    },
+    fitLayerToBounds: (layerId, target = 'canvas') => commitScaleWithin(layerId, target, false),
+    fillLayerToBounds: (layerId, target = 'canvas') => commitScaleWithin(layerId, target, true),
     rotateLayerByDegrees: (layerId, degrees) => {
       if (!Number.isFinite(degrees) || Math.abs(degrees) < 1e-6) {
         return;

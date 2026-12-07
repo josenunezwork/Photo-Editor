@@ -17,7 +17,7 @@
  * There was nothing to share.
  */
 
-import type { CarveImage } from '@/lib/seamCarving';
+import type { RgbaImage } from './rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** A single-channel float image plane. Values are unconstrained (Laplacian levels are signed). */
@@ -297,7 +297,7 @@ export function laplacian3x3(plane: FloatPlane): FloatPlane {
 }
 
 /** Rec. 709 luma of the gamma-domain sRGB bytes, scaled to `0..1` (GIMP_ALGORITHMS.md §8.0). */
-export function lumaPlane(image: CarveImage): FloatPlane {
+export function lumaPlane(image: RgbaImage): FloatPlane {
   const { width, height, data } = image;
   const out = new Float32Array(width * height);
 
@@ -308,7 +308,7 @@ export function lumaPlane(image: CarveImage): FloatPlane {
   return { width, height, data: out };
 }
 
-function channelPlane(image: CarveImage, channel: number): FloatPlane {
+function channelPlane(image: RgbaImage, channel: number): FloatPlane {
   const { width, height, data } = image;
   const out = new Float32Array(width * height);
 
@@ -329,7 +329,7 @@ export const MERGE_MAX_INPUTS = 8;
  * Input contract shared by both merges (GIMP_ALGORITHMS.md §8.0): 2–8 images, all exactly
  * the same size, all non-empty. Alignment is assumed and never checked — see §8.5.
  */
-export function assertMergeInputs(images: readonly CarveImage[]): void {
+export function assertMergeInputs(images: readonly RgbaImage[]): void {
   if (images.length < MERGE_MIN_INPUTS || images.length > MERGE_MAX_INPUTS) {
     throw new MergeInputError(
       'A multi-image merge needs between ' + MERGE_MIN_INPUTS.toString()
@@ -396,9 +396,9 @@ export function normalizeWeightStack(weights: readonly Float32Array[], pixelCoun
  * ~370 MB and ~1.5 GB on a 12-megapixel document.
  */
 export function blendImagesByWeightMaps(
-  images: readonly CarveImage[],
+  images: readonly RgbaImage[],
   rawWeights: readonly Float32Array[],
-): CarveImage {
+): RgbaImage {
   assertMergeInputs(images);
 
   if (rawWeights.length !== images.length) {

@@ -14,9 +14,13 @@ function uniquePhotosById(documents: readonly LibraryDocumentRef[]): ReadonlyMap
 export function captureTriageFlagChange(project: LibraryProject, ids: readonly string[], flag: 'pick' | 'reject'): TriageFlagChange | null {
   if (ids.length === 0 || new Set(ids).size !== ids.length) return null;
   const byId = uniquePhotosById(project.documents);
-  const targets = ids.map(id => byId.get(id) ?? null);
-  if (targets.some(photo => photo === null)) return null;
-  return { createdAt: project.createdAt, flag, targets: targets.map(photo => ({ id: photo!.id, sourceKey: photoMeasurementSourceKey(photo!), previous: photo!.flag, fileKey: photo!.photoMeasurements?.fileKey ?? null })) };
+  const targets: TriageFlagTarget[] = [];
+  for (const id of ids) {
+    const photo = byId.get(id);
+    if (!photo) return null;
+    targets.push({ id: photo.id, sourceKey: photoMeasurementSourceKey(photo), previous: photo.flag, fileKey: photo.photoMeasurements?.fileKey ?? null });
+  }
+  return { createdAt: project.createdAt, flag, targets };
 }
 
 /** A whole-set compare-and-swap preserves every prior flag, or refuses without publishing a partial set. */
@@ -30,7 +34,7 @@ export function applyTriageFlagChange(project: LibraryProject, change: TriageFla
       || photo.flag !== (undo ? change.flag : target.previous);
   })) return null;
   const targets = new Map(change.targets.map(target => [target.id, target]));
-  return { ...project, updatedAt: Date.now(), documents: project.documents.map(photo => {
+  return { ...project, updatedAt: Math.max(Date.now(), project.updatedAt + 1), documents: project.documents.map(photo => {
     const target = targets.get(photo.id);
     if (!target) return photo;
     const next = { ...photo }, flag = undo ? target.previous : change.flag;

@@ -1,5 +1,5 @@
 import type { ExportFormat } from './encode';
-import { exportExtension } from './encode';
+import { exportExtension, stripExportExtension } from './encode';
 import { sanitizeFileName } from '@/lib/project/gimpshop';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_CODEC_COPY } from './exportCodecCopy';
@@ -68,13 +68,11 @@ export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: n
 }
 
 export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {
-  const trimmed = fileName.trim();
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
-  const downloadName = sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
+  const downloadName = sanitizeFileName(stripExportExtension(fileName)) + '.' + exportExtension(format);
 
   return {
     downloadName,
-    note: trimmed.length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
+    note: fileName.trim().length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
   };
 }
 

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
-import { cropAspectRatioValue } from './cropPresets';
+import { centeredRectForRatio, cropAspectRatioValue } from './cropPresets';
 
 export const useCropSession = create<{
   custom: boolean; width: number; height: number; flipped: boolean; constrain: boolean;
@@ -13,8 +13,5 @@ export function sessionCropRatio(preset: CropAspectRatioPreset, document: { widt
 }
 
 export function sessionCropRect(preset: CropAspectRatioPreset, document: { width: number; height: number }) {
-  const ratio = sessionCropRatio(preset, document) ?? document.width / document.height;
-  const w = Math.min(document.width, document.height * ratio);
-  const h = Math.min(document.height, document.width / ratio);
-  return { x: (document.width - w) / 2, y: (document.height - h) / 2, w, h };
+  return centeredRectForRatio(sessionCropRatio(preset, document), document);
 }

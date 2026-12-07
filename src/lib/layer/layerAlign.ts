@@ -78,88 +78,53 @@ export function layerAlignTargetBounds(document: Document, target: LayerAlignTar
   return { x: 0, y: 0, w: document.width, h: document.height };
 }
 
-export function alignedLayerOffset(layer: Layer, bounds: LayerAlignBounds, kind: LayerAlignKind): Point {
-  const x = kind === 'left'
-    ? bounds.x
-    : kind === 'horizontal-center'
-      ? bounds.x + (bounds.w - layer.size.w) / 2
-      : kind === 'right'
-        ? bounds.x + bounds.w - layer.size.w
-        : layer.offset.x;
-  const y = kind === 'top'
-    ? bounds.y
-    : kind === 'vertical-center'
-      ? bounds.y + (bounds.h - layer.size.h) / 2
-      : kind === 'bottom'
-        ? bounds.y + bounds.h - layer.size.h
-        : layer.offset.y;
+type AxisPlacement = 'start' | 'center' | 'end';
 
+/** Where a span of `size` starts when placed at `placement` within [start, start + extent). */
+function placeOnAxis(placement: AxisPlacement, start: number, extent: number, size: number): number {
+  return placement === 'start'
+    ? start
+    : placement === 'center'
+      ? start + (extent - size) / 2
+      : start + extent - size;
+}
+
+const ANCHOR_AXIS_PLACEMENT = { left: 'start', top: 'start', center: 'center', right: 'end', bottom: 'end' } as const;
+const ALIGN_X_PLACEMENT: Partial<Record<LayerAlignKind, AxisPlacement>> = { left: 'start', 'horizontal-center': 'center', right: 'end' };
+const ALIGN_Y_PLACEMENT: Partial<Record<LayerAlignKind, AxisPlacement>> = { top: 'start', 'vertical-center': 'center', bottom: 'end' };
+
+function placedLayerOffset(layer: Layer, bounds: LayerAlignBounds, x: AxisPlacement | undefined, y: AxisPlacement | undefined): Point {
   return {
-    x: Math.round(x),
-    y: Math.round(y),
+    x: Math.round(x ? placeOnAxis(x, bounds.x, bounds.w, layer.size.w) : layer.offset.x),
+    y: Math.round(y ? placeOnAxis(y, bounds.y, bounds.h, layer.size.h) : layer.offset.y),
   };
 }
 
+/** Moves only the axis `kind` names; the other axis keeps the layer's offset. */
+export function alignedLayerOffset(layer: Layer, bounds: LayerAlignBounds, kind: LayerAlignKind): Point {
+  return placedLayerOffset(layer, bounds, ALIGN_X_PLACEMENT[kind], ALIGN_Y_PLACEMENT[kind]);
+}
+
 export function centeredLayerOffset(layer: Layer, bounds: LayerAlignBounds): Point {
-  return {
-    x: Math.round(bounds.x + (bounds.w - layer.size.w) / 2),
-    y: Math.round(bounds.y + (bounds.h - layer.size.h) / 2),
-  };
+  return placedLayerOffset(layer, bounds, 'center', 'center');
 }
 
 export function anchoredLayerOffset(layer: Layer, bounds: LayerAlignBounds, anchor: LayerAnchor): Point {
   const meta = LAYER_ANCHOR_META[anchor];
-  const x = meta.horizontal === 'left'
-    ? bounds.x
-    : meta.horizontal === 'center'
-      ? bounds.x + (bounds.w - layer.size.w) / 2
-      : bounds.x + bounds.w - layer.size.w;
-  const y = meta.vertical === 'top'
-    ? bounds.y
-    : meta.vertical === 'center'
-      ? bounds.y + (bounds.h - layer.size.h) / 2
-      : bounds.y + bounds.h - layer.size.h;
-
-  return {
-    x: Math.round(x),
-    y: Math.round(y),
-  };
+  return placedLayerOffset(layer, bounds, ANCHOR_AXIS_PLACEMENT[meta.horizontal], ANCHOR_AXIS_PLACEMENT[meta.vertical]);
 }
 
-export function fittedLayerRect(layer: Layer, bounds: LayerAlignBounds): { offset: Point; size: { w: number; h: number } } | null {
-  if (layer.size.w <= 0 || layer.size.h <= 0 || bounds.w <= 0 || bounds.h <= 0) {
-    return null;
-  }
-
-  const scale = Math.min(bounds.w / layer.size.w, bounds.h / layer.size.h);
-
-  if (!Number.isFinite(scale) || scale <= 0) {
-    return null;
-  }
-
-  const size = {
-    w: Math.max(1, Math.round(layer.size.w * scale)),
-    h: Math.max(1, Math.round(layer.size.h * scale)),
-  };
-
-  return {
-    offset: {
-      x: Math.round(bounds.x + (bounds.w - size.w) / 2),
-      y: Math.round(bounds.y + (bounds.h - size.h) / 2),
-    },
-    size,
-  };
-}
-
-export function filledLayerRect(
+/** Scales the layer box by `pick` of the two axis ratios and centers it in `bounds`. */
+function scaledCenteredRect(
   layer: Layer,
   bounds: LayerAlignBounds,
+  pick: (a: number, b: number) => number,
 ): { offset: Point; size: { w: number; h: number } } | null {
   if (layer.size.w <= 0 || layer.size.h <= 0 || bounds.w <= 0 || bounds.h <= 0) {
     return null;
   }
 
-  const scale = Math.max(bounds.w / layer.size.w, bounds.h / layer.size.h);
+  const scale = pick(bounds.w / layer.size.w, bounds.h / layer.size.h);
 
   if (!Number.isFinite(scale) || scale <= 0) {
     return null;
@@ -172,11 +137,21 @@ export function filledLayerRect(
 
   return {
     offset: {
-      x: Math.round(bounds.x + (bounds.w - size.w) / 2),
-      y: Math.round(bounds.y + (bounds.h - size.h) / 2),
+      x: Math.round(placeOnAxis('center', bounds.x, bounds.w, size.w)),
+      y: Math.round(placeOnAxis('center', bounds.y, bounds.h, size.h)),
     },
     size,
   };
+}
+
+/** The whole layer inside `bounds` (contain). */
+export function fittedLayerRect(layer: Layer, bounds: LayerAlignBounds): { offset: Point; size: { w: number; h: number } } | null {
+  return scaledCenteredRect(layer, bounds, Math.min);
+}
+
+/** `bounds` covered by the layer (cover). */
+export function filledLayerRect(layer: Layer, bounds: LayerAlignBounds): { offset: Point; size: { w: number; h: number } } | null {
+  return scaledCenteredRect(layer, bounds, Math.max);
 }
 
 export function croppedLayerRect(

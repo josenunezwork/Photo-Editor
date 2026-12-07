@@ -9,6 +9,7 @@
  * perspective quad, applies to vector layers untouched.
  */
 import { isRecord } from '@/lib/guards';
+import { clamp01 } from '@/lib/mathUtils';
 
 /** A single path anchor. An absent (or null) handle means a corner point on that side. */
 export interface VectorAnchor {
@@ -176,10 +177,6 @@ export function createVectorStroke(overrides: Partial<VectorStroke> = {}): Vecto
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
 /**

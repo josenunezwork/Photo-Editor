@@ -13,11 +13,7 @@
  * Pure, deterministic, no GPU.
  */
 
-export interface SlicImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface SlicOptions {
   /** Approximate superpixel size in px (grid step S). Clamped >= 4. Default 28. */
@@ -40,9 +36,9 @@ interface Center {
  * Segment an image into superpixels and recolour each pixel with its region's
  * average colour. Returns a new image; the input is not mutated. Alpha preserved.
  */
-export function slicMosaic(img: SlicImage, options: SlicOptions = {}): SlicImage {
+export function slicMosaic(img: RgbaImage, options: SlicOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: SlicImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const S = Math.max(4, Math.floor(options.regionSize ?? 28));
