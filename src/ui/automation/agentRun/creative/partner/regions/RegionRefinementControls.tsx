@@ -1,7 +1,7 @@
 import type { RegionReviewControllerV1, RegionReviewViewV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 export function RegionRefinementControls({ controller, view }: {
   readonly controller: RegionReviewControllerV1;
   readonly view: RegionReviewViewV1;

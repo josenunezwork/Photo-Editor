@@ -36,7 +36,7 @@ export interface SeriesReviewPanelProps {
   readonly onReviewRemaining: () => void;
   readonly onCancel: () => void;
 }
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
   const id = useId();
   const targets = projectSeriesTargets(props.state, props.targets, props.selectedIds, props.publications);
