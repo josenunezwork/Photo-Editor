@@ -109,7 +109,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3 w-3 text-muted" />}
           </button>
-          {active ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
+          {/* With nothing shown, the empty message below carries the one Clear Filters button. */}
+          {active && shown > 0 ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
             onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
           <p aria-atomic="true" aria-live="polite" className={count ? 'numeric whitespace-nowrap px-1 text-[11px] text-secondary' : 'sr-only'}
             data-project-photo-count="true">

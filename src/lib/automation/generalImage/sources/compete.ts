@@ -2,6 +2,7 @@ import {
   applyLayerBlend, atlasCoversReliablePersonHalf, limitLocalRemovalWrites, isLocalPersonRemovalSource, maskCoversPersonHalf, patchBlendDetail,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
@@ -248,6 +249,10 @@ function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
   return JSON.stringify({ source: normalize(source), detail });
 }
 
+function contractCarriesLamaCompetes(): boolean {
+  return parseSource({ op: 'remove-mark', params: { left: 0, top: 0, right: 10_000, bottom: 10_000, lamaCompetes: true } }) !== null;
+}
+
 export interface ProposeCandidatesOptions {
   readonly inpaintDonorAvailable?: boolean;
   readonly inpaintLamaAvailable?: boolean;
@@ -278,49 +283,56 @@ export function proposeLayerCandidates(
   const seen = new Set<string>();
   const out: ProposedLayerCandidate[] = [];
 
-  const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
-    if (out.length >= cap) return;
-    if (!isOnDeviceSource(source)) return;
-    if (blocksLocalRemoval && isLocalPersonRemovalSource(source)) return;
+  const admitCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode,
+    label: CandidateLabel): ProposedLayerCandidate | null => {
+    if (!isOnDeviceSource(source)) return null;
+    if (blocksLocalRemoval && isLocalPersonRemovalSource(source)) return null;
     if ('asset' in layer.source) {
       if (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== layer.source.fit
-        || (source.fit !== 'contain' && source.fit !== 'mark')) return;
+        || (source.fit !== 'contain' && source.fit !== 'mark')) return null;
       if ('box' in layer.source && layer.source.box) {
         const box = layer.source.box;
         if (!source.box || source.box.left !== box.left || source.box.right !== box.right
-          || source.box.top !== box.top || source.box.bottom !== box.bottom) return;
+          || source.box.top !== box.top || source.box.bottom !== box.bottom) return null;
       }
     }
     const sk = describeSourceKind(source);
-    if (refused.has(sk) || refused.has(`source:${sk}`)) return;
+    if (refused.has(sk) || refused.has(`source:${sk}`)) return null;
     const fp = sourceFingerprint(source, detail);
-    if (seen.has(fp)) return;
+    if (seen.has(fp)) return null;
     seen.add(fp);
-    const label = CANDIDATE_LABELS[out.length]!;
-    out.push(Object.freeze({
+    return Object.freeze({
       id: `${layer.id}:${idSuffix}`,
       label,
       source,
       detail,
       sourceKind: sk,
       rationale,
-    }));
+    });
+  };
+  const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
+    if (out.length >= cap) return;
+    const candidate = admitCandidate(idSuffix, source, rationale, detail, CANDIDATE_LABELS[out.length]!);
+    if (candidate) out.push(candidate);
   };
 
+  const measuredRemovalId = `${layer.id}:remove-mark`;
+  const measuredRemovalSource = (lamaCompetes = false): Source => {
+    const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
+      ? readParams(layer.source.params)
+      : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+    return Object.freeze({
+      op: 'remove-mark' as const,
+      params: Object.freeze({
+        ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false,
+        ...(lamaCompetes ? { lamaCompetes: true } : {}),
+      }),
+    });
+  };
+  const measuredRemovalRationale = 'Measured mark removal / overlay unmix.';
   const pushMeasuredRemoval = () => {
     if (options.markRemovalAvailable !== false) {
-      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
-        ? readParams(layer.source.params)
-        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
-      pushCandidate(
-        'remove-mark',
-        Object.freeze({
-          op: 'remove-mark' as const,
-          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
-        }),
-        'Measured mark removal / overlay unmix.',
-        'none',
-      );
+      pushCandidate('remove-mark', measuredRemovalSource(), measuredRemovalRationale, 'none');
     }
   };
 
@@ -386,6 +398,23 @@ export function proposeLayerCandidates(
     // The finish does not make a second repair candidate if the plan already supplies this fill.
     if (!seen.has(sourceFingerprint(fill, 'none'))) {
       pushCandidate('match-ring', fill, 'Surround-matched shading fill.', 'match-grain');
+    }
+    // Translucent ink is unmixed inside the measured removal before any inpainting, so beside LaMa it is the only
+    // candidate that recovers the substrate seen through the ink. It takes the slot of the same-Source detail=none
+    // re-render rather than being crowded out by the cap.
+    const lamaCompetes = out.some(candidate => candidate.sourceKind === 'inpaint:lama');
+    const reRender = out.findIndex(candidate => candidate.id === `${layer.id}:no-hf-detail`);
+    if (lamaCompetes && reRender > 0 && options.markRemovalAvailable !== false
+      && !out.some(candidate => candidate.id === measuredRemovalId)) {
+      const replacement = admitCandidate('remove-mark', measuredRemovalSource(), measuredRemovalRationale, 'none', out[reRender]!.label);
+      if (replacement) out[reRender] = replacement;
+    }
+    // The measured removal's embedded LaMa would only repeat the inpaint:lama candidate. The flag is attached after
+    // every candidate is chosen (LaMa may be pushed after the measured removal), and only while the program contract
+    // can carry it: the winning Source is re-parsed in repair, diff, point and program-memory turns.
+    const measuredIndex = out.findIndex(candidate => candidate.id === measuredRemovalId);
+    if (lamaCompetes && measuredIndex >= 0 && contractCarriesLamaCompetes()) {
+      out[measuredIndex] = Object.freeze({ ...out[measuredIndex]!, source: measuredRemovalSource(true) });
     }
   } else if ('asset' in layer.source && (layer.source.fit === 'contain' || layer.source.fit === 'mark')) {
     pushCandidate('decal', Object.freeze({ ...layer.source, finish: 'decal' as const }), 'Decal finish with less substrate shading.');

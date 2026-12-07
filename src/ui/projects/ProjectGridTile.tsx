@@ -109,7 +109,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
 
-  return <div className={`relative mt-2 flex min-w-0 items-center gap-1.5 ${showProductSlot ? 'h-10' : 'h-7'}`}
+  return <div className={`relative mt-2 flex min-w-0 items-center gap-1.5 px-1.5 ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
       <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
@@ -158,7 +158,7 @@ function ProjectGridTileView({
       data-project-doc-rating={(rating ?? 0).toString()}
       data-project-doc-flag={flag ?? 'none'}
     >
-      <div className={'relative w-full overflow-hidden rounded-lg bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+      <div className={'relative w-full overflow-hidden rounded-lg bg-panel ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
