@@ -17,7 +17,7 @@ information already available to planners and critics. Separate persistent
 worktrees own the implementations; the publication owner alone integrates them.
 Documentation is owned in `Photo Editor-worktrees/astra-wave-docs`. Exact commits,
 changed files and review state are recorded in the persistent
-[wave manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration/manifest.json>).
+[wave manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration/manifest.json>).
 
 | Area | Concrete change and source seam |
 | --- | --- |
@@ -56,7 +56,7 @@ implementation inventory; report-only lanes add no behavior.
 
 ## Verification and remaining evidence
 
-The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-85953ada2.md>)
+The [combined source review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-85953ada2.md>)
 cleared the first 20 commits at `85953ada2`; the reviewer separately cleared the
 measurement-guidance follow-up `73a23249a`, integrated as final `204592149`.
 The storage UI fence and post-Stop inspection blockers were corrected before
@@ -78,12 +78,12 @@ The separate actual hair API experiment runs frozen executable source
 `2c1d89c9afae4532a15949623f372314ae013248`. Whatever its recorded outcome, it cannot
 qualify this later implementation wave. Its independent native reviewer recorded
 a partial result: background exchange succeeded, but fine hair remained attenuated.
-The [visual verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/independent-visual-verdict.json>)
+The [visual verdict](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/independent-visual-verdict.json>)
 is evidence for that exact 96 × 80 output only. Prior controlled toolkit execution and PSD
 artifact evidence likewise remain bound to their own code, inputs and receipts.
 
 All reports and fresh experiment data use the persistent evidence root
-`/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/`. Worker reports
+`~/Projects/Photo Editor Research/20261102-recovery/`. Worker reports
 under `parallel-wave/<lane>/` identify source findings, files, commits, dependencies
 and unexecuted paths. Preserve failures and exact receipts separately from summaries;
 never promote a prepared packet, a source review or a missing historical artifact
@@ -94,7 +94,7 @@ into execution evidence.
 Five follow-up commits from published `c1dfb7de7` are integrated at executable
 `fc37d4c63fc6ae3d4427fa102a71d805a1bf46a2`, touching ten source files. Post-merge
 source review cleared that exact head. The
-[next integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-next/manifest.json>)
+[next integration manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-next/manifest.json>)
 records original and integrated identities.
 
 - `6867e4b58` and `4d2839404`: cohort candidate admission rechecks live parent
@@ -114,7 +114,7 @@ records original and integrated identities.
   verified `maskBoundaryReview` and fixed `inspectionNotice` metadata.
 - `e78e395ff`: `psdCharacterStyleFields` converts horizontal scale factors to
   percentages before the existing clamp. Actual saved metadata examples and
-  [independent decoding](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/SCALE-PAIR-REVIEW.md>)
+  [independent decoding](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/SCALE-PAIR-REVIEW.md>)
   support explicit factor 1 → 100% and 1.25 → 125%, with omitted scale still 100%.
   Their existing raster previews are unchanged; this does not qualify stretched
   rendering, browser point layout or Photoshop interoperability. Source-clipped
@@ -124,7 +124,7 @@ The motivating frozen-baseline hair trace records four inspection proposals with
 70.257 seconds of combined provider wall time despite native 96 × 80 initial
 views; the fourth crop added no samples beyond prior requested crops. That is an
 observed baseline cost, not a counterfactual saving. The
-[implementation analysis](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/ordinary-inspection-analysis/IMPLEMENTATION.md>)
+[implementation analysis](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/ordinary-inspection-analysis/IMPLEMENTATION.md>)
 records the geometry and provenance boundaries. The corrected run below now
 provides a bounded observation. Because routing, inspection and measurement
 guidance changed together, it cannot isolate the effect of any one change or
@@ -140,7 +140,7 @@ unmeasured; the corrected run below exercises one bounded ordinary task only.
 The corrected ordinary hair run is bound to executable
 `fc37d4c63fc6ae3d4427fa102a71d805a1bf46a2`, not the later PSD correction. Both runs
 use the experimental all-Sol backend through the ordinary controller/service path.
-The [corrected owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/hair-ordinary-corrected-v1/owner-receipt.json>)
+The [corrected owner receipt](<~/Projects/Photo Editor Research/20261102-recovery/runs/hair-ordinary-corrected-v1/owner-receipt.json>)
 and persistent snapshot record:
 
 | Observed run | Model calls | Local calls | Inspections | Controller outcome |
@@ -149,7 +149,7 @@ and persistent snapshot record:
 | Corrected `fc37d4c63` | 7 | 3 | 1 | ready |
 
 Neither run used image-service calls or native SAM inference. The independent
-[blind native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/corrected/independent-visual-verdict.json>)
+[blind native review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/corrected/independent-visual-verdict.json>)
 accepted the corrected 96 × 80 crop with a minor limitation: the previously lost
 flyaway and wispy structure are visible again, while faint upper-left background
 mottling remains uncertain. The separate byte audit reports zero outside-permission,
@@ -169,7 +169,7 @@ Actual native rendering, WebGL composition, saved PSDs and independent decoding
 reproduced the clipped-hidden-string defect before the patch. Afterward the clipped
 layer is raster-only, the contained control remains editable, all layer pixel
 hashes match and the composite preview is byte-identical. The
-[independent pair review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/CLIPPING-PAIR-REVIEW.md>)
+[independent pair review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/CLIPPING-PAIR-REVIEW.md>)
 found no blocker. This conservative margin may reject otherwise visible edge text;
 it is not universal glyph-coverage proof. Foreign unsupported-style provenance
 was deferred at this head; the import correction below addresses supported decoder-visible cases. No Photoshop desktop redraw, arbitrary-font, autonomous History
@@ -180,10 +180,10 @@ or broad typography claim follows. No automated code checks ran.
 
 Eight commits from `35b7cbf19` are integrated at executable
 `aa3362ab19b83b3d41706d09497ee5bdbce7168a`. The
-[intermediate integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-intermediate/manifest.json>)
+[intermediate integration manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-intermediate/manifest.json>)
 records exact originals, integrated identities and review state. Both mandatory
 follow-ups are included: one-use private host admission and fresh review-response
-challenges. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-aa3362ab1.md>)
+challenges. The [combined source review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-aa3362ab1.md>)
 cleared that exact head; this does not establish automated qualification.
 
 The private intermediate specification
@@ -211,17 +211,17 @@ consumer awaits stage completion before retiring resources. At `aa3362ab1`,
 the source correction below addresses that limitation. Full-frame
 bilinear aliasing and nearest-sampled thin support remain unqualified.
 
-The [box-label owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/owner-receipt.json>)
-and [lifecycle receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/lifecycle/receipt.json>)
+The [box-label owner receipt](<~/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/owner-receipt.json>)
+and [lifecycle receipt](<~/Projects/Photo Editor Research/20261102-recovery/runs/intermediate-box-label-v1/lifecycle/receipt.json>)
 record one Gemini generation, two Sol reviews and one native local composition.
 Intermediate use review was `usable`; final review was `revise`. The independent
-[blind native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/astra-asset-lineage/box-label-review/final-v1/REVIEW.md>)
+[blind native review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/astra-asset-lineage/box-label-review/final-v1/REVIEW.md>)
 agrees that lettering was removed but a gray inset seam remains. All 592,043
 outside-support pixels and document alpha stayed exact. This proves the observed
 research sequence and separate review gates, not accepted final quality, ordinary
 UI operation, Keep, publication or reusable-method qualification.
 
-The [full-frame fabric review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/fabric-source-review/FULL-FRAME-ACTUAL-REVIEW.md>)
+The [full-frame fabric review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/fabric-source-review/FULL-FRAME-ACTUAL-REVIEW.md>)
 records four correctly located backrest buttons, a coherent seat and visible woven
 appearance, improving on the failed padded result. Stronger folds, changed seat
 shading and residual boundary edges keep strict preservation partial despite zero
@@ -230,8 +230,8 @@ isolated mapping benefit or general success rate follows. Final QA adjudication
 remains pending at this documentation snapshot.
 
 Office background-anchor V3 separately received two independent native accepts for
-only the fixed 6,596-pixel head repair: [first native verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/office-whole-object-plate/anchors-v3/actual-native-review.json>)
-and [blind native verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/office-review/final-background-v3-independent-native-review.json>).
+only the fixed 6,596-pixel head repair: [first native verdict](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/office-whole-object-plate/anchors-v3/actual-native-review.json>)
+and [blind native verdict](<~/Projects/Photo Editor Research/20261102-recovery/office-review/final-background-v3-independent-native-review.json>).
 The source blur, glass decals and clothing joins remain intact; the prior local
 step is resolved. Existing lamp and other recovered-base defects remain outside
 scope. The separate Sol final critic was pending at this snapshot; its later canonical
@@ -246,7 +246,7 @@ historical receipts retain their existing status.
 
 ## Follow-up: intent-aware review and truthful progress
 
-The [follow-up manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-followups/manifest.json>)
+The [follow-up manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-followups/manifest.json>)
 records six commits from `ec46859d1`, integrated at executable
 `0b2292275843014779dc104d21d24c67a7ef7789`. Combined source review cleared this
 exact head, including the progress deadline and post-encoding admission corrections.
@@ -287,7 +287,7 @@ follow-up. They do not revise the earlier fabric, box-label or Office verdicts.
 
 Four source-reviewed commits from `34c6c850b` are integrated at executable
 `7b404e93ffdf08b5d0065ea6760f744afc016edd`; combined source review cleared this
-exact head. The [small-fixes manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-small-fixes/manifest.json>)
+exact head. The [small-fixes manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-small-fixes/manifest.json>)
 retains the original/integrated mapping.
 
 - `379f0cad6`: both journal lock paths can claim a real empty ownerless directory
@@ -298,7 +298,7 @@ retains the original/integrated mapping.
 - `6c378ffd3`: `photoshopTextImportFidelity` examines original decoded text before
   native reduction. Unsupported active styling/geometry with pixels becomes raster
   with a warning; absent pixels reject import. Supported character runs remain
-  editable. [Actual saved-file peer review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/FOREIGN-STYLE-PAIR-REVIEW.md>)
+  editable. [Actual saved-file peer review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/psd-review/FOREIGN-STYLE-PAIR-REVIEW.md>)
   found no blocker: visible and hidden underlined layers remained raster-only,
   the plain control stayed editable, and all three layer pixel hashes, bounds and
   visibility states matched. Missing-preview rejection was observed. This used
@@ -317,13 +317,13 @@ retains the original/integrated mapping.
 
 The Office V3 call returned raw `accept`, but canonical validation rejected tiny
 rounded diagnostic boxes as `invalid-proposal` at frozen `fc37d4c63`. The retained
-[diagnosis](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/api-owner/office-final-critic-preparation/background-v3/canonical-rejection-diagnosis.json>)
+[diagnosis](<~/Projects/Photo Editor Research/20261102-recovery/api-owner/office-final-critic-preparation/background-v3/canonical-rejection-diagnosis.json>)
 records 0.0004/0.000757-native-pixel endpoint deviations. The new source tolerance
 does not replay that response, mint acceptance, release its retained hold or retry
 its denied task. The two independent native head-repair accepts remain separate;
 whole-image defects and canonical final acceptance remain unresolved.
 
-A new [local box repair](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/box-boundary-light-repair/RESULT.md>)
+A new [local box repair](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/box-boundary-light-repair/RESULT.md>)
 used one qualified native composition in 1.257 seconds and zero provider calls.
 Independent blind review passed this new research candidate: the inset seam was
 removed while lettering stayed absent and paper texture remained coherent. The
@@ -340,9 +340,9 @@ qualification remains separate.
 
 ## Ordinary private-intermediate integration
 
-The [ordinary integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-ordinary/manifest.json>)
+The [ordinary integration manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-ordinary/manifest.json>)
 records 12 architecture and implementation commits from `eec1545e3`, frozen at
-`0d1a97320accf03ae31374e59ad53e182921d2a3`. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-0d1a97320.md>)
+`0d1a97320accf03ae31374e59ad53e182921d2a3`. The [combined source review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-0d1a97320.md>)
 cleared this exact head, including mandatory accounting, original-asset and
 controller/guidance followups. Ordinary reachability is implemented in source;
 this is not runtime or browser qualification.
@@ -377,9 +377,9 @@ and emitted bundle cost remain unmeasured.
 
 ## Image-derived correction, logical resources and zero-tool receipts
 
-The [continuation integration manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-continuation/manifest.json>)
+The [continuation integration manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-continuation/manifest.json>)
 records 14 commits from `333db9380` at executable
-`74c58782576d351de3cf81e24f9657ed72187e87`. The [combined source review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-74c587825.md>)
+`74c58782576d351de3cf81e24f9657ed72187e87`. The [combined source review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-review/frozen-74c587825.md>)
 cleared this exact head, including fallback retirement ownership and the trusted CLI.
 The continuation design was indexed
 separately; the implementation below extends the initial source-only restrictions
@@ -426,15 +426,15 @@ call and one SAM inference: raw use review was usable, but the exact all-zero
 provider tool-usage object failed the original absent-field-only gate. Its rejection
 and retained holds are not relabeled by the source fix.
 
-The fresh [ordinary-v2 owner receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-intermediate-box-v2/owner-receipt.json>)
+The fresh [ordinary-v2 owner receipt](<~/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-intermediate-box-v2/owner-receipt.json>)
 is frozen to `e2da4428626fabc0f2767ee00d1a7c0b22fbdbf4`, not this combined
 continuation/resource head. Its explicit planned sequence used seven Sol calls
 (including one use review), one Gemini generation, one SAM inference, one local
 composition and one inspection. The controller reached `ready` with an accepted
 final candidate. Cleanup completed and native/financial leases released. The
-[candidate audit](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-intermediate-box-v2/run/candidate-audits.json>)
+[candidate audit](<~/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-intermediate-box-v2/run/candidate-audits.json>)
 records zero outside-permission and alpha mismatches. The first independent
-[blind native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/astra-asset-lineage/ordinary-box-v2-review/blind-native-verdict.json>)
+[blind native review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/astra-asset-lineage/ordinary-box-v2-review/blind-native-verdict.json>)
 passed this exact research candidate; a second review remains pending at this
 snapshot. There was no Keep or publication.
 
@@ -450,7 +450,7 @@ not establish completion of that edition.
 
 Source-cleared executable `d9cb96d1adb186fde86578b008c0d039340a5936` integrates
 context `13a5d8d16` and adapter `14bbd065b` from published `282334c2d`; the
-[selected-reference manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-selected-reference/manifest.json>)
+[selected-reference manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-selected-reference/manifest.json>)
 records the exact mapping. `geminiSelectedReferenceContext` privately registers
 one immutable, explicitly shared reference, bounded to 2,048-pixel edges and two
 million pixels, with exact task/epoch/target dimensions/source/mask binding.
@@ -465,10 +465,10 @@ change has no runtime or visual qualification; the fresh lamp comparison is queu
 not executed at this snapshot. Diagnostic maps and delivery decoupling are separate
 pending implementation batches. No tests, builds or provider calls ran here.
 
-Separately, [five Office final native reviews](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/office-review/five-office-final-blind-native-review.json>)
+Separately, [five Office final native reviews](<~/Projects/Photo Editor Research/20261102-recovery/office-review/five-office-final-blind-native-review.json>)
 cleared the exact 6,596-pixel head repairs for styles 03/05/06/07/08. That does not
 accept inherited lamp, foreground-outline, monitor or whole-edition defects.
-The [G79 lamp verdict](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/office-lamp-gemini-edge-packet/matting-actual-review/blind-verdict.json>)
+The [G79 lamp verdict](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/office-lamp-gemini-edge-packet/matting-actual-review/blind-verdict.json>)
 rejects its native candidate for bright fringe, hard lip and altered supports;
 raw-carrier inventions are recorded separately from native incorporation. It is
 not an accepted delivery candidate. A new eight-folder edition is being prepared
@@ -480,7 +480,7 @@ in Downloads; staging and these bounded head passes are not complete delivery.
 Thirteen commits from `ff516bed5` are integrated at executable
 `d8ae89dcd30e5b4bc7110fd7972f2b9324852ccd`; combined source review cleared this
 exact head. The
-[diagnostic/delivery manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-diagnostic-collection/manifest.json>)
+[diagnostic/delivery manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration-diagnostic-collection/manifest.json>)
 records the ten diagnostic and three collection commits, including mandatory
 retirement-scope and writer-failure corrections.
 
@@ -515,7 +515,7 @@ and Stop/batch exit drain the queue. Provider concurrency, budgets and output-by
 semantics are unchanged. No measured production throughput improvement follows.
 
 No diagnostic runtime, browser flow, collection filesystem execution, tests,
-typecheck, lint or build qualified this batch. The separate [origin-correction run](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-origin-continuation-box-v1/owner-receipt.json>)
+typecheck, lint or build qualified this batch. The separate [origin-correction run](<~/Projects/Photo Editor Research/20261102-recovery/runs/ordinary-origin-continuation-box-v1/owner-receipt.json>)
 is frozen on `74c587825` with explicit 512 MiB startup scratch. It completed eight
 Sol calls, one Gemini generation, one SAM inference and one composition. Three
 inspection proposals were recorded; the third exceeded the two-inspection cap.

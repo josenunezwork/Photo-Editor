@@ -10,10 +10,10 @@
       1000
     ],
     "crops": [
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-source-top-1to1.png",
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-result-top-1to1.png",
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-source-feet-logo-1to1.png",
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-result-feet-logo-1to1.png"
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-source-top-1to1.png",
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-result-top-1to1.png",
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-source-feet-logo-1to1.png",
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K01-result-feet-logo-1to1.png"
     ],
     "verdict": "fixed",
     "reviewScale": "native 1:1 crops plus whole image",
@@ -30,10 +30,10 @@
       1174
     ],
     "crops": [
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-source-top-1to1.png",
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-result-top-1to1.png",
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-source-feet-logo-1to1.png",
-      "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-result-feet-logo-1to1.png"
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-source-top-1to1.png",
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-result-top-1to1.png",
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-source-feet-logo-1to1.png",
+      "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/review/K02-result-feet-logo-1to1.png"
     ],
     "retainedSourceRgbaByteIdentical": true,
     "subjectTopMarginFraction": 0.1201022146507666,

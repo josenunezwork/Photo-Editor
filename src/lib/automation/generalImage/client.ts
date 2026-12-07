@@ -163,7 +163,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     }
     if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
     const failure = parseGeneralImageImageServiceFailure(value);
-    if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic, failure.reason, failure.receipt, failure.imageProviderRefusal);
+    if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic, failure.reason, failure.receipt, failure.imageProviderRefusal, failure.detail);
     if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
     // The worker refuses the packet version while parsing the body, before any model or image work starts.
     if (status === 415 && readExactDataRecord(value, { required: ['code'] })?.code === 'image-transport-mismatch') throw new GeneralImageUnsentModelRequestError('transport-mismatch');

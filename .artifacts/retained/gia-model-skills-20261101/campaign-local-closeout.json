@@ -105,7 +105,7 @@
   },
   "pushed": false,
   "deployed": false,
-  "intendedStableEvidenceBundle": "/Users/josenunez/Projects/sam-mac-evaluation-20261031/model-skills-20261101",
+  "intendedStableEvidenceBundle": "~/Projects/sam-mac-evaluation-20261031/model-skills-20261101",
   "evidenceStaging": "/private/tmp/photo-editor-campaign-package-final-20261101",
   "evidenceDestinationStatus": "Staged and hash-verified. Stable destination copy and verification remain pending; the final external handoff records their outcome.",
   "fixedOciImageInspection": {

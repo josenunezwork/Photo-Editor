@@ -33,7 +33,8 @@ export const IMAGE_PRICES = Object.freeze({
     reviewedAt: '2026-11-17',
     inputTokenFormula: null,
   }),
-  'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400 }),
+  // inputTokenLimit 65,536 per the live v1/v1beta models list, read 2026-12-06 (131,072 is gemini-3-pro-image's limit).
+  'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 65_536, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400 }),
   'gemini-3.1-flash-lite-image': Object.freeze({ input: 0.25, textOutput: 1.5, imageOutput: 30, maxInput: 65_536, maxThought: 65_536, image1K: 33_600, image2K: null }),
 });
 export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['qualityEdges'] | 'auto';

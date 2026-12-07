@@ -1,6 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readImageRgba } from './imageIo';
@@ -261,9 +262,18 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
 
   return Object.freeze({
     version: 1,
-    defaultPhotoRoot: raw.defaultPhotoRoot.trim(),
+    defaultPhotoRoot: expandHomePath(raw.defaultPhotoRoot.trim()),
     tasks: Object.freeze(tasks),
   });
+}
+
+/**
+ * Task files keep the shared photo root under `~/` so no personal home path is committed (the repository is
+ * public); it is expanded here, so the parsed root is the same absolute path as before.
+ */
+export function expandHomePath(path: string, home = homedir()): string {
+  if (path === '~') return home;
+  return path.startsWith('~/') ? `${home}/${path.slice(2)}` : path;
 }
 
 export async function loadEvalTasks(filePath: string): Promise<EvalTaskFile> {
@@ -292,7 +302,7 @@ export function resolveEvalPhotoPath(
   if (defaultPhotoRoot === RELATIVE_PHOTO_ROOT) {
     // Detached evaluator arms omit the gitignored photos. Use the configured shared fixture root when needed.
     const worktreePath = resolve(worktreePhotoRoot, photoPath);
-    return existsSync(worktreePath) ? worktreePath : resolve(builtinTasks.defaultPhotoRoot, photoPath);
+    return existsSync(worktreePath) ? worktreePath : resolve(expandHomePath(builtinTasks.defaultPhotoRoot), photoPath);
   }
   return resolve(defaultPhotoRoot, photoPath);
 }

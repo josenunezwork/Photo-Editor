@@ -1,7 +1,7 @@
 {
   "schedulerJob": "5fc73e95a3d14ffebb5e5948ae429e11",
   "schedulerExit": 0,
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/a01ground/a01-default-84c9a2f63",
+  "archive": "~/.gimpshop-tools/paid-receipts/a01ground/a01-default-84c9a2f63",
   "liveRevision": "f0a520caffff44fe44c07fb78f139c319dec0bb7",
   "taskId": "A01",
   "route": "default Ask with qualified SAM and the OpenAI image service available",
@@ -223,7 +223,7 @@
     ],
     "scope": "Compare saved crops using mouse and keyboard in Chromium. In-app Keep and Undo were outside the browser check."
   },
-  "comparisonCrop": "/Users/josenunez/.gimpshop-tools/paid-receipts/a01ground/a01-default-84c9a2f63/review/full-feet-1to1.png",
+  "comparisonCrop": "~/.gimpshop-tools/paid-receipts/a01ground/a01-default-84c9a2f63/review/full-feet-1to1.png",
   "comparisonCropSha256": "d3b31f4b69bffe65d245a794167f23ab392f78c41ab74d2566a5e61a29af3b5f",
   "qualificationLimits": [
     "One development image trial. Visual score interval and smallest detectable difference unavailable.",

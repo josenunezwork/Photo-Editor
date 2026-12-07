@@ -717,7 +717,7 @@ export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-met
  * (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because the fetcher is a person picking a
  * filter from the editor's own menu — no Agent Run workspace is involved. The
  * root question is always "who fetches this?", never "which program asked for
- * it" (docs/agents/bundle-audit.md §5.3).
+ * it".
  *
  * The honest cost, stated because it is not a size win: a first Filters use
  * goes from parse-only to fetch-then-parse, and a COLD first open with no
@@ -980,7 +980,7 @@ export function agentProviderOnDemandChunkRoot(name: string): string | null {
  *      there is no per-worker arm to add. Naming that single policy after the
  *      CPU filters would route a future decode or segmentation worker into the
  *      filters' directory, and a path name is a product contract, not a
- *      substring heuristic (docs/agents/bundle-audit.md §3).
+ *      substring heuristic.
  *   2. A worker bundle is a separate Rollup pass that shares no chunk with the
  *      main graph, so a worker's copy of the kernels is ADDITIONAL bytes, not
  *      relocated ones. Folding them into `whole-layer-filters-lazy/` would make

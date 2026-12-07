@@ -10,7 +10,7 @@ Read docs/agents/spec-authoring.md, automation-contracts.md, verify-baseline.md,
 bundle-audit.md and e2e-discipline.md before the corresponding work. Any source
 move also follows moving-files.md and inventories source readers and pins.
 Main and the integration branch start clean at `95e2c810`. Integration remains
-`/Users/josenunez/.codex/worktrees/agent-engine-ux/Photo Editor`, branch
+`~/.codex/worktrees/agent-engine-ux/Photo Editor`, branch
 `codex/agent-engine-ux`. Keep publication local.
 
 ## Evidence and investigation

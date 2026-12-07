@@ -43,7 +43,7 @@ The five real comparisons showed visible floor shadows and no visibly worse resu
 - Chromium rendered the paired A01 crop at 100% in the editor at 1440 × 900, with the Ask pane open and mouse and keyboard input to set zoom. This checks the appearance of the rendered pixels. The live check separately exercises Ask's default planner.
 - Browser Keep and Undo for live Ask were outside this receipt. The optional rear-foot follow-up and fresh held-out qualification were outside the executed scope.
 
-Permanent 1:1 crops, browser capture, and replay sources live under [offline-a31d47eb7](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7).
+Permanent 1:1 crops, browser capture, and replay sources live under [offline-a31d47eb7](~/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7).
 
 ## Live A01 on the default route
 
@@ -55,4 +55,4 @@ The live source, product mask and permission matte match the saved census5 input
 
 The native crop shows a visible shadow where the census5 floor looked unchanged. The live result remained `partial`. A white rim is still visible between several feet and their shadows, and the rear feet lack contact. The reviewer identified both issues. One recovery left the same pixels, and the worker refused the proposed ground-composite repair. This run demonstrates default-route delivery and a visible floor change on A01. It supplies no formal visual rubric estimate or photo-cluster interval.
 
-[Live native 1:1 crop](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png) · [Evaluator receipt](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/runs/A01.json) · [Spend ledger](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/budget-ledger.json)
+[Live native 1:1 crop](~/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png) · [Evaluator receipt](~/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/runs/A01.json) · [Spend ledger](~/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/budget-ledger.json)

@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import * as jpeg from 'jpeg-js';
 import { existsSync, readFileSync } from 'node:fs';
@@ -328,7 +329,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   });
 
   it('dispatches surgical cropOnly on full-size photos via runLayerProgramFlow while 256x256 ROIs reject cropOnly', async () => {
-    const devPhotoPath = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/stores/eatfishwife.com/fishwife-fish-knife-1.jpg';
+    const devPhotoPath = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/stores/eatfishwife.com/fishwife-fish-knife-1.jpg`;
     let working: Raster;
     if (existsSync(devPhotoPath)) {
       const raw = jpeg.decode(readFileSync(devPhotoPath), { useTArray: true });
@@ -717,7 +718,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     const item = makeRailCase();
     const request = makeGenerativeRequest(item);
     // Use the real development locker photo when present; fall back to a deterministic studio-white frame otherwise.
-    const devLockerPath = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/06-66016TN-A_f.jpg';
+    const devLockerPath = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/06-66016TN-A_f.jpg`;
     let ctxData: Uint8Array;
     let ctxW = 1000;
     let ctxH = 1000;

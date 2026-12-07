@@ -1283,14 +1283,25 @@ describe('native detail on a grounded removal footprint', () => {
   const halo = { x: 95, y: 80, width: 60, height: 40 };
   const footprint = rectMask(workWidth, workHeight, mark);
 
-  async function keep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
+  // Identical inputs render identical native output, so tests that share a case share one render.
+  const kept = new Map<string, Promise<Uint8Array>>();
+  function keep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
+    const key = JSON.stringify([source, goal, intent]);
+    let output = kept.get(key);
+    if (!output) kept.set(key, output = renderKeep(source, goal, intent));
+    return output;
+  }
+
+  async function renderKeep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
     const data = new Uint8Array(width * height * 4);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const marked = footprint[Math.floor(y / 4) * workWidth + Math.floor(x / 4)] !== 0;
         const texture = (x + y) % 2 === 0 ? 16 : -16;
         const value = 160 + (marked ? texture * 2 : texture);
-        data.set([value, value, value, 255], (y * width + x) * 4);
+        const p = (y * width + x) * 4;
+        data[p] = data[p + 1] = data[p + 2] = value;
+        data[p + 3] = 255;
       }
     }
     const native = { width, height, data };

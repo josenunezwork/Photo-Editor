@@ -8,16 +8,21 @@
  * deliberate act recorded in `package-script-allowances.json`.
  *
  * An allowance names the exact transition `{script, from, to, reason}`
- * (`to: null` for a removal). It matches only that transition, so once the
+ * (`to: null` for a removal). When the old value must not be committed (it
+ * names a private path, and the repository is public), give `fromSha256`, the
+ * hex SHA-256 of the old value, instead of `from`. It matches only that transition, so once the
  * change lands and the base carries the new value, the entry matches nothing
  * and is reported as consumed: delete it at the next edit. No base available
  * (shallow clone, no `origin`) skips the check with a notice.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 export interface ScriptAllowance {
   script: string;
-  from: string;
+  /** The old value, or undefined when `fromSha256` stands in for it. */
+  from?: string;
+  fromSha256?: string;
   to: string | null;
   reason: string;
 }
@@ -46,11 +51,15 @@ export function parseScriptAllowances(text: string): ScriptAllowance[] {
   if (!Array.isArray(list)) throw new Error('package-script-allowances.json: expected { "allowances": [] }.');
   return list.map((entry: unknown, index) => {
     const e = entry as Partial<ScriptAllowance>;
-    if (typeof e.script !== 'string' || typeof e.from !== 'string'
+    const hasFrom = typeof e.from === 'string';
+    const hasHash = typeof e.fromSha256 === 'string' && /^[0-9a-f]{64}$/u.test(e.fromSha256);
+    if (typeof e.script !== 'string' || hasFrom === hasHash || (e.fromSha256 !== undefined && !hasHash)
       || !(typeof e.to === 'string' || e.to === null) || typeof e.reason !== 'string' || !e.reason.trim()) {
-      throw new Error(`package-script-allowances.json entry ${index.toString()}: needs script, from, to (string or null) and a reason.`);
+      throw new Error(`package-script-allowances.json entry ${index.toString()}: needs script, one of from or fromSha256 (64 hex), to (string or null) and a reason.`);
     }
-    return { script: e.script, from: e.from, to: e.to, reason: e.reason };
+    return hasHash
+      ? { script: e.script, fromSha256: e.fromSha256!, to: e.to, reason: e.reason }
+      : { script: e.script, from: e.from!, to: e.to, reason: e.reason };
   });
 }
 
@@ -67,8 +76,9 @@ export function scriptAdditivity(
   const used = new Set<ScriptAllowance>();
   const failures: string[] = [];
   for (const change of scriptChanges(base, head)) {
-    const allowance = allowances.find((entry) =>
-      entry.script === change.script && entry.from === change.from && entry.to === change.to);
+    const fromSha256 = createHash('sha256').update(change.from).digest('hex');
+    const allowance = allowances.find((entry) => entry.script === change.script && entry.to === change.to
+      && (entry.from !== undefined ? entry.from === change.from : entry.fromSha256 === fromSha256));
     if (allowance) {
       used.add(allowance);
       continue;

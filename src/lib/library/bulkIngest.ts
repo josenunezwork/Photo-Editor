@@ -41,6 +41,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
@@ -1117,14 +1118,25 @@ export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFil
 /** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */
 export async function localProjectFilePreview(file: File): Promise<File | null> {
   const pixels = await readLinkedLayeredFileComposite(file);
+  // A single image the browser shows itself (GIF, BMP, AVIF, or a JPEG/PNG/WebP without a MIME type).
+  if (pixels === undefined && classifyFileName(file.name) === 'raster') return file;
   if (!pixels) return null;
   const blob = await encodePixelsToBlob(pixels, { format: 'png' });
   return new File([blob], 'preview.png', { type: 'image/png' });
 }
 
-/** Reads a linked layered file's full-size stored composite. Undefined means the format is not layered. */
+/**
+ * Reads a linked layered file's full-size stored composite. Undefined means the format is not layered
+ * and the browser decodes it. A TIFF, which the browser cannot decode, is answered here with its
+ * full-size decoded pixels so export and grid previews of a linked TIFF work.
+ */
 export async function readLinkedLayeredFileComposite(file: File): Promise<PixelBuffer | null | undefined> {
   const kind = classifyFileName(file.name);
+  if (kind === 'raster' && isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+    const { decodeTiff } = await import('@/lib/image/tiffDecoder');
+    const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
+    return { width, height, data };
+  }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;
 }
@@ -1274,7 +1286,8 @@ function classifyFileName(name: string): IngestKind | null {
     return 'photoshop';
   }
 
-  if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp')) {
+  // The shared single-image list (openableImageFile.ts): browser formats plus TIFF.
+  if (isRasterImageFileName(lower)) {
     return 'raster';
   }
 

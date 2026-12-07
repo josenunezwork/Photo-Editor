@@ -2,8 +2,8 @@
   {
     "brand": "mailboxes",
     "id": "01",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
     "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
     "size": [
       1000,
@@ -15,8 +15,8 @@
   {
     "brand": "mailboxes",
     "id": "02",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
     "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
     "size": [
       1000,
@@ -28,8 +28,8 @@
   {
     "brand": "mailboxes",
     "id": "03",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
     "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
     "size": [
       1000,
@@ -41,8 +41,8 @@
   {
     "brand": "mailboxes",
     "id": "04",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
     "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
     "size": [
       1000,
@@ -54,8 +54,8 @@
   {
     "brand": "mailboxes",
     "id": "05",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
     "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
     "size": [
       1000,
@@ -67,8 +67,8 @@
   {
     "brand": "mailboxes",
     "id": "06",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
     "sha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
     "size": [
       1000,
@@ -80,8 +80,8 @@
   {
     "brand": "mailboxes",
     "id": "07",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
     "sha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
     "size": [
       1000,
@@ -93,8 +93,8 @@
   {
     "brand": "mailboxes",
     "id": "08",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/08-custom-plexiglass-window-for-receptacle.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/08-custom-plexiglass-window-for-receptacle.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/08-custom-plexiglass-window-for-receptacle.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/08-custom-plexiglass-window-for-receptacle.jpg",
     "sha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
     "size": [
       1000,
@@ -106,8 +106,8 @@
   {
     "brand": "mailboxes",
     "id": "09",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
     "sha256": "b63ed74e03607176408d505a4a5595d3efc284b5c68eb8fd24a16a1a9288604d",
     "size": [
       1000,
@@ -119,8 +119,8 @@
   {
     "brand": "mailboxes",
     "id": "10",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
     "sha256": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
     "size": [
       1000,
@@ -132,8 +132,8 @@
   {
     "brand": "mailboxes",
     "id": "11",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
     "sha256": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
     "size": [
       1000,
@@ -145,8 +145,8 @@
   {
     "brand": "mailboxes",
     "id": "12",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
     "sha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
     "size": [
       1000,
@@ -158,8 +158,8 @@
   {
     "brand": "mailboxes",
     "id": "13",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
     "sha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
     "size": [
       1000,
@@ -171,8 +171,8 @@
   {
     "brand": "mailboxes",
     "id": "14",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg",
     "sha256": "57f88ba3b38349dc676b27a00bdb4755c0317632a64b76f69c8a935156a91f9c",
     "size": [
       1000,
@@ -184,8 +184,8 @@
   {
     "brand": "mailboxes",
     "id": "15",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
     "sha256": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
     "size": [
       1000,
@@ -197,8 +197,8 @@
   {
     "brand": "mailboxes",
     "id": "16",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
     "sha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
     "size": [
       1000,
@@ -210,8 +210,8 @@
   {
     "brand": "mailboxes",
     "id": "17",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
     "sha256": "bfcd784ec052b94de3d15213a0dd56c3a24c0a80d6248b09ada425d39b7f074d",
     "size": [
       1000,
@@ -223,8 +223,8 @@
   {
     "brand": "mailboxes",
     "id": "18",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
     "sha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
     "size": [
       1000,
@@ -236,8 +236,8 @@
   {
     "brand": "mailboxes",
     "id": "19",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
     "sha256": "0e44eb84a11ab7c7192906eab317d7b0308f737815dc97cecd164c3225d2a5a6",
     "size": [
       1000,
@@ -249,8 +249,8 @@
   {
     "brand": "mailboxes",
     "id": "20",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
     "sha256": "fe0817b8b20ce3cafbf712d835811a6f35f87872c26e1d0dbd2deb3ccc9095a9",
     "size": [
       1000,
@@ -262,8 +262,8 @@
   {
     "brand": "mailboxes",
     "id": "21",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
     "sha256": "ef1a7fbd1c02ba7b8798658268ed31217cb4dac0deea5135ed0c6e95b5832a0b",
     "size": [
       1000,
@@ -275,8 +275,8 @@
   {
     "brand": "mailboxes",
     "id": "22",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/22-thumb-latch-option-for-mail-house.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/22-thumb-latch-option-for-mail-house.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/22-thumb-latch-option-for-mail-house.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/22-thumb-latch-option-for-mail-house.jpg",
     "sha256": "97c7ca6ff84ec9816d0328ff3893a96d62c32bd31b759333686fa505d397bf03",
     "size": [
       1000,
@@ -288,8 +288,8 @@
   {
     "brand": "mailboxes",
     "id": "23",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
     "sha256": "6ef97aa2318bbf6cb6809725ff6bfa9bbccf067d64c58b431ded2efce0818926",
     "size": [
       1000,
@@ -301,8 +301,8 @@
   {
     "brand": "mailboxes",
     "id": "24",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
     "sha256": "2ff0e36401f2d5bccfa9334465456b0a0ba40e37d465291fcf09cceda4615abc",
     "size": [
       1000,
@@ -314,8 +314,8 @@
   {
     "brand": "mailboxes",
     "id": "25",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
     "sha256": "4f6f4e07990a165eaf410e07d839003b09b5c3a0ad8ba54bff33d057fad62ac4",
     "size": [
       1000,
@@ -327,8 +327,8 @@
   {
     "brand": "mailboxes",
     "id": "26",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
     "sha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
     "size": [
       1000,
@@ -340,8 +340,8 @@
   {
     "brand": "mailboxes",
     "id": "27",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
     "sha256": "a1874284eac1a6f026f1d7a404441964a0ea9fe7e31f6640f297aeed73ba576e",
     "size": [
       1000,
@@ -353,8 +353,8 @@
   {
     "brand": "mailboxes",
     "id": "28",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
     "sha256": "9fed2d81677712fbecc93e825c80346eda89d4cb3357a3579452d156b62f6aa1",
     "size": [
       1000,
@@ -366,8 +366,8 @@
   {
     "brand": "mailboxes",
     "id": "29",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
     "sha256": "02a482177a1cf3b73fe3d3774069ab12430c740721e450696a8fe3f5cd1b6ef1",
     "size": [
       1000,
@@ -379,8 +379,8 @@
   {
     "brand": "mailboxes",
     "id": "30",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
     "sha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
     "size": [
       1000,
@@ -392,8 +392,8 @@
   {
     "brand": "mailboxes",
     "id": "31",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
     "sha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
     "size": [
       1000,
@@ -405,8 +405,8 @@
   {
     "brand": "mailboxes",
     "id": "32",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
     "sha256": "6d07a2e7dc19372ac47fe670753be282d91e37dfa4f177d138a4a344c6145057",
     "size": [
       1000,
@@ -418,8 +418,8 @@
   {
     "brand": "mailboxes",
     "id": "33",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
     "sha256": "1e829025da5638649a956b8d0649d9c89b9c9f27e8a486cd7444177e3c24e9b4",
     "size": [
       1000,
@@ -431,8 +431,8 @@
   {
     "brand": "mailboxes",
     "id": "34",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
     "sha256": "e2702a87be18d4c7c802c69d5b0d7338ed68377aaee29d8a169cb4b6cda4342d",
     "size": [
       1000,
@@ -444,8 +444,8 @@
   {
     "brand": "mailboxes",
     "id": "35",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
     "sha256": "bdd67531c39192e76d70a48e0cf33f950cda4aa492f7cc14dc1b620f0958a2bb",
     "size": [
       1000,
@@ -457,8 +457,8 @@
   {
     "brand": "mailboxes",
     "id": "36",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
     "sha256": "b80d792786ea8ae8e1d9ed4f359c82e01b67a46c36daaf2f63c15a09efecc482",
     "size": [
       1000,
@@ -470,8 +470,8 @@
   {
     "brand": "mailboxes",
     "id": "37",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg",
     "sha256": "58eca112461f318aed30462cae0f33b8a70e0df53e610f052b2be9b31450ce95",
     "size": [
       1000,
@@ -483,8 +483,8 @@
   {
     "brand": "mailboxes",
     "id": "38",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
     "sha256": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
     "size": [
       1000,
@@ -496,8 +496,8 @@
   {
     "brand": "mailboxes",
     "id": "39",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
     "sha256": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
     "size": [
       1000,
@@ -509,8 +509,8 @@
   {
     "brand": "mailboxes",
     "id": "40",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
     "sha256": "bdabcefef7989161e1bbf72633c9a94926afa32c22153cb324e26f5c1590008c",
     "size": [
       1000,
@@ -522,8 +522,8 @@
   {
     "brand": "mailboxes",
     "id": "41",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
     "sha256": "aaf08181a29ea8e463a9d8137936a06b95ac52148eafa1dae1a818a61732fb0a",
     "size": [
       1000,
@@ -535,8 +535,8 @@
   {
     "brand": "mailboxes",
     "id": "42",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
     "sha256": "1de1b733f1a7530e70952060633808cb32a5d0e84121866e656eab7fef44d294",
     "size": [
       1000,
@@ -548,8 +548,8 @@
   {
     "brand": "mailboxes",
     "id": "43",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/mailboxes/43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
     "sha256": "06013cea4344478155d00a702279d9ee834dd3811556428fc030b8dd2c41de58",
     "size": [
       1000,
@@ -561,8 +561,8 @@
   {
     "brand": "lockers",
     "id": "01",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/01-61362GY-A_f1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/01-61362GY-A_f1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/01-61362GY-A_f1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/01-61362GY-A_f1.jpg",
     "sha256": "fe2d1b9efbfa700f01a55ce6da26d1e6a34ff484bdf7ec20fcdeb159862589b7",
     "size": [
       320,
@@ -574,8 +574,8 @@
   {
     "brand": "lockers",
     "id": "02",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/02-62362TN-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/02-62362TN-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/02-62362TN-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/02-62362TN-A_f.jpg",
     "sha256": "943a3ae34fe615e8b76f04b832c5fa25ff182767cd6173a96b5764d38a057a27",
     "size": [
       320,
@@ -587,8 +587,8 @@
   {
     "brand": "lockers",
     "id": "03",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/03-63362BL-A_f1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/03-63362BL-A_f1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/03-63362BL-A_f1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/03-63362BL-A_f1.jpg",
     "sha256": "9099da10e46ab4d200c87c01e7734d026af5a8c5593d329b2864b4b68e6e3b0c",
     "size": [
       320,
@@ -600,8 +600,8 @@
   {
     "brand": "lockers",
     "id": "04",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/04-FourTierStdMetal_blu.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/04-FourTierStdMetal_blu.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/04-FourTierStdMetal_blu.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/04-FourTierStdMetal_blu.jpg",
     "sha256": "134ef847b31ae3e5c9fe629da1514919c56e56afa651c5fb913333c44c9fe1be",
     "size": [
       320,
@@ -613,8 +613,8 @@
   {
     "brand": "lockers",
     "id": "05",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/05-66362GY-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/05-66362GY-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/05-66362GY-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/05-66362GY-A_f.jpg",
     "sha256": "dec02ae7a96ee2ca0162586cfcfecdd07467d9ebc231b4058c02fbea2eae457e",
     "size": [
       320,
@@ -626,8 +626,8 @@
   {
     "brand": "lockers",
     "id": "06",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/06-66016TN-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/06-66016TN-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/06-66016TN-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/06-66016TN-A_f.jpg",
     "sha256": "a43a4fd34b23436078666a160cafaf2282abac1cffeb61acaab087dd61aa88c7",
     "size": [
       320,
@@ -639,8 +639,8 @@
   {
     "brand": "lockers",
     "id": "07",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/07-51365GY-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/07-51365GY-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/07-51365GY-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/07-51365GY-A_f.jpg",
     "sha256": "66b9f712bc3145df26f3f8fcb752a1f802ea99e8576ab6c5c72365981f0f7135",
     "size": [
       320,
@@ -652,8 +652,8 @@
   {
     "brand": "lockers",
     "id": "08",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/08-52365TN-A_f1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/08-52365TN-A_f1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/08-52365TN-A_f1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/08-52365TN-A_f1.jpg",
     "sha256": "f5ec7e6e0b49eec7d850b0b2084c0dfcd767142629fa515c7c6b18d5bf829711",
     "size": [
       320,
@@ -665,8 +665,8 @@
   {
     "brand": "lockers",
     "id": "09",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/09-53365BL-A_f1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/09-53365BL-A_f1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/09-53365BL-A_f1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/09-53365BL-A_f1.jpg",
     "sha256": "e4131a7cb71ec6a8301df725624c263988244fd3e9d9b89f987e35af50366824",
     "size": [
       320,
@@ -678,8 +678,8 @@
   {
     "brand": "lockers",
     "id": "10",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/10-54368TN-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/10-54368TN-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/10-54368TN-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/10-54368TN-A_f.jpg",
     "sha256": "7f348ab5f2bd358fdf74bb1a41fad260287230893cc022d78d8f51225e35e2e2",
     "size": [
       320,
@@ -691,8 +691,8 @@
   {
     "brand": "lockers",
     "id": "11",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/11-18-single_tier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/11-18-single_tier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/11-18-single_tier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/11-18-single_tier.jpg",
     "sha256": "5ddf4aff9a092fbf22a361746d5274edc1daaa9bd3c775454d065ba5ddba129d",
     "size": [
       320,
@@ -704,8 +704,8 @@
   {
     "brand": "lockers",
     "id": "12",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/12-18-double_tier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/12-18-double_tier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/12-18-double_tier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/12-18-double_tier.jpg",
     "sha256": "1b5973a121ef74c9095a805a648337589cbdf2144ee5aaef1c160b12dbde6ca7",
     "size": [
       320,
@@ -717,8 +717,8 @@
   {
     "brand": "lockers",
     "id": "13",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/13-18-triple_tier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/13-18-triple_tier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/13-18-triple_tier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/13-18-triple_tier.jpg",
     "sha256": "df9431ca0add3e2ffb2dfec6671a065f6cfd2bb15d11ca7e1751c5bb469c1869",
     "size": [
       320,
@@ -730,8 +730,8 @@
   {
     "brand": "lockers",
     "id": "14",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/14-18-four_tier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/14-18-four_tier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/14-18-four_tier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/14-18-four_tier.jpg",
     "sha256": "e091061078b0361c8713c7d8825106a926c26d648e1ab472a4d112bf49550eb3",
     "size": [
       320,
@@ -743,8 +743,8 @@
   {
     "brand": "lockers",
     "id": "15",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/15-VentedBox_Blue2.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/15-VentedBox_Blue2.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/15-VentedBox_Blue2.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/15-VentedBox_Blue2.jpg",
     "sha256": "29e02a707ba7d59dded06b14d403f662253da755b53628518430e60c37936842",
     "size": [
       320,
@@ -756,8 +756,8 @@
   {
     "brand": "lockers",
     "id": "16",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/16-EW_Vented_15_Gray2.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/16-EW_Vented_15_Gray2.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/16-EW_Vented_15_Gray2.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/16-EW_Vented_15_Gray2.jpg",
     "sha256": "1432981703444abd452cd1720dc3016781d23fd6ecf01eb5e0f83caa3c555f28",
     "size": [
       320,
@@ -769,8 +769,8 @@
   {
     "brand": "lockers",
     "id": "17",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/17-72024BL-U_f1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/17-72024BL-U_f1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/17-72024BL-U_f1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/17-72024BL-U_f1.jpg",
     "sha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
     "size": [
       320,
@@ -782,8 +782,8 @@
   {
     "brand": "lockers",
     "id": "18",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/18-LockerOptions6.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/18-LockerOptions6.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/18-LockerOptions6.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/18-LockerOptions6.jpg",
     "sha256": "325c739658f1cd516ef4c4328253b4a7ff2ee0727f09f37a95c0bddb6daa2b39",
     "size": [
       320,
@@ -795,8 +795,8 @@
   {
     "brand": "lockers",
     "id": "19",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/19-Bench_types.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/19-Bench_types.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/19-Bench_types.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/19-Bench_types.jpg",
     "sha256": "83d7a7932b390fc870d8524c0cde60450957cdd76711bbfee3fdf51e98dbee76",
     "size": [
       320,
@@ -808,8 +808,8 @@
   {
     "brand": "lockers",
     "id": "20",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/20-S-61362GY-A_f3.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/20-S-61362GY-A_f3.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/20-S-61362GY-A_f3.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/20-S-61362GY-A_f3.jpg",
     "sha256": "1a7cd3a97b78f77cce1fd1d76c0b5c0893a4375e9b6e373342a5e470e3460278",
     "size": [
       320,
@@ -821,8 +821,8 @@
   {
     "brand": "lockers",
     "id": "21",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/21-S-51368TN-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/21-S-51368TN-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/21-S-51368TN-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/21-S-51368TN-A_f.jpg",
     "sha256": "aa5e28551a88286b3f5b104353cfdfc3afce86d6c2295a90e492717fa8536a8f",
     "size": [
       320,
@@ -834,8 +834,8 @@
   {
     "brand": "lockers",
     "id": "22",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/22-OpenAccess_G11.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/22-OpenAccess_G11.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/22-OpenAccess_G11.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/22-OpenAccess_G11.jpg",
     "sha256": "7b45fb3a7a53ee466d663155ecd828f8030eeb9ef31a8ff848e52d8c9c8471b1",
     "size": [
       320,
@@ -847,8 +847,8 @@
   {
     "brand": "lockers",
     "id": "23",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/23-71024TN-A_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/23-71024TN-A_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/23-71024TN-A_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/23-71024TN-A_f.jpg",
     "sha256": "29ed8aad4bfa64e6c2c0ea5a9de3816b1ab4b2623116447e00d51083571ffd29",
     "size": [
       320,
@@ -860,8 +860,8 @@
   {
     "brand": "lockers",
     "id": "24",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/24-72024BL-U_f3.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/24-72024BL-U_f3.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/24-72024BL-U_f3.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/24-72024BL-U_f3.jpg",
     "sha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
     "size": [
       320,
@@ -873,8 +873,8 @@
   {
     "brand": "lockers",
     "id": "25",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/25-open_access_options.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/25-open_access_options.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/25-open_access_options.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/25-open_access_options.jpg",
     "sha256": "43f659b809e45b96998a6f65d60f241e7f8d9019c5405286f133e25e9b4b9c9a",
     "size": [
       320,
@@ -886,8 +886,8 @@
   {
     "brand": "lockers",
     "id": "26",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/26-Metal_AlumBench_BM_FS.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/26-Metal_AlumBench_BM_FS.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/26-Metal_AlumBench_BM_FS.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/26-Metal_AlumBench_BM_FS.jpg",
     "sha256": "e4a78f927f767996f0ea6c38146ecccc1687c7bed392a76dbd5d84c2f6782db8",
     "size": [
       320,
@@ -899,8 +899,8 @@
   {
     "brand": "lockers",
     "id": "27",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/27-Wood_Benches_BM_FS.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/27-Wood_Benches_BM_FS.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/27-Wood_Benches_BM_FS.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/27-Wood_Benches_BM_FS.jpg",
     "sha256": "e44f5bd09af4de10bfd006ced7b99e2f2e4e14c04d9d70f1f01d12e1ba856f2a",
     "size": [
       320,
@@ -912,8 +912,8 @@
   {
     "brand": "lockers",
     "id": "28",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/28-ADA_locker_benches1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/28-ADA_locker_benches1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/28-ADA_locker_benches1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/28-ADA_locker_benches1.jpg",
     "sha256": "45cff615632d0f597b0a7ed595dc55eba7c88f546286491e750fd71853427922",
     "size": [
       320,
@@ -925,8 +925,8 @@
   {
     "brand": "lockers",
     "id": "29",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/29-41361SW_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/29-41361SW_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/29-41361SW_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/29-41361SW_f.jpg",
     "sha256": "20e105f8831682009d46571ab1f5bb9aab679c6ae7883980e660e35c18b45f34",
     "size": [
       320,
@@ -938,8 +938,8 @@
   {
     "brand": "lockers",
     "id": "30",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/30-42368RO_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/30-42368RO_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/30-42368RO_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/30-42368RO_f.jpg",
     "sha256": "e43bd41a521e860b31325ac9355266a438cc20a99cb58690a6edc7d46e18e93a",
     "size": [
       320,
@@ -951,8 +951,8 @@
   {
     "brand": "lockers",
     "id": "31",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/31-47361ST-BE_ff.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/31-47361ST-BE_ff.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/31-47361ST-BE_ff.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/31-47361ST-BE_ff.jpg",
     "sha256": "b4f52c72f47bca723f6103a3833c9a2e169f6e0817896026a5599d4a4fdf6341",
     "size": [
       320,
@@ -964,8 +964,8 @@
   {
     "brand": "lockers",
     "id": "32",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/32-43368WF_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/32-43368WF_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/32-43368WF_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/32-43368WF_f.jpg",
     "sha256": "405f7f6652a0f843c433521a08b2cd5f81db2351e5ef5487aabc60af139385da",
     "size": [
       320,
@@ -977,8 +977,8 @@
   {
     "brand": "lockers",
     "id": "33",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/33-44368ST_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/33-44368ST_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/33-44368ST_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/33-44368ST_f.jpg",
     "sha256": "8325c41f753679f78d0afbc4fbebc9bf43fb3dc5bb7f15fe0a80f91a80313975",
     "size": [
       320,
@@ -990,8 +990,8 @@
   {
     "brand": "lockers",
     "id": "34",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/34-46368WF_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/34-46368WF_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/34-46368WF_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/34-46368WF_f.jpg",
     "sha256": "f57f748b297ee678846eb6c0f8240ff67af40f7586e23822875d9a5d9ffb9869",
     "size": [
       320,
@@ -1003,8 +1003,8 @@
   {
     "brand": "lockers",
     "id": "35",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/35-singletier_gry1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/35-singletier_gry1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/35-singletier_gry1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/35-singletier_gry1.jpg",
     "sha256": "18f0b5a64a9cac20f1b69b1815d363ba9edb47211e8561cb17f0d45c615b4420",
     "size": [
       320,
@@ -1016,8 +1016,8 @@
   {
     "brand": "lockers",
     "id": "36",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/36-designer_blu2tier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/36-designer_blu2tier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/36-designer_blu2tier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/36-designer_blu2tier.jpg",
     "sha256": "425b7fa07b415747017748516fa87b0456749cd4a537de91c0b8947f4f221482",
     "size": [
       320,
@@ -1029,8 +1029,8 @@
   {
     "brand": "lockers",
     "id": "37",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/37-designer_mahsstyle.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/37-designer_mahsstyle.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/37-designer_mahsstyle.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/37-designer_mahsstyle.jpg",
     "sha256": "0af704ecaef7fe92bf4be731585f7263f69b2c13099424c142b4b97838f2005f",
     "size": [
       320,
@@ -1042,8 +1042,8 @@
   {
     "brand": "lockers",
     "id": "38",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/38-designer_cherry3tier1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/38-designer_cherry3tier1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/38-designer_cherry3tier1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/38-designer_cherry3tier1.jpg",
     "sha256": "ba9975750b81f93941a8b6286745aa24a408955a30fbd47289e89a752a9a836b",
     "size": [
       320,
@@ -1055,8 +1055,8 @@
   {
     "brand": "lockers",
     "id": "39",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/39-DesignerFourTier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/39-DesignerFourTier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/39-DesignerFourTier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/39-DesignerFourTier.jpg",
     "sha256": "3f497711829c166ef86437f8ccf617f37a1fdf309c129ddb58df127062213f59",
     "size": [
       320,
@@ -1068,8 +1068,8 @@
   {
     "brand": "lockers",
     "id": "40",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/40-designer_maple8tier1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/40-designer_maple8tier1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/40-designer_maple8tier1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/40-designer_maple8tier1.jpg",
     "sha256": "61854623aae810a9e98336093a1a45ac3ac3b6a42b06eb39915cf1c349b31a1f",
     "size": [
       320,
@@ -1081,8 +1081,8 @@
   {
     "brand": "lockers",
     "id": "41",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/41-openaccess_18gry1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/41-openaccess_18gry1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/41-openaccess_18gry1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/41-openaccess_18gry1.jpg",
     "sha256": "80320f697b42df55f31ad33d9ef5d28ff90621be8bd605debedb8db5a2cdafe0",
     "size": [
       320,
@@ -1094,8 +1094,8 @@
   {
     "brand": "lockers",
     "id": "42",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/42-openaccess_24che1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/42-openaccess_24che1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/42-openaccess_24che1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/42-openaccess_24che1.jpg",
     "sha256": "86984c926d4e80300632e9b2b737cd4519acab2636d2f806a13444a2f988cafa",
     "size": [
       320,
@@ -1107,8 +1107,8 @@
   {
     "brand": "lockers",
     "id": "43",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
     "sha256": "e7a42909deba3aa882d971de4d61fa1d7b489fe7ad403503c2b1d8f220d3dbb1",
     "size": [
       320,
@@ -1120,8 +1120,8 @@
   {
     "brand": "lockers",
     "id": "44",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
     "sha256": "aba8769f39454d424b5fbdbf0127155a4427f4b461354a029b45d619b331d9e7",
     "size": [
       320,
@@ -1133,8 +1133,8 @@
   {
     "brand": "lockers",
     "id": "45",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/45-Cell-Phone-Locker-Enclosures21.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/45-Cell-Phone-Locker-Enclosures21.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/45-Cell-Phone-Locker-Enclosures21.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/45-Cell-Phone-Locker-Enclosures21.jpg",
     "sha256": "c02279f8da585e304e89a7d7134b709927833e88ff01b79f163d40a8f84043b5",
     "size": [
       320,
@@ -1146,8 +1146,8 @@
   {
     "brand": "lockers",
     "id": "46",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/46-CustomCellPhoneLockers.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/46-CustomCellPhoneLockers.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/46-CustomCellPhoneLockers.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/46-CustomCellPhoneLockers.jpg",
     "sha256": "2e2a99edaf4b5691261a5e6ab33e850750f8dc2b3d2f57f442dc75537f051b7b",
     "size": [
       320,
@@ -1159,8 +1159,8 @@
   {
     "brand": "lockers",
     "id": "47",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/47-CellPhoneLockerLocks.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/47-CellPhoneLockerLocks.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/47-CellPhoneLockerLocks.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/47-CellPhoneLockerLocks.jpg",
     "sha256": "0c8bb399c43854b1e757dc52cb7b9b0a1c739ac5c4685fbb34d537b1d80b1609",
     "size": [
       320,
@@ -1172,8 +1172,8 @@
   {
     "brand": "lockers",
     "id": "48",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/48-Surface.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/48-Surface.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/48-Surface.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/48-Surface.jpg",
     "sha256": "18ef098e34837e0f367cc1adac38950c1697e8da54afc88bb53e823171caee90",
     "size": [
       525,
@@ -1185,8 +1185,8 @@
   {
     "brand": "lockers",
     "id": "49",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/49-Recess.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/49-Recess.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/49-Recess.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/49-Recess.jpg",
     "sha256": "f10eb533d859d684d4cf2b1293ce0b69c6d02fa68df598e50c0ac81ba0e5c49a",
     "size": [
       525,
@@ -1198,8 +1198,8 @@
   {
     "brand": "lockers",
     "id": "50",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/50-FreeStanding.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/50-FreeStanding.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/50-FreeStanding.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/50-FreeStanding.jpg",
     "sha256": "7167b8d5b5713e3a9732b3396c7ebda721226efa774f3d545e62c943636c1ad0",
     "size": [
       525,
@@ -1211,8 +1211,8 @@
   {
     "brand": "lockers",
     "id": "51",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/51-41368.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/51-41368.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/51-41368.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/51-41368.jpg",
     "sha256": "20e105f8831682009d46571ab1f5bb9aab679c6ae7883980e660e35c18b45f34",
     "size": [
       320,
@@ -1224,8 +1224,8 @@
   {
     "brand": "lockers",
     "id": "52",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/52-15-42361.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/52-15-42361.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/52-15-42361.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/52-15-42361.jpg",
     "sha256": "bd1586979535e5015b894adb35aee36e86c08bfcd543c72df5943f04a652e65e",
     "size": [
       320,
@@ -1237,8 +1237,8 @@
   {
     "brand": "lockers",
     "id": "53",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/53-18-43361.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/53-18-43361.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/53-18-43361.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/53-18-43361.jpg",
     "sha256": "8c93c2ca162c2bcc70adbf1fac4348f469ce9b451fc62c07f6128c5da7547188",
     "size": [
       320,
@@ -1250,8 +1250,8 @@
   {
     "brand": "lockers",
     "id": "54",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/54-High_School-Double_Std.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/54-High_School-Double_Std.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/54-High_School-Double_Std.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/54-High_School-Double_Std.jpg",
     "sha256": "5f57db2176df3fe17531fd25e6c8056aead876a881dc3a414aa362844f8952b6",
     "size": [
       320,
@@ -1263,8 +1263,8 @@
   {
     "brand": "lockers",
     "id": "55",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/55-24_22_Gear_Metal_blue.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/55-24_22_Gear_Metal_blue.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/55-24_22_Gear_Metal_blue.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/55-24_22_Gear_Metal_blue.jpg",
     "sha256": "c9f98c90c38cb456ce53b032f0448db8cf366308413392925069ff1dc8feb341",
     "size": [
       320,
@@ -1276,8 +1276,8 @@
   {
     "brand": "lockers",
     "id": "56",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/56-DesignerWoodLockers.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/56-DesignerWoodLockers.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/56-DesignerWoodLockers.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/56-DesignerWoodLockers.jpg",
     "sha256": "787d6a1c39f7488c08edce3cfc625cd72ec2e25f56f896c3887879ff4db17c8c",
     "size": [
       320,
@@ -1289,8 +1289,8 @@
   {
     "brand": "lockers",
     "id": "57",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/57-12_wide_Double_Tier.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/57-12_wide_Double_Tier.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/57-12_wide_Double_Tier.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/57-12_wide_Double_Tier.jpg",
     "sha256": "26222582e50e6e16cb312bf66200032af25f64f42d43fbc4d14e0058e6e590e0",
     "size": [
       320,
@@ -1302,8 +1302,8 @@
   {
     "brand": "lockers",
     "id": "58",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/58-SurfaceMounted_CellPhone.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/58-SurfaceMounted_CellPhone.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/58-SurfaceMounted_CellPhone.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/58-SurfaceMounted_CellPhone.jpg",
     "sha256": "e0688ba1fabaf620c93e751b4abb8bc77fe5a5594b29b225f05ebc6927fa5415",
     "size": [
       320,
@@ -1315,8 +1315,8 @@
   {
     "brand": "lockers",
     "id": "60",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/60-Business_Lockers2.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/60-Business_Lockers2.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/60-Business_Lockers2.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/60-Business_Lockers2.jpg",
     "sha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
     "size": [
       1742,
@@ -1328,8 +1328,8 @@
   {
     "brand": "lockers",
     "id": "61",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/61-AllLocks.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/61-AllLocks.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/61-AllLocks.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/61-AllLocks.jpg",
     "sha256": "c211449e9cd99d071a4d25e1ee2ab82b0df31d70ac907cb321de85646f63f785",
     "size": [
       1623,
@@ -1341,8 +1341,8 @@
   {
     "brand": "lockers",
     "id": "62",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/62-s-66368GY-U1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/62-s-66368GY-U1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/62-s-66368GY-U1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/62-s-66368GY-U1.jpg",
     "sha256": "cec45072c0ea328342203d9d393adb5ea17c4fff2a54b1f1fd67693fc7b154e2",
     "size": [
       320,
@@ -1354,8 +1354,8 @@
   {
     "brand": "lockers",
     "id": "63",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/63-S-54368TN-A_f3.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/63-S-54368TN-A_f3.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/63-S-54368TN-A_f3.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/63-S-54368TN-A_f3.jpg",
     "sha256": "93e79bf8129c61a19ce1462926f88b6be51cc2678a2bce8e7ecfeb28191fb797",
     "size": [
       320,
@@ -1367,8 +1367,8 @@
   {
     "brand": "lockers",
     "id": "64",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/64-18-23364BLU_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/64-18-23364BLU_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/64-18-23364BLU_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/64-18-23364BLU_f.jpg",
     "sha256": "0431abc1ea9cf7873e614b663f4c2deeafb285b42b3e0a460af19c64f3686f7c",
     "size": [
       320,
@@ -1380,8 +1380,8 @@
   {
     "brand": "lockers",
     "id": "65",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/65-18-43361RO_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/65-18-43361RO_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/65-18-43361RO_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/65-18-43361RO_f.jpg",
     "sha256": "1f1523d70f1544f3da81dc387a08082637982481df519fedad99589b1feccbd8",
     "size": [
       320,
@@ -1393,8 +1393,8 @@
   {
     "brand": "lockers",
     "id": "66",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/66-DesignerGearLockers_24D.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/66-DesignerGearLockers_24D.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/66-DesignerGearLockers_24D.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/66-DesignerGearLockers_24D.jpg",
     "sha256": "e2d07ac13dd85aa0109dbc4d3a79a46d93d550cd88e2dc2c56458da307a2e8c8",
     "size": [
       320,
@@ -1406,8 +1406,8 @@
   {
     "brand": "lockers",
     "id": "67",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/67-band-room-1.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/67-band-room-1.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/67-band-room-1.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/67-band-room-1.jpg",
     "sha256": "2c790adf593f20108187c7958cb2361a17cf21cbf4423679f8dce413632ed8c0",
     "size": [
       1380,
@@ -1419,8 +1419,8 @@
   {
     "brand": "lockers",
     "id": "68",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/68-Band-room-3.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/68-Band-room-3.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/68-Band-room-3.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/68-Band-room-3.jpg",
     "sha256": "7d0a722107a7a689f5f34baa6e4416499bd7cbb5b420b1219ae8e0d5c947baf0",
     "size": [
       1380,
@@ -1432,8 +1432,8 @@
   {
     "brand": "lockers",
     "id": "69",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/69-Band_lockers_DesignerGear.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/69-Band_lockers_DesignerGear.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/69-Band_lockers_DesignerGear.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/69-Band_lockers_DesignerGear.jpg",
     "sha256": "e17f4376e9395093fd47d53f2915d99385f5b772c83295c9e22f82dbc3560e62",
     "size": [
       1380,
@@ -1445,8 +1445,8 @@
   {
     "brand": "lockers",
     "id": "70",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/70-Locker-Room_v5.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/70-Locker-Room_v5.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/70-Locker-Room_v5.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/70-Locker-Room_v5.jpg",
     "sha256": "469859e10f30fcf19fe9c9b32688f5ae53c027f00f611863b9a8f963f372a651",
     "size": [
       1000,
@@ -1458,8 +1458,8 @@
   {
     "brand": "lockers",
     "id": "71",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/71-WoodLockers_Premier_FogLockers.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/71-WoodLockers_Premier_FogLockers.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/71-WoodLockers_Premier_FogLockers.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/71-WoodLockers_Premier_FogLockers.jpg",
     "sha256": "a507cee8e8f1a49f986fddfc1688e778ff49779075d3c9f358558fe1593edce7",
     "size": [
       800,
@@ -1471,8 +1471,8 @@
   {
     "brand": "lockers",
     "id": "72",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/72-Country_Club_2.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/72-Country_Club_2.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/72-Country_Club_2.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/72-Country_Club_2.jpg",
     "sha256": "d42fb6e12a9331a792e8674abe2e891b42401dac8321cecb65f373a036bd3790",
     "size": [
       2000,
@@ -1484,8 +1484,8 @@
   {
     "brand": "lockers",
     "id": "73",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/73-92368BLU-A_Featured.png",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/73-92368BLU-A_Featured.png",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/73-92368BLU-A_Featured.png",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/73-92368BLU-A_Featured.png",
     "sha256": "d231535acb125006159824d79d69e64fe7479406dbd0d78532339929d511f1b7",
     "size": [
       543,
@@ -1497,8 +1497,8 @@
   {
     "brand": "lockers",
     "id": "74",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/74-61368gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/74-61368gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/74-61368gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/74-61368gy-u_f.jpg",
     "sha256": "bdc2e0f9e5af53dbe50e9caf29a93c2a2a4480d0a8298976046d123084e908eb",
     "size": [
       420,
@@ -1510,8 +1510,8 @@
   {
     "brand": "lockers",
     "id": "75",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/75-62365gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/75-62365gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/75-62365gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/75-62365gy-u_f.jpg",
     "sha256": "0e12a4b725d2d03a0edfccd9298307e9c4a187d3ae326a1a0ba2893af7171299",
     "size": [
       420,
@@ -1523,8 +1523,8 @@
   {
     "brand": "lockers",
     "id": "76",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/76-63362gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/76-63362gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/76-63362gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/76-63362gy-u_f.jpg",
     "sha256": "a2b8bde24901ddb18ca5d037a6921410bdf7fd24d76ad62332c5aa3cb7e1e3dd",
     "size": [
       420,
@@ -1536,8 +1536,8 @@
   {
     "brand": "lockers",
     "id": "77",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/77-64358gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/77-64358gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/77-64358gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/77-64358gy-u_f.jpg",
     "sha256": "6607ce5c62be6d8452d4fe6ad915d8fcea507133d97d6601a48648a4eff388db",
     "size": [
       420,
@@ -1549,8 +1549,8 @@
   {
     "brand": "lockers",
     "id": "78",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/78-66165gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/78-66165gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/78-66165gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/78-66165gy-u_f.jpg",
     "sha256": "31a3c37fe13528ba470c48c57e1ca677d8fd5592e54008fde2762ba259db1228",
     "size": [
       420,
@@ -1562,8 +1562,8 @@
   {
     "brand": "lockers",
     "id": "79",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/79-92368gy-u_f2.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/79-92368gy-u_f2.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/79-92368gy-u_f2.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/79-92368gy-u_f2.jpg",
     "sha256": "75900ee34dc880deceb562a9ce1e737de2fce00ae231ebc194f7bf5376e0898f",
     "size": [
       420,
@@ -1575,8 +1575,8 @@
   {
     "brand": "lockers",
     "id": "80",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/80-designer-single-tier-3wide-31365gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/80-designer-single-tier-3wide-31365gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/80-designer-single-tier-3wide-31365gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/80-designer-single-tier-3wide-31365gry_f.jpg",
     "sha256": "d81a6efabee6c13944409d0b2cca04d7ad2ee0da2f83b30f5e33c47ecf198e56",
     "size": [
       1000,
@@ -1588,8 +1588,8 @@
   {
     "brand": "lockers",
     "id": "81",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/81-designer-single-tier-3wide-31355gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/81-designer-single-tier-3wide-31355gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/81-designer-single-tier-3wide-31355gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/81-designer-single-tier-3wide-31355gry_f.jpg",
     "sha256": "73a12f4c0e1362cd3d14c992d34d50e5aa1764f7f72265658cf754c700c08ebb",
     "size": [
       1000,
@@ -1601,8 +1601,8 @@
   {
     "brand": "lockers",
     "id": "82",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/82-designer-double-tier-3wide-32365gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/82-designer-double-tier-3wide-32365gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/82-designer-double-tier-3wide-32365gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/82-designer-double-tier-3wide-32365gry_f.jpg",
     "sha256": "b8f66d1d942b35451e5bf0e376e84cdd5509557b87c605d89714aa6ef031a7f2",
     "size": [
       1000,
@@ -1614,8 +1614,8 @@
   {
     "brand": "lockers",
     "id": "83",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/83-designer-double-tier-3wide-32355gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/83-designer-double-tier-3wide-32355gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/83-designer-double-tier-3wide-32355gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/83-designer-double-tier-3wide-32355gry_f.jpg",
     "sha256": "7a253af142c449d008cbe160ef8514ae0f9e8b997507dd6ad1f369d097464dab",
     "size": [
       1000,
@@ -1627,8 +1627,8 @@
   {
     "brand": "lockers",
     "id": "84",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
     "sha256": "2b5354198887b00b7f226cf067d9d02ee3e18934702d996876efc0d4433435ad",
     "size": [
       1000,
@@ -1640,8 +1640,8 @@
   {
     "brand": "lockers",
     "id": "85",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
     "sha256": "0d577cf96f8d5823a9e5df4ef938fb1d63e63bc908b5d2453c4c31414e3d7f6a",
     "size": [
       1000,
@@ -1653,8 +1653,8 @@
   {
     "brand": "lockers",
     "id": "86",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/86-designer-triple-tier-3wide-33365gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/86-designer-triple-tier-3wide-33365gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/86-designer-triple-tier-3wide-33365gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/86-designer-triple-tier-3wide-33365gry_f.jpg",
     "sha256": "81aaabcd8f810bb51ad9edc13b4a3158e724b6292c7864fe568555c9eddb1cd4",
     "size": [
       1000,
@@ -1666,8 +1666,8 @@
   {
     "brand": "lockers",
     "id": "87",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/87-designer-triple-tier-3wide-33355gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/87-designer-triple-tier-3wide-33355gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/87-designer-triple-tier-3wide-33355gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/87-designer-triple-tier-3wide-33355gry_f.jpg",
     "sha256": "248465e3346ce21de3b4612c9de9ba8642b59f79870009731df44dfcc18e768d",
     "size": [
       1000,
@@ -1679,8 +1679,8 @@
   {
     "brand": "lockers",
     "id": "88",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/88-designer-four-tier-3wide-34365gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/88-designer-four-tier-3wide-34365gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/88-designer-four-tier-3wide-34365gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/88-designer-four-tier-3wide-34365gry_f.jpg",
     "sha256": "25383276db9985e31f98e01268d4a103a81ec75d3615ebc997dfbaf412624a61",
     "size": [
       1000,
@@ -1692,8 +1692,8 @@
   {
     "brand": "lockers",
     "id": "89",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/89-designer-four-tier-3wide-34355gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/89-designer-four-tier-3wide-34355gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/89-designer-four-tier-3wide-34355gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/89-designer-four-tier-3wide-34355gry_f.jpg",
     "sha256": "9d2e9b96888e5c87f6e9beed7a33f54be114631db3d7a7351942b18a9333358c",
     "size": [
       1000,
@@ -1705,8 +1705,8 @@
   {
     "brand": "lockers",
     "id": "90",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/90-designer-six-tier-box-3wide-36365gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/90-designer-six-tier-box-3wide-36365gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/90-designer-six-tier-box-3wide-36365gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/90-designer-six-tier-box-3wide-36365gry_f.jpg",
     "sha256": "8761b4c4acedf6d5ece296152f4b7b5bcbaf95a322dfec05e961fa00409db6d4",
     "size": [
       1000,
@@ -1718,8 +1718,8 @@
   {
     "brand": "lockers",
     "id": "91",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/91-designer-five-tier-box-3wide-35355gry_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/91-designer-five-tier-box-3wide-35355gry_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/91-designer-five-tier-box-3wide-35355gry_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/91-designer-five-tier-box-3wide-35355gry_f.jpg",
     "sha256": "2918c543c86fa899f29ba78a293db2ab7215dcbdb1636742636c6c3c0f0e4154",
     "size": [
       1000,
@@ -1731,8 +1731,8 @@
   {
     "brand": "lockers",
     "id": "92",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
     "sha256": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
     "size": [
       1000,
@@ -1744,8 +1744,8 @@
   {
     "brand": "lockers",
     "id": "93",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/93-vented-single-tier-3wide-71352tn-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/93-vented-single-tier-3wide-71352tn-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/93-vented-single-tier-3wide-71352tn-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/93-vented-single-tier-3wide-71352tn-u_f.jpg",
     "sha256": "78a144b77682d60bff63d82ca133a2eadda9243a833c2bf4064e75103177e014",
     "size": [
       1000,
@@ -1757,8 +1757,8 @@
   {
     "brand": "lockers",
     "id": "94",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/94-vented-double-tier-3wide-72365gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/94-vented-double-tier-3wide-72365gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/94-vented-double-tier-3wide-72365gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/94-vented-double-tier-3wide-72365gy-u_f.jpg",
     "sha256": "39474006cd43f89df07e2b390e8e3cb8450b8f83c30a95eb51d01a6286bac660",
     "size": [
       1000,
@@ -1770,8 +1770,8 @@
   {
     "brand": "lockers",
     "id": "95",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
     "sha256": "8bb0445bf6f28350203d28cf7d9cf3594c259f15db44f3126b3f059d996795df",
     "size": [
       1000,
@@ -1783,8 +1783,8 @@
   {
     "brand": "lockers",
     "id": "96",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/96-vented-triple-tier-3wide-73362gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/96-vented-triple-tier-3wide-73362gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/96-vented-triple-tier-3wide-73362gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/96-vented-triple-tier-3wide-73362gy-u_f.jpg",
     "sha256": "9781ec88d503e1f09ca869af41bd27bcc7667fa56638efd59cd8595744b2de53",
     "size": [
       1000,
@@ -1796,8 +1796,8 @@
   {
     "brand": "lockers",
     "id": "97",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/97-vented-triple-tier-3wide-73355tn-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/97-vented-triple-tier-3wide-73355tn-u_f.jpg",
     "sha256": "ad3256c06ad58888cfad02172ba133a53f468164c0673a9676f745b07c5b3560",
     "size": [
       1000,
@@ -1809,8 +1809,8 @@
   {
     "brand": "lockers",
     "id": "98",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/98-vented-four-tier-3wide-74368gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/98-vented-four-tier-3wide-74368gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/98-vented-four-tier-3wide-74368gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/98-vented-four-tier-3wide-74368gy-u_f.jpg",
     "sha256": "504b6926d8c43279be97c1a4a8a4752e381b21ba9ea8ab8c8eaef155b9e0786e",
     "size": [
       1000,
@@ -1822,8 +1822,8 @@
   {
     "brand": "lockers",
     "id": "99",
-    "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
-    "staged": "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
+    "source": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
+    "staged": "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/inputs/lockers/99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
     "sha256": "876da99520199e6aff27f7c2ce12075bc49282b79286e89350354b735536bc64",
     "size": [
       1000,

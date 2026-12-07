@@ -5,7 +5,7 @@
 Read AGENTS.md, PLAN.md, the UX30 specification, and
 docs/agents/spec-authoring.md, automation-contracts.md, moving-files.md,
 verify-baseline.md and e2e-discipline.md before the corresponding work.
-Integration checkout: `/Users/josenunez/.codex/worktrees/agent-engine-ux/Photo Editor`,
+Integration checkout: `~/.codex/worktrees/agent-engine-ux/Photo Editor`,
 branch `codex/agent-engine-ux`. Primary main starts clean at `519a1b62`.
 Publication remains local.
 

@@ -22,14 +22,33 @@ function padOf(type: AdjustmentOpType, params: Record<string, number> = {}): num
   return opSpatialPadPx(node(type, params), LAYER_SIZE);
 }
 
+const SPATIAL_CLASS_HOME = 'the OP_SPATIAL_CLASS table in src/engine/ops/opSpatialClass.ts';
+
+/** The fix for an op registered in OP_DEFINITIONS without a spatial class: the most often missed step of adding an op. */
+function missingSpatialClassMessage(missing: readonly string[]): string {
+  return [
+    `Registered op(s) without a spatial class: ${missing.join(', ')}.`,
+    `Add one entry per op to ${SPATIAL_CLASS_HOME}:`,
+    ...missing.map((type) => `  '${type}': POINTWISE,  // or a spatial pad function, or UNBOUNDED`),
+    'POINTWISE when the shader reads only its own texel; spatial with a pad when it samples neighbours within a',
+    'reach its params bound; UNBOUNDED for warps. Then add the op to the matching spot-check list in this test',
+    '(and to spatialDefaults if spatial), and update the op count below.',
+  ].join('\n');
+}
+
 describe('OP_SPATIAL_CLASS exhaustiveness', () => {
   it('classifies every registered op', () => {
-    expect(OP_DEFINITIONS.length).toBe(62);
+    const missing = OP_DEFINITIONS.map((definition) => definition.type)
+      .filter((type) => (OP_SPATIAL_CLASS as Partial<Record<string, unknown>>)[type] === undefined);
+    if (missing.length > 0) expect.fail(missingSpatialClassMessage(missing));
+
+    expect(
+      OP_DEFINITIONS.length,
+      `OP_DEFINITIONS changed size. Every op is classified in ${SPATIAL_CLASS_HOME}; update this count and the spot-check lists below.`,
+    ).toBe(62);
 
     for (const definition of OP_DEFINITIONS) {
-      const spatialClass = OP_SPATIAL_CLASS[definition.type];
-      expect(spatialClass, definition.type).toBeDefined();
-      expect(['pointwise', 'spatial', 'unbounded']).toContain(spatialClass.kind);
+      expect(['pointwise', 'spatial', 'unbounded']).toContain(OP_SPATIAL_CLASS[definition.type].kind);
     }
   });
 
@@ -37,7 +56,7 @@ describe('OP_SPATIAL_CLASS exhaustiveness', () => {
     const registered = new Set<string>(OP_DEFINITIONS.map((definition) => definition.type));
 
     for (const key of Object.keys(OP_SPATIAL_CLASS)) {
-      expect(registered.has(key), key).toBe(true);
+      expect(registered.has(key), `${key} is in ${SPATIAL_CLASS_HOME} but not registered in OP_DEFINITIONS`).toBe(true);
     }
   });
 
@@ -92,7 +111,8 @@ describe('spatial pads are finite, positive, and param-derived', () => {
     const spatialKeys = (Object.keys(OP_SPATIAL_CLASS) as AdjustmentOpType[])
       .filter((type) => OP_SPATIAL_CLASS[type].kind === 'spatial')
       .sort();
-    expect(spatialKeys).toEqual([...spatialDefaults].sort());
+    expect(spatialKeys, `spatialDefaults in this test must list every spatial op in ${SPATIAL_CLASS_HOME}`)
+      .toEqual([...spatialDefaults].sort());
   });
 
   it.each(spatialDefaults)('%s default-params pad is a finite positive integer', (type) => {

@@ -3,7 +3,7 @@
  "status": "pass",
  "spendMicros": 0,
  "bank": {
-  "path": "/Users/josenunez/.gimpshop-worktrees/cx-drepair/.tmp/drepair/bank",
+  "path": "~/.gimpshop-worktrees/cx-drepair/.tmp/drepair/bank",
   "sha256": "79f1ad42d24099328350d68696608f277cd53fd2a0278ac0bea429ed76ce6d9e",
   "cases": 168
  },
@@ -168,7 +168,7 @@
   "overallDefectiveMae": 19.8,
   "chromaSliverGhostMae": 12.6
  },
- "strips": "/Users/josenunez/.gimpshop-tools/paid-receipts/sliver1e/strips (outside git)",
+ "strips": "~/.gimpshop-tools/paid-receipts/sliver1e/strips (outside git)",
  "tests": {
   "damageDetectors.test.ts": "24/24",
   "surgicalRepair.test.ts": "10/10",
@@ -205,6 +205,6 @@
    "C05",
    "C11"
   ],
-  "receipts": "/Users/josenunez/.gimpshop-tools/paid-receipts/sliver1e/"
+  "receipts": "~/.gimpshop-tools/paid-receipts/sliver1e/"
  }
 }

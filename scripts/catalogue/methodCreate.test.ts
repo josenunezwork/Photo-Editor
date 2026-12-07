@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { unzipSync } from 'fflate';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -256,11 +256,69 @@ it('omits both policy fields by default', async () => {
 
 const execFileAsync = promisify(execFile);
 
-function methodCli(args: readonly string[], settings?: string) {
+function spawnMethodCli(args: readonly string[], settings?: string) {
   return execFileAsync(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', ...args], {
     env: { PATH: process.env.PATH, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' },
     timeout: 30_000,
   });
+}
+
+/** Counts in-process CLI runs, so a test can show the fast path executed rather than a spawn. */
+let inProcessCliRuns = 0;
+let cliTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `create` and `--help` of scripts/method.ts in this process on a fresh module graph, reporting stdout, stderr and
+ * the exit code the way a spawned CLI would. A spawned vite-node re-transforms the whole graph and cost seconds per call
+ * on a loaded machine. Both paths end in exactly one console.log (success, help) or in a console.error followed by exitCode = 1 (failure), which is
+ * the completion signal. `run` without --json, --proof-sheet or --escalate ends in a totals line, then its exit code. Other subcommands are spawned.
+ * Calls are serialised because argv, env, console and exitCode are process-wide.
+ */
+function methodCli(args: readonly string[], settings?: string) {
+  const plainRun = args[0] === 'run' && !args.some(arg => ['--json', '--proof-sheet', '--escalate'].includes(arg));
+  if (args[0] !== 'create' && !plainRun && !args.some(arg => arg === '--help' || arg === '-h')) return spawnMethodCli(args, settings);
+  const run = async () => {
+    inProcessCliRuns += 1;
+    const out: string[] = [];
+    const err: string[] = [];
+    const saved = { argv: process.argv, exitCode: process.exitCode, settings: process.env.GIMPSHOP_ENGINE_SETTINGS,
+      objectModel: process.env.GIMPSHOP_LOCAL_OBJECT_MODEL };
+    let finish = () => {};
+    let exitCode = undefined as number | undefined;
+    const finished = new Promise<void>(resolve => { finish = resolve; });
+    const log = vi.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
+      out.push(parts.join(' '));
+      // `run` prints one totals object last, then sets exitCode in the same tick; the other paths print one line.
+      if (!plainRun || parts.join(' ').startsWith('{"methodDigest"')) finish();
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => { err.push(parts.join(' '));
+      // main()'s failure handler logs the message and sets exitCode = 1 in the same tick; the microtask runs after both.
+      queueMicrotask(() => { if (process.exitCode === 1) finish(); });
+    });
+    process.exitCode = undefined;
+    if (settings === undefined) delete process.env.GIMPSHOP_ENGINE_SETTINGS; else process.env.GIMPSHOP_ENGINE_SETTINGS = settings;
+    process.env.GIMPSHOP_LOCAL_OBJECT_MODEL = 'off';
+    process.argv = [process.execPath, 'scripts/method.ts', ...args];
+    try {
+      vi.resetModules();
+      await import('../method');
+      await finished;
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+      exitCode = typeof process.exitCode === 'number' ? process.exitCode : undefined;
+      process.exitCode = saved.exitCode;
+      process.argv = saved.argv;
+      if (saved.settings === undefined) delete process.env.GIMPSHOP_ENGINE_SETTINGS; else process.env.GIMPSHOP_ENGINE_SETTINGS = saved.settings;
+      if (saved.objectModel === undefined) delete process.env.GIMPSHOP_LOCAL_OBJECT_MODEL; else process.env.GIMPSHOP_LOCAL_OBJECT_MODEL = saved.objectModel;
+    }
+    const result = { stdout: out.map(line => `${line}\n`).join(''), stderr: err.map(line => `${line}\n`).join('') };
+    if (exitCode !== undefined && exitCode !== 0) throw Object.assign(new Error('Command failed'), { code: exitCode, ...result });
+    return result;
+  };
+  const next = cliTurn.then(run, run);
+  cliTurn = next.catch(() => undefined);
+  return next;
 }
 
 function createArgs(input: Awaited<ReturnType<typeof options>>) {
@@ -496,9 +554,7 @@ it.each([
   const source = paintedPng(1000, 1000, (x, y) => x >= 216 && x < 762 && y >= 226 && y < 754
     ? [70, 90, 110, 255] : [0, 0, 0, 0]);
   await writeFile(join(input, 'product.png'), source);
-  await promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
-    'create', '--file', file, '--name', 'Shop', '--size', '1000x1000', '--when-too-small', 'keep-size', ...flag],
-  { env: { PATH: process.env.PATH }, timeout: 15_000 });
+  await methodCli(['create', '--file', file, '--name', 'Shop', '--size', '1000x1000', '--when-too-small', 'keep-size', ...flag]);
   const method: unknown = JSON.parse(await readFile(file, 'utf8'));
   const result = await runMethodFiles({ input, out, method, sources: ['product.png'], brandMarks: 'off', execute: executeMethodWork });
   if (!written) expect((await readdir(out)).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
@@ -520,4 +576,11 @@ it('leaves the floor unset when the CLI creates a needs-check Look without a flo
   const { artifact } = JSON.parse(await readFile(input.file, 'utf8'));
   expect(artifact).toMatchObject({ whenTooSmall: 'needs-check' });
   expect(artifact).not.toHaveProperty('keepSizeMinFill');
+});
+
+it('runs the create and help paths in process, with the exit code of a spawned CLI', async () => {
+  const before = inProcessCliRuns;
+  await expect(methodCli(['create', '--file', 'x.look.json'])).rejects.toMatchObject({ code: 1 });
+  expect((await methodCli(['--help'])).stdout).toContain('--shadow keep|remove|add');
+  expect(inProcessCliRuns - before).toBe(2);
 });

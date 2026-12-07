@@ -5,6 +5,24 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { handBuiltMethodVersion, HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import * as runner from '@/lib/automation/generalImage/methodLocalRunner';
 
+// The runner is a pure function of (method, source, parameters), and these tests ask for the same photo and Look many
+// times (retry, control and first-pass runs). Memoising the real runner by that input keeps every verdict real while
+// each distinct run is paid for once. `vi.spyOn` below still counts every call the code under test makes.
+vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
+  const original = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
+  const memo = new Map<string, ReturnType<typeof original.runLocalMethod>>();
+  const run = original.runLocalMethod as (...args: unknown[]) => ReturnType<typeof original.runLocalMethod>;
+  const runLocalMethod = ((...args: Parameters<typeof original.runLocalMethod>) => {
+    const [method, source, parameters, , options] = args;
+    if (options && Object.keys(options).length > 0) return run(...args);
+    const key = JSON.stringify([method, source.identity, source.width, source.height, source.revision, parameters ?? null]);
+    let hit = memo.get(key);
+    if (!hit) { hit = run(...args); memo.set(key, hit); }
+    return hit;
+  }) as typeof original.runLocalMethod;
+  return { ...original, runLocalMethod };
+});
+
 describe('catalogue local method intake', () => {
   const webpHeader = Buffer.from('RIFF0000WEBPpayload');
   afterEach(() => vi.restoreAllMocks());
