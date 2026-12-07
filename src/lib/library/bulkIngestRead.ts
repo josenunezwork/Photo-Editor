@@ -1,0 +1,315 @@
+/**
+ * CPU-only file readers for bulk ingest: which files ingest recognises, the cheap metadata a linked
+ * photo needs, and the full per-layer pixels a stored snapshot needs. Nothing here writes to storage,
+ * and nothing imports the live GL compositor (see {@link ./bulkIngest}).
+ */
+
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
+import type { PixelBuffer } from '@/lib/export/encode';
+import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { isRasterImageFileName } from '@/lib/image/openableImageFile';
+import { loadPhotoshop } from '@/lib/project/photoshopLoader';
+import { parseGimpshopProject } from '@/lib/project/gimpshop';
+import { parseOpenRasterArchive } from '@/lib/project/openRaster';
+
+import { readCaptureMetadata } from './captureMetadata';
+import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
+import { LIBRARY_THUMBNAIL_MAX_EDGE } from './thumbnailSizing';
+import type { LibraryCaptureMetadata } from './types';
+
+/** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
+export type IngestKind = 'raster' | 'photoshop' | 'gimpshop' | 'openraster';
+
+/** ORA baseline flattened preview asset (see `MERGED_IMAGE_PATH` in openRaster.ts). */
+const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
+
+/**
+ * Reads EXIF capture facts for the flat-raster kinds only. PSD/`.ora`/`.gimpshop`
+ * are project containers, not camera files — probing them would spend a bounded
+ * read per file for a guaranteed miss. The parser itself never throws, so this is
+ * additive metadata that can only be absent, never a reason to skip a file.
+ *
+ * This is the INPUT side of the app's EXIF posture: the values stay on this
+ * device for Library display and capture-time sort. The OUTPUT side lives
+ * elsewhere — `referenceImages/encodedImage.ts` strips EXIF from outbound
+ * artifacts, and `export/metadata.ts` writes only what the user opted into.
+ */
+export async function readCaptureForKind(file: File, kind: IngestKind): Promise<LibraryCaptureMetadata | null> {
+  return kind === 'raster' ? readCaptureMetadata(file) : null;
+}
+
+/** Cheap metadata + optional preview pixels for the handle path (no per-layer decode). */
+export interface HandleMeta {
+  title: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  /** ≤256px-ish preview pixels for the stored thumbnail, or `null` when none is cheap. */
+  thumbnailSource: PixelBuffer | null;
+}
+
+export async function readHandleMeta(file: File, kind: IngestKind, decodeWorker?: ImageWorkerDecoder): Promise<HandleMeta> {
+  const title = baseName(file.name);
+
+  switch (kind) {
+    case 'raster': {
+      // Decode straight to the thumbnail edge — the handle keeps the full pixels.
+      const opened = await (await import('@/lib/image/open')).openImageFile(file, {
+        maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE,
+        ...(decodeWorker ? { decodeWorker } : {}),
+      });
+      try {
+        return {
+          title,
+          width: opened.originalWidth,
+          height: opened.originalHeight,
+          layerCount: 1,
+          thumbnailSource: opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
+        };
+      } finally {
+        closeDecodedBitmap(opened.bitmap);
+      }
+    }
+    case 'photoshop': {
+      const { parsePhotoshopBuffer } = await loadPhotoshop();
+      const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+      const composite = parsed.compositeAsset;
+      return {
+        title,
+        width: parsed.header.width,
+        height: parsed.header.height,
+        layerCount: parsed.document.layers.length,
+        thumbnailSource: composite ? { width: composite.width, height: composite.height, data: composite.data } : null,
+      };
+    }
+    case 'gimpshop': {
+      const parsed = await parseGimpshopProject(file);
+      const compositeBytes = parsed.compositeAsset ? parsed.files[parsed.compositeAsset] : undefined;
+      return {
+        title,
+        width: parsed.document.width,
+        height: parsed.document.height,
+        layerCount: parsed.document.layers.length,
+        thumbnailSource: compositeBytes ? await decodePngToPixels(compositeBytes) : null,
+      };
+    }
+    case 'openraster': {
+      const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+      const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
+      return {
+        title,
+        width: parsed.document.width,
+        height: parsed.document.height,
+        layerCount: parsed.document.layers.length,
+        thumbnailSource: mergedBytes ? await decodeInterchangePngToPixels(mergedBytes) : null,
+      };
+    }
+  }
+}
+
+/** Everything the snapshot save needs: a document, a composite, and pixel readers. */
+export interface SnapshotDecode {
+  title: string;
+  document: Document;
+  /** Full-resolution flattened composite; `null` when no preview is recoverable. */
+  composite: PixelBuffer | null;
+  readLayerPixels: (layer: Layer) => PixelBuffer | null;
+  readMaskPixels: (layer: Layer) => PixelBuffer | null;
+}
+
+export async function readSnapshot(file: File, kind: IngestKind, decodeWorker?: ImageWorkerDecoder): Promise<SnapshotDecode> {
+  const title = baseName(file.name);
+
+  switch (kind) {
+    case 'raster':
+      return readRasterSnapshot(file, title, decodeWorker);
+    case 'photoshop':
+      return readPhotoshopSnapshot(file, title);
+    case 'gimpshop':
+      return readGimpshopSnapshot(file);
+    case 'openraster':
+      return readOpenRasterSnapshot(file);
+  }
+}
+
+async function readRasterSnapshot(file: File, title: string, decodeWorker?: ImageWorkerDecoder): Promise<SnapshotDecode> {
+  const opened = await (await import('@/lib/image/open')).openImageFile(file, decodeWorker ? { decodeWorker } : {});
+  let composite: PixelBuffer | null;
+  try {
+    composite = opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);
+  } finally {
+    // The pixels are copied out; a full-size bitmap left open is held until collection, per photo.
+    closeDecodedBitmap(opened.bitmap);
+  }
+  const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
+  const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });
+
+  return {
+    title,
+    document,
+    composite,
+    // The single flattened layer IS the composite.
+    readLayerPixels: (candidate) => (candidate.id === layer.id ? composite : null),
+    readMaskPixels: () => null,
+  };
+}
+
+async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
+  const { parsePhotoshopBuffer } = await loadPhotoshop();
+  const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+  const composite = parsed.compositeAsset
+    ? { width: parsed.compositeAsset.width, height: parsed.compositeAsset.height, data: parsed.compositeAsset.data }
+    : null;
+
+  return {
+    title,
+    document: parsed.document,
+    composite,
+    readLayerPixels: (layer) => {
+      const asset = parsed.layerAssets[layer.id];
+      return asset ? { width: asset.width, height: asset.height, data: asset.data } : null;
+    },
+    // PSD masks are single-channel coverage; expand to the RGBA the snapshot store expects.
+    readMaskPixels: (layer) => {
+      const mask = parsed.maskAssets[layer.id];
+      return mask ? coverageToRgba(mask.width, mask.height, mask.data) : null;
+    },
+  };
+}
+
+async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
+  const parsed = await parseGimpshopProject(file);
+  // `readLayerPixels` is synchronous, so pre-decode every layer/mask PNG here.
+  const layerPixels = new Map<string, PixelBuffer>();
+  const maskPixels = new Map<string, PixelBuffer>();
+
+  for (const layer of parsed.manifest.layers) {
+    const rasterBytes = layer.rasterAsset ? parsed.files[layer.rasterAsset] : undefined;
+
+    if (rasterBytes) {
+      layerPixels.set(layer.id, await decodePngToPixels(rasterBytes));
+    }
+
+    const maskBytes = layer.maskAsset ? parsed.files[layer.maskAsset] : undefined;
+
+    if (maskBytes) {
+      maskPixels.set(layer.id, await decodePngToPixels(maskBytes));
+    }
+  }
+
+  const compositeBytes = parsed.compositeAsset ? parsed.files[parsed.compositeAsset] : undefined;
+
+  return {
+    title: parsed.document.name,
+    document: parsed.document,
+    composite: compositeBytes ? await decodePngToPixels(compositeBytes) : null,
+    readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
+    readMaskPixels: (layer) => maskPixels.get(layer.id) ?? null,
+  };
+}
+
+async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
+  const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+  const layerPixels = new Map<string, PixelBuffer>();
+
+  for (const [layerId, assetPath] of Object.entries(parsed.layerAssets)) {
+    const rasterBytes = parsed.files[assetPath];
+
+    if (rasterBytes) {
+      layerPixels.set(layerId, await decodeInterchangePngToPixels(rasterBytes));
+    }
+  }
+
+  const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
+
+  return {
+    title: parsed.document.name,
+    document: parsed.document,
+    composite: mergedBytes ? await decodeInterchangePngToPixels(mergedBytes) : null,
+    readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
+    // The openRaster parser exposes raster assets only; masks are folded into them.
+    readMaskPixels: () => null,
+  };
+}
+
+/** The ingest kind a file name decodes as, or `null` when ingest does not recognise it. */
+export function classifyFileName(name: string): IngestKind | null {
+  const lower = name.toLowerCase();
+
+  if (lower.endsWith('.gimpshop')) {
+    return 'gimpshop';
+  }
+
+  if (lower.endsWith('.ora')) {
+    return 'openraster';
+  }
+
+  if (lower.endsWith('.psd') || lower.endsWith('.psb')) {
+    return 'photoshop';
+  }
+
+  // The shared single-image list (openableImageFile.ts): browser formats plus TIFF.
+  if (isRasterImageFileName(lower)) {
+    return 'raster';
+  }
+
+  return null;
+}
+
+/** Filename without its extension, falling back to a stable label. */
+export function baseName(name: string): string {
+  const stripped = name.replace(/\.[^.]+$/, '').trim();
+  return stripped.length > 0 ? stripped : 'Untitled';
+}
+
+function closeDecodedBitmap(bitmap: unknown): void {
+  if (typeof ImageBitmap !== 'undefined' && bitmap instanceof ImageBitmap) bitmap.close();
+}
+
+/**
+ * Reads a decoded {@link TexImageSource} back to straight-alpha RGBA via
+ * `getImageData` — the sanctioned GL-free pixel path (mirrors `decodeCompositePixels`
+ * in addCurrentDocument.ts). Returns `null` in a DOM-less environment (the node
+ * test seam), where the caller degrades to no thumbnail / a skipped composite.
+ */
+function canvasToPixelBuffer(source: TexImageSource, width: number, height: number): PixelBuffer | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+
+  if (!context) {
+    return null;
+  }
+
+  // `openImageFile` always yields a drawable canvas/bitmap, never the `ImageData`
+  // arm of `TexImageSource`, so narrowing to `CanvasImageSource` here is sound.
+  context.drawImage(source as CanvasImageSource, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  return { width, height, data: new Uint8Array(data.buffer.slice(0)) };
+}
+
+/**
+ * Expands single-channel coverage (`0..1`) into the grayscale RGBA the snapshot
+ * store persists, matching `sessionRecovery`'s `maskToRgba8` mapping so a snapshot
+ * mask round-trips back to coverage on reopen.
+ */
+function coverageToRgba(width: number, height: number, coverage: Float32Array): PixelBuffer {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let index = 0; index < coverage.length; index += 1) {
+    const value = Math.round(Math.min(1, Math.max(0, coverage[index] ?? 0)) * 255);
+    const offset = index * 4;
+    data[offset] = value;
+    data[offset + 1] = value;
+    data[offset + 2] = value;
+    data[offset + 3] = 255;
+  }
+
+  return { width, height, data };
+}
