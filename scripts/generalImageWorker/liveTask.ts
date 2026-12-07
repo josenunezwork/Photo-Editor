@@ -13,7 +13,8 @@
  * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
  * (role, route, model, tokens), provider request, worker route, segmentation call and Docker command, and the idle
- * gaps between them, in milliseconds since the task started.
+ * gaps between them, in milliseconds since the task started. `paid-responses/` keeps each paid return's raw bytes, the
+ * planes its checks read and every check's measurement (`checks-*.json`).
  *
  * `--port <n>` serves this process's worker on another port, so a live task can run beside a running engine on 48732:
  * the editor's client only pairs with 48732, so the tool's own requests are redirected, and its containers carry their
@@ -86,6 +87,9 @@ export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxIma
   if (options.maxImageCostMicros > 0 && planner.imageCost === null) throw new Error('--max-image-cost-micros needs an image service: pass --image-cost-micros (and --image-provider).');
   if (options.maxImageCostMicros > 0 && planner.imageCost !== null && options.maxImageCostMicros < planner.imageCost) throw new Error('--max-image-cost-micros must cover at least one image request (--image-cost-micros).');
 }
+
+/** The raw provider outputs of a live task live under its own receipt directory, never in the repository. */
+export function liveTaskPaidArchive(out: string): string { return join(out, 'paid-responses'); }
 
 /** Private ports reconcile only their own containers; the default port retains the normal worker namespace. */
 export function liveTaskWorkerNamespace(port: number): string | undefined { return port === WORKER_PORT ? undefined : `live-task-${String(port)}`; }
@@ -226,7 +230,9 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       return value;
     };
   }
-  const backend = createGeneralImageLauncherBackend(planner, process.env, 'live-task');
+  // Every paid return is kept beside the receipt with the planes and per-check measurements its composition read
+  // (`paid-responses/call-*/`), so a refused patch can be replayed at $0. The archive refuses held-out paths.
+  const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task');
   const propose = backend.propose.bind(backend);
   backend.propose = async (request, signal, deadlineAt) => {
     const startMs = ms();

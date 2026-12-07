@@ -6,7 +6,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
-import { archivePaidProviderResponse, withPaidResponseArchive } from './paidResponseArchive';
+import { archivePaidProviderResponse, paidCarrierDiagnostics, withPaidResponseArchive } from './paidResponseArchive';
 import { createOpenAIImageService } from './openAIImageService';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import jpeg from 'jpeg-js';
@@ -158,4 +158,24 @@ it('records alpha on exact archived PNG bytes, including masks, without losing m
   const receipt = JSON.parse(await readFile(join(root, call!, 'receipt.json'), 'utf8'));
   expect(receipt.images).toMatchObject([{ nonOpaquePixels: 2, minAlpha: 0 }, { nonOpaquePixels: null, minAlpha: null }]);
   expect(await readFile(join(root, call!, 'response-0-0.png'))).toEqual(raw);
+});
+
+it('files carrier planes and check measurements beside the paid response, and does nothing outside an archive', async () => {
+  expect(paidCarrierDiagnostics()).toBeNull();
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const plane = Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 255);
+  const service = withPaidResponseArchive({ status: async () => ({ available: true }), imageEdit: async () => {
+    const diagnostics = paidCarrierDiagnostics()!;
+    diagnostics.plane('frame', 2, 1, plane);
+    plane.fill(0); // the composition zeroes its frame after the copy is taken
+    diagnostics.checks({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
+    await diagnostics.flush();
+    throw new Error('refused');
+  } } as never, root, 'gemini');
+  await expect(service.imageEdit(request, new AbortController().signal)).rejects.toThrow('refused');
+  const [call] = await readdir(root);
+  const dir = join(root, call!);
+  expect((await readdir(dir)).sort()).toEqual(['checks-0.json', 'plane-frame.png', 'receipt.json']);
+  expect(JSON.parse(await readFile(join(dir, 'checks-0.json'), 'utf8'))).toEqual({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
+  expect(Array.from((await decodePngPixels(await readFile(join(dir, 'plane-frame.png')))).data)).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
 });
