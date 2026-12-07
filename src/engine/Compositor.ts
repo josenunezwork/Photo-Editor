@@ -1062,6 +1062,7 @@ export class Compositor {
     if (this.disposed || this.isContextLost() || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
       return false;
     }
+    this.materializeLazyBackupsForSource(layerId);
     this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
     const temp = new Texture(this.gl, {
@@ -1230,6 +1231,7 @@ export class Compositor {
     if (!preparedTexture || preparedTexture.width !== width || preparedTexture.height !== height) {
       return false;
     }
+    this.materializeLazyBackupsForSource(layerId);
     this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
     if (!this.copyTextureChecked(preparedTexture, destination, true)) {
@@ -2600,12 +2602,14 @@ export class Compositor {
   }
 
   restoreLayerResourceSnapshot(snapshot: LayerResourceSnapshot, maxBytes: number): void {
+    this.materializeLazyBackupsForSource(snapshot.id);
     this.resources.restoreLayerResourceSnapshot(snapshot, maxBytes);
     this.bumpLayerSourceRevision(snapshot.id);
   }
 
   /** Restore and read back an agent resource transaction before publishing it. */
   restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): void {
+    this.materializeLazyBackupsForSource(snapshot.id);
     const layerId = this.resources.restoreLayerResourceSnapshotChecked(snapshot, maxBytes);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -2623,6 +2627,8 @@ export class Compositor {
     factory: (gl: WebGL2RenderingContext, formats: GLTextureFormats, resources: ResourceManager) => T,
   ): T {
     if (this.disposed || this.isContextLost()) throw new Error('The raster renderer is unavailable.');
+    // The geometry object rewrites sources through ResourceManager, past every per-layer seam here.
+    this.materializeAllLazyBackups();
     return factory(this.gl, this.formats, this.resources);
   }
 
@@ -2654,6 +2660,7 @@ export class Compositor {
     bundle: AgentDocumentGeometryResourceBundle,
     maxBytes: number,
   ): void {
+    for (const entry of plan) this.materializeLazyBackupsForSource(entry.layerId);
     const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
     for (const layerId of layerIds) {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
@@ -2968,6 +2975,7 @@ export class Compositor {
     if (!this.installLayerPixelsChecked(stage, width, height, pixels)) return false;
     let transferred = false;
     try {
+      this.materializeLazyBackupsForSource(layer.id, 'layer');
       this.sourceRevisions.delete(stageId);
       this.bumpLayerSourceRevision(layer.id);
       if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
@@ -3572,8 +3580,9 @@ export class Compositor {
     }
 
     const stripRows = Math.max(64, Math.floor(options?.stripRows ?? 1024));
+    let destination: Texture | null = null;
     try {
-      const destination = this.resources.createLayerSourceTexture(layer);
+      destination = this.resources.createLayerSourceTexture(layer);
       if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) {
         throw new Error('allocation-failed');
       }
@@ -3656,12 +3665,16 @@ export class Compositor {
       options?.onProgress?.(1);
       return true;
     } catch {
-      this.disposeLayerResource(layer.id);
+      // Every await above lets another owner dispose this id and install its own source;
+      // only the allocation this call made is partial work to clean up.
+      const current = this.resources.getTexture(layer.id);
+      if (!destination || current === null || current === destination) this.disposeLayerResource(layer.id);
       return false;
     }
   }
 
   createMask(layer: Layer, fill: number): void {
+    this.materializeLazyBackupsForSource(layer.id, 'mask');
     const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
     const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
     const target = new Framebuffer(this.gl, mask, false);
@@ -3728,9 +3741,11 @@ export class Compositor {
     const hadLayerTexture = this.resources.getTexture(layer.id) !== null;
     const stripRows = Math.max(1, Math.floor(options?.stripRows ?? 512));
     const littleEndian = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+    let ownedSource: Texture | null = null;
+    let ownedMask: Texture | null = null;
     try {
-      const source = this.resources.ensureLayerSourceTexture(layer);
-      const destination = this.resources.createMaskTexture(layer.id, width, height);
+      const source = ownedSource = this.resources.ensureLayerSourceTexture(layer);
+      const destination = ownedMask = this.resources.createMaskTexture(layer.id, width, height);
       if (
         source.width !== width
         || source.height !== height
@@ -3845,10 +3860,16 @@ export class Compositor {
       this.invalidate();
       return true;
     } catch {
-      if (hadLayerTexture) {
-        this.deleteMaskResource(layer.id);
-      } else {
+      // Same ownership rule as installLayerPixelsCheckedAsync: a mask or owner entry that
+      // replaced this call's allocation during an await belongs to whoever installed it.
+      const currentMask = this.resources.getMask(layer.id);
+      const maskIsOurs = !ownedMask || currentMask === null || currentMask === ownedMask;
+      const currentSource = this.resources.getTexture(layer.id);
+      const sourceIsOurs = !ownedSource || currentSource === null || currentSource === ownedSource;
+      if (!hadLayerTexture && sourceIsOurs && maskIsOurs) {
         this.disposeLayerResource(layer.id);
+      } else if (maskIsOurs) {
+        this.deleteMaskResource(layer.id);
       }
       return false;
     }
