@@ -50,9 +50,19 @@ export const PLACEHOLDER_HOME_NAMES = ['alice', 'dev', 'example', 'person', 'sho
 const PLACEHOLDER_HOME = /^(?:alice|dev|example|person|shop|test|SENTINEL|(?:owner|private)(?:-[\w-]+)?)(?![\w.-])/u;
 const HOME_PATH = /\/Users\/(?=[\w.-])/gu;
 
+/**
+ * The sandbox encodes a home folder as `-Users-<account>-` in its temp paths. `USER` is the neutral form the
+ * scrub writes; the other placeholders are those of `PLACEHOLDER_HOME_NAMES`.
+ */
+const ENCODED_HOME_PATH = /(?<![A-Za-z0-9])-Users-([A-Za-z0-9._]+)-/gu;
+const PLACEHOLDER_ENCODED_HOME = /^(?:alice|dev|example|person|shop|test|SENTINEL|USER|(?:owner|private)(?:-[\w-]+)?)$/u;
+
 function hasHomePath(line: string): boolean {
   for (const match of line.matchAll(HOME_PATH)) {
     if (!PLACEHOLDER_HOME.test(line.slice(match.index + match[0].length))) return true;
+  }
+  for (const match of line.matchAll(ENCODED_HOME_PATH)) {
+    if (!PLACEHOLDER_ENCODED_HOME.test(match[1] ?? '')) return true;
   }
   return false;
 }

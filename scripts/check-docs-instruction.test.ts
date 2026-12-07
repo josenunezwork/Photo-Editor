@@ -138,6 +138,39 @@ describe('privacy', () => {
     expect(privacyHits('a.ts', `${users('dev')} then ${users('jdoe')}`)).toEqual(['a.ts:1']);
   });
 
+  it('finds the sandbox-encoded home folder and lets the neutral form stay', () => {
+    const encoded = (name: string) => ['/private/tmp/claude-501/', '-Users-', name, '-Projects-X/y'].join('');
+    expect(privacyHits('a.md', encoded('jdoe'))).toEqual(['a.md:1']);
+    expect(privacyHits('a.md', ['/private/tmp/-Users-', 'jdoe', '--claude-spares-x'].join(''))).toEqual(['a.md:1']);
+    expect(privacyHits('a.md', [encoded('USER'), encoded('dev'), 'Admin-Users-list'].join('\n'))).toEqual([]);
+  });
+
+  it('scans log and snapshot files too', () => {
+    expect(privacyCheckedFiles(['a/b.log', 'c.snap'])).toEqual(['a/b.log', 'c.snap']);
+  });
+
+  it('keeps shell and Python path assignments resolvable, never a quoted tilde', async () => {
+    const home = process.env.HOME ?? '';
+    for (const [file, name] of [['.tmp/r3tonematch/catalogue.sh', 'photos'], ['.tmp/r3tonematch/replay52.sh', 'prepared']] as const) {
+      const line = (await readFile(join(repoRoot, file), 'utf8')).split('\n').find((l) => l.startsWith(`${name}=`)) ?? '';
+      const out = execFileSync('bash', ['-c', `${line}; printf '%s' "\${${name}}"`], { encoding: 'utf8' });
+      expect(out.startsWith(`${home}/`), file).toBe(true);
+    }
+    const py = await readFile(join(repoRoot, '.codex/perf3-evidence/final-gate-runner.py.txt'), 'utf8');
+    expect(py).not.toMatch(/root='~/u);
+    expect(py).toMatch(/root=str\(Path\.home\(\)/u);
+  });
+
+  it('keeps the perf3 evidence manifest in step with the files it lists', async () => {
+    const dir = join(repoRoot, '.codex/perf3-evidence');
+    const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')) as { file: string; sha256: string; bytes: number }[];
+    for (const entry of manifest) {
+      const bytes = await readFile(join(dir, entry.file));
+      expect([entry.file, createHash('sha256').update(bytes).digest('hex'), bytes.length])
+        .toEqual([entry.file, entry.sha256, entry.bytes]);
+    }
+  });
+
   it('scans every tracked text file, not only Markdown, and never a photo path', () => {
     const tracked = ['docs/a.md', 'scripts/x.ts', 'src/y.tsx', 'tools/z.py', 'a.json', 'b.mjs', '.github/c.yml', 'd.yaml',
       'img/e.png', 'f.jpg', 'tests/fixtures/photos/smb/g.json', 'h/holdout/i.md', 'automation-agent-kit/bin/run'];

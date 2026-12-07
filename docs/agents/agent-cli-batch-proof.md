@@ -135,7 +135,7 @@ process group was stopped, and port 13000 had no listener afterward.
 Both supervised CLI process groups exited, with no launched agent/worker left.
 
 The Playwright script is retained at
-`/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-agykit/proof-browser.mjs`.
+`/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-agykit/proof-browser.mjs`.
 Raw commands (argv JSON), prompts, stdout/stderr, wall-time receipts, manifests,
 PNG packs, comparison JSON, browser receipt and screenshot remain under
 `.tmp/agykit-proof/` in this worktree, ignored by git. This document retains the

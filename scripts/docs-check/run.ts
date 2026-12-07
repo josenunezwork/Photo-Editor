@@ -99,7 +99,7 @@ export function collectReferenceViolations({ root, tracked, referenceFiles }: In
 }
 
 /** Text the privacy scan reads: documents, data, code and configuration (the repository is public). */
-export const PRIVACY_TEXT_EXTENSIONS = /\.(?:md|markdown|mdx|txt|json|jsonc|jsonl|ndjson|ts|tsx|mts|cts|js|jsx|mjs|cjs|py|ya?ml|toml|ini|sh|bash|zsh|html?|css|csv|tsv|svg|xml|sql|glsl|frag|vert|wgsl|env|example|lock)$/iu;
+export const PRIVACY_TEXT_EXTENSIONS = /\.(?:md|markdown|mdx|txt|json|jsonc|jsonl|ndjson|ts|tsx|mts|cts|js|jsx|mjs|cjs|py|ya?ml|toml|ini|sh|bash|zsh|html?|css|csv|tsv|svg|xml|sql|glsl|frag|vert|wgsl|env|example|lock|log|snap)$/iu;
 
 /** Every tracked text file plus all generated agent-kit text. */
 export function privacyCheckedFiles(tracked: readonly string[]): string[] {

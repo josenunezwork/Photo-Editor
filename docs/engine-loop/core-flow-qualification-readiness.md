@@ -198,7 +198,7 @@ Run by the benchmark operator in a clean checkout with `holdout-fixtures/` mount
 
 ```sh
 OUT_QUAL="~/.gimpshop-worktrees/cx-cf-b23/.tmp/core-flow-qualify-$(date +%Y%m%d-%H%M%S)"
-PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+PRIOR="/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
 
 python3 ~/.gimpshop-tools/scheduler/sched.py bench-submit --lane cf-b23 --priority 1 -- \
   <your own key wrapper> run \

@@ -1,6 +1,6 @@
 import subprocess,os,time,json,hashlib
 from pathlib import Path
-root='~/Projects/Photo Editor';out=Path('/private/tmp/photo-perf3-evidence')
+root=str(Path.home()/'Projects/Photo Editor');out=Path('/private/tmp/photo-perf3-evidence')
 gates=[('verify','npm run verify'),('coverage','npm run test:coverage'),('hosted-functions','npm run hosted:functions:verify'),('cassette-replay','npm run automation:cassette-replay'),('cassette-ladder','npm run automation:agent-eval-ladder:cassettes'),('e2e-default','npm run test:e2e'),('e2e-agent','npm run test:e2e:agent-run'),('stats','npm run stats'),('e2e-shipped','npm run test:e2e:agent-run:shipped'),('privacy-standalone','npm run privacy:inspect:dist'),('bundle','npx vite-node scripts/check-bundle-budget.ts'),('e2e-agentic','npm run test:e2e:agent-run:agentic'),('privacy-agentic','GIMPSHOP_PRIVACY_DIST=dist-agentic GIMPSHOP_BUILD_OUT_DIR=dist-agentic npm run agentic:inspect:dist')]
 results=[]
 env=os.environ.copy()

@@ -34,7 +34,7 @@ Evidence files (read them; they are outside git):
 - `…/20261106T-mkt3-audit/out/report.json`: every metric and rule for every image.
 - `…/20261106T-mkt3-audit/audit/pass/*.png`, `audit/nonpass/*.png`: four-panel views (source | SAM
   mask | non-white map | output). `audit/handbag_reflection.png`, `audit/zoom_chair_scissors_plush.png`.
-- Session summary of the fix round: `/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/a7d01ca6-0f1e-4b36-8eb4-a0f2fdaea3a9/scratchpad/marketplace/fix2-result.json`
+- Session summary of the fix round: `/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/a7d01ca6-0f1e-4b36-8eb4-a0f2fdaea3a9/scratchpad/marketplace/fix2-result.json`
   (if this scratchpad path is gone, everything you need is in `audit.json` and the MKT1 spec).
 
 The four defects this lane fixes:

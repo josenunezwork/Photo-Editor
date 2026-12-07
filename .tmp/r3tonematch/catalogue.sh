@@ -2,7 +2,7 @@
 set -euo pipefail
 workspace="$PWD"
 proof="$workspace/.tmp/r3tonematch"
-photos='~/Projects/Photo Editor/tests/fixtures/photos'
+photos="$HOME/Projects/Photo Editor/tests/fixtures/photos"
 script='.tmp/r3tonematch/catalogueArm.ts'
 if [[ -s "$proof/identity.json" ]]; then
   echo 'The full identity receipt already includes catalogue results.'

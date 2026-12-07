@@ -7,7 +7,7 @@
 //
 //   node scripts/key-session-run.mjs --aliases gemini -- npm run automation:gemini-edit --
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,4 +48,9 @@ function main() {
   child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+function isEntryPoint() {
+  if (!process.argv[1]) return false;
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
+}
+
+if (isEntryPoint()) main();

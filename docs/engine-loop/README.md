@@ -98,7 +98,7 @@ For an authorized paired image-on rerun, add `--generation-pair "$OFF_OUT/qualif
 
 Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` using evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015` at local ref `refs/engine-eval/baselines/v2fix1b`. Its archive is `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, the development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. Wait for a valid Main B2 `score.json` with the same identities before using the comparison pair. See [the registration receipt](ledger.md#current-main-expanded-registration-2026-11-23).
 
-The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
+The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
 
 Main B2's partial report is at `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. The seven-hour cutoff stopped it at 83 of 228 development receipts, and it produced no `score.json`. A complete Main B2 registration on the same protocol is still required.
 
@@ -119,7 +119,7 @@ export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
 MAIN_REV="887f3f166863bbf077116b1aee4c04f5323876ed"
 BASE_ROOT="$HOME/.gimpshop-tools/engine-baselines/$MAIN_REV"
-PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+PRIOR="/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
 
 ~/.gimpshop-tools/scheduler/slot run --class bench -- \
   <your own key wrapper> run \

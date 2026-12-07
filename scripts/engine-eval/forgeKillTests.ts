@@ -45,7 +45,7 @@ import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
 const execFileAsync = promisify(execFile);
 const EXECUTORS_PY = fileURLToPath(new URL('./forgeExecutors.py', import.meta.url));
 
-const SCRATCH_OUT_ROOT = '/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out';
+const SCRATCH_OUT_ROOT = '/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out';
 export const DEFAULT_CONSENSUS_ARCHIVES = [
   `${SCRATCH_OUT_ROOT}/loopnoise2.report/main-a`,
   `${SCRATCH_OUT_ROOT}/loopnoise2.report/main-b`,

@@ -1285,7 +1285,7 @@ export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
 OUT="$PWD/.tmp/v2int1-score"
-PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+PRIOR="/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
 MAIN_A2="~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json"
 # Score against Main A2 alone using the historical A/B noise table (owner decision 2026-11-23).
 mkdir -p -m 700 "$OUT/heldout"

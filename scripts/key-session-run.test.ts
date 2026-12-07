@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ESM launcher without type declarations
 import { keySessionCommand, parseKeySessionArgs } from './key-session-run.mjs';
@@ -39,6 +42,23 @@ describe('key session runner for the live aliases', () => {
       status = failure.status;
       stderr = failure.stderr;
       expect(failure.stdout).not.toContain('RAN');
+    }
+    expect(status).toBe(1);
+    expect(stderr).toContain('not installed');
+  });
+
+  it('still runs when started through a symlinked folder', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ksr-'));
+    mkdirSync(join(root, 'real'));
+    copyFileSync('scripts/key-session-run.mjs', join(root, 'real', 'k.mjs'));
+    symlinkSync(join(root, 'real'), join(root, 'link'));
+    let status = 0;
+    let stderr = '';
+    try {
+      execFileSync(process.execPath, [join(root, 'link', 'k.mjs'), '--aliases', 'gemini', '--', 'node', '-e', '0'],
+        { env: { ...process.env, HOME: '/nonexistent-home-for-test' }, encoding: 'utf8', stdio: 'pipe' });
+    } catch (error) {
+      ({ status, stderr } = error as { status: number; stderr: string });
     }
     expect(status).toBe(1);
     expect(stderr).toContain('not installed');
