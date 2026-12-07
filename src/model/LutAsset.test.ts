@@ -25,6 +25,19 @@ describe('document LUT assets', () => {
     expect(await createLutAsset('lut-c', { ...cube, data: first.data })).toMatchObject({ digest: first.digest });
   });
 
+  it('refuses a cube the document store would drop, instead of admitting an empty slot', async () => {
+    // cloneLutAssets silently skips shapes it cannot hold. Before this guard createLutAsset
+    // accepted them, and withLutAsset then stored `undefined` under the id, so the next
+    // lutAssetForDigest / documentLutAssetBytes call threw on `asset.digest`.
+    const flat = { title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [0, 1, 1] as const, data: new Float32Array(24) };
+    await expect(createLutAsset('lut-flat', flat)).rejects.toThrow('LUT asset shape is invalid.');
+    await expect(createLutAsset('lut-one', { ...flat, size: 1, domainMax: [1, 1, 1] as const, data: new Float32Array(3) })).rejects.toThrow('LUT asset shape is invalid.');
+
+    const document = createDocument({ name: 'LUT', width: 1, height: 1 });
+    const handBuilt = { id: 'lut-hand', digest: 'sha256:' + '0'.repeat(64), title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [0, 1, 1] as const, data: new Float32Array(24) };
+    expect(() => withLutAsset(document, handBuilt)).toThrow('LUT asset shape is invalid.');
+  });
+
   it('reuses a content-addressed LUT instead of retaining a second local id', async () => {
     const cube = { title: null, size: 2, domainMin: [0, 0, 0] as const, domainMax: [1, 1, 1] as const, data: new Float32Array(24).fill(0.25) };
     const first = await createLutAsset('lut-first', cube);
