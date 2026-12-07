@@ -224,6 +224,37 @@ function erodeSquare(mask: Uint8Array, width: number, height: number, radius: nu
   return Uint8Array.from(grown, (value, i) => mask[i] && !value ? 1 : 0);
 }
 
+/** ROI-local flags: pixels within `radius` (chamfer 3-4 distance) of a nonzero `mask` pixel on the full frame. */
+function chamferReach(mask: Uint8Array, width: number, roi: PixelRect, radius: number): Uint8Array {
+  const w = roi.width, h = roi.height, d = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = mask[(roi.y + y) * width + roi.x + x] ? 0 : 1e9;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!d[i]) continue;
+    let v = d[i]!;
+    if (x > 0) v = Math.min(v, d[i - 1]! + 3);
+    if (y > 0) {
+      v = Math.min(v, d[i - w]! + 3);
+      if (x > 0) v = Math.min(v, d[i - w - 1]! + 4);
+      if (x < w - 1) v = Math.min(v, d[i - w + 1]! + 4);
+    }
+    d[i] = v;
+  }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+    const i = y * w + x;
+    if (!d[i]) continue;
+    let v = d[i]!;
+    if (x < w - 1) v = Math.min(v, d[i + 1]! + 3);
+    if (y < h - 1) {
+      v = Math.min(v, d[i + w]! + 3);
+      if (x < w - 1) v = Math.min(v, d[i + w + 1]! + 4);
+      if (x > 0) v = Math.min(v, d[i + w - 1]! + 4);
+    }
+    d[i] = v;
+  }
+  return Uint8Array.from(d, value => (value <= radius * 3 ? 1 : 0));
+}
+
 /** Builds the paid edit zone so the halo ring and cast shadow outside a tight matte are replaced too. */
 export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | null {
   const { width, height, core, castShadow, solidProduct, plaques, people } = input;
@@ -262,10 +293,16 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
   // The relight band is added after the crop is fixed, so the provider crop does not grow; the band stays inside it.
   const relightPx = Math.max(0, Math.round((input.relightPer1024Px ?? 0) * Math.max(roi.width, roi.height) / 1024));
   if (relightPx > 0) {
-    const relit = dilateSquare(Uint8Array.from(zone, value => value ? 1 : 0), width, height, relightPx);
-    for (let y = roi.y; y < roi.y + roi.height; y++) for (let x = roi.x; x < roi.x + roi.width; x++) {
-      const i = y * width + x;
-      if (relit[i] && !protect[i]) zone[i] = 255;
+    // Round (chamfer) growth, so the band never ends in the straight sides a square kernel draws around a plug or
+    // corner; and a margin from crop sides inside the photo, so the zone never stops exactly on the crop line.
+    const margin = Math.max(4, Math.round(relightPx / 8));
+    const reach = chamferReach(zone, width, roi, relightPx);
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const gx = roi.x + x, gy = roi.y + y, i = gy * width + gx;
+      if (!reach[y * roi.width + x] || protect[i] || zone[i]) continue;
+      const nearInteriorSide = (roi.x > 0 && x < margin) || (roi.y > 0 && y < margin)
+        || (roi.x + roi.width < width && roi.width - 1 - x < margin) || (roi.y + roi.height < height && roi.height - 1 - y < margin);
+      if (!nearInteriorSide) zone[i] = 255;
     }
   }
   const crop = (mask: Uint8Array, on: (value: number) => boolean) => {

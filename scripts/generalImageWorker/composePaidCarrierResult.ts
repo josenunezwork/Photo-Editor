@@ -146,6 +146,108 @@ export function removalCheckMask(source: Uint8Array, mask: Uint8Array, width: nu
   return { mask: out, bandPx, shadowPixels };
 }
 
+/** Chamfer (3-4) distance in pixels from every pixel to the nearest pixel where `inside` is 0. */
+function insideDistance(inside: Uint8Array, width: number, height: number): Float32Array {
+  const d = new Float32Array(width * height);
+  for (let i = 0; i < d.length; i++) d[i] = inside[i] ? 1e9 : 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    if (!d[i]) continue;
+    if (x > 0) d[i] = Math.min(d[i]!, d[i - 1]! + 3);
+    if (y > 0) {
+      d[i] = Math.min(d[i]!, d[i - width]! + 3);
+      if (x > 0) d[i] = Math.min(d[i]!, d[i - width - 1]! + 4);
+      if (x < width - 1) d[i] = Math.min(d[i]!, d[i - width + 1]! + 4);
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
+    const i = y * width + x;
+    if (!d[i]) continue;
+    if (x < width - 1) d[i] = Math.min(d[i]!, d[i + 1]! + 3);
+    if (y < height - 1) {
+      d[i] = Math.min(d[i]!, d[i + width]! + 3);
+      if (x < width - 1) d[i] = Math.min(d[i]!, d[i + width + 1]! + 4);
+      if (x > 0) d[i] = Math.min(d[i]!, d[i + width - 1]! + 4);
+    }
+  }
+  for (let i = 0; i < d.length; i++) d[i] = d[i]! / 3;
+  return d;
+}
+
+/**
+ * Same surface under different light: chromaticity within this distance and a brightness ratio within
+ * MEMBRANE_MAX_LIGHT_RATIO. A light or shadow step keeps the surface colour; a real object edge does not.
+ */
+const MEMBRANE_SAME_CHROMA = 0.06;
+const MEMBRANE_MAX_LIGHT_RATIO = 4;
+
+function sameSurfaceUnderLight(a: Uint8Array, ai: number, b: Uint8Array, bi: number): boolean {
+  const sa = a[ai]! + a[ai + 1]! + a[ai + 2]!, sb = b[bi]! + b[bi + 1]! + b[bi + 2]!;
+  if (sa < 24 || sb < 24) return Math.abs(sa - sb) < 72;
+  if (Math.max(sa, sb) > MEMBRANE_MAX_LIGHT_RATIO * Math.min(sa, sb)) return false;
+  return Math.abs(a[ai]! / sa - b[bi]! / sb) <= MEMBRANE_SAME_CHROMA && Math.abs(a[ai + 1]! / sa - b[bi + 1]! / sb) <= MEMBRANE_SAME_CHROMA;
+}
+
+/**
+ * Low-frequency membrane at every edge of a regional removal zone. A relit carrier ends in a light or shadow step
+ * where the zone stops (a straight band edge, a protect cut, a crop edge). The step measured across each same-surface
+ * edge pixel is smoothed along the edge and faded into the zone over `rampPx`, so the generated light meets the
+ * source's light with no visible line. Pixels outside the zone are never touched; real object edges are skipped.
+ */
+export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, width: number, height: number, rampPx: number): { pixels: Uint8Array; edgeSamples: number } {
+  const pixels = width * height;
+  const inside = Uint8Array.from(zone, value => (value ? 1 : 0));
+  const offset = [new Float32Array(pixels), new Float32Array(pixels), new Float32Array(pixels)] as const;
+  const weight = new Float32Array(pixels);
+  let edgeSamples = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    if (!inside[i]) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx * 2, ny = y + dy * 2;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const ox = x + dx, oy = y + dy;
+      if (ox < 0 || oy < 0 || ox >= width || oy >= height || inside[oy * width + ox]) continue;
+      const out = (ny * width + nx) * 4, at = i * 4;
+      if (source[out + 3] === 0 || !sameSurfaceUnderLight(source, out, generated, at)) continue;
+      for (let c = 0; c < 3; c++) offset[c][i] = offset[c][i]! + source[out + c]! - generated[at + c]!;
+      weight[i] = weight[i]! + 1;
+      edgeSamples++;
+    }
+  }
+  if (edgeSamples === 0) return { pixels: generated, edgeSamples };
+  const radius = Math.max(4, Math.round(rampPx / 2));
+  const den = boxMeanPlane(weight, width, height, radius);
+  const fields = offset.map(plane => boxMeanPlane(plane, width, height, radius));
+  const distance = insideDistance(inside, width, height);
+  const out = new Uint8Array(generated);
+  for (let i = 0; i < pixels; i++) {
+    if (!inside[i] || distance[i]! > rampPx || den[i]! <= 1e-3) continue;
+    const fade = 1 - (distance[i]! - 1) / rampPx;
+    if (fade <= 0) continue;
+    for (let c = 0; c < 3; c++) {
+      const value = generated[i * 4 + c]! + fade * fields[c]![i]! / den[i]!;
+      out[i * 4 + c] = value < 0 ? 0 : value > 255 ? 255 : Math.round(value);
+    }
+  }
+  return { pixels: out, edgeSamples };
+}
+
+/** Box mean of a plane, radius `r`, via an integral image. */
+function boxMeanPlane(plane: Float32Array, width: number, height: number, r: number): Float32Array {
+  const w1 = width + 1, integral = new Float64Array(w1 * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) { row += plane[y * width + x]!; integral[(y + 1) * w1 + x + 1] = integral[y * w1 + x + 1]! + row; }
+  }
+  const out = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(width, x + r + 1), y1 = Math.min(height, y + r + 1);
+    out[y * width + x] = (integral[y1 * w1 + x1]! - integral[y0 * w1 + x1]! - integral[y1 * w1 + x0]! + integral[y0 * w1 + x0]!) / ((x1 - x0) * (y1 - y0));
+  }
+  return out;
+}
+
 function misaligned(check: string, values: Readonly<Record<string, number>>, message: string = PIXEL_LOCK_COPY.misalignedCandidate): ImageServiceFailure {
   const measured = Object.entries(values).map(([key, value]) => `${key}=${Math.round(value * 100) / 100}`).join(', ');
   return new ImageServiceFailure('invalid', 'sent', `${message} [check ${check}: ${measured}]`, undefined, 'misaligned-candidate');
@@ -531,6 +633,13 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
           if (poisson.contourApplied) lockMeasurements.seamBlendContourApplied = 1;
         }
       }
+    }
+    // Regional removals: fade the step at every zone edge (band, protect cut, crop) into the zone.
+    if (checkRegion && authorizedMask !== null) {
+      const membrane = blendZoneEdgeMembrane(target.source, seamBlended, authorizedMask, target.width, target.height,
+        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)));
+      seamBlended = membrane.pixels;
+      lockMeasurements.zoneEdgeMembraneSamples = membrane.edgeSamples;
     }
     restored = restoreGenerativeDetail(
       target.source,
