@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { expect } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { downsamplePixelBuffer } from '@/lib/library/projectDocuments';
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
   buildLocalMethodMarkEvidence,
