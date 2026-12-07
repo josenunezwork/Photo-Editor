@@ -1,0 +1,6 @@
+{
+  "lane": "w1-insertmark",
+  "files": ["src/lib/automation/generalImage/logoPlacement.ts"],
+  "kind": "equivalent",
+  "reason": "Saved Looks call paintBrandMark with surface undefined; the print-bleed axis fix only runs inside the surface-light measurement and relief coherence only inside measureFlatSurfaceShading (Ask asset path), and oldMarkSubQuad is new and called only from assetSource. The saved-Look ink layer and printed render byte-identity test in logoPlacement.test.ts stays green."
+}

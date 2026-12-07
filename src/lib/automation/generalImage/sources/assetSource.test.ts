@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import {
@@ -1790,4 +1790,38 @@ it('places fit:mark proportionately clear of hardware without flattening wood gr
     expect(placed.data[(270 * width + 1230) * 4]!).toBeGreaterThan(190);
     expect(placed.data[(40 * width + 40) * 4]!).toBe(150);
   }
+});
+
+describe('small nameplate on a tilted panel', () => {
+  it('fits the replacement to the old plaque sub-quad, not the whole panel, live and cold', async () => {
+    const { raster, allowed } = panel();
+    const { width, height } = raster;
+    const oldMark = new Uint8Array(width * height);
+    let oldArea = 0;
+    for (let y = 40; y < 48; y++) for (let x = 48; x < 62; x++) {
+      if (!allowed[y * width + x]) continue;
+      oldMark[y * width + x] = 255;
+      oldArea++;
+      raster.data.set([200, 30, 30, 255], (y * width + x) * 4);
+    }
+    const asset = graphic();
+    for (let k = 0; k < asset.data.length; k += 4) asset.data.set([30, 200, 60, 255], k);
+    const ring = computeRing(allowed, width, height, 8);
+    const live = await executeMarkReplaceSandwich({
+      rgbCrop: raster, asset, allowed, ring, markReplace: { oldMarkAlpha: oldMark, localMethod: 'match-ring' },
+    });
+    const cold = replayLocalMarkReplaceCrop({
+      rgbCrop: raster, fullPhoto: raster, asset, allowed, ring, oldMarkAlpha: oldMark, localMethod: 'match-ring',
+    });
+    expect(cold?.data).toEqual(live.crop.data);
+    // Count pixels whose green channel moves clearly toward the asset's green over the old grey plate.
+    let ink = 0;
+    for (let i = 0; i < width * height; i++) {
+      const p = i * 4;
+      if (!allowed[i]) continue;
+      if (live.crop.data[p + 1]! - live.crop.data[p]! > 40) ink++;
+    }
+    expect(ink).toBeGreaterThan(0);
+    expect(ink).toBeLessThanOrEqual(oldArea * 1.25);
+  });
 });
