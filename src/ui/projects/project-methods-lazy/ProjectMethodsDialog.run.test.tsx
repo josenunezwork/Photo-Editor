@@ -24,6 +24,8 @@ import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
+import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
@@ -100,8 +102,8 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>) {
-  return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>, onClose = vi.fn()) {
+  return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
 }
 
 function holdBrandMarkLearning() {
@@ -271,14 +273,15 @@ it('keeps a two-photo finding on-device and scoped through applying a saved look
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(targetPhotoIds);
 });
 
-it('offers all 600 photos and opens a single Review for the entire job', async () => {
+it('offers all 600 photos and submits a single job for the entire project', async () => {
   const { project, sources } = await catalogue();
   const ids = Array.from({ length: 600 }, (_, index) => `catalogue-${index}`);
   project.documents = ids.map(id => ({ ...project.documents[0]!, id, title: id,
     source: { kind: 'snapshot', tileDocumentId: id } }));
   ports.coverage.mockReturnValue(new Map());
   ports.readSource.mockImplementation(async (_project, id) => ({ ...sources[0]!, identity: id }));
-  mount({ project, selectedIds: [] });
+  const onClose = vi.fn();
+  mount({ project, selectedIds: [] }, onClose);
 
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
   expect(screen.getByText(COPY.runProject(ids.length))).toBeTruthy();
@@ -290,8 +293,52 @@ it('offers all 600 photos and opens a single Review for the entire job', async (
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod?.targets.map(target => target.documentRefId)).toEqual(ids);
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(ids);
-  await waitFor(() => expect(document.querySelectorAll('[data-review-job]')).toHaveLength(1));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(document.querySelectorAll('[data-review-job]')).toHaveLength(0);
 }, 15_000);
+
+async function openWholeProjectApply(unmountOnClose = false) {
+  const { project } = await catalogue();
+  ports.coverage.mockReturnValue(new Map());
+  const onClose = vi.fn(() => { if (unmountOnClose) cleanup(); });
+  mount({ project, selectedIds: [] }, onClose);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  await screen.findByText(COPY.runProject(project.documents.length));
+  return { onClose };
+}
+
+it('Apply Look on the whole project records the run, closes to the page and focuses its run status', async () => {
+  takeClosedProjectMethodRun('shop');
+  const status = document.body.appendChild(document.createElement('div'));
+  status.tabIndex = -1;
+  status.setAttribute('data-project-method-run-status', 'true');
+  onTestFinished(() => { status.remove(); });
+  const { onClose } = await openWholeProjectApply(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(takeClosedProjectMethodRun('shop')).toBe('scoped-review');
+  expect(document.querySelector('[data-review-job]')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(status));
+});
+
+it('keeps the dialog open with its message when the run is refused', async () => {
+  takeClosedProjectMethodRun('shop');
+  const { onClose } = await openWholeProjectApply();
+  ports.submit.mockResolvedValue({ status: 'conflict' });
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await screen.findByText(COPY.runFailed);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(takeClosedProjectMethodRun('shop')).toBeNull();
+});
+
+it('Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
+  takeClosedProjectMethodRun('shop');
+  const { onClose } = await openWholeProjectApply();
+  fireEvent.click(screen.getByRole('button', { name: RUNNING_COPY.watchHere }));
+  await waitFor(() => expect(document.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(takeClosedProjectMethodRun('shop')).toBeNull();
+});
 
 it('starts a fresh run of the reviewed look with its offline setting for just the changed photo', async () => {
   const { ids, project, sources, version, proof } = await catalogue();

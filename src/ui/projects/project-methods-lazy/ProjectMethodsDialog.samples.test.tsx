@@ -302,6 +302,19 @@ it('drops late options and starts fresh checks when the sample scope changes', a
   expect(chosen().sort()).toEqual(['a', 'b', 'c']);
 });
 
+it('labels every flagged tile the same when most photos share one reason, with the reason said once above the grid', async () => {
+  const { photos, workers } = stubPickerChecks();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  for (let index = 0; index < 3; index++) {
+    await waitFor(() => expect(workers[0]?.reads()).toHaveLength(index + 1));
+    workers[0]!.finish(refusal);
+  }
+  await waitFor(() => expect(document.querySelector('[data-project-method-sample-shared-reason]')).not.toBeNull());
+  const marks = [...document.querySelectorAll<HTMLElement>('[data-project-method-sample-status="needs-check"]')];
+  expect(marks.length).toBeGreaterThanOrEqual(3);
+  for (const mark of marks) expect(mark.textContent).toBe(COPY.sampleNeedsCheckShort);
+});
+
 it('suggests three samples at once without waiting for originals, checks only chosen samples, and swaps a refused suggestion', async () => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
