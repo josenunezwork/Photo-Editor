@@ -52,7 +52,7 @@ function captureTargets() {
   return { source, overlay, watermark, partial, complete };
 }
 
-it.each(['A', 'B'] as const)('routes the retained development candidate %s through grounding, competition, and Keep', async winner => {
+it.each(['A', 'B'] as const)('keeps the complete development candidate through grounding, competition, and Keep when a ranker would pick %s', async winner => {
   const { source, overlay, watermark, partial, complete } = captureTargets();
   const { width, height } = source;
   const size = { width, height };
@@ -102,12 +102,10 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
     failure: item.value.hardFailureReason,
     coverage: item.value.targetCoverage?.map(({ id, admittedPixels, changedPixels }) => ({ id, admittedPixels, changedPixels })),
   }] : []);
-  const firstFinalists = rank.mock.calls[0]?.[0].candidates;
-  expect(firstFinalists).toHaveLength(2);
-  const confirmation = firstFinalists?.[0]?.sourceKind !== chosenKind;
-  expect(rank).toHaveBeenCalledTimes(confirmation ? 2 : 1);
-  if (confirmation) expect(rank.mock.calls[1]?.[0].candidates.map(candidate => candidate.candidateId))
-    .toEqual(firstFinalists?.map(candidate => candidate.candidateId).reverse());
+  // Candidate A leaves the watermark (residue), so removal draft signals keep B at $0 whatever the ranker would say.
+  expect(rank).not.toHaveBeenCalled();
+  const confirmation = false;
+  const selected = 'B' as const;
   const expectedCoverage = (label: 'A' | 'B') => [
     { id: 'marks:0', admittedPixels: 34_839, changedPixels: 34_839 },
     { id: 'marks:1', admittedPixels: 6_378, changedPixels: label === 'A' ? 0 : 6_378 },
@@ -119,8 +117,8 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
   expect(propose).not.toHaveBeenCalled();
   expect(result.status).toBe('completed');
   if (result.status !== 'completed') throw new Error('Expected a keepable draft.');
-  const expected = winner === 'A' ? partial : complete;
-  expect(result.execution.retainedPatches[0]?.targetCoverage).toMatchObject(expectedCoverage(winner));
+  const expected = selected === 'B' ? complete : partial;
+  expect(result.execution.retainedPatches[0]?.targetCoverage).toMatchObject(expectedCoverage(selected));
   expect(Buffer.from(result.execution.raster.data).equals(expected.data)).toBe(true);
   const kept = renderLayerProgramPublication(source, buildLayerProgramOperationRaster(result.execution).programSteps!).after;
   expect(Buffer.from(kept.data).equals(expected.data)).toBe(true);
@@ -128,7 +126,7 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
   if (confirmation) expect(onDraftArrived.mock.calls[0]?.[0].rankingPending).toBe(true);
   const finalArrival = onDraftArrived.mock.calls.at(-1)?.[0];
   expect(finalArrival?.measuredChecksPassed).toBe(true);
-  const missed = winner === 'A' ? [expect.objectContaining({
+  const missed = selected !== 'B' ? [expect.objectContaining({
     groundedMarkTargetId: 'marks:1', primitive: 'edit-effect', from: 'measured', gating: false,
   })] : [];
   expect(result.verdict.doubts).toEqual(missed);

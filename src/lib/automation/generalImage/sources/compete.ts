@@ -60,6 +60,7 @@ import {
   type GeneratedDraftTaskKind,
   type GeneratedVsLocalSelection,
 } from './generatedDraftSelection';
+import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals } from './removalDraftSignals';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -896,6 +897,26 @@ function leadsOnEveryAxis(leader: PhysicalCandidate, challenger: PhysicalCandida
   return leader.axes.every((axis, i) => axis === 0 || axis <= 0.75 * challenger.axes[i]!);
 }
 
+const inkPixels = (entry: PhysicalCandidate) =>
+  (entry.candidate.score.ringMatch?.residualInkChroma?.residualPixels ?? 0) + entry.outerInkResidualPixels;
+
+/**
+ * Contested removal finalists are first decided at $0 from removal draft signals, so the same inputs keep the same
+ * draft without a model call. The challenger replaces the measured leader only when `compareRemovalDrafts` prefers it
+ * and it keeps no more residual mark ink than the leader. Only a signal tie (`null`) goes on to the pairwise ranker.
+ */
+function chooseRemovalFinalist(
+  input: RunLayerCompetitionInput, leader: PhysicalCandidate, challenger: PhysicalCandidate, sigmaFlat: number | null,
+): RenderedLayerCandidate | null {
+  const { baseRaster, matte } = input;
+  const model = buildRemovalSurroundModel(baseRaster, matte);
+  const sigma = sigmaFlat ?? 1;
+  const measure = (entry: PhysicalCandidate) => measureRemovalDraftSignals(baseRaster, entry.candidate.raster, matte, model, sigma);
+  const { challengerWins, decidedBy } = compareRemovalDrafts(measure(leader), measure(challenger));
+  if (decidedBy === 'tie') return null;
+  return challengerWins && inkPixels(challenger) <= inkPixels(leader) ? challenger.candidate : leader.candidate;
+}
+
 function finalistDisagreement(before: Raster, left: Raster, right: Raster, roi: PixelRect) {
   const histogram = new Uint32Array(256);
   let count = 0, peak = -1, x = roi.x, y = roi.y;
@@ -985,7 +1006,9 @@ async function reviewFinalists(
 
 /**
  * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
- * finalists can be compared in both orders. Witnessed structural fills are evaluated locally.
+ * finalists can be compared in both orders; removal finalists reach that comparison only on a signal tie
+ * in `chooseRemovalFinalist`.
+ * Witnessed structural fills are evaluated locally.
  */
 export async function runLayerCompetition(
   input: RunLayerCompetitionInput,
@@ -1113,8 +1136,9 @@ export async function runLayerCompetition(
   const passing = rendered.filter(c => c.score.passedHardChecks);
   const pool = passing.length > 0 ? passing : rendered;
 
+  const sigmaFlat = fastPathTaken ? null : computePhotoPhysicsProfile(input.baseRaster).sigmaFlat;
   const physical = fastPathTaken ? { ranked: [], witnesses: 0 }
-    : rankPhysicalCandidates(input, pool, kind, computePhotoPhysicsProfile(input.baseRaster).sigmaFlat ?? 0, bevelQualityMatte);
+    : rankPhysicalCandidates(input, pool, kind, sigmaFlat ?? 0, bevelQualityMatte);
   const finalists: PhysicalCandidate[] = [];
   // Deduplicate after scoring, so every candidate is measured and a duplicate cannot crowd out a challenger.
   for (const entry of physical.ranked) {
@@ -1170,6 +1194,10 @@ export async function runLayerCompetition(
     ? finalistDisagreement(input.baseRaster, leader!.candidate.raster, challenger!.candidate.raster, input.matte.roi)
     : null;
   const contested = disagreement !== null && !disagreement.nearIdentical;
+
+  const signalWinner = contested && leader && challenger && kind === 'removal' && (input.rankCandidates || input.deferRanking)
+    ? chooseRemovalFinalist(input, leader, challenger, sigmaFlat) : null;
+  if (signalWinner) return buildResult(signalWinner, null);
 
   if (contested && leader && challenger) {
     const rank = async (
