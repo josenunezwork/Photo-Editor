@@ -51,10 +51,10 @@ export function relatedCoversCorpus(selected: number, total: number): boolean;
 export function discoverUnitInventory(groups: string[], base?: string): {file: string; projectName?: string}[];
 export function discoverUnitInventoryAsync(groups: string[], base?: string): Promise<{file: string; projectName?: string}[]>;
 export const REAL_CATALOGUE_TESTS: string[];
-export const MASS_FAILURE_FILES: number;
 export function unitTimeoutArgs(env?: Record<string, string | undefined>): string[];
 export function unitTimeoutEnv(env?: Record<string, string | undefined>): Record<string, string>;
-export function layoutLines(options: { failFast?: boolean; only?: string }, capacity: { source: number; process: number; parallel: boolean }, env?: Record<string, string | undefined>): string[];
+export function layoutLines(options: { failFast?: boolean; only?: string }, capacity: { source: number; process: number; parallel: boolean; configuredProcess?: number; load1?: number }, env?: Record<string, string | undefined>): string[];
+export function landerCapacity(capacity: { source: number; process: number; parallel: boolean }, cores: number, load1: number, env?: Record<string, string | undefined>): { source: number; process: number; parallel: boolean; configuredProcess?: number; load1?: number };
 export function qualifiedNodeVersion(root?: string): string;
 export function findInstalledNode(version: string, options?: { home?: string; probe?: (binary: string) => string | null }): string | null;
 export function resolveQualifiedNodeAction(options: {

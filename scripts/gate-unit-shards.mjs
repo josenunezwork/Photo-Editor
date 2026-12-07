@@ -6,6 +6,14 @@ import { resolve, relative } from 'node:path';
  * landings, so eight of them still leave headroom on the qualified 18-core host. */
 export const DEFAULT_PROCESS_SHARDS = 8;
 
+/** A lander on a loaded host runs fewer process controllers: three cores per controller of what the load leaves,
+ * never below three nor above the configured count. 2026-12-06: 8 controllers at load 40-100 timed out tests that
+ * pass alone. @param {number} configured @param {number} cores @param {number} load1 one-minute load average
+ */
+export function loadAwareProcessShards(configured, cores, load1) {
+  return Math.min(configured, Math.max(3, Math.floor((cores - load1) / 3)));
+}
+
 /** Size independent controllers without multiplying the qualified source pool in every shard.
  * @param {number} cores @param {number} memory @param {number} sourceWorkers
  * @param {string | undefined} [processOverride] GATE_PROCESS_SHARDS: an explicit process controller count

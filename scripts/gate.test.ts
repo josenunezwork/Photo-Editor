@@ -10,7 +10,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, MASS_FAILURE_FILES, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -848,6 +848,9 @@ describe('narrow reruns after a failure', () => {
     expect(narrowed.unitReport).toBe(resolve(root, 'shard.rerun.json'));
     expect(narrowed.args).toContain(`--outputFile=${resolve(root, 'shard.rerun.json')}`);
     expect(narrowed.args).not.toContain(`--outputFile=${path}`);
+    // One failed file per Vitest child.
+    expect(narrowed.unitChunks).toEqual([['src/b.test.ts'], ['src/d.test.ts']]);
+    expect(narrowed.narrowed).toBe('2 failed file(s), one at a time');
   });
   it('reruns a whole shard when its report is missing or names no failure', () => {
     const root = temporaryRoot();
@@ -1153,50 +1156,45 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
   it('prints the shard layout in the plan', () => {
     const plan = gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: { ...lander, GATE_PROCESS_SHARDS: '6' } });
     expect(plan.status, plan.stdout).toBe(0);
-    expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=6 \(GATE_PROCESS_SHARDS\)|serial)/);
+    expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=\d \(load-aware[^)]*\) \(GATE_PROCESS_SHARDS\)|serial)/);
     expect(layoutLines({}, { source: 2, process: 8, parallel: true }, {})).toEqual([
       'PLAN_LAYOUT discovery=beside typecheck and build source=2 process=8 packing=longest recorded duration first',
       'PLAN_LAYOUT catalogue=4 parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation',
-      'PLAN_LAYOUT timeout=1x; an overlapped failure reruns alone and must pass; more than 10 failed files in one shard rerun two files at a time',
+      'PLAN_LAYOUT timeout=1x; an overlapped failure reruns after every shard, one file per child, and must pass',
     ]);
     expect(layoutLines({ failFast: true }, { source: 2, process: 8, parallel: true }, {})[0]).toContain('discovery=first');
     expect(gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: { GATE_PROCESS_SHARDS: '0' } }).status).toBe(1);
   });
 
-  it('reruns more than ten failed files of one shard two at a time, and ten or fewer as one narrowed command', () => {
-    const root = temporaryRoot();
-    const files = Array.from({ length: 14 }, (_, index) => `src/f${String(index).padStart(2, '0')}.test.ts`);
-    const write = (failed: number) => {
-      const path = resolve(root, `shard-${failed}.json`);
-      writeFileSync(path, JSON.stringify({ success: false, testResults: files.map((file, index) => ({ name: resolve(root, file), status: index < failed ? 'failed' : 'passed', assertionResults: [] })) }));
-      return { name: 'unit:process-1', command: 'npm', args: ['run', 'test:parallel', '--', `--outputFile=${path}`], env: {}, unitFiles: files, unitReport: path, overlapGroup: 'landing' };
-    };
-    const few = narrowRetry(write(MASS_FAILURE_FILES), '', root);
-    expect(few.unitFiles).toHaveLength(10);
-    expect(few.unitChunks).toBeUndefined();
-    const many = narrowRetry(write(11), '', root);
-    expect(many.unitFiles).toEqual(files.slice(0, 11));
-    expect(many.unitChunks).toEqual([files.slice(0, 2), files.slice(2, 4), files.slice(4, 6), files.slice(6, 8), files.slice(8, 10), files.slice(10, 11)]);
-    expect(many.narrowed).toContain('two at a time');
-    const all = narrowRetry(write(14), '', root);
-    expect(all.unitChunks?.flat()).toEqual(files);
+  it('sizes process controllers to the load under the lander only, and records it in the plan', () => {
+    const sized = { source: 2, process: 8, parallel: true };
+    expect(landerCapacity(sized, 18, 4, { GIMPSHOP_LANDER: '1' })).toEqual({ ...sized, process: 4, configuredProcess: 8, load1: 4 });
+    expect(landerCapacity(sized, 18, 165.7, { GIMPSHOP_LANDER: '1' }).process).toBe(3);
+    expect(landerCapacity(sized, 18, 0, { GIMPSHOP_LANDER: '1' }).process).toBe(6);
+    expect(landerCapacity({ ...sized, process: 2 }, 18, 0, { GIMPSHOP_LANDER: '1' }).process).toBe(2);
+    expect(landerCapacity(sized, 18, 165.7, {})).toBe(sized);
+    expect(layoutLines({}, landerCapacity(sized, 18, 52.25, { GIMPSHOP_LANDER: '1' }), {})[0])
+      .toBe('PLAN_LAYOUT discovery=beside typecheck and build source=2 process=3 (load-aware: configured 8, load1 52.3) packing=longest recorded duration first');
+    const plan = gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: lander });
+    expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:serial|.* \(load-aware)/);
   });
 
-  it('runs a mass-failure rerun as two-file Vitest children and still requires every file to pass', () => {
-    const failFirst = String.raw`if [ "$2" = test:parallel ] && [ ! -f tried ]; then touch tried; node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,11).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi; if [ "$2" = test:parallel ]; then printf "files=%s\n" "$GATE_UNIT_FILES"; fi`;
+  it('reruns failed files one per Vitest child after every shard and still requires every file to pass', () => {
+    const failFirst = String.raw`if [ "$2" = test:parallel ] && [ ! -f tried ]; then touch tried; node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,3).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi; if [ "$2" = test:parallel ]; then printf "files=%s\n" "$GATE_UNIT_FILES"; fi`;
     const recovered = gateCli(['--full'], 'exit 0', failFirst);
     expect(recovered.status, recovered.stdout).toBe(0);
-    expect(recovered.stdout).toMatch(/unit:all: .*\(alone, 11 failed file\(s\), two at a time\)/);
+    expect(recovered.stdout).toMatch(/unit:all: .*\(alone, 3 failed file\(s\), one at a time\)/);
     const chunks = recovered.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-    // Only the 11 failed files rerun, two per Vitest child, each exactly once.
-    expect(chunks.map(chunk => chunk.length)).toEqual([2, 2, 2, 2, 2, 1]);
-    expect(new Set(chunks.flat()).size).toBe(11);
+    // Only the 3 failed files rerun, one per Vitest child, each exactly once, after the shard and its peers settled.
+    expect(chunks.map(chunk => chunk.length)).toEqual([1, 1, 1]);
+    expect(new Set(chunks.flat()).size).toBe(3);
+    expect(recovered.stdout.indexOf('failed while overlapped')).toBeGreaterThan(recovered.stdout.indexOf('=== chunk-evaluation exit='));
     expect(recovered.stdout).toContain('GATE_RESULT=GREEN');
 
-    const alwaysRed = String.raw`if [ "$2" = test:parallel ]; then node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,11).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi`;
+    const alwaysRed = String.raw`if [ "$2" = test:parallel ]; then node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,3).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi`;
     const red = gateCli(['--full'], 'exit 0', alwaysRed);
     expect(red.status).toBe(1);
-    expect(red.stdout).toContain('two at a time');
+    expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
   }, 120_000);
 });

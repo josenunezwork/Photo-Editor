@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { balanceFiles, DEFAULT_PROCESS_SHARDS, planUnitShards, shardCapacity, validateUnitReport } from './gate-unit-shards.mjs';
+import { balanceFiles, DEFAULT_PROCESS_SHARDS, loadAwareProcessShards, planUnitShards, shardCapacity, validateUnitReport } from './gate-unit-shards.mjs';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -19,6 +19,13 @@ it('takes an explicit process controller count and refuses a malformed one', () 
   expect(shardCapacity(18, 64 * 1024 ** 3, 6, ' ')).toEqual({ source: 2, process: DEFAULT_PROCESS_SHARDS, parallel: true });
   for (const value of ['0', '-1', '2.5', 'eight', '33']) expect(() => shardCapacity(18, 64 * 1024 ** 3, 6, value)).toThrow('GATE_PROCESS_SHARDS');
   expect(shardCapacity(8, 16 * 1024 ** 3, 6, '8')).toEqual({ source: 1, process: 1, parallel: false });
+});
+
+it('gives three cores of the remaining host to each process controller, between three and the configured count', () => {
+  expect(loadAwareProcessShards(8, 18, 0)).toBe(6);
+  expect(loadAwareProcessShards(8, 18, 6)).toBe(4);
+  expect(loadAwareProcessShards(8, 18, 40)).toBe(3);
+  expect(loadAwareProcessShards(2, 18, 40)).toBe(2);
 });
 
 it('packs process files longest recorded duration first across eight controllers', () => {

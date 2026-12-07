@@ -1,8 +1,8 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { availableParallelism, totalmem, cpus } from 'node:os';
-import { shardCapacity, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
+import { shardCapacity, loadAwareProcessShards, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -18,8 +18,7 @@ export const REAL_CATALOGUE_TESTS = ['mailboxes', 'lockers', 'upgraded', 'design
 /** The base Vitest test timeout (vitest.config.ts) and the multiple a lander run gives it. */
 const BASE_TEST_TIMEOUT_MS = 30_000;
 const LANDER_TIMEOUT_SCALE = 3;
-/** An overlapped shard with more failed files than this reran at two files at a time: that many at once is load. */
-export const MASS_FAILURE_FILES = 10;
+
 const offlineDirectories = [
   'automationAgentKit', 'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
   'catalogCards', 'catalogue', 'catalogueTone', 'engine-eval', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
@@ -555,17 +554,30 @@ export function unitTimeoutEnv(env = process.env) {
   return env.GIMPSHOP_LANDER === '1' ? { GATE_TEST_TIMEOUT_SCALE: String(LANDER_TIMEOUT_SCALE) } : {};
 }
 
+/** Under the lander the process controller count follows the host's one-minute load (see loadAwareProcessShards).
+ * @param {{source: number, process: number, parallel: boolean}} capacity @param {number} cores @param {number} load1
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function landerCapacity(capacity, cores, load1, env = process.env) {
+  if (env.GIMPSHOP_LANDER !== '1' || !capacity.parallel) return capacity;
+  return { ...capacity, process: loadAwareProcessShards(capacity.process, cores, load1), configuredProcess: capacity.process, load1 };
+}
+
 /** What `--plan` and every run print about how the units will be laid out.
- * @param {{ failFast?: boolean, only?: string }} options @param {{source: number, process: number, parallel: boolean}} capacity
+ * @param {{ failFast?: boolean, only?: string }} options
+ * @param {{source: number, process: number, parallel: boolean, configuredProcess?: number, load1?: number}} capacity
  * @param {Record<string, string | undefined>} [env]
  */
 export function layoutLines(options, capacity, env = process.env) {
   if (!capacity.parallel) return ['PLAN_LAYOUT serial: discovery first, then one unit command after the checks (host below the sharding floor)'];
   const overlap = !options.failFast && !options.only;
+  const load = capacity.configuredProcess !== undefined && capacity.configuredProcess !== capacity.process
+    ? ` (load-aware: configured ${capacity.configuredProcess}, load1 ${capacity.load1?.toFixed(1)})`
+    : capacity.load1 !== undefined ? ` (load-aware at load1 ${capacity.load1.toFixed(1)})` : '';
   return [
-    `PLAN_LAYOUT discovery=${overlap ? 'beside typecheck and build' : 'first'} source=${capacity.source} process=${capacity.process}${env.GATE_PROCESS_SHARDS?.trim() ? ' (GATE_PROCESS_SHARDS)' : ''} packing=longest recorded duration first`,
+    `PLAN_LAYOUT discovery=${overlap ? 'beside typecheck and build' : 'first'} source=${capacity.source} process=${capacity.process}${load}${env.GATE_PROCESS_SHARDS?.trim() ? ' (GATE_PROCESS_SHARDS)' : ''} packing=longest recorded duration first`,
     `PLAN_LAYOUT catalogue=${REAL_CATALOGUE_TESTS.length} parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation`,
-    `PLAN_LAYOUT timeout=${env.GIMPSHOP_LANDER === '1' ? `${LANDER_TIMEOUT_SCALE}x (lander)` : '1x'}; an overlapped failure reruns alone and must pass; more than ${MASS_FAILURE_FILES} failed files in one shard rerun two files at a time`,
+    `PLAN_LAYOUT timeout=${env.GIMPSHOP_LANDER === '1' ? `${LANDER_TIMEOUT_SCALE}x (lander)` : '1x'}; an overlapped failure reruns after every shard, one file per child, and must pass`,
   ];
 }
 
@@ -762,16 +774,13 @@ export function failedUnitFiles(report, expected, root = ROOT) {
 export function narrowRetry(step, _output, root = ROOT) {
   if (step.unitReport && step.unitFiles) {
     const failed = failedUnitFiles(step.unitReport, step.unitFiles, root);
-    if (!failed || (failed.length === step.unitFiles.length && failed.length <= MASS_FAILURE_FILES)) return step;
+    if (!failed) return step;
     const unitReport = step.unitReport.replace(/\.json$/, '.rerun.json');
-    const narrowed = { ...step, args: step.args.map(arg => arg.startsWith('--outputFile=') ? `--outputFile=${unitReport}` : arg),
-      env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(failed) }, unitFiles: failed, unitReport, narrowed: `${failed.length} failed file(s)` };
-    if (failed.length <= MASS_FAILURE_FILES) return narrowed;
-    // Many failures in one overlapped shard are the machine's load, not many regressions: rerun them two files at a
-    // time. Every file still has to pass; nothing is skipped.
-    const unitChunks = [];
-    for (let index = 0; index < failed.length; index += 2) unitChunks.push(failed.slice(index, index + 2));
-    return { ...narrowed, unitChunks, narrowed: `${failed.length} failed file(s), two at a time` };
+    // The rerun runs after every shard has finished, one failed file per Vitest child, so a file that failed under
+    // load is judged with nothing else of the gate beside it. Every file still has to pass; nothing is skipped.
+    return { ...step, args: step.args.map(arg => arg.startsWith('--outputFile=') ? `--outputFile=${unitReport}` : arg),
+      env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(failed) }, unitFiles: failed, unitReport,
+      unitChunks: failed.map(file => [file]), narrowed: `${failed.length} failed file(s), one at a time` };
   }
   return step;
 }
@@ -949,7 +958,8 @@ export async function main(argv = process.argv.slice(2)) {
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
-  const capacity = shardCapacity(availableParallelism(), totalmem(), qualification.qualifiedSourceWorkers, process.env.GATE_PROCESS_SHARDS);
+  const sized = shardCapacity(availableParallelism(), totalmem(), qualification.qualifiedSourceWorkers, process.env.GATE_PROCESS_SHARDS);
+  const capacity = landerCapacity(sized, availableParallelism(), loadavg()[0]);
   for (const line of layoutLines(options, capacity)) console.log(line);
   console.log('Run the complete proof: npm run gate:full');
   if (options.plan) return;
