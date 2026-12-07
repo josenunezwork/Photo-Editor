@@ -5,7 +5,7 @@
  * and dependencyPolicy.ts. Called by scripts/check-docs.ts.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { dependencyPolicyFailures, parseDependencyPolicy } from './dependencyPolicy';
@@ -40,7 +40,9 @@ export function trackedFiles(root: string): string[] {
     ['ls-files', '-z', '--cached', '--', '.', ':(exclude)tests/fixtures/photos/**'],
     { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
   );
-  return output.split('\0').filter(Boolean);
+  // A tracked file renamed or deleted in the working tree (the lander renumbers draft ADRs
+  // before the gate runs) is still in the index; read only what exists on disk.
+  return output.split('\0').filter((path) => path && existsSync(resolve(root, path)));
 }
 
 function readText(root: string, path: string): string {

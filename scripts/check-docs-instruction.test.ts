@@ -248,3 +248,21 @@ describe('runner against a throwaway repository', () => {
     }
   });
 });
+
+describe('tracked file listing', () => {
+  it('skips an indexed file that a working-tree rename removed from disk', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'docs-check-tracked-'));
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+      git('init', '-q', '-b', 'main');
+      await mkdir(join(dir, 'docs/adr'), { recursive: true });
+      await writeFile(join(dir, 'docs/adr/draft-x.md'), '# Draft\n');
+      await writeFile(join(dir, 'README.md'), '# Readme\n');
+      git('add', 'docs/adr/draft-x.md', 'README.md');
+      await rm(join(dir, 'docs/adr/draft-x.md'));
+      expect(trackedFiles(dir)).toEqual(['README.md']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
