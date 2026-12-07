@@ -1208,6 +1208,26 @@ describe('detector-scoped image service fallback', () => {
   });
 });
 
+describe('removal repair sweep covers every removal layer', () => {
+  it('repairs a removal that is followed by a tone adjustment', async () => {
+    const fixture = removalDraft();
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const withTone: LayerProgram = { ...fixture.program,
+      pre: [...fixture.program.pre, { id: 'tone', kind: 'adjust', where: { pick: 1 },
+        node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } }] };
+    const result = await repairLayerProgramDraft(withTone, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }]);
+    expect(result?.layerId).toBe('mark');
+    expect(result?.execution.retainedPatches.length).toBe(execution.retainedPatches.length + 1);
+  });
+
+  it('leaves a program whose reframe moved the grid untouched', async () => {
+    const fixture = removalDraft();
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const reframed: LayerProgram = { ...fixture.program, reframe: baseProgram.reframe };
+    await expect(repairLayerProgramDraft(reframed, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }])).resolves.toBeNull();
+  });
+});
+
 describe('measured mark residue after a removal', () => {
   function residueDraft(leftover: boolean) {
     const fixture = removalDraft();
