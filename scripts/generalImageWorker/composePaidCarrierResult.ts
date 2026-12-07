@@ -16,6 +16,7 @@ import { parsePromptTargetBoxes, selectiveTargetBoxes } from './targetBoxes';
 import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
 
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
 export interface GeminiTaskRegions {
@@ -123,6 +124,31 @@ function exteriorResidual(reference: Uint8Array, candidate: Uint8Array, mask: Ui
     for (let c = 0; c < 3; c++) zone.error += Math.abs(reference[at + c]! - candidate[at + c]!) / 3;
   }
   return Math.max(...zones.map(zone => zone.pixels >= 32 ? zone.error / zone.pixels : 0));
+}
+
+/**
+ * Exterior-check mask for a regional removal: the (thin-grown) matte plus its attached cast shadow, widened by a band
+ * of about 24 px at a 1024 px crop. A carrier that also cleaned the removed object's shadow or contact rim then still
+ * agrees with the source outside this mask. Only the drift and alignment checks read it; writes stay inside the zone.
+ */
+export function removalCheckMask(source: Uint8Array, mask: Uint8Array, width: number, height: number): { mask: Uint8Array; bandPx: number; shadowPixels: number } {
+  const pixels = width * height;
+  const plane = mask.length === pixels * 4 ? Uint8Array.from({ length: pixels }, (_, i) => mask[i * 4 + 3]!) : mask;
+  const thin = growThinRemovalMatte(source, plane, width, height);
+  const base = thin ? Uint8Array.from(thin.alpha, value => (value ? 1 : 0)) : Uint8Array.from(plane, value => (value ? 1 : 0));
+  const shadow = thin ? null : attachedCastShadow(source, base, width, height);
+  let shadowPixels = thin?.shadowPixels ?? 0;
+  if (shadow) for (let i = 0; i < pixels; i++) if (shadow[i]) { base[i] = 1; shadowPixels++; }
+  const bandPx = Math.max(8, Math.min(48, Math.round(24 * Math.max(width, height) / 1024)));
+  const widened = dilateSquare(base, width, height, bandPx);
+  const out = new Uint8Array(pixels * 4);
+  for (let i = 0; i < pixels; i++) if (widened[i]) out[i * 4 + 3] = 255;
+  return { mask: out, bandPx, shadowPixels };
+}
+
+function misaligned(check: string, values: Readonly<Record<string, number>>, message: string = PIXEL_LOCK_COPY.misalignedCandidate): ImageServiceFailure {
+  const measured = Object.entries(values).map(([key, value]) => `${key}=${Math.round(value * 100) / 100}`).join(', ');
+  return new ImageServiceFailure('invalid', 'sent', `${message} [check ${check}: ${measured}]`, undefined, 'misaligned-candidate');
 }
 
 function rgbStepAt(data: Uint8Array, first: number, second: number): number {
@@ -363,13 +389,22 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     let candidateForDrift = frame;
     if (input.regionalPatch && !appliedGlobal) assertSourceFrame(frame, registrationRef, target.width, target.height, { width: target.width, x: 0, y: 0 });
     if (target.mask !== null) lockMeasurements.carrierRegistrationChecked = 1;
+    // Regional removals check agreement outside a band around the matte and its shadow; the lock below still uses target.mask.
+    const removalPatch = input.patchKind === 'remove' || input.patchKind === 'clean-plate';
+    const checkRegion = input.regionalPatch && removalPatch && target.mask !== null
+      ? removalCheckMask(target.source, target.mask, target.width, target.height) : null;
+    if (checkRegion) {
+      lockMeasurements.removalCheckBandPx = checkRegion.bandPx;
+      if (checkRegion.shadowPixels) lockMeasurements.removalCheckShadowPixels = checkRegion.shadowPixels;
+    }
+    const checkMask = checkRegion?.mask ?? target.mask;
     if (target.mask !== null && !appliedGlobal) {
       const preReg = registerGeminiCarrierFrame({
         candidate: frame,
         candidateWidth: target.width,
         candidateHeight: target.height,
         reference: registrationRef,
-        mask: target.mask,
+        mask: checkMask!,
         targetWidth: target.width,
         targetHeight: target.height,
         mapping: null,
@@ -387,7 +422,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     const softZone = input.softZone && target.mask !== null ? input.softZone : null;
     const croppedPeople = regions?.people.length ? cropPersonMasksForWindow(regions.people, width, height, focus) : [];
     const personMasks = softZone?.protectedPixels ? [...croppedPeople, softZone.protectedPixels] : croppedPeople.length ? croppedPeople : undefined;
-    drift = correctGenerativeDrift(target.source, candidateForDrift, target.mask, target.width, target.height, {
+    drift = correctGenerativeDrift(target.source, candidateForDrift, checkMask, target.width, target.height, {
       apply: input.driftMode !== 'measure',
       ringOnly: true,
       maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
@@ -397,15 +432,19 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     });
     if (input.regionalPatch && (drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused
       || drift.measurements.driftDeltaEOutsideAfter > 6)) {
-      throw new ImageServiceFailure('invalid', 'sent', 'The result could not match the surrounding tone.', undefined, 'misaligned-candidate');
+      throw misaligned('drift', {
+        driftSkipCode: drift.measurements.driftSkipCode, driftDeltaEOutsideAfter: drift.measurements.driftDeltaEOutsideAfter, limit: 6,
+      }, 'The result could not match the surrounding tone.');
     }
     // After a spatially witnessed regional correction, the boundary check may refuse but cannot apply another shift.
     const registration = target.mask !== null
-      ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, target.mask, target.width, target.height,
+      ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, checkMask!, target.width, target.height,
         input.regionalPatch && appliedGlobal?.reRegistered ? 0 : undefined)
       : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
     if (!registration.ok) {
-      throw new ImageServiceFailure('invalid', 'sent', registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
+      throw misaligned('alignment-outside-mask', {
+        bandMeanResidual: registration.bandMeanResidual, texturedMeanResidual: registration.texturedMeanResidual, flatBand: Number(registration.flatBand),
+      }, registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate);
     }
     // Also reject when the full clean exterior (d >= 3 across the active frame/window) still exceeds the
     // textured residual tolerance after bounded global registration (catches rotation/zoom near window edges).
@@ -416,13 +455,15 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       && appliedGlobal.anchorCount >= 64
       && appliedGlobal.lossAfter > REGISTRATION_MAX_TEXTURED_RESIDUAL
     ) {
-      throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
+      throw misaligned('textured-residual', {
+        lossAfter: appliedGlobal.lossAfter, anchorCount: appliedGlobal.anchorCount, limit: REGISTRATION_MAX_TEXTURED_RESIDUAL,
+      });
     }
     alignedPixels = registration.reRegistered ? registration.pixels : null;
     if (input.regionalPatch && target.mask !== null) {
-      const residual = exteriorResidual(registrationRef, registration.pixels, target.mask, target.width, target.height);
+      const residual = exteriorResidual(registrationRef, registration.pixels, checkMask!, target.width, target.height);
       lockMeasurements.registrationExteriorResidual = residual;
-      if (residual > 10) throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
+      if (residual > 10) throw misaligned('exterior-residual', { residual, limit: 10 });
     }
 
     if (appliedGlobal?.reRegistered || registration.reRegistered) {

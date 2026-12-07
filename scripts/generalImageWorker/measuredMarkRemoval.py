@@ -658,38 +658,25 @@ _TEXTURE_MAX_MASK_PIXELS = 60000
 _TEXTURE_MAX_CANDIDATES = 6000
 
 
-def _removal_synthesise_texture(rgb, mask):
-    """Texture-fill `mask`, in row bands when it exceeds the single-pass size. Returns (rgb, tiles) or None.
+def _removal_is_long_thin(mask):
+    """True for a long thin structure (a cable or strand): mean stroke width under 20 px and length over 4 widths."""
+    area = int(mask.sum())
+    edge = int((mask & ~ndimage.binary_erosion(mask, border_value=0)).sum())
+    if area == 0 or edge == 0:
+        return False
+    width = max(1.0, 2.0 * area / edge)
+    return width < 20.0 and area / (width * width) >= 4.0
 
-    Bands run in order and each sees the earlier bands' result as intact context, so large marks
-    (a long cable) still get synthesised texture instead of being refused.
+
+def _removal_synthesise_texture(rgb, mask):
+    """Texture-fill a small blob in one pass. Returns the filled rgb, or None.
+
+    Large or long thin marks (a cable) get no result: patches pasted without blending read as blocks there,
+    and a refusal lets a real inpainter or another method take the region.
     """
-    total = int(mask.sum())
-    if total <= _TEXTURE_MAX_MASK_PIXELS:
-        filled = _removal_synthesise_texture_pass(rgb, mask)
-        return None if filled is None else (filled, 1)
-    rows = np.nonzero(mask.any(axis=1))[0]
-    counts = mask.sum(axis=1)
-    bands, start, acc = [], rows[0], 0
-    for y in range(rows[0], rows[-1] + 1):
-        if acc and acc + int(counts[y]) > _TEXTURE_MAX_MASK_PIXELS:
-            bands.append((start, y))
-            start, acc = y, 0
-        acc += int(counts[y])
-    bands.append((start, rows[-1] + 1))
-    work = rgb.copy()
-    done = np.zeros_like(mask)
-    for y0, y1 in bands:
-        band = np.zeros_like(mask)
-        band[y0:y1] = mask[y0:y1]
-        if int(band.sum()) > _TEXTURE_MAX_MASK_PIXELS:
-            return None  # one row alone is over the limit
-        filled = _removal_synthesise_texture_pass(work, band, blocked=mask & ~band & ~done)
-        if filled is None:
-            return None
-        work[band] = filled[band]
-        done |= band
-    return work, len(bands)
+    if int(mask.sum()) > _TEXTURE_MAX_MASK_PIXELS or _removal_is_long_thin(mask):
+        return None
+    return _removal_synthesise_texture_pass(rgb, mask)
 
 
 def _removal_synthesise_texture_pass(rgb, mask, blocked=None):
@@ -842,10 +829,9 @@ def edit(images, context):
         return finish("Reconstructed texture covered by an opaque mark.")
     if opaque:
         # No qualified LaMa: never leave a flat colour where texture existed. Synthesise from intact context.
-        textured = _removal_synthesise_texture(rgb, mask)
-        if textured is not None:
-            texture, tiles = textured
+        texture = _removal_synthesise_texture(rgb, mask)
+        if texture is not None:
             output[mask, :3] = texture[mask]
-            measurements.update(removalMethod=4, textureSynthesis=1, textureTiles=tiles)
+            measurements.update(removalMethod=4, textureSynthesis=1, textureTiles=1)
             return finish("Synthesised texture for the area covered by an opaque mark from nearby intact texture.")
     return finish("The available methods could not establish a supported removal.")
