@@ -180,9 +180,10 @@ function describeDrift(live: readonly PinnedEditorCommand[]): string | null {
 
   if (added.length > 0) {
     sections.push(
-      added.length.toString() + ' new command id(s). Check each one\'s sideEffect is right before pinning it —',
-      'a destructive or external command that lands here as reversible-edit/view/read is',
-      'an ungated command:',
+      added.length.toString() + ' new command id(s): ' + added.map((command) => command.id).join(', ') + '.',
+      'Add each row below to the PINNED_EDITOR_COMMANDS array in ' + PIN_MODULE + ' (sorted by id),',
+      'or run the regenerate command above. Check each one\'s sideEffect first — a destructive or',
+      'external command that lands here as reversible-edit/view/read is an ungated command:',
       ...added.map((command) => '  + ' + pinLine(command).trim()),
       '',
     );
@@ -310,7 +311,8 @@ describe('editor command catalog pin', () => {
   it('covers the whole registered surface rather than a sampled subset', () => {
     const live = renderBaselineSurface();
 
-    expect(live.length).toBe(PINNED_EDITOR_COMMANDS.length);
+    expect(live.length, 'registered commands vs rows in PINNED_EDITOR_COMMANDS (' + PIN_MODULE + '); the pin test above names the ids')
+      .toBe(PINNED_EDITOR_COMMANDS.length);
     expect(live.length).toBeGreaterThan(300);
     expect(new Set(PINNED_EDITOR_COMMANDS.map((command) => command.group)).size).toBeGreaterThan(10);
   });

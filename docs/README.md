@@ -51,7 +51,7 @@ for current work. The tables below identify each document's purpose and audience
 | Directory | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |
 | [adr/](adr/) | Indexed architecture decision records, including declined-number gaps and decision status | Contributors, reviewers, and owners of affected boundaries | Before changing behavior governed by a decision, especially automation authority or hosted privacy |
-| [agents/](agents/) | Shared, tool-neutral playbooks for recurring implementation and verification work | Coding agents, contributors, and reviewers | When a task matches a playbook such as baseline triage, bundle audit, [manual browser verification](agents/e2e-discipline.md), spec authoring, or automation contracts |
+| [agents/](agents/) | Shared, tool-neutral playbooks for recurring implementation and verification work | Coding agents, contributors, and reviewers | When a task touches headless batch proof or the optional image runtime and its tools |
 | [benchmarks/](benchmarks/) | Deterministic benchmark definitions, schemas, and supporting benchmark documentation | Benchmark authors, automation evaluators, and reviewers | When running, extending, or interpreting task-success measurement |
 | [comments/](comments/) | Point-in-time persona and product-review commentary | Product designers, reviewers, and future auditors | When reconstructing the context behind a review; do not treat it as current product proof |
 | [evidence/](evidence/) | Dated evaluation ledgers and pinned evidence manifests | Verifiers, auditors, and maintainers of evaluated automation paths | When checking the provenance and limits of a historical or live-provider claim |
