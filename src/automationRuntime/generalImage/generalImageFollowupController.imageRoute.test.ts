@@ -3,7 +3,8 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
-import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
+import { classifyGeneralImageFollowupFailure, createGeneralImageFollowupController, generalImageFollowups, refusedFollowupRegionalRepair } from './generalImageFollowupController';
+import type { GeneralImageTaskController, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { requestsRemovalRepair } from './generalImageProgramTask';
 import * as flowModule from './layerProgramFlow';
 
@@ -58,16 +59,21 @@ describe('(e) imageRouteAvailable on the follow-up snapshot', () => {
 describe('(d) follow-up admission of the regional removal repair', () => {
   it('recognises removal-repair wording and not new edits', () => {
     expect(requestsRemovalRepair('Preserve surrounding texture')).toBe(true);
-    expect(requestsRemovalRepair('Clean up the leftover halo')).toBe(true);
+    expect(requestsRemovalRepair('Restore the surrounding texture')).toBe(true);
     expect(requestsRemovalRepair('Remove the ring on her finger')).toBe(false);
     expect(requestsRemovalRepair('Preserve fine detail')).toBe(false);
     expect(requestsRemovalRepair('Make it brighter')).toBe(false);
+    expect(requestsRemovalRepair('Keep the background pattern but make the product brighter')).toBe(false);
+    expect(requestsRemovalRepair('Remove the halo around the lamp')).toBe(false);
+    expect(requestsRemovalRepair('Fix the leftover')).toBe(true);
+    expect(requestsRemovalRepair('Clean up the removal.')).toBe(true);
   });
 
   it.each([
     ['available and allowed', gemini, 2_000_000, 'Preserve surrounding texture'],
     ['consent off', gemini, 0, null],
     ['image service unavailable', null, 2_000_000, null],
+    ['only the remainder (below the regional ceiling) is left', gemini, 100_000, null],
   ] as const)('passes the follow-up words to the flow only when %s', async (_name, service, allowance, expected) => {
     const run = flowModule.runLayerProgramFlow;
     const seen: (string | null | undefined)[] = [];
@@ -96,5 +102,26 @@ describe('failureCause on a failed follow-up pass', () => {
     const state = f.session().snapshot();
     expect(state.notice).not.toBeNull();
     expect(state.failureCause).toBe(cause);
+  });
+});
+
+describe('late refusals and stale provider failures', () => {
+  const owner = { imageRouteBlocker: () => null } as unknown as GeneralImageTaskController;
+  const view = (patch: Partial<GeneralImageTaskView>) => ({ phase: 'ready', candidates: [], ...patch }) as unknown as GeneralImageTaskView;
+
+  it('treats a follow-up refused at the matte, people or feasibility gate as a failed pass with its cause', () => {
+    for (const [gate, cause] of [['matte', 'scope-refused'], ['people', 'scope-refused'], ['feasibility', 'scope-refused']] as const) {
+      const refused = view({ regionalRepairTrace: [{ route: 'followup', layerId: 's1', admitted: false, gate, reason: 'x' }] });
+      expect(refusedFollowupRegionalRepair(refused)).not.toBeNull();
+      expect(classifyGeneralImageFollowupFailure(owner, 'Preserve surrounding texture', refused)).toBe(cause);
+    }
+    expect(refusedFollowupRegionalRepair(view({ regionalRepairTrace: [{ route: 'followup', layerId: 's1', admitted: true, gate: null, reason: 'x' }] }))).toBeNull();
+    expect(refusedFollowupRegionalRepair(view({}))).toBeNull();
+  });
+
+  it('does not blame the provider for a failure left over from an earlier pass', () => {
+    const stale = view({ imageServiceFailure: 'billing' as GeneralImageTaskView['imageServiceFailure'], phase: 'unsupported' });
+    expect(classifyGeneralImageFollowupFailure(owner, 'Make the shelf look older', stale, stale.imageServiceFailure)).toBe('planner-cannot');
+    expect(classifyGeneralImageFollowupFailure(owner, 'Make the shelf look older', stale, null)).toBe('provider-error');
   });
 });

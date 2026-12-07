@@ -609,6 +609,11 @@ export interface LayerProgramFlowInput {
    * existing removal layer's matte instead of a program diff.
    */
   readonly regionalRepairInstruction?: string | null;
+  /**
+   * Session-held `${sourceSha256}\0${layerId}` keys of removal layers that already used their one paid call
+   * (rescue, surgery or regional repair). A losing paid patch is not cached, so a re-run must not buy it again.
+   */
+  readonly spentPaidRemovals?: Set<string>;
   readonly onJournal?: (stage: 'experiment', text: string, event?: GeneralImageActivityEvent) => void;
   readonly onRepairStarted?: () => void;
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
@@ -979,6 +984,10 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+function isPaidRepairRung(rung: string): boolean {
+  return rung === 'model:generative-source' || rung === 'source:generative';
+}
+
 /** One flat clause for the paid `remove` template's detail slot (paidPatchPrompt keeps only its first clause). */
 function regionalRepairDetail(instruction: string): string {
   return instruction.replace(/[.!?;\s]+/gu, ' ').trim().slice(0, 320);
@@ -1322,8 +1331,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     : input.retainedRecolorGoals?.get(id) ?? input.goal;
   // A removal-repair follow-up keeps the program and sends one regional call on its removal matte after the replay.
   let regionalFollowupLayerId = input.regionalRepairInstruction && program && input.steerDirection
-    ? [...program.pre, ...program.post].find(layer => layer.kind === 'patch'
-      && classifyCompetitionKind(layer.source) === 'removal' && !isFrameExtensionMatte(layer.where))?.id ?? null
+    ? [...program.pre, ...program.post].filter(layer => layer.kind === 'patch'
+      && classifyCompetitionKind(layer.source) === 'removal' && !isFrameExtensionMatte(layer.where)).at(-1)?.id ?? null
     : null;
   if (regionalFollowupLayerId) {
     onProgram?.(program!);
@@ -1592,7 +1601,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let pendingPaidRepair: PendingPaidRepair | null = null;
   let resumedLocalExecution: LayerProgramExecutionResult | undefined;
   let feasibilityHeld = false;
-  const spentRemovalLayers = new Set<string>();
+  const sessionSpentRemovals = input.spentPaidRemovals ?? new Set<string>();
+  const spentRemovalLayers = {
+    has: (layerId: string) => sessionSpentRemovals.has(`${sourceSha256}\u0000${layerId}`),
+    add: (layerId: string) => { sessionSpentRemovals.add(`${sourceSha256}\u0000${layerId}`); },
+  };
   let usedUnionPaidRescue = false;
   const removalPrecedesAssetLayer = (active: LayerProgram, section: 'pre' | 'post', layerId: string): boolean => {
     const sectionLayers = section === 'pre' ? active.pre : active.post;
@@ -1692,9 +1705,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (usedUnionPaidRescue) return null;
     // Combining removal patches cannot reorder another edit or a frame transform.
     if (local.reframe || local[section === 'pre' ? 'post' : 'pre'].length) return null;
-    const excluded = new Set(spentRemovalLayers);
-    if (surgery) excluded.add(surgery.layerId);
     const layers = local[section];
+    const excluded = new Set(layers.map(layer => layer.id).filter(id => spentRemovalLayers.has(id)));
+    if (surgery) excluded.add(surgery.layerId);
     const evidence = buildUnionRemovalTriggerData({ layers, execution, workingSource, atlas, section,
       attemptedRemovalUnmix, excluded, resolveMatte: baseResolveMatte,
       donorRefused: layers.some(layer => collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor')) });
@@ -3962,7 +3975,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           triedForFinding: findings.tried(repairDoubt),
           markCollar: measureCollarForTarget,
         });
-    const proposedStep = rawStep.kind === 'model-prompt' && scopedFallbackScopes.has(repairDoubt.layerId)
+    // A failed scoped fallback closes unscoped model redos. The paid regional step stays open: it is bound to the
+    // layer's registered matte, pixel-locked, and kept only if it beats the local draft.
+    const proposedStep = rawStep.kind === 'model-prompt' && rawStep.mode !== 'generative-source' && scopedFallbackScopes.has(repairDoubt.layerId)
       ? (targetedFallback && fallbackScope
           ? { ...rawStep, doubt: { ...repairDoubt, box: fallbackScope.box } }
           : { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.unresolvedRemovalDefect })
@@ -4193,8 +4208,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       && openFindings.some(finding => finding.findingId === repairDoubt.findingId && finding.targetLayerId === step.layerId);
     // A generative reply is admitted only where it can become one matte-registered regional call (see below).
     const repairDraft = execution ?? bestExecution;
-    const regionalOffered = regionalRepairOffered(currentProgram,
-      assessTogether ? openFindings.map(finding => finding.targetLayerId) : [step.layerId], repairDraft);
+    // Paid comes after the free rungs: this finding must already have had one free attempt that left it reported.
+    const freeAttemptMade = [...findings.tried(repairDoubt)].some(rung => rung !== step.rung && !isPaidRepairRung(rung));
+    const regionalOffered = !assessTogether && freeAttemptMade
+      && regionalRepairOffered(currentProgram, [step.layerId], repairDraft);
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,

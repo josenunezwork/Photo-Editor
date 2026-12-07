@@ -25,7 +25,6 @@ function setup(overrides: Partial<LayerProgramFlowInput> = {}) {
   }
   const dispatches: Dispatch[] = [];
   const trace: RegionalRepairTraceEvent[] = [];
-  let reviews = 0;
   const input: LayerProgramFlowInput = {
     ...f.flowInput,
     goal: 'Remove the white charging cable.',
@@ -35,8 +34,8 @@ function setup(overrides: Partial<LayerProgramFlowInput> = {}) {
     onRegionalRepairTrace: event => { trace.push(event); },
     propose: async context => context.mode === 'plan' ? plan
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
-    // The critic names the silhouette on the local draft, then passes the repaired one.
-    review: async () => (reviews++ === 0 ? { state: 'partial', doubts: [finding] } : { state: 'clean', doubts: [] }),
+    // The critic names the silhouette on the local draft and again after the free rung, then passes the paid repair.
+    review: async () => (dispatches.length === 0 ? { state: 'partial', doubts: [finding] } : { state: 'clean', doubts: [] }),
     runSource: (operation, crop) => {
       const data = crop.data.slice();
       const paid = 'generative' in operation;
@@ -96,16 +95,20 @@ it('(c) a planner-authored full-frame generative source is never dispatched in r
   const wholeFrame: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none',
     source: { generative: { prompt: 'Re-imagine the dresser without the cable.', refs: [] } } };
   for (const allowed of [true, false]) {
+    let repairTurns = 0;
     const { input, dispatches, mask, trace } = setup({
       imageServicesAllowed: allowed,
-      // Force the planner turn instead of the ladder's own paid step.
-      nextRepair: (_program: LayerProgram, doubt: Doubt) => ({ kind: 'model-prompt', layerId: doubt.layerId, mode: 'repair-layer', doubt, rung: 'model:repair-layer' }),
+      // One free source retry first, then the planner turn instead of the ladder's own paid step.
+      nextRepair: (_program: LayerProgram, doubt: Doubt) => (repairTurns++ === 0
+        ? { kind: 'host-step', layerId: doubt.layerId, action: 'touch-up-over', patch: { over: doubt.layerId, source: { inpaint: 'donor' }, detail: 'none' }, rung: 'host:touch-up-over' }
+        : { kind: 'model-prompt', layerId: doubt.layerId, mode: 'repair-layer', doubt, rung: 'model:repair-layer' }),
     });
     const propose: LayerProgramFlowInput['propose'] = async context => context.mode === 'plan' ? plan
       : context.mode === 'repair'
         ? { kind: 'layer-program-repair', targetLayerId: 's1', queries: [], reframe: null, replacementLayers: [wholeFrame], summary: 'Generate.' }
         : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' };
-    await runLayerProgramFlow({ ...input, propose });
+    const outcome = await runLayerProgramFlow({ ...input, propose });
+    if (allowed) expect(dispatches, JSON.stringify({ trace, attempts: outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`) })).toHaveLength(1);
     // Every dispatched generative source is the host's matte-registered one; none spans the frame.
     for (const call of dispatches) {
       expect(call.scope).toBeDefined();
@@ -160,4 +163,56 @@ it('records why the paid step was refused when no regional call fits', async () 
   expect(dispatches).toHaveLength(0);
   // Without capacity the ladder never offers the paid step, so the trace stays silent and nothing is charged.
   expect(trace.every(event => !event.admitted)).toBe(true);
+});
+
+it('(f) the paid regional step comes only after one free rung left the same finding reported', async () => {
+  const attempts: string[] = [];
+  const { input, dispatches, trace } = setup({ onProgram: program => { attempts.splice(0, attempts.length, ...program.attempts.map(item => `${item.rung}/${item.outcome}/${item.reason ?? ''}`)); } });
+  const outcome = await runLayerProgramFlow(input);
+  expect(dispatches, JSON.stringify({ attempts, trace, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null })).toHaveLength(1);
+  const paidAt = attempts.findIndex(item => item.startsWith('source:generative/'));
+  expect(paidAt, attempts.join(',')).toBeGreaterThan(0);
+  expect(attempts.slice(0, paidAt).some(rung => rung.startsWith('host:') || rung.startsWith('model:'))).toBe(true);
+});
+
+it('(g) with default settings (image service not allowed) a persistent finding makes zero paid calls', async () => {
+  const { input, dispatches } = setup({ imageServicesAllowed: false, review: async () => ({ state: 'partial', doubts: [finding] }) });
+  await runLayerProgramFlow(input);
+  expect(dispatches).toHaveLength(0);
+});
+
+it('(h) one paid call per removal layer holds across runs and repeated follow-up taps', async () => {
+  const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) });
+  const existingProgram = (await runLayerProgramFlow(first.input)).program!;
+  const spentPaidRemovals = new Set<string>();
+  let total = 0;
+  const traces: RegionalRepairTraceEvent[][] = [];
+  for (let tap = 0; tap < 3; tap++) {
+    // The paid patch loses every time (it repaints the matte with the flat silhouette), so nothing is cached.
+    const run = setup({ review: async () => ({ state: 'clean', doubts: [] }) });
+    const local = run.input.runSource!;
+    let paidCalls = 0;
+    await runLayerProgramFlow({ ...run.input, existingProgram, steerEpoch: tap + 1, spentPaidRemovals,
+      steerDirection: 'Preserve surrounding texture', regionalRepairInstruction: 'Preserve surrounding texture',
+      runSource: (operation, crop, ...rest) => {
+        if (!('generative' in operation)) return local(operation, crop, ...rest);
+        paidCalls++;
+        return local({ inpaint: 'donor' }, crop, ...rest);
+      } });
+    total += paidCalls;
+    traces.push(run.trace);
+  }
+  expect(total).toBe(1);
+  expect(traces[1]).toContainEqual(expect.objectContaining({ route: 'followup', admitted: false, gate: 'spent' }));
+  expect(traces[2]).toContainEqual(expect.objectContaining({ route: 'followup', admitted: false, gate: 'spent' }));
+});
+
+it('(i) method batch pipelines never reach the engine flow, so they cannot gain the paid regional route', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = 'scripts/catalogue';
+  const sources = readdirSync(dir).filter(name => name.endsWith('.ts') && !name.includes('.test.'));
+  expect(sources.length).toBeGreaterThan(0);
+  for (const name of sources) {
+    expect(readFileSync(`${dir}/${name}`, 'utf8'), name).not.toMatch(/layerProgramFlow|generalImageTaskController|generalImageProgramTask/u);
+  }
 });

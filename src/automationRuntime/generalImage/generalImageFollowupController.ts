@@ -27,9 +27,20 @@ const REGIONAL_GATE_CAUSE: Readonly<Record<NonNullable<NonNullable<GeneralImageT
   feasibility: 'scope-refused', program: 'scope-refused', live: 'unknown',
 };
 
-/** Reads the cause from the pass's own closed state: provider failure, regional gate, route blocker, then the planner. */
-export function classifyGeneralImageFollowupFailure(owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null): GeneralImageFollowupFailureCause {
-  if (view?.imageServiceFailure) return 'provider-error';
+/** A follow-up regional repair this pass refused (the trace is reset at each flow run); null when none was refused. */
+export function refusedFollowupRegionalRepair(view: GeneralImageTaskView | null) {
+  const trace = view?.regionalRepairTrace ?? [];
+  if (trace.some(event => event.route === 'followup' && event.admitted)) return null;
+  return trace.find(event => event.route === 'followup' && !event.admitted) ?? null;
+}
+
+/**
+ * Reads the cause from the pass's own closed state: provider failure, regional gate, route blocker, then the planner.
+ * `priorServiceFailure` is the failure the owner showed before this pass; an unchanged one belongs to an earlier pass.
+ */
+export function classifyGeneralImageFollowupFailure(owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null,
+  priorServiceFailure: GeneralImageTaskView['imageServiceFailure'] = null): GeneralImageFollowupFailureCause {
+  if (view?.imageServiceFailure && view.imageServiceFailure !== priorServiceFailure) return 'provider-error';
   const refused = view?.regionalRepairTrace?.filter(event => !event.admitted && event.gate !== null).at(-1);
   if (refused?.gate) return REGIONAL_GATE_CAUSE[refused.gate];
   if (requestsRemovalRepair(words)) {
@@ -95,9 +106,10 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let keptPixels: GeneralImagePixels | null = null;
   let notice: string | null = null;
   let failureCause: GeneralImageFollowupFailureCause = 'unknown';
+  let passPriorServiceFailure: GeneralImageTaskView['imageServiceFailure'] = null;
   const failPass = (owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null) => {
     notice = COPY.unsupported;
-    failureCause = classifyGeneralImageFollowupFailure(owner, words, view);
+    failureCause = classifyGeneralImageFollowupFailure(owner, words, view, passPriorServiceFailure);
   };
   let spentImage = 0, spentModel = 0, passes = 0;
   let sharedAssignmentId: string | null = null;
@@ -320,6 +332,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       && step.candidate.layerProgram === true
       && view.layerProgram != null;
     if (canLayerProgramDiff) {
+      passPriorServiceFailure = view.imageServiceFailure ?? null;
       pending = true; notice = null; const ticket = ++generation; const prevCandidateId = step.candidate.id;
       passes += 1; request = words; stoppedByKeep = false; emit();
       try {
@@ -328,7 +341,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         const next = active.getSnapshot();
         if (next.phase === 'needs-input' && next.question !== null) notice = null;
         else if (next.phase === 'stopped') notice = null;
-        else if (next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
+        // A refused regional repair re-delivers the unchanged draft; that is a failed pass, not a new step.
+        else if (refusedFollowupRegionalRepair(next) || next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
           failPass(active, words, next);
         }
       } catch { if (!disposed && ticket === generation) failPass(active, words, null); }
@@ -340,6 +354,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       ? COPY.replanFrame(step.request, words)
       : generalImageFollowupGoal(step?.request ?? original.goal, words, action.kind === 'retry');
     if (nextRequest.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { notice = COPY.unsupported; failureCause = 'unknown'; emit(); return; }
+    passPriorServiceFailure = null; // the pass runs on a fresh owner
     pending = true; notice = null; const ticket = ++generation; emit();
     try {
       if (kept) {
@@ -417,7 +432,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const next = pass.getSnapshot();
       if (next.phase === 'needs-input' && next.question !== null) notice = null;
       else if (next.phase === 'stopped') notice = null;
-      else if (!next.candidates.some(item => item.hardChecks === 'passed')) failPass(pass, words, next);
+      else if (refusedFollowupRegionalRepair(next) || !next.candidates.some(item => item.hardChecks === 'passed')) failPass(pass, words, next);
     } catch { if (!disposed && ticket === generation) failPass(active, words, null); }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
@@ -582,6 +597,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const pass = active;
       if (disposed || !pass.authorizeWholePhoto) return;
       notice = null;
+      passPriorServiceFailure = pass.getSnapshot().imageServiceFailure ?? null;
       const ticket = ++generation;
       emit();
       try {

@@ -1055,6 +1055,7 @@ export function createGeneralImageTaskController(
     live,
     fail,
     imageServiceCapacity,
+    imageRouteBlocker,
     waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,
     endRequest,

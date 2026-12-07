@@ -207,7 +207,10 @@ describe('layerProgramRepair', () => {
     const local = { id: 'l-sticker', kind: 'patch', where: { part: 'sticker' },
       source: { inpaint: 'lama' }, detail: 'none' } as const;
     const original = { ...baseProgram, pre: [local, ...baseProgram.pre.slice(1)] };
-    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true })).toMatchObject({ rung: 'model:generative-source' });
+    // The paid rung follows one free attempt on the same finding.
+    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true })).not.toMatchObject({ rung: 'model:generative-source' });
+    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true, triedForFinding: new Set(['host:retry-source:inpaint:donor']) }))
+      .toMatchObject({ rung: 'model:generative-source' });
     const paid = spliceLayerProgramRepair(original, local.id, [{ ...local, id: 'l2',
       source: { generative: { prompt: 'Restore surface texture.', refs: [] } } }], [], null, {
       attemptId: 'paid', layerId: local.id, rung: 'model:generative-source', sourceKind: 'source:generative', outcome: 'applied',

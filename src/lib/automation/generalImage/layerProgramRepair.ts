@@ -506,9 +506,12 @@ export function nextRepairWithContext(
     && !tried.has('model:generative-source') && !tried.has('source:generative')
     ? Object.freeze({ kind: 'model-prompt', layerId: layer.id, mode: 'generative-source', doubt, rung: 'model:generative-source' })
     : null;
-  // A reviewed synthesis defect can use a new pixel source after the local draft.
+  // A reviewed synthesis defect can use a new pixel source after the local draft, but only once one free rung
+  // (touch-up, competition alternative, source retry or a model repair turn) has left the same finding reported.
   // Geometry, mask placement, protected detail and ordinary adjustments have local fixes.
-  if (generativeStep && doubt.from === 'review' && doubt.repairable && doubt.about !== 'where'
+  const freeRungTried = [...(context?.triedForFinding ?? [])]
+    .some(rung => rung !== 'model:generative-source' && rung !== 'source:generative');
+  if (generativeStep && freeRungTried && doubt.from === 'review' && doubt.repairable && doubt.about !== 'where'
     && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition'
     && layer.kind === 'patch' && ('inpaint' in layer.source
       || ('op' in layer.source && ['ground-composite', 'remove-mark'].includes(layer.source.op)))) {
