@@ -151,7 +151,7 @@ import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
-import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
+import { ProjectBatchExportStatus, projectBatchExportStatusShown } from './ProjectBatchExportStatus';
 import { PROJECT_DELIVERY_LEDGER_COPY } from './projectDeliveryLedgerCopy';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
@@ -2446,6 +2446,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 onPointerEnter={() => { methodsHintAfterClose.current = false; }}
                 onClick={() => {
                   if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+                    finishFirstRunHint();
                     setMethodsTooltipOpen(false);
                     if (reviewReturn) {
                       takeClosedProjectMethodRun(project.id);
@@ -2553,11 +2554,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
-          'export-run': <>
+          // A section with nothing to show stays null, so Details never opens an empty panel.
+          'export-run': projectBatchExportStatusShown(batchExport.view, exportDetailsElsewhere) || (exportResultInBand && selectionResults) ? <>
             <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
               detailsElsewhere={exportDetailsElsewhere} />
             {exportResultInBand ? selectionResults : null}
-          </>,
+          </> : null,
           delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
             <p className="text-primary">{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
               PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
@@ -2573,7 +2575,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
-          onChooseLook: () => { finishFirstRunHint(); methodsTriggerRef.current?.click(); },
         }} />
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">

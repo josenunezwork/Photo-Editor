@@ -33,7 +33,9 @@ describe('grid tile during a live look run', () => {
     run(0, 0);
     expect(state()).toBe(PROJECT_GRID_COPY.runStates.waiting);
     expect(container.querySelector('[data-project-run-edge]')).toBeNull();
+    expect(container.querySelector('[data-project-run-dot="waiting"]')?.className).toContain('project-tile-run-dot-waiting');
     run(1, 1);
+    expect(container.querySelector('[data-project-run-dot="working"]')?.className).toContain('project-tile-run-dot-working');
     expect(state()).toBe(PROJECT_GRID_COPY.runStates.working);
     expect(container.querySelector('[data-project-run-edge]')?.className).toContain('project-tile-working-edge');
     run(2, null);

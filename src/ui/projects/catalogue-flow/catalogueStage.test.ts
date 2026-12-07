@@ -35,7 +35,7 @@ describe('catalogueStage: one stage, one primary', () => {
     ['no photos', { photoCount: 0 }, 'empty', undefined, ''],
     ['importing', { photoCount: 3, importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding' } }, 'importing', 'stop-import', 'Adding 3 of 14…'],
     ['a hub drop importing', { photoCount: 3, importing: { label: 'Adding 3 of 14 to “Walk”…', stopping: false } }, 'importing', undefined, 'Adding 3 of 14 to “Walk”…'],
-    ['photos and no look', {}, 'no-look', 'choose-look', COPY.noLook(14)],
+    ['photos and no look', {}, 'no-look', undefined, COPY.noLookNext],
     ['live run', { waiting: live }, 'running', 'waiting', live.label],
     ['ready unkept', { waiting: ready }, 'ready', 'waiting', ready.label],
     ['needs a check', { waiting: checks, withLook: 8 }, 'checking', 'waiting', checks.label],
@@ -66,14 +66,19 @@ describe('catalogueStage: one stage, one primary', () => {
     expect(changed?.kind === 'export-changed' && changed.ariaLabel).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(3));
   });
 
-  it('carries the first-run nudge in the no-look stage instead of a second row', () => {
+  it('points at the header button in the no-look stage instead of repeating it', () => {
     const model = catalogueStage({ ...base, firstRun: true });
-    expect(model).toMatchObject({ stage: 'no-look', headline: COPY.firstRunNext, secondary: COPY.firstRunDetail, primary: { kind: 'choose-look' } });
+    expect(model).toMatchObject({ stage: 'no-look', headline: COPY.noLookNext, secondary: COPY.noLookDetail, tone: 'active' });
+    expect(model.primary).toBeUndefined();
+    expect(model.headline).toContain('Make These Consistent');
+    expect(catalogueStage(base).tone).toBe('quiet');
     expect(catalogueStage({ ...base, firstRun: true, waiting: ready }).headline).toBe(ready.label);
   });
 
-  it('offers no look action when a look cannot start yet', () => {
-    expect(catalogueStage({ ...base, photoCount: 2, canChooseLook: false }).primary).toBeUndefined();
+  it('says only the count when a look cannot start yet', () => {
+    const model = catalogueStage({ ...base, photoCount: 2, canChooseLook: false });
+    expect(model.primary).toBeUndefined();
+    expect(model.headline).toBe(COPY.noLook(2));
   });
 
   it('hides the band only for an empty project with nothing to report', () => {

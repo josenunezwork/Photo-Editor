@@ -1,6 +1,15 @@
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 
+/** Whether the status renders anything: a finished export whose receipt lives elsewhere leaves it empty. */
+export function projectBatchExportStatusShown(view: ProjectBatchExportView | null, detailsElsewhere: boolean): boolean {
+  if (!view) return false;
+  if (!detailsElsewhere) return true;
+  const pending = view.phase === 'running' || view.phase === 'stopping';
+  if (!pending && view.delivery) return false;
+  return !(view.phase === 'completed' && view.failed === 0 && view.unrequested === 0);
+}
+
 export function ProjectBatchExportStatus({
   view,
   onStop,
