@@ -1,0 +1,6 @@
+{
+  "lane": "cq-image-io",
+  "files": ["src/lib/image/open.ts"],
+  "kind": "equivalent",
+  "reason": "Refactor only: the three copies of the untransformed-PNG decode, the two <img> loaders and the five file-name derivations become one helper each. Same branch conditions, same decoder calls and options, same bytes; src/lib/image tests unchanged and green."
+}
