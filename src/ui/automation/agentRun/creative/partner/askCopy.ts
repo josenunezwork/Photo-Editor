@@ -80,7 +80,7 @@ export const ASK_COPY = Object.freeze({
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
-  optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'Engine' },
+  optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
   dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',

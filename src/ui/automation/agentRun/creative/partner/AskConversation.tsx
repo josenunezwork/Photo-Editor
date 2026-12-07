@@ -115,6 +115,11 @@ export interface AskConversationProps {
    * person's words) with a moving mark and the control that stops it. Null when nothing is running.
    */
   readonly working?: Readonly<{ line: string; action: ReactNode }> | null;
+  /**
+   * ASKTOUR2: a request that ended without a draft (Stopped, a failure, a refusal), said where the working line stood.
+   * The live region announces the same words, so this visible copy is not read a second time. `action` sits under it.
+   */
+  readonly outcome?: Readonly<{ line: string; action: ReactNode }> | null;
 }
 
 /** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
@@ -128,7 +133,7 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
   </div>;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null }: AskConversationProps) {
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
@@ -182,7 +187,12 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
       {questionActions}
     </div> : null}
-    {working && !question ? <AskWorking line={working.line} action={working.action} />
+    {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
+    {working && !question ? <AskWorking line={working.line} action={replyAction ? <>{working.action}{replyAction}</> : working.action} />
+      : outcome && !question ? <div data-ask-outcome="true" className="grid min-w-0 gap-2 px-1">
+        <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{outcome.line}</p>
+        {outcome.action}
+      </div>
       : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
       data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
