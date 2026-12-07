@@ -59,7 +59,8 @@ describe('Need a check look', () => {
   it('names an original in its Meta line instead of covering the photo\'s corner', () => {
     setup([{ id: 'a', failures: small }, { id: 'b', failures: small }]);
     const card = document.querySelector<HTMLElement>('[data-project-method-result="a"]')!;
-    expect(card.querySelector('[data-need-check-photo-box]')!.textContent).toBe('');
+    // The photo's frame holds the photo alone.
+    expect(card.querySelector('img')!.parentElement!.textContent).toBe('');
     const meta = card.querySelector<HTMLElement>('[data-project-method-card-meta]')!;
     expect(meta.textContent).toBe(`${COPY.original} · ${COPY.checkPhotoSize(1000, 1000)}`);
   });
