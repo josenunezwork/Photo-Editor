@@ -1,11 +1,12 @@
 import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { DemonstrationRangeV1, DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspaceController';
 import { FollowThisEditReview } from './FollowThisEditReview';
 import { DemonstrationRangeReview } from './DemonstrationRangeReview';
 import { useDemonstrationForeground } from './useDemonstrationForeground';
 import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 
-const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+const control = ASK_CONTROL_CLASS;
 
 /** Range exploration is metadata only; each explicit check obtains the private native evidence. */
 export function DemonstrationHistoryPanel({ controller, onDirectionReady, foreground = true, isForeground }: Readonly<{

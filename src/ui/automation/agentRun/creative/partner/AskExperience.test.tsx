@@ -920,7 +920,7 @@ describe('Ask after a request (UX10)', () => {
     const content = options.querySelector('summary')!.nextElementSibling!;
     expect(content.className).toContain('absolute');
     expect(content.className).toContain('w-80');
-    expect(content.className).toContain('max-h-[60vh]');
+    expect(content.className).toContain('max-h-[calc(100vh-96px)]');
     expect(content.className).toContain('overflow-y-auto');
     const header = document.querySelector('[data-ask-header-band="true"]')!;
     expect(header.className).toContain('h-11');
