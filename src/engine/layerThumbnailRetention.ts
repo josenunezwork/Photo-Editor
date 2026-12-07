@@ -4,7 +4,7 @@
  * in Node while CompositorReadback is exercised in a real browser.
  *
  * {@link CompositorReadback.captureThumbnail} is a synchronous `readPixels`
- * plus a row flip, a second buffer, an `ImageData` copy and a PNG encode, and
+ * plus an `ImageData` copy and a PNG encode, and
  * a committed document revision advances for selection-only and metadata-only
  * edits that move no pixel source at all. Re-reading every layer on every
  * revision is therefore mostly waste. This planner keeps each encoded image
