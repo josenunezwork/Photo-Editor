@@ -258,15 +258,10 @@ describe('paid carrier cassette replay check', () => {
     expect(looser.reason).toMatch(/alignment-outside-mask-refusal: recorded refused\(alignment-outside-mask\) now replays refused\(-\)/);
   }, 30_000);
 
-  it('the bank is synthetic and small', async () => {
-    const { readdir, stat } = await import('node:fs/promises');
+  it('commits verdicts only: the manifest is synthetic and no image sits beside it', async () => {
+    const { readdir } = await import('node:fs/promises');
     const { PAID_CARRIER_BANK_DIR } = await import('./generatePaidCarrierCassetteBank');
-    let bytes = 0;
-    for (const dir of await readdir(PAID_CARRIER_BANK_DIR, { withFileTypes: true })) {
-      if (!dir.isDirectory()) continue;
-      for (const file of await readdir(join(PAID_CARRIER_BANK_DIR, dir.name))) bytes += (await stat(join(PAID_CARRIER_BANK_DIR, dir.name, file))).size;
-    }
-    expect(bytes).toBeLessThan(500_000);
+    expect(await readdir(PAID_CARRIER_BANK_DIR)).toEqual(['manifest.json']);
     expect(JSON.parse(await readFile(join(PAID_CARRIER_BANK_DIR, 'manifest.json'), 'utf8')).synthetic).toBe(true);
   });
 });

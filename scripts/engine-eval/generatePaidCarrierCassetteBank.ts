@@ -1,8 +1,8 @@
-// Regenerates the committed SYNTHETIC paid-carrier cassette bank (scripts/engine-eval/fixtures/paidCarrierCassettes).
+// SYNTHETIC paid-carrier cassettes, generated at run time into a temp dir; only manifest.json (verdicts) is committed.
 // Every pixel is computed from the formulas below: no photograph, crop or receipt is involved, so the bank is safe in the
 // public repository. Each cassette is filed by the real archive writer around a fake paid service that composes exactly as
 // the Gemini adapter does (same planes, same check record), then its recorded verdict is listed in manifest.json.
-// Re-record deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts
+// Re-record the manifest deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -147,18 +147,29 @@ export async function recordBankScenario(scenario: BankScenario, outDir: string)
   }
 }
 
-export async function generateBank(outDir = PAID_CARRIER_BANK_DIR): Promise<BankManifestEntry[]> {
+/** Generates every scenario's cassette under `outDir` (a temp dir: no image is ever committed) and returns the recorded verdicts. */
+export async function generateBank(outDir: string): Promise<BankManifestEntry[]> {
   await mkdir(outDir, { recursive: true });
   const entries: BankManifestEntry[] = [];
   for (const scenario of BANK_SCENARIOS) entries.push(await recordBankScenario(scenario, outDir));
-  await writeFile(join(outDir, PAID_CARRIER_BANK_MANIFEST), JSON.stringify({ schema: 1, synthetic: true, cassettes: entries }, null, 2) + '\n');
   return entries;
 }
 
+/** The committed expectation: verdicts only. Re-record it deliberately with PAID_CARRIER_BANK_RECORD=1. */
+export async function writeBankManifest(entries: readonly BankManifestEntry[]): Promise<void> {
+  await writeFile(join(PAID_CARRIER_BANK_DIR, PAID_CARRIER_BANK_MANIFEST), JSON.stringify({ schema: 1, synthetic: true, cassettes: entries }, null, 2) + '\n');
+}
+
 if (process.env.PAID_CARRIER_BANK_RECORD === '1') {
-  const entries = await generateBank();
-  for (const entry of entries) {
-    const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(PAID_CARRIER_BANK_DIR, entry.name)));
-    console.log(`${entry.name}: ${entry.verdict}${entry.rejectedCheck ? `(${entry.rejectedCheck})` : ''} replay-same=${String(!report.verdictChanged && !report.rejectedCheckChanged)}`);
+  const work = await mkdtemp(join(tmpdir(), 'paid-bank-record-'));
+  try {
+    const entries = await generateBank(work);
+    await writeBankManifest(entries);
+    for (const entry of entries) {
+      const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(work, entry.name)));
+      console.log(`${entry.name}: ${entry.verdict}${entry.rejectedCheck ? `(${entry.rejectedCheck})` : ''} replay-same=${String(!report.verdictChanged && !report.rejectedCheckChanged)}`);
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
   }
 }

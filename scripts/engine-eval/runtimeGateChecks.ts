@@ -42,7 +42,7 @@ import {
   type GuardCeilings,
   type GuardRatchetFloorSpec,
 } from './guardRatchet';
-import { PAID_CARRIER_BANK_DIR, PAID_CARRIER_BANK_MANIFEST, type BankManifestEntry } from './generatePaidCarrierCassetteBank';
+import { generateBank, PAID_CARRIER_BANK_DIR, PAID_CARRIER_BANK_MANIFEST, type BankManifestEntry } from './generatePaidCarrierCassetteBank';
 import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
@@ -1273,29 +1273,37 @@ export function evaluateLiveGuardRatchet(
 }
 
 export async function runPaidCarrierCassetteReplayCheck(
-  options: Readonly<{ bank?: string; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
+  options: Readonly<{ manifestDir?: string; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
 ): Promise<RuntimeGateCheckResult> {
   return timed('paid-carrier-cassette-replay', async (): Promise<CheckOutcome> => {
-    const bank = await assertDevelopmentPath(options.bank ?? PAID_CARRIER_BANK_DIR);
-    const manifest = JSON.parse(await readFile(join(bank, PAID_CARRIER_BANK_MANIFEST), 'utf8')) as { cassettes?: BankManifestEntry[] };
+    const manifestDir = await assertDevelopmentPath(options.manifestDir ?? PAID_CARRIER_BANK_DIR);
+    const manifest = JSON.parse(await readFile(join(manifestDir, PAID_CARRIER_BANK_MANIFEST), 'utf8')) as { cassettes?: BankManifestEntry[] };
     const entries = manifest.cassettes ?? [];
     const rerecord = 'Re-record deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts, and review the manifest diff.';
-    if (entries.length < 4) return { reason: `Paid carrier cassette bank holds ${entries.length} cassettes; at least 4 are required. ${rerecord}`, executed: { cassettes: entries.length }, metrics: {} };
+    if (entries.length < 4) return { reason: `Paid carrier cassette manifest holds ${entries.length} cassettes; at least 4 are required. ${rerecord}`, executed: { cassettes: entries.length }, metrics: {} };
+    // The cassettes are synthetic and generated here, in a temp dir, on every run; no image is committed.
+    const bank = await mkdtemp(join(tmpdir(), 'paid-carrier-bank-'));
     const changed: string[] = [];
     let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
-    for (const entry of entries) {
-      const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
-      networkCalls += report.networkCalls;
-      pixelsChanged += report.pixels?.changedPixels ?? 0;
-      if (entry.verdict === 'accepted') accepted++; else refused++;
-      // Pinned to the manifest, the recording in the cassette, and the replay on the current code: all three must agree.
-      if (report.recorded.verdict !== entry.verdict || report.recorded.rejectedCheck !== entry.rejectedCheck) {
-        changed.push(`${entry.name}: manifest says ${entry.verdict}(${entry.rejectedCheck ?? '-'}) but the cassette recorded ${report.recorded.verdict}(${report.recorded.rejectedCheck ?? '-'})`);
-      } else if (report.replay.verdict !== entry.verdict || report.replay.rejectedCheck !== entry.rejectedCheck) {
-        changed.push(`${entry.name}: recorded ${entry.verdict}(${entry.rejectedCheck ?? '-'}) now replays ${report.replay.verdict}(${report.replay.rejectedCheck ?? '-'})`);
-      } else if (entry.verdict === 'accepted' && (report.replay.outsideMaskChangedPixels ?? 0) > 0) {
-        changed.push(`${entry.name}: accepted replay changed ${report.replay.outsideMaskChangedPixels} pixels outside the mask`);
+    try {
+      const generated = await generateBank(bank);
+      for (const entry of entries) {
+        if (!generated.some(item => item.name === entry.name)) { changed.push(`${entry.name}: in the manifest but no longer generated`); continue; }
+        const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
+        networkCalls += report.networkCalls;
+        pixelsChanged += report.pixels?.changedPixels ?? 0;
+        if (entry.verdict === 'accepted') accepted++; else refused++;
+        // Pinned to the manifest, the recording made now by the generator, and the replay on the current code: all must agree.
+        if (report.recorded.verdict !== entry.verdict || report.recorded.rejectedCheck !== entry.rejectedCheck) {
+          changed.push(`${entry.name}: manifest says ${entry.verdict}(${entry.rejectedCheck ?? '-'}) but the generated cassette recorded ${report.recorded.verdict}(${report.recorded.rejectedCheck ?? '-'})`);
+        } else if (report.replay.verdict !== entry.verdict || report.replay.rejectedCheck !== entry.rejectedCheck) {
+          changed.push(`${entry.name}: recorded ${entry.verdict}(${entry.rejectedCheck ?? '-'}) now replays ${report.replay.verdict}(${report.replay.rejectedCheck ?? '-'})`);
+        } else if (entry.verdict === 'accepted' && (report.replay.outsideMaskChangedPixels ?? 0) > 0) {
+          changed.push(`${entry.name}: accepted replay changed ${report.replay.outsideMaskChangedPixels} pixels outside the mask`);
+        }
       }
+    } finally {
+      await rm(bank, { recursive: true, force: true });
     }
     const executed = { cassettes: entries.length, acceptedCassettes: accepted, refusedCassettes: refused };
     const metrics = { cassetteVerdictChanges: changed.length, replayPixelsChanged: pixelsChanged, networkCalls };
