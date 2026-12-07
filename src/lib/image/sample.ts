@@ -60,20 +60,6 @@ export function uploadSampleMask(
   );
 }
 
-export async function createSampleDocument(resources: ResourceManager, uploadToLayer: LayerUploader) {
-  const sample = createSampleDocumentModel();
-
-  for (const raster of sample.rasterLayers) {
-    uploadSampleLayer(resources, uploadToLayer, raster);
-  }
-
-  for (const mask of sample.maskLayers) {
-    uploadSampleMask(resources, mask);
-  }
-
-  return sample.document;
-}
-
 export function createSampleDocumentModel(): SampleDocumentModel {
   const background = createRasterLayer({
     name: 'Base gradient plate',

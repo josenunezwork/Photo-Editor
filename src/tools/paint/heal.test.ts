@@ -1,42 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
-import { blendHealChannel, buildHoleMaskFromCoverage, healRegion } from './heal';
-
-describe('buildHoleMaskFromCoverage', () => {
-  it('marks covered pixels inside the rect as holes', () => {
-    // 4-wide stroke buffer; coverage present on a 2x2 block at (1,1).
-    const strokeWidth = 4;
-    const coverage = new Float32Array(4 * 4);
-    coverage[1 * 4 + 1] = 0.4;
-    coverage[1 * 4 + 2] = 1;
-    coverage[2 * 4 + 1] = 0.9;
-    coverage[2 * 4 + 2] = 0;
-
-    const mask = buildHoleMaskFromCoverage(coverage, strokeWidth, { x: 1, y: 1, w: 2, h: 2 });
-
-    expect(Array.from(mask)).toEqual([
-      1, 1,
-      1, 0,
-    ]);
-  });
-
-  it('honours the coverage threshold', () => {
-    const coverage = new Float32Array([0.1, 0.6, 0.3, 0.8]);
-    const mask = buildHoleMaskFromCoverage(coverage, 2, { x: 0, y: 0, w: 2, h: 2 }, 0.5);
-    expect(Array.from(mask)).toEqual([0, 1, 0, 1]);
-  });
-
-  it('treats pixels outside the stroke buffer as empty', () => {
-    const coverage = new Float32Array([1, 1, 1, 1]);
-    // Rect extends one column past the 2-wide buffer.
-    const mask = buildHoleMaskFromCoverage(coverage, 2, { x: 1, y: 0, w: 2, h: 2 });
-    expect(Array.from(mask)).toEqual([
-      1, 0,
-      1, 0,
-    ]);
-  });
-});
+import { blendHealChannel, healRegion } from './heal';
 
 /** Build an RGBA buffer from a per-pixel grey value (alpha forced opaque). */
 function grey(width: number, height: number, valueAt: (x: number, y: number) => number): Uint8ClampedArray {

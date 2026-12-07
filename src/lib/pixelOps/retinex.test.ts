@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { multiScaleRetinex, type RetinexImage } from './retinex';
+import { multiScaleRetinex } from './retinex';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): RetinexImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -45,7 +46,7 @@ describe('multiScaleRetinex', () => {
       return [v, v, v, 255];
     });
 
-    const leftContrast = (im: RetinexImage) => {
+    const leftContrast = (im: RgbaImage) => {
       let light = 0;
       let lightN = 0;
       let dark = 0;

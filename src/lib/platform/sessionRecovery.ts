@@ -482,9 +482,9 @@ export function isTiledRecoverySession(session: StoredSession): session is Store
   return 'kind' in session && session.kind === TILED_PAYLOAD_KIND;
 }
 
-/** Legacy v1 writer retained for migration tests and backwards compatibility. */
 // ── 3. Checkpoint writing ─────────────────────────────────────────
 
+/** Legacy v1 writer retained for migration tests and backwards compatibility. */
 export async function saveRecoverySession(archive: Uint8Array, meta: SessionRecoveryMeta, tabId = KEY): Promise<void> {
   if (!idbAvailable() || archive.byteLength === 0 || archive.byteLength > MAX_LEGACY_RECOVERY_RECORD_BYTES) {
     return;
@@ -1431,6 +1431,8 @@ export async function loadTiledRecoveryMaskFloat32(
   catch { return null; }
 }
 
+// ── 5. Exact cleanup ─────────────────────────────────────────
+
 /**
  * One attempt, then one retry. A discard is the user asking for their own pixels
  * to be gone and nothing in the app ever revisits one — this is the single
@@ -1440,8 +1442,6 @@ export async function loadTiledRecoveryMaskFloat32(
  * failure is reported rather than retried further, because the queue this runs
  * on is shared with every other tab's checkpoint.
  */
-// ── 5. Exact cleanup ─────────────────────────────────────────
-
 async function deleteWithOneRetry(work: () => Promise<unknown>): Promise<boolean> {
   try {
     await work();
@@ -1652,9 +1652,9 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   }
 }
 
-/** Human summary of a recoverable session, e.g. "Untitled · 1600 × 1000 · 7 layers". */
 // ── 6. Presentation and codecs ─────────────────────────────────────────
 
+/** Human summary of a recoverable session, e.g. "Untitled · 1600 × 1000 · 7 layers". */
 export function recoverySummary(meta: SessionRecoveryMeta): string {
   const name = meta.name.trim() || 'Untitled';
   const layers = countNoun(meta.layerCount, 'layer');

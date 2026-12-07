@@ -84,6 +84,27 @@ describe('HistoryThumbnailCache', () => {
     await vi.waitFor(() => expect(cache.status('latest')).toBe('ready'));
   });
 
+  it('lets a superseded automatic capture be requested again instead of staying pending', async () => {
+    vi.useFakeTimers();
+    const cache = new HistoryThumbnailCache();
+    const signals: AbortSignal[] = [];
+    const neverSettles = vi.fn((signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<null>(() => undefined);
+    });
+
+    cache.schedule('first', neverSettles);
+    await vi.runAllTimersAsync();
+    expect(cache.status('first')).toBe('pending');
+
+    cache.schedule('second', async () => ({ dataUrl: dataUrl(64) }));
+    expect(signals[0]?.aborted).toBe(true);
+    expect(cache.status('first')).toBe('placeholder');
+
+    cache.request('first', async () => ({ dataUrl: dataUrl(64) }));
+    await vi.waitFor(() => expect(cache.status('first')).toBe('ready'));
+  });
+
   it('uses an LRU and accounts retained image-string bytes', async () => {
     const cache = new HistoryThumbnailCache();
     cache.setByteCeiling(160);

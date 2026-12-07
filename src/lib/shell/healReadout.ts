@@ -12,7 +12,12 @@ export const HEAL_MAX_DIAMETER = HEAL_MAX_RADIUS * 2;
 /** At or below this diameter a healing dab finds its own source; above it, Alt-click sets one. */
 export const HEAL_AUTOMATIC_MAX_DIAMETER = HEAL_AUTOMATIC_MAX_RADIUS * 2;
 
+/** The largest Size a healing dab honours in the given mode; anything above it is clamped. */
+export function healMaxDiameter(automatic = false): number {
+  return automatic ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER;
+}
+
 /** The diameter a healing dab actually repairs for the requested brush size. */
 export function healEffectiveDiameter(brushSize: number, automatic = false): number {
-  return Math.min(automatic ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER, Math.max(1, brushSize));
+  return Math.min(healMaxDiameter(automatic), Math.max(1, brushSize));
 }

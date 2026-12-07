@@ -22,10 +22,12 @@ export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): Pix
   const dstW = target.width;
   const dstH = target.height;
   const dstCount = dstW * dstH;
-  const accR = new Uint32Array(dstCount);
-  const accG = new Uint32Array(dstCount);
-  const accB = new Uint32Array(dstCount);
-  const accA = new Uint32Array(dstCount);
+  // Float64, not Uint32: a colour sum grows by up to 255 x 255 per sample and wraps a 32-bit
+  // accumulator after 66,052 samples, which one output pixel of a steep reduction exceeds.
+  const accR = new Float64Array(dstCount);
+  const accG = new Float64Array(dstCount);
+  const accB = new Float64Array(dstCount);
+  const accA = new Float64Array(dstCount);
   const accSamples = new Uint32Array(dstCount);
   const xMap = new Uint16Array(source.width);
   for (let sx = 0; sx < source.width; sx += 1) {

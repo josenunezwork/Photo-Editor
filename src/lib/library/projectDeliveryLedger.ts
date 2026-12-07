@@ -15,13 +15,13 @@
  * at most {@link PROJECT_DELIVERY_PHOTO_LIMIT} photos per project.
  */
 import type { ControlledProjectExportResult } from './batchExport';
+import { createLocalRecordList, isStoredTime, newestRecords } from './localRecordList';
 import { photoReplacementEpoch } from './projectPhotoHead';
 import type { LibraryDocumentRef } from './types';
 
 export const PROJECT_DELIVERY_LEDGER_KEY = 'gimpshop.projectDeliveryLedger.v1';
 export const PROJECT_DELIVERY_PROJECT_LIMIT = 24;
 export const PROJECT_DELIVERY_PHOTO_LIMIT = 5_000;
-const ENVELOPE_VERSION = 1;
 // Library and receipt ids are generated tokens; slashes, backslashes, spaces and other path characters never appear.
 const TOKEN = /^[A-Za-z0-9._:-]{1,128}$/;
 const WITNESS = /^[0-9a-z]{1,16}$/;
@@ -99,9 +99,6 @@ export function deliveredPhotoIds(documents: readonly LibraryDocumentRef[], resu
   return documents.filter(ref => !failed.has(ref.id)).map(ref => ref.id);
 }
 
-function isTime(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
 function isToken(value: unknown): value is string {
   return typeof value === 'string' && TOKEN.test(value);
 }
@@ -112,7 +109,7 @@ function parseRecord(value: unknown): ProjectDeliveryHeads | null {
   const keys = Object.keys(record);
   if (keys.length !== RECORD_KEYS.length || !keys.every(key => (RECORD_KEYS as readonly string[]).includes(key))) return null;
   const { projectId, projectCreatedAt, receiptId, at, heads } = record;
-  if (!isToken(projectId) || !isToken(receiptId) || !isTime(projectCreatedAt) || !isTime(at)) return null;
+  if (!isToken(projectId) || !isToken(receiptId) || !isStoredTime(projectCreatedAt) || !isStoredTime(at)) return null;
   if (typeof heads !== 'object' || heads === null || Array.isArray(heads)) return null;
   const entries = Object.entries(heads as Record<string, unknown>);
   if (entries.length === 0 || entries.length > PROJECT_DELIVERY_PHOTO_LIMIT) return null;
@@ -120,51 +117,14 @@ function parseRecord(value: unknown): ProjectDeliveryHeads | null {
   return { projectId, projectCreatedAt, receiptId, at, heads: Object.freeze(Object.fromEntries(entries) as Record<string, string>) };
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-const EMPTY: readonly ProjectDeliveryHeads[] = Object.freeze([]);
-
-function decode(raw: string | null): readonly ProjectDeliveryHeads[] {
-  if (!raw) return EMPTY;
-  try {
-    const envelope = JSON.parse(raw) as unknown;
-    if (typeof envelope !== 'object' || envelope === null || Array.isArray(envelope)) return EMPTY;
-    const { version, projects } = envelope as { version?: unknown; projects?: unknown };
-    if (version !== ENVELOPE_VERSION || !Array.isArray(projects)) return EMPTY;
-    const seen = new Set<string>();
-    const valid: ProjectDeliveryHeads[] = [];
-    for (const entry of projects) {
-      const record = parseRecord(entry);
-      if (!record || seen.has(record.projectId)) continue;
-      seen.add(record.projectId);
-      valid.push(record);
-    }
-    return valid.sort((a, b) => b.at - a.at).slice(0, PROJECT_DELIVERY_PROJECT_LIMIT);
-  } catch {
-    return EMPTY;
-  }
-}
-
-let cache: { raw: string | null; records: readonly ProjectDeliveryHeads[] } = { raw: null, records: EMPTY };
-const listeners = new Set<() => void>();
-
-function readAll(): readonly ProjectDeliveryHeads[] {
-  let raw: string | null = null;
-  try { raw = storage()?.getItem(PROJECT_DELIVERY_LEDGER_KEY) ?? null; }
-  catch { raw = null; }
-  if (raw !== cache.raw) cache = { raw, records: decode(raw) };
-  return cache.records;
-}
+const storedLedger = createLocalRecordList({
+  key: PROJECT_DELIVERY_LEDGER_KEY, field: 'projects', limit: PROJECT_DELIVERY_PROJECT_LIMIT,
+  parse: parseRecord, identity: record => record.projectId,
+});
 
 /** The project's delivered heads, or null for a project (or an earlier project with the same id) never delivered here. */
 export function readProjectDeliveryHeads(projectId: string, projectCreatedAt: number): ProjectDeliveryHeads | null {
-  return readAll().find(record => record.projectId === projectId && record.projectCreatedAt === projectCreatedAt) ?? null;
+  return storedLedger.read().find(record => record.projectId === projectId && record.projectCreatedAt === projectCreatedAt) ?? null;
 }
 
 /**
@@ -177,7 +137,7 @@ export function recordProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): bo
   if (keys.length !== 6 || !['projectId', 'projectCreatedAt', 'receiptId', 'at', 'heads', 'delivered'].every(key => keys.includes(key))) return false;
   const { projectId, projectCreatedAt, receiptId, at, heads, delivered } = input;
   if (!(heads instanceof Map) || !Array.isArray(delivered) || delivered.length === 0) return false;
-  const all = readAll();
+  const all = storedLedger.read();
   const previous = all.find(record => record.projectId === projectId);
   const merged: Record<string, string> = previous && previous.projectCreatedAt === projectCreatedAt ? { ...previous.heads } : {};
   for (const id of delivered) {
@@ -191,18 +151,9 @@ export function recordProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): bo
   const record = parseRecord({ projectId, projectCreatedAt, receiptId, at,
     heads: Object.fromEntries(entries.slice(Math.max(0, entries.length - PROJECT_DELIVERY_PHOTO_LIMIT))) });
   if (!record) return false;
-  const records = [record, ...all.filter(entry => entry.projectId !== projectId)]
-    .sort((a, b) => b.at - a.at).slice(0, PROJECT_DELIVERY_PROJECT_LIMIT);
+  const records = newestRecords([record, ...all.filter(entry => entry.projectId !== projectId)], PROJECT_DELIVERY_PROJECT_LIMIT);
   if (!records.includes(record)) return false;
-  try {
-    const target = storage();
-    if (!target) return false;
-    target.setItem(PROJECT_DELIVERY_LEDGER_KEY, JSON.stringify({ version: ENVELOPE_VERSION, projects: records }));
-  } catch {
-    return false;
-  }
-  for (const listener of [...listeners]) listener();
-  return true;
+  return storedLedger.write(records);
 }
 
 /** Pure: compares the project's current photos with the heads last delivered. */
@@ -232,14 +183,5 @@ export function diffProjectDeliveryState(
 
 /** Same-tab changes notify directly; other tabs arrive through the storage event. */
 export function subscribeProjectDeliveryLedger(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === PROJECT_DELIVERY_LEDGER_KEY) listener();
-  };
-  const target = typeof window === 'undefined' ? null : window;
-  target?.addEventListener('storage', onStorage);
-  return () => {
-    listeners.delete(listener);
-    target?.removeEventListener('storage', onStorage);
-  };
+  return storedLedger.subscribe(listener);
 }

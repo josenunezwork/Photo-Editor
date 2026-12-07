@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { pixelArt, type PixelArtImage } from './pixelArt';
+import { pixelArt } from './pixelArt';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): PixelArtImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -21,7 +22,7 @@ function makeImage(
   return { width, height, data };
 }
 
-function distinctColors(img: PixelArtImage): number {
+function distinctColors(img: RgbaImage): number {
   const set = new Set<number>();
   for (let p = 0; p < img.width * img.height; p += 1) {
     set.add((img.data[p * 4] << 16) | (img.data[p * 4 + 1] << 8) | img.data[p * 4 + 2]);

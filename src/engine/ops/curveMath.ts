@@ -91,14 +91,19 @@ export function gradientParam(value: AdjustmentParamValue | undefined): Gradient
   return isGradientRamp(value) ? value : defaultGradientRamp();
 }
 
-export function gaussianHalf(sigma: number): number {
+/** GEGL's `ceil(sigma * 6.5)` odd kernel length, as a half-width capped at `maxHalf`. */
+function geglGaussianHalf(sigma: number, maxHalf: number): number {
   if (sigma <= 1e-6) {
     return 0;
   }
 
   let clen = Math.ceil(sigma * 6.5);
   clen += (clen + 1) % 2;
-  return Math.min(160, Math.max(1, Math.floor((clen - 1) / 2)));
+  return Math.min(maxHalf, Math.max(1, Math.floor((clen - 1) / 2)));
+}
+
+export function gaussianHalf(sigma: number): number {
+  return geglGaussianHalf(sigma, 160);
 }
 
 /**
@@ -106,13 +111,7 @@ export function gaussianHalf(sigma: number): number {
  * bounded above any registered blur slider range (sigma <= 300 -> half <= 975).
  */
 export function gaussianHalfUnbounded(sigma: number): number {
-  if (sigma <= 1e-6) {
-    return 0;
-  }
-
-  let clen = Math.ceil(sigma * 6.5);
-  clen += (clen + 1) % 2;
-  return Math.min(1024, Math.max(1, Math.floor((clen - 1) / 2)));
+  return geglGaussianHalf(sigma, 1024);
 }
 
 export function buildCurveLut(curves: CurveMap): Float32Array {

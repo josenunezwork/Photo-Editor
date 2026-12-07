@@ -13,6 +13,8 @@ import {
   scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
+import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
+import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -225,10 +227,8 @@ function isIngestableFileName(name: string): boolean {
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
-    || lower.endsWith('.png')
-    || lower.endsWith('.jpg')
-    || lower.endsWith('.jpeg')
-    || lower.endsWith('.webp')
+    || isRasterImageFileName(lower)
+    || hasForeignImageExtension(lower)
   );
 }
 

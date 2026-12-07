@@ -28,11 +28,6 @@ export function isRasterImageFileName(name: string): boolean {
   return RASTER_IMAGE_EXTENSIONS.includes(extensionOf(name));
 }
 
-/** True for `.tif` / `.tiff` in any letter case. */
-export function isTiffFileName(name: string): boolean {
-  return (TIFF_IMAGE_EXTENSIONS as readonly string[]).includes(extensionOf(name));
-}
-
 /** Classic TIFF byte-order mark plus magic 42 (`II*\0` or `MM\0*`). BigTIFF (43) is not matched. */
 export function isTiffSignature(bytes: Uint8Array): boolean {
   if (bytes.length < 4) return false;

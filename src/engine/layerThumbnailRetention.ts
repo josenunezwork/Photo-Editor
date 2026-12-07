@@ -51,6 +51,42 @@ function retainedThumbnailImagesEqual(left: RetainedThumbnailImage, right: Retai
 }
 
 /**
+ * Records one fresh readback and returns true when it changed the published image. Identical pixels
+ * under a fresh proof (a layer with no pixel source to prove, or a re-encode that reproduced the same
+ * PNG) keep the published object, so an unchanged panel is not asked to re-render.
+ */
+function settleReadback<Witness>(
+  retained: Map<string, RetainedLayerThumbnail<Witness>>,
+  images: Record<string, RetainedThumbnailImage>,
+  layerId: string,
+  entry: RetainedLayerThumbnail<Witness> | undefined,
+  witness: Witness | null,
+  image: RetainedThumbnailImage,
+): boolean {
+  if (entry && retainedThumbnailImagesEqual(entry.image, image)) {
+    entry.witness = witness;
+    images[layerId] = entry.image;
+    return false;
+  }
+
+  retained.set(layerId, { witness, image });
+  images[layerId] = image;
+  return true;
+}
+
+/** Drops entries for ids that left the document; returns true when any was dropped. */
+function dropDepartedLayers<Witness>(retained: Map<string, RetainedLayerThumbnail<Witness>>, live: ReadonlySet<string>): boolean {
+  let dropped = false;
+  for (const layerId of [...retained.keys()]) {
+    if (!live.has(layerId)) {
+      retained.delete(layerId);
+      dropped = true;
+    }
+  }
+  return dropped;
+}
+
+/**
  * Re-reads only the thumbnails whose resource proof no longer holds, drops
  * entries for ids that left the document, and reports whether anything the
  * caller published has actually changed. `retained` is updated in place.
@@ -80,28 +116,10 @@ export function retainLayerThumbnails<Witness>(
     // under a proof for a state the image does not show.
     const witness = ports.captureWitness(layerId);
     const image = ports.captureImage(layerId);
-
-    if (entry && retainedThumbnailImagesEqual(entry.image, image)) {
-      // Identical pixels under a fresh proof — a layer with no pixel source to
-      // prove, or a re-encode that reproduced the same PNG. Keep the published
-      // object so an unchanged panel is not asked to re-render.
-      entry.witness = witness;
-      images[layerId] = entry.image;
-      continue;
-    }
-
-    retained.set(layerId, { witness, image });
-    images[layerId] = image;
-    changed = true;
+    changed = settleReadback(retained, images, layerId, entry, witness, image) || changed;
   }
 
-  for (const layerId of [...retained.keys()]) {
-    if (!live.has(layerId)) {
-      retained.delete(layerId);
-      changed = true;
-    }
-  }
-
+  changed = dropDepartedLayers(retained, live) || changed;
   return { images, changed, readbackLayerIds };
 }
 
@@ -159,23 +177,9 @@ export async function retainLayerThumbnailsAsync<Witness>(
 
   for (let index = 0; index < pending.length; index += 1) {
     const { layerId, entry, witness } = pending[index]!;
-    const image = resolvedImages[index]!;
-    if (entry && retainedThumbnailImagesEqual(entry.image, image)) {
-      entry.witness = witness;
-      images[layerId] = entry.image;
-      continue;
-    }
-    retained.set(layerId, { witness, image });
-    images[layerId] = image;
-    changed = true;
+    changed = settleReadback(retained, images, layerId, entry, witness, resolvedImages[index]!) || changed;
   }
 
-  for (const layerId of [...retained.keys()]) {
-    if (!live.has(layerId)) {
-      retained.delete(layerId);
-      changed = true;
-    }
-  }
-
+  changed = dropDepartedLayers(retained, live) || changed;
   return { images, changed, readbackLayerIds };
 }

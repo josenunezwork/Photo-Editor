@@ -16,11 +16,7 @@
 
 import { medianCut } from '@/lib/medianCut';
 
-export interface DitherImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface DitherOptions {
   /** Palette size (clamped 2..256). Default 16. */
@@ -197,10 +193,10 @@ function nearestIndex(lookup: PaletteLookup, or: number, og: number, ob: number)
  * Dither an image to an adaptive palette via Floyd–Steinberg error diffusion.
  * Returns a new image; the input is not mutated. Alpha is preserved.
  */
-export function floydSteinbergDither(img: DitherImage, options: DitherOptions = {}): DitherImage {
+export function floydSteinbergDither(img: RgbaImage, options: DitherOptions = {}): RgbaImage {
   const { width, height, data } = img;
   const outData = new Uint8ClampedArray(data);
-  const out: DitherImage = { width, height, data: outData };
+  const out: RgbaImage = { width, height, data: outData };
   if (width < 1 || height < 1) return out;
 
   const palette = medianCut(img, { colors: options.colors ?? 16 }).palette;
