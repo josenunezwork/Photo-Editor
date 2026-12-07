@@ -1242,6 +1242,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
     'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
@@ -1250,6 +1251,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/glassContentsIntent.ts',
     'src/lib/automation/generalImage/localFrameRequest.ts',
     'src/lib/automation/generalImage/money.ts',
+    // The route offer's two pure rules: Ask reads them before any image task exists.
+    'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
+    'src/automationRuntime/generalImage/imageRouteAvailability.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.

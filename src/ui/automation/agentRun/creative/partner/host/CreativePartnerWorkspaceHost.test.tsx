@@ -29,7 +29,8 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
-import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
@@ -1949,6 +1950,63 @@ describe('Ask production workspace host', () => {
       expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
       expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
     } finally { generalImageSessionSetup.clear(); }
+  });
+
+  describe('image route signal from the paired engine', () => {
+    const service = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 400_000, executionRevision: 'gemini-image-v1' };
+    const routeWorker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'terra', providerReady: true,
+      modelRouting: { plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1', policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 },
+        repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 },
+        maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: service };
+    const granted = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' };
+    const workerWithoutService: GeneralImageWorkerStatus = { ...routeWorker, imageService: null };
+    const mount = async (worker: GeneralImageWorkerStatus | null, setup: typeof granted, paidImageChoice: boolean | null) => {
+      const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+      const { usePaidImageGenerationPreference } = await import('@/lib/shell/paidImageGenerationPreference');
+      usePaidImageGenerationPreference.setState({ choice: paidImageChoice });
+      generalImageSessionSetup.set(setup);
+      engineConnection.state = { phase: 'connected', worker };
+      sessionFixture();
+      useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      return async () => { generalImageSessionSetup.clear(); usePaidImageGenerationPreference.setState({ choice: null }); };
+    };
+
+    it('offers Place in a Scene and Remove when the engine has an image service, consent is on and one regional call fits', async () => {
+      const restore = await mount(routeWorker, granted, null);
+      try {
+        for (const starter of [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS]) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
+        expect(document.querySelector('[data-ask-engine-note]')).toBeNull();
+      } finally { await restore(); }
+    });
+
+    it.each([
+      ['consent-off', 'paid image generation is off in Preferences', routeWorker, granted, false],
+      ['consent-declined', 'the last request declined the image service', routeWorker, { ...granted, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null as unknown as string }, null],
+      ['service-unavailable', 'the engine names no image service', workerWithoutService, granted, null],
+      ['service-unavailable', 'the engine runtime is unavailable', { ...routeWorker, runtime: 'unavailable' }, granted, null],
+      ['provider-error', 'the provider refuses requests', { ...routeWorker, imageProviderRefusal: { provider: 'gemini', reason: 'quota' } }, granted, null],
+      ['no-headroom', 'the remembered allowance cannot cover one regional call', routeWorker, { ...granted, maxImageCostMicros: 100_000 }, null],
+    ] as const)('hides them with one plain line for %s: %s', async (blocker, _why, worker, setup, choice) => {
+      const restore = await mount(worker as GeneralImageWorkerStatus, setup as typeof granted, choice);
+      try {
+        expect(screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
+        for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
+        const note = document.querySelector('[data-ask-engine-note]');
+        expect(note?.textContent).toBe(ASK_IMAGE_ROUTE_BLOCKED_COPY[blocker]);
+        // The line is words only: it carries no control that could not work.
+        expect(note?.querySelector('button, a')).toBeNull();
+      } finally { await restore(); }
+    });
+
+    it('says nothing and offers nothing while the engine has not described itself', async () => {
+      const restore = await mount(null, granted, null);
+      try {
+        for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
+        expect(document.querySelector('[data-ask-engine-note]')).toBeNull();
+      } finally { await restore(); }
+    });
   });
 
   it('preserves newer same-text editing across initial source admission', async () => {

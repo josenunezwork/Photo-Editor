@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageAttentionSentence, generalImageFailureHelp } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -86,6 +87,18 @@ describe('generalImageFailureHelp', () => {
     expect(tooLarge?.action).toBe('change-request');
     expect(tooLarge?.sentence).not.toContain('413');
     expect(tooLarge?.sentence).not.toContain('RAW_');
+  });
+
+  it('states a refused scene request in its own words and never offers a retry that would be refused again', () => {
+    const view = makeView({ phase: 'unsupported', terminalReason: 'planner-unsupported', summary: SCENE_STAGING_COPY.unsupported });
+    for (const withoutImageService of [true, false]) {
+      expect(generalImageFailureHelp(view, { selected: null, canRetry: true, canRetryExpired: true, canTryOnDevice: true, withoutImageService })).toEqual({
+        sentence: SCENE_STAGING_COPY.unsupported,
+        action: 'change-request',
+        actionLabel: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['change-request'],
+      });
+    }
+    expect(generalImageAttentionSentence(view, null)).toBe(SCENE_STAGING_COPY.unsupported);
   });
 
   it('explains a planner refusal made without an image service with closed copy, never the planner text', () => {
