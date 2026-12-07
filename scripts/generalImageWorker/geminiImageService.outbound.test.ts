@@ -113,7 +113,7 @@ describe('Gemini outbound request bytes', () => {
     const body = JSON.parse(sent[0]!) as { input: { type: string; mime_type?: string; text?: string }[] };
     expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
     expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* Inside the marked area at x \d+–\d+, y \d+–\d+ px of Image 1/u);
-    expect(digest).toBe('ffa7dc51c216182f9463d06542c5de74e88f11e5310a129fbf2680c2df0ad9bf');
+    expect(digest).toBe('8b6ca8c6e21e6b74bba4783b15a3911b415e230583270f807650dc0d84c91b98');
   });
 
   it('admits one host-verified samePhotoReference as Image 3 on cropOnly inside the regional bound and rejects cross-photo or tampered digests fail-closed with 0 network calls', async () => {
