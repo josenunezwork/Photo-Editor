@@ -1,6 +1,7 @@
 import { concatenateBytes as concatBytes } from '@/lib/bytes';
 import { unzlibSync } from 'fflate';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES, SRGB_PROFILE, UNMANAGED_PROFILE, type ColorProfileSummary, type ExtractedColorProfile, type ImageContainer } from './documentColorSettings';
+import { resolveTiffProfile, tiffProfileChannels } from './tiffIcc';
 export * from './documentColorSettings';
 
 const MAX_COMPRESSED_PNG_ICC_PROFILE_BYTES = MAX_EMBEDDED_ICC_PROFILE_BYTES + 64 * 1024;
@@ -32,7 +33,54 @@ export function extractColorProfileFromBytes(bytes: Uint8Array): ExtractedColorP
     // A malformed ancillary profile must not make an otherwise decodable image impossible to open.
   }
 
+  if (container === 'unknown') {
+    const tiffProfile = extractTiffProfile(bytes);
+    if (tiffProfile) return { container, ...tiffProfile };
+  }
+
   return { container, data: null, summary: { ...UNMANAGED_PROFILE } };
+}
+
+const TIFF_PROFILE_NOT_APPLIED = 'Embedded profile not applied (treated as sRGB)';
+
+/**
+ * A TIFF whose first image directory carries an ICC profile (tag 34675). The decision is the TIFF
+ * decoder's own (`resolveTiffProfile`, same channels): a profile it applies (or finds sRGB-equivalent)
+ * is reported and kept like a PNG/JPEG embedded profile, since the pixels were converted to sRGB. A
+ * profile it falls back on (unreadable, LUT-only, CMYK, mismatched) is summarised as not applied and
+ * not kept (`data` null): those pixels were read as sRGB. Never throws.
+ */
+function extractTiffProfile(bytes: Uint8Array): { data: Uint8Array | null; summary: ColorProfileSummary } | null {
+  if (bytes.length < 8) return null;
+  const little = bytes[0] === 0x49 && bytes[1] === 0x49;
+  if (!little && !(bytes[0] === 0x4d && bytes[1] === 0x4d)) return null;
+  const u16 = (at: number) => (little ? ((bytes[at + 1] ?? 0) << 8) | (bytes[at] ?? 0) : readU16(bytes, at));
+  const u32 = (at: number) => (little ? readU32Le(bytes, at) : readU32(bytes, at));
+  if (u16(2) !== 42) return null;
+  const ifd = u32(4);
+  const entries = u16(ifd);
+  let photometric = -1;
+  let icc = null as { type: number; length: number; offset: number } | null;
+  for (let index = 0; index < entries && ifd + 14 + index * 12 <= bytes.length; index += 1) {
+    const entry = ifd + 2 + index * 12;
+    const tag = u16(entry);
+    if (tag === 262) photometric = u16(entry + 8);
+    if (tag !== 34675) continue;
+    const length = u32(entry + 4);
+    if (length === 0) return null;
+    icc = { type: u16(entry + 2), length, offset: length <= 4 ? entry + 8 : u32(entry + 8) };
+  }
+  if (!icc) return null;
+  // Byte-sized field types, as the decoder reads them (BYTE, ASCII, SBYTE, UNDEFINED).
+  const readable = [1, 2, 6, 7].includes(icc.type) && icc.length <= MAX_EMBEDDED_ICC_PROFILE_BYTES && icc.offset + icc.length <= bytes.length;
+  const profile = readable ? bytes.subarray(icc.offset, icc.offset + icc.length) : null;
+  const status = profile ? resolveTiffProfile(profile, tiffProfileChannels(photometric)).status : 'ignored';
+  if (profile && (status === 'applied' || status === 'srgb')) {
+    const data = profile.slice();
+    return { data, summary: summarizeIccProfile(data) };
+  }
+  const details = profile ? summarizeIccProfile(profile) : UNMANAGED_PROFILE;
+  return { data: null, summary: { ...details, name: TIFF_PROFILE_NOT_APPLIED, source: 'unmanaged' } };
 }
 
 function detectContainer(bytes: Uint8Array): ImageContainer {

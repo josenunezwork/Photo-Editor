@@ -59,8 +59,9 @@ export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (ascii(bytes, 36) !== 'acsp') throw new IccProfileError('The embedded colour profile is not an ICC profile.');
   const space = ascii(bytes, 16);
-  if (ascii(bytes, 20) !== 'XYZ ') throw new IccProfileError('Colour profiles with a Lab connection space are not supported.');
   if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Colour profiles for '${space.trim()}' data are not applied.`);
+  const pcs = ascii(bytes, 20);
+  if (pcs !== 'XYZ ') throw new IccProfileError(`Colour profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
   const count = view.getUint32(128);
   if (count > MAX_TAGS || 132 + count * 12 > bytes.length) throw new IccProfileError('The embedded colour profile tag table is malformed.');
   const tags = new Map<string, Uint8Array>();
@@ -224,6 +225,16 @@ export function createSrgbConverter(profile: ParsedIccProfile | null, max: numbe
   };
 }
 
+/** The one wording of every profile fallback (the decoder's `warnings`). */
+export function notAppliedWarning(reason: string): string {
+  return `The embedded colour profile was not applied; sRGB was assumed: ${reason}`;
+}
+
+/** The colour channels a TIFF's PhotometricInterpretation gives its profile. */
+export function tiffProfileChannels(photometric: number): 'rgb' | 'grey' | 'other' {
+  return photometric === 2 || photometric === 3 ? 'rgb' : photometric === 0 || photometric === 1 ? 'grey' : 'other';
+}
+
 /**
  * Decides how a TIFF's embedded profile is used. Never throws: an unreadable or mismatched profile
  * yields `ignored` with a warning and no converter (sRGB assumed).
@@ -236,11 +247,11 @@ export function resolveTiffProfile(
   try {
     profile = parseIccProfile(iccBytes);
   } catch (error) {
-    const reason = error instanceof IccProfileError ? error.message : 'The embedded colour profile could not be read.';
-    return { status: 'ignored', profile: null, warning: `${reason} sRGB was assumed.` };
+    const reason = error instanceof IccProfileError ? error.message : 'It could not be read.';
+    return { status: 'ignored', profile: null, warning: notAppliedWarning(reason) };
   }
   if (channels === 'other' || profile.kind !== channels) {
-    return { status: 'ignored', profile: null, warning: 'The embedded colour profile does not match the image\'s colour channels. sRGB was assumed.' };
+    return { status: 'ignored', profile: null, warning: notAppliedWarning('It does not match the image\'s colour channels.') };
   }
   if (isSrgbEquivalent(profile)) return { status: 'srgb', profile: null };
   return { status: 'applied', profile };

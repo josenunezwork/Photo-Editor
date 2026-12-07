@@ -33,8 +33,15 @@ On the 66-file compatibility corpus, three files opened with the wrong colour an
      or mismatched profile is not converted.
 2. **A profile is never a reason to fail the decode.** A corrupt, out-of-file, wrongly typed,
    unsupported or mismatched profile gives `colourProfile: 'ignored'`, a warning in
-   `DecodedTiff.warnings` ("... sRGB was assumed."), and the untagged reading. `parseIccProfile` checks
-   every bound before it reads.
+   `DecodedTiff.warnings` ("The embedded colour profile was not applied; sRGB was assumed: <reason>"),
+   and the untagged reading. `parseIccProfile` checks every bound before it reads. compat-r1's
+   review fix added a fixed "not applied" warning for every tagged TIFF. That warning is replaced: a
+   warning now appears only when the profile really falls back.
+   - The document colour summary (`colorProfile.extractTiffProfile`) makes the same decision through
+     the same `resolveTiffProfile`.
+   - An applied or sRGB-equivalent profile is summarised and kept as the embedded profile, like a PNG
+     or JPEG profile (`source: 'embedded'`, `importConversion: 'browser-managed-srgb'`).
+   - Only a fallback reads "Embedded profile not applied (treated as sRGB)", with `data` null.
 3. **sRGB-tagged TIFFs stay byte-identical.** If a profile moves no 8-bit level by half a level or more
    (matrix within 0.0015 of the identity, and each curve within half a level of sRGB at all 256
    levels), it is reported as `srgb` and not applied. Untagged integer TIFFs take the exact earlier
@@ -62,7 +69,7 @@ For integer samples, the per-level tables (256 or 65,536 entries per curve) are 
 
 ## Consequences
 
-- The scope of `colourProfile` and `warnings` is the decoder. The open path does not show the warning
-  to the user yet (follow-up: surface it in the open/import notice).
+- The open path does not show `warnings` as a notice yet. The colour summary does reflect a
+  fallback (follow-up: surface the warning in the open/import notice).
 - CMYK TIFFs keep the naive device conversion even when they carry a CMYK profile. A CMYK profile is a
   LUT profile, and only a full CMS reads LUT profiles.
