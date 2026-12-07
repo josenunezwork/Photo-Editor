@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6f3b2857ace739949407d344cc490add6998a25a",
-  "editorRevision": "6f3b2857ace739949407d344cc490add6998a25a",
+  "qualifiedBase": "90ee90da045dfecd690173842dea3a7f858b9e34",
+  "editorRevision": "90ee90da045dfecd690173842dea3a7f858b9e34",
   "files": [
     {
       "path": "index.html",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidPatchPrompt.ts",
-      "sha256": "46cb9fff6c8d2d783bfbf112d2a03325c5b617c13ea6dd0ecf951baad930159c",
-      "bytes": 15274
+      "sha256": "c9b9ea0f3545946c927ec96d585c04aa46185a48629a1fca624e5a485c2b4f79",
+      "bytes": 19297
     },
     {
       "path": "src/lib/automation/generalImage/paidRescueApplicability.ts",
