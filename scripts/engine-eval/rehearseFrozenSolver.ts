@@ -301,7 +301,7 @@ interface LoadedFrozenAtlasMeta {
   readonly partMasks: ReadonlyMap<string, Uint8Array>;
 }
 
-interface LoadedCapturedCase {
+export interface LoadedCapturedCase {
   readonly atlasMeta: LoadedFrozenAtlasMeta | null;
   readonly runKey: string;
   readonly record: EvalTaskRunRecord;
@@ -468,7 +468,7 @@ async function loadFrozenAtlasMeta(path: string, width: number, height: number):
   return { parts: meta.listPartMeta, edgeProtectedParts: meta.listEdgeProtectedParts, partMasks };
 }
 
-async function loadCapturedCase(
+export async function loadCapturedCase(
   captureDir: string,
   runKey: string,
   record: EvalTaskRunRecord,
