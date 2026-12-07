@@ -48,7 +48,10 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     fireEvent.click(primaries[0]!);
     expect(spy[handler]).toHaveBeenCalledTimes(1);
     for (const [name, fn] of Object.entries(spy)) if (name !== handler) expect(fn).not.toHaveBeenCalled();
-    expect(screen.getByRole('region', { name: COPY.region }).textContent).toContain(model.headline);
+    const band = screen.getByRole('region', { name: new RegExp(`^${COPY.region}: `) });
+    expect(band.textContent).toContain(model.headline);
+    // cat1-rungrid hands focus to the band after Apply Look closes the dialog.
+    expect(band.matches('[data-project-method-band][tabindex="-1"]')).toBe(true);
   });
 
   it('opens the waiting destination the old strip opened', () => {

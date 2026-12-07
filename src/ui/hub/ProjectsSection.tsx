@@ -54,7 +54,6 @@ import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { importResultHasDiagnostics, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
-import { HubFirstRunHint } from './HubFirstRunHint';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
   ProjectStatusProbes,
@@ -1219,8 +1218,6 @@ export function ProjectsSection() {
       ) : !selectedProject && lifecycleView !== 'active' ? (
         <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
       ) : selectedProject ? (
-        <>
-        <HubFirstRunHint photoCount={selectedProject.documents.length} projectId={selectedProject.id} />
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
@@ -1241,7 +1238,6 @@ export function ProjectsSection() {
             onLooksChanged={refreshLooks}
           />
         </Suspense>
-        </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>

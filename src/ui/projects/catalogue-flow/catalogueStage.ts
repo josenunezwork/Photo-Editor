@@ -67,6 +67,8 @@ export interface CatalogueStageInputs {
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
   readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null } | null;
   readonly canChooseLook: boolean;
+  /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
+  readonly firstRun?: boolean;
 }
 
 function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
@@ -155,8 +157,9 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
-    return result('no-look', COPY.noLook(photoCount), 'quiet',
-      inputs.canChooseLook ? { kind: 'choose-look', label: COPY.chooseLook } : undefined, importNote);
+    const firstRun = inputs.firstRun === true && inputs.canChooseLook;
+    return result('no-look', firstRun ? COPY.firstRunNext : COPY.noLook(photoCount), firstRun ? 'active' : 'quiet',
+      inputs.canChooseLook ? { kind: 'choose-look', label: COPY.chooseLook } : undefined, importNote ?? (firstRun ? COPY.firstRunDetail : undefined));
   }
   return result('empty', importNote ?? '', importNote ? 'attention' : 'quiet');
 }

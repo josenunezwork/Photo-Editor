@@ -4,6 +4,7 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
 import { catalogueStage } from './catalogue-flow/catalogueStage';
+import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
@@ -2024,6 +2025,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       changed: delivery.changed?.length ?? null,
     } : null,
     canChooseLook: methodsRefusal === null,
+    firstRun: shouldShowFirstRunHint(project.documents.length),
   });
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
@@ -2571,7 +2573,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
-          onChooseLook: () => methodsTriggerRef.current?.click(),
+          onChooseLook: () => { finishFirstRunHint(); methodsTriggerRef.current?.click(); },
         }} />
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">

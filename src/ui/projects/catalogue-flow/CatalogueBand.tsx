@@ -111,9 +111,10 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
     }}>{primary.label}</button> : null;
 
   return (
-    <section aria-label={COPY.region}
-      className="mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
+    <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
+      className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
       data-catalogue-band={model.stage}
+      data-project-method-band="true"
       data-project-waiting={waitingDestination ? '' : undefined}
       data-project-new-photos={isNewPhotos ? '' : undefined}>
       <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${TONE[model.tone]}`} data-catalogue-band-dot />

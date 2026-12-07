@@ -66,6 +66,12 @@ describe('catalogueStage: one stage, one primary', () => {
     expect(changed?.kind === 'export-changed' && changed.ariaLabel).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(3));
   });
 
+  it('carries the first-run nudge in the no-look stage instead of a second row', () => {
+    const model = catalogueStage({ ...base, firstRun: true });
+    expect(model).toMatchObject({ stage: 'no-look', headline: COPY.firstRunNext, secondary: COPY.firstRunDetail, primary: { kind: 'choose-look' } });
+    expect(catalogueStage({ ...base, firstRun: true, waiting: ready }).headline).toBe(ready.label);
+  });
+
   it('offers no look action when a look cannot start yet', () => {
     expect(catalogueStage({ ...base, photoCount: 2, canChooseLook: false }).primary).toBeUndefined();
   });
