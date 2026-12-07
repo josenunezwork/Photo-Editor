@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/editorStore';
+import { ResultSplitCompare } from '@/ui/canvas/overlay/ResultSplitCompare';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
@@ -87,12 +88,14 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
 
 
 /** Loaded with the first draft, then retained to prepare the next comparison while idle. */
-export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, onAvailable }: {
+export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, splitCompare = true, onAvailable }: {
   capture: AskPhotoPorts['captureBefore'] | null;
   quiet: boolean;
   draftKey: string | null;
   holding: boolean;
   marking?: boolean;
+  /** Offer the before and after divider on the photo; off where the result has another shape than the photo (a crop). */
+  splitCompare?: boolean;
   onAvailable: (available: boolean) => void;
 }) {
   const before = useAskBeforeImage(capture, quiet);
@@ -107,8 +110,11 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, o
     if (available && !askReducedMotion()) setWipeKey(draftKey);
   }, [available, draftKey]);
   useEffect(() => { if (!draftKey) setWipeKey(null); }, [draftKey]);
-  if (!draftKey || !before || !available || !marking && !holding && wipeKey !== draftKey) return null;
+  // The divider keeps its place across view changes and holds, so it stays mounted for as long as a draft is on the photo.
+  const compare = draftKey && splitCompare && !marking
+    ? <ResultSplitCompare before={before} paused={holding || wipeKey === draftKey} /> : null;
+  if (!draftKey || !before || !available || !marking && !holding && wipeKey !== draftKey) return compare;
   const mode = marking ? 'marking' : holding ? 'hold' : 'wipe';
-  return <AskBeforeLayer key={mode === 'wipe' ? `wipe-${draftKey}` : mode} before={before}
-    mode={mode} onWipeDone={() => setWipeKey(null)} />;
+  return <>{compare}<AskBeforeLayer key={mode === 'wipe' ? `wipe-${draftKey}` : mode} before={before}
+    mode={mode} onWipeDone={() => setWipeKey(null)} /></>;
 }
