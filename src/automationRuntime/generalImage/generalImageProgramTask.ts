@@ -1,6 +1,7 @@
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
-import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidMarkSourceScope, paidRemovalZone, type PaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
@@ -986,6 +987,15 @@ export function createGeneralImageProgramTask<RequestToken>(
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
+      const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
+      const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
+      const isUntypedRemoval = patchKind === undefined && (isRemovalRequest(prompt) || isRemovalRequest(activeGoal));
+      if (!cropOnly && (isRemovalRepairKind || isUntypedRemoval)) {
+        throw new SourceUnavailableError(
+          'source:generative',
+          'A removal-repair generative source must run crop-only and cannot go full-frame.',
+        );
+      }
       if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
         throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
       }
@@ -1615,12 +1625,19 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!stageCurrent()) return null;
       const canIssueLayerProgramKeep = Boolean(captured.binding)
         && (execution.reframeFrame !== null || execution.retainedAdjustments.length > 0 || execution.retainedPatches.length > 0);
+      const paidZones = new Map<string, PaidRemovalZone>();
+      for (const layer of [...prog.pre, ...prog.post]) {
+        if (layer.kind !== 'patch') continue;
+        const zone = paidRemovalZone(layer.source);
+        if (zone) paidZones.set(layer.id, zone);
+      }
       const issuedFrameKeep = canIssueLayerProgramKeep
         ? issueLayerProgramFrameKeep({
             binding: captured.binding!,
             sourcePixels: source,
             execution,
             nativeSize: captured.nativeSourceSize ?? captured.canonicalRegion ?? undefined,
+            ...(paidZones.size > 0 ? { paidZones } : {}),
           })
         : null;
       if (localVariant && !issuedFrameKeep) return null;

@@ -10,9 +10,22 @@ import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalIm
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import { completePaidMarkFootprint, PAID_MARK_MAX_PROTECTED_CLIP_RATIO, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
+import {
+  buildRemovalZone,
+  completePaidMarkFootprint,
+  PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
+  paidMarkSourceScope,
+  paidRemovalZone,
+  registerPaidMarkSource,
+  registerPaidRemovalZone,
+  type PaidRemovalZone,
+} from '@/lib/automation/generalImage/paidMarkFootprint';
 import { paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
-import { evaluateRemovalFloorTrigger } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
+import {
+  evaluateRemovalFloorTrigger,
+  measureRemovalDraftDefects,
+  shouldEscalateRemoval,
+} from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
 import type { Layer, MatteExpr, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
@@ -1084,12 +1097,21 @@ export function surroundTextureStd(source: Raster, roi: PixelRect, alpha: Uint8A
 
 /**
  * Whether a model turn that could not repair a finding may hand it to the one regional paid call. Only a reviewed
- * synthesis defect qualifies (as on the ladder's own paid step), and only after a real free attempt: either an earlier
- * free rung on this finding, or this single-finding turn itself. A grouped assessment does not count as one.
+ * synthesis defect qualifies (or a perimeter seam labeled `about: 'where'` on a removal layer once a free matte or
+ * model rung was tried), and only after a real free attempt: either an earlier free rung on this finding, or this
+ * single-finding turn itself. A grouped assessment does not count as one.
  */
-export function regionalAfterFreeTurnAllowed(doubt: Doubt, turn: Readonly<{ freeAttemptMade: boolean; assessTogether: boolean }>): boolean {
-  if (doubt.from !== 'review' || !doubt.repairable || doubt.about !== 'what'
+export function regionalAfterFreeTurnAllowed(
+  doubt: Doubt,
+  turn: Readonly<{ freeAttemptMade: boolean; assessTogether: boolean; freeMatteOrModelTried?: boolean }>,
+): boolean {
+  if (doubt.from !== 'review' || !doubt.repairable
     || doubt.primitive === 'protected-detail' || doubt.primitive === 'composition') return false;
+  if (doubt.about === 'where') {
+    if (doubt.primitive !== 'seam') return false;
+    return turn.freeMatteOrModelTried === true || !turn.assessTogether;
+  }
+  if (doubt.about !== 'what') return false;
   return turn.freeAttemptMade || !turn.assessTogether;
 }
 
@@ -1614,7 +1636,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     JSON.stringify([draft.outputDigest, draft.reframeFrame, draft.traces.map(trace => trace.layerHash), active.pre, active.reframe, active.post, active.queries]);
   const nativeSize = atlas.nativeSize;
   let nativeReviewSource: Promise<Raster | null> | undefined;
-  const rendersIdenticallyAtKeepSize = async (before: LayerProgramExecutionResult, after: LayerProgramExecutionResult) => {
+  const collectPaidRemovalZones = (active: LayerProgram): ReadonlyMap<string, PaidRemovalZone> => {
+    const zones = new Map<string, PaidRemovalZone>();
+    for (const layer of [...active.pre, ...active.post]) {
+      if (layer.kind !== 'patch') continue;
+      const zone = paidRemovalZone(layer.source);
+      if (zone) zones.set(layer.id, zone);
+    }
+    return zones;
+  };
+  const rendersIdenticallyAtKeepSize = async (
+    before: LayerProgramExecutionResult,
+    after: LayerProgramExecutionResult,
+    beforeProgram: LayerProgram,
+    afterProgram: LayerProgram,
+  ) => {
     const firstSize = before.reframeFrame?.requestedSize ?? nativeSize;
     const secondSize = after.reframeFrame?.requestedSize ?? nativeSize;
     if (firstSize.width !== secondSize.width || firstSize.height !== secondSize.height) return false;
@@ -1625,13 +1661,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? Promise.resolve(nativeSource ?? workingSource) : input.readNativeSource?.().catch(() => null);
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
-    const render = (draft: LayerProgramExecutionResult) => {
-      const operation = buildLayerProgramOperationRaster(draft);
+    const render = (draft: LayerProgramExecutionResult, draftProgram: LayerProgram) => {
+      const paidZones = collectPaidRemovalZones(draftProgram);
+      const operation = buildLayerProgramOperationRaster(draft, 0, nativeSize, paidZones.size > 0 ? paidZones : undefined);
       return renderNativeLayerProgramPublication(source, operation.programSteps ?? [], signal, undefined, operation.productInterior);
     };
     try {
-      const oldRaster = (await render(before)).after;
-      const newRaster = (await render(after)).after;
+      const oldRaster = (await render(before, beforeProgram)).after;
+      const newRaster = (await render(after, afterProgram)).after;
       return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height
         && oldRaster.data.every((value, index) => value === newRaster.data[index]);
     } catch {
@@ -1694,6 +1731,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly localProgram: LayerProgram;
     readonly localExecution: LayerProgramExecutionResult;
     readonly source: PaidSource;
+    readonly regionalRoute?: RegionalRepairTraceEvent['route'];
   }
   const withRetainedLocalLayers = (evidence: RemovalEvidence, repaired: LayerProgram, local: LayerProgram): { program: LayerProgram; localId: string } | null => {
     const memberIds = new Set(evidence.memberLayerIds ?? [evidence.layer.id]);
@@ -1735,6 +1773,87 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     return { width: base.width, height: base.height, data };
   };
+  const buildPaidRemovalZoneForLayer = (
+    active: LayerProgram,
+    layer: Extract<Layer, { kind: 'patch' }>,
+    roi: PixelRect,
+    core: Uint8Array,
+    admitted: Uint8Array,
+  ): PaidRemovalZone | null => {
+    const { width, height } = atlas.workingSize;
+    const count = width * height;
+    const fullCore = new Uint8Array(count);
+    const fullShadow = new Uint8Array(count);
+    for (let ry = 0; ry < roi.height; ry += 1) {
+      const dstRow = (roi.y + ry) * width + roi.x;
+      const srcRow = ry * roi.width;
+      for (let rx = 0; rx < roi.width; rx += 1) {
+        if (core[srcRow + rx]) fullCore[dstRow + rx] = 255;
+        if (admitted[srcRow + rx]) fullShadow[dstRow + rx] = 255;
+      }
+    }
+    const fullRect: PixelRect = { x: 0, y: 0, width, height };
+    const edgeProtected = reliableEdgeProtectedMask(layer.where, atlas, fullRect);
+    if (!edgeProtected) return null;
+    const plaques = new Uint8Array(count);
+    let hasPlaques = false;
+    const markPlaque = (mask: Uint8Array | null | undefined) => {
+      if (!mask || mask.length !== count) return;
+      for (let i = 0; i < count; i += 1) {
+        if (mask[i]) {
+          plaques[i] = 255;
+          hasPlaques = true;
+        }
+      }
+    };
+    markPlaque(edgeProtected);
+    if (layer.protect) {
+      const protectedMatte = baseResolveMatte(layer.protect, undefined, atlas, 'working');
+      if (!protectedMatte.reliable) return null;
+      markPlaque(resolvedMatteWriteAlpha(protectedMatte, atlas.workingSize, fullRect));
+    }
+    for (const perm of [input.writePermissionMask, userPermissionMask]) {
+      if (!perm) continue;
+      const allowed = projectWriteScope(perm.alpha, perm.size, atlas.workingSize, fullRect);
+      for (let i = 0; i < count; i += 1) {
+        if (!allowed[i]) {
+          plaques[i] = 255;
+          hasPlaques = true;
+        }
+      }
+    }
+    // Protect solid product parts outside the mark with 2 native px of rim erosion so an antialiased
+    // product rim stays repairable; never pass a product mask that contains the mark itself.
+    let solidProduct = null as Uint8Array | null;
+    for (const part of atlas.listPartMeta?.() ?? []) {
+      if (part.kind !== 'product' || !atlas.isReliable({ part: part.id })) continue;
+      const mask = atlas.getMask({ part: part.id }, 'working');
+      if (!mask || mask.length !== count) continue;
+      let overlapsCore = false;
+      for (let i = 0; i < count; i += 1) {
+        if (mask[i] && fullCore[i]) { overlapsCore = true; break; }
+      }
+      if (overlapsCore) continue;
+      if (!solidProduct) solidProduct = new Uint8Array(count);
+      for (let i = 0; i < count; i += 1) if (mask[i]) solidProduct[i] = 255;
+    }
+    const people = resolveEffectivePersonMask(active, scene, atlas, personMask, input.resolvePersonMask);
+    const nativeScale = Math.max(
+      1,
+      atlas.nativeSize.width / Math.max(1, width),
+      atlas.nativeSize.height / Math.max(1, height),
+    );
+    return buildRemovalZone({
+      width,
+      height,
+      core: fullCore,
+      castShadow: fullShadow,
+      solidProduct,
+      nativeScale,
+      plaques: hasPlaques ? plaques : null,
+      people,
+    });
+  };
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
@@ -1769,7 +1888,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       core,
       donorRefused,
       nativeSize: atlas.nativeSize,
-    }).trigger;
+    }).trigger || shouldEscalateRemoval(measureRemovalDraftDefects({
+      before: workingSource,
+      draft,
+      matte: triggerMatte,
+      core,
+    })).escalate;
     if (!needsPaid(fullIncumbent)) return null;
     // A visual rank can prefer a worse removal. A checked local alternative is evidence
     // that the task already has a local solution, even when it did not win the rank.
@@ -1820,7 +1944,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const evidence = buildUnionRemovalTriggerData({ layers, execution, workingSource, atlas, section,
       attemptedRemovalUnmix, excluded, resolveMatte: baseResolveMatte,
       donorRefused: layers.some(layer => collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor')) });
-    if (!evidence?.decision.trigger) return null;
+    if (!evidence || (!evidence.decision.trigger && !shouldEscalateRemoval(measureRemovalDraftDefects({
+      before: workingSource, draft: evidence.incumbent, matte: evidence.matte, core: evidence.core,
+    })).escalate)) return null;
     // A checked alternative remains evidence of a local solution even if visual ranking lost it.
     for (const id of evidence.memberLayerIds) {
       const member = layers.find(layer => layer.id === id)!;
@@ -1836,8 +1962,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         const matte = layerSourceVerificationMatte(member.kind === 'patch' ? member.source : evidence.layer.source,
           { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
-        if (!evaluateRemovalFloorTrigger({ before: workingSource, incumbent: original, matte, core,
-          donorRefused: collectRefusedRungs(local, true, id).includes('source:inpaint:donor'), nativeSize: atlas.nativeSize }).trigger) return null;
+        const runnerNeedsPaid = evaluateRemovalFloorTrigger({ before: workingSource, incumbent: original, matte, core,
+          donorRefused: collectRefusedRungs(local, true, id).includes('source:inpaint:donor'), nativeSize: atlas.nativeSize }).trigger
+          || shouldEscalateRemoval(measureRemovalDraftDefects({ before: workingSource, draft: original, matte, core })).escalate;
+        if (!runnerNeedsPaid) return null;
       }
     }
     if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
@@ -1927,6 +2055,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     paidCache.discard(pending.source);
     pendingPaidRepair = null;
     admittedPaidSource = null;
+    evaluatingRepair = false;
     resumedLocalExecution = pending.localExecution;
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
@@ -2025,18 +2154,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     });
     const repaired = spliceLayerProgramRepair(program, layerId, [{ ...layer, source, detail: 'none' }], [], null, attempt);
     if (!parseLayerProgram(repaired)) return trace('program', 'The regional repair could not be built.');
+    const removalZone = buildPaidRemovalZoneForLayer(active, layer, roi, core, admitted);
+    const effectiveRoi = removalZone ? removalZone.roi : roi;
+    const effectiveAlpha = removalZone ? removalZone.zone : admitted;
+    const effectiveCore = removalZone ? removalZone.core : core;
+    const effectiveBand = removalZone
+      ? computeRing(removalZone.zone, removalZone.roi.width, removalZone.roi.height, DEFAULT_MATTE_BAND_PX)
+      : band;
     const landmarks = scene.parts.flatMap(part => {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
       const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
-      return box.x > roi.x && box.y > roi.y && box.x + box.width < roi.x + roi.width && box.y + box.height < roi.y + roi.height ? [box] : [];
+      return box.x > effectiveRoi.x && box.y > effectiveRoi.y
+        && box.x + box.width < effectiveRoi.x + effectiveRoi.width
+        && box.y + box.height < effectiveRoi.y + effectiveRoi.height ? [box] : [];
     });
-    registerPaidMarkSource(source, { roi, alpha: admitted });
+    if (removalZone) registerPaidRemovalZone(source, removalZone);
+    else registerPaidMarkSource(source, { roi, alpha: admitted });
     admittedPaidSource = source;
     spentRemovalLayers.add(layerId);
-    pendingPaidRepair = { layer, section, roi, before: workingSource, core, landmarks,
+    pendingPaidRepair = { layer, section, roi: effectiveRoi, before: workingSource, core: effectiveCore, landmarks,
       incumbent: section === 'pre' ? draft!.preReframeRaster ?? draft!.raster : draft!.raster,
-      matte: { roi, alpha: admitted, band, reliable: true },
-      localProgram: program, localExecution: draft!, source };
+      matte: { roi: effectiveRoi, alpha: effectiveAlpha, band: effectiveBand, reliable: true },
+      localProgram: program, localExecution: draft!, source, regionalRoute: route };
     repairAttemptId = attempt.attemptId;
     program = repaired;
     repairSteps++;
@@ -2409,8 +2548,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           });
         }
       }
+      const regionalTargetExempt = pendingPaidRepair?.regionalRoute !== undefined && (
+        pendingPaidRepair.regionalRoute === 'followup'
+        || (bestVerdict !== null && allUnconfirmedLayerIds.every(id =>
+          paidEligibleConfirmedLayerIds.has(id) || bestReviewedGrounding.has(id)))
+      );
       if (pendingPaidRepair && (grounding.doubts.length || questions.length || queryGrounding.skipReframe
-        || hasPaidBlockingUnconfirmedLayers)) {
+        || (hasPaidBlockingUnconfirmedLayers && !regionalTargetExempt))) {
         program = restorePaidIncumbent(program, 'The paid patch no longer has a confirmed target.');
         continue;
       }
@@ -3261,7 +3405,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ?? (!execution.reframeFrame ? mattes.find(item => item.layerId === target.layerId)?.matte : undefined);
           const targetBox = target.box ?? (matte && matte.roi.width > 0 && matte.roi.height > 0
             ? pixelRectToNormRect(matte.roi, raster.width, raster.height) : null);
-          if (execution.outputDigest === bestExecution.outputDigest && await rendersIdenticallyAtKeepSize(bestExecution, execution)) {
+          if (execution.outputDigest === bestExecution.outputDigest && await rendersIdenticallyAtKeepSize(bestExecution, execution, bestProgram, activeProgram)) {
             program = rollBackRepair(program, 'The repair leaves the same pixels at full size.', false);
             pendingForcedDoubt = target;
             continue;
@@ -3728,11 +3872,43 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             if (!parseLayerProgram(repaired)) continue;
             if ((evidence.memberLayerIds || evidence.protectedClippedPixels) && !withRetainedLocalLayers(evidence, repaired, program)) continue;
-            registerPaidMarkSource(source, { roi: evidence.roi, alpha: evidence.matte.alpha });
+            const removalZone = evidence.surgicalScope
+              ? null
+              : buildPaidRemovalZoneForLayer(activeProgram, evidence.layer, evidence.roi, evidence.core, evidence.matte.alpha);
+            if (removalZone) registerPaidRemovalZone(source, removalZone);
+            else registerPaidMarkSource(source, { roi: evidence.roi, alpha: evidence.matte.alpha });
+            const effectiveRoi = removalZone ? removalZone.roi : evidence.roi;
+            const effectiveCore = removalZone ? removalZone.core : evidence.core;
+            const effectiveMatte = removalZone
+              ? {
+                  ...evidence.matte,
+                  roi: removalZone.roi,
+                  alpha: removalZone.zone,
+                  band: computeRing(removalZone.zone, removalZone.roi.width, removalZone.roi.height, DEFAULT_MATTE_BAND_PX),
+                }
+              : evidence.matte;
+            const effectiveLandmarks = removalZone
+              ? scene.parts.flatMap(part => {
+                  if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
+                  const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
+                  return box.x > effectiveRoi.x && box.y > effectiveRoi.y
+                    && box.x + box.width < effectiveRoi.x + effectiveRoi.width
+                    && box.y + box.height < effectiveRoi.y + effectiveRoi.height ? [box] : [];
+                })
+              : evidence.landmarks;
             admittedPaidSource = source;
             for (const id of evidence.memberLayerIds ?? [layer.id]) spentRemovalLayers.add(id);
             if (evidence.memberLayerIds) usedUnionPaidRescue = true;
-            pendingPaidRepair = { ...evidence, localProgram: program, localExecution: execution, source };
+            pendingPaidRepair = {
+              ...evidence,
+              roi: effectiveRoi,
+              core: effectiveCore,
+              matte: effectiveMatte,
+              landmarks: effectiveLandmarks,
+              localProgram: program,
+              localExecution: execution,
+              source,
+            };
             repairAttemptId = attempt.attemptId;
             program = repaired;
             repairSteps++;
@@ -4426,10 +4602,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       continue;
     }
 
+    const freeMatteOrModelTried = [...findings.tried(repairDoubt)]
+      .some(rung => rung !== step.rung && (rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer'));
     // The model turn was this finding's free rung. When it can do no more for a reviewed defect on a removal layer,
     // the finding stays open and goes to the one regional paid call (all guards in regionalRepairRefusal).
     const regionalAfterFreeTurn = async (layerId: string): Promise<boolean> => {
-      if (!regionalAfterFreeTurnAllowed(repairDoubt, { freeAttemptMade, assessTogether })
+      if (!regionalAfterFreeTurnAllowed(repairDoubt, { freeAttemptMade, assessTogether, freeMatteOrModelTried })
         || !program || regionalRepairRefusal(program, layerId, repairDraft) !== null) return false;
       const dispatched = await dispatchRegionalRepair('review-finding', program, layerId,
         `surrounding surface texture with no trace of ${repairDoubt.note}`, repairDraft);
