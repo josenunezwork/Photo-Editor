@@ -1,0 +1,1 @@
+{"lane":"catclosure","files":["src/lib/library/projectDocuments.ts"],"kind":"equivalent","reason":"downsamplePixelBuffer moved to a pure leaf module and re-exported unchanged; same function, same output."}
