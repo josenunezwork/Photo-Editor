@@ -4,6 +4,7 @@ import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } fr
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 /**
@@ -26,9 +27,15 @@ export function GeneralImageFollowups({
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
     : /\b(replace|change|swap)\b[^.!?;]*\bbackground\b/iu.test(state.goal) ? COPY.background
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;
-  // A pass that gave nothing keepable says why, from the panel's closed causes, and what to try next.
-  const notice = keptUndone && state.notice === COPY.kept ? null
-    : state.notice === COPY.unsupported && failureReason ? `${failureReason} ${COPY.unsupportedNext}` : state.notice;
+  // A pass that gave nothing keepable says why from the engine's closed cause on the snapshot. A closed image route
+  // is not helped by rewording, so it gets no "try another way"; an unknown or absent cause adds no reason at all.
+  // `failureReason` is read only for a session whose snapshot carries no cause field.
+  const cause = state.failureCause;
+  const causeLine = cause === undefined ? null : generalImageFollowupCauseLine(cause);
+  const failedNotice = cause === undefined ? (failureReason ? `${failureReason} ${COPY.unsupportedNext}` : state.notice)
+    : causeLine === null ? state.notice
+      : `${causeLine} ${isGeneralImageFollowupRouteCause(cause) ? CAUSE_COPY.stillHere : COPY.unsupportedNext}`;
+  const notice = keptUndone && state.notice === COPY.kept ? null : state.notice === COPY.unsupported ? failedNotice : state.notice;
   const strengthAvailable = state.strengthAvailable ?? !framed;
   // On a lone first step the strip and Undo only lead back to the original, so they wait; they return
   // once there is a second step or the person has stepped back (for example by typing "undo that"),
