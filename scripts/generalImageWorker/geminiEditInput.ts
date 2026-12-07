@@ -190,34 +190,16 @@ export function geminiRegionalMaskImageNeeded(kind: PaidPatchKind | undefined, m
 }
 
 /**
- * True when a protected pixel (non-zero in the single-channel `protect` plane) lies inside `box` grown by `padPx`: a
- * mask-free brief anchors on the area around the target, so protected content there needs the mask image to stay put.
+ * Box of the soft zone's core (the defect itself, crop grid), or null when it has no counted region. It only places the
+ * mask-free brief's location word. Whether the mask image is sent is decided on the mask that would be sent
+ * (geminiRegionalMaskImageNeeded): a thin core inside a box-like zone gives the model a blob, and live (check 10, the
+ * cable photo) that blob was read as "regenerate this area": the carrier reframed or erased a neighbour on 3 of 4 calls.
  */
-export function geminiProtectNearBox(protect: Uint8Array, width: number, height: number, box: MaskBox, padPx: number): boolean {
-  if (protect.length !== width * height) return true;
-  const x0 = Math.max(0, box.x - padPx), x1 = Math.min(width, box.x + box.width + padPx);
-  const y0 = Math.max(0, box.y - padPx), y1 = Math.min(height, box.y + box.height + padPx);
-  for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) if (protect[y * width + x]) return true;
-  return false;
-}
-
-/** Protected pixels within this many crop pixels of the core's box keep the mask image (the box would reach them). */
-export const GEMINI_MASK_FREE_PROTECT_PAD_PX = 24;
-
-/**
- * The mask-image gate read on the soft zone's core (the defect itself, crop grid) instead of the sent zone, whose relight
- * band (~80 px) fattens a thin or diagonal target until it fills its box and the mask image is dropped. Also keeps the mask
- * image when protected pixels lie in or near the core's box. `box` anchors the mask-free brief.
- */
-export function geminiRegionalCoreGate(kind: PaidPatchKind | undefined, core: Uint8Array, protectedPixels: Uint8Array | null, width: number, height: number): Readonly<{ maskImageNeeded: boolean; box: MaskBox | null }> {
-  if (core.length !== width * height) return { maskImageNeeded: true, box: null };
+export function geminiRegionalCoreBox(core: Uint8Array, width: number, height: number): MaskBox | null {
+  if (core.length !== width * height) return null;
   const rgba = new Uint8Array(core.length * 4);
   for (let i = 0; i < core.length; i += 1) if (core[i]) rgba[i * 4 + 3] = 255;
-  const target = geminiRegionalMaskTarget(rgba, width, height, 3);
-  const box = target.box;
-  const maskImageNeeded = kind === undefined || !GEMINI_MASK_FREE_PATCH_KINDS.has(kind) || target.components !== 1 || target.fill < GEMINI_MASK_FREE_MIN_BOX_FILL
-    || box === null || (protectedPixels !== null && geminiProtectNearBox(protectedPixels, width, height, box, GEMINI_MASK_FREE_PROTECT_PAD_PX));
-  return { maskImageNeeded, box };
+  return geminiRegionalMaskTarget(rgba, width, height, 3).box;
 }
 
 /** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
