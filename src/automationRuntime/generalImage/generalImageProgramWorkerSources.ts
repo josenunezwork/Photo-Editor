@@ -44,6 +44,10 @@ interface ProgramWorkerSources {
   readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
   readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
   readonly onMarkReplaceDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
+  /** Reports each worker layer-source result, including the removal method the solver chose (3 LaMa, 4 patch synthesis). */
+  readonly onWorkerSourceOutcome?: (outcome: Readonly<{
+    kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string;
+  }>) => void;
   readonly dispatchGenerativeSource: (
     request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
     frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
@@ -350,7 +354,7 @@ function buildAskMarkReplaceContext(input: {
 }
 
 function workerSourcesForStage(
-  runLayerSource: WorkerDispatch | undefined,
+  rawRunLayerSource: WorkerDispatch | undefined,
   input: ProgramWorkerSources,
   stage: Parameters<RunSourceFn>[4],
   signal: AbortSignal,
@@ -373,6 +377,20 @@ function workerSourcesForStage(
     return bytes ? { width: match.width, height: match.height, data: bytes } : null;
   };
 
+  const { onWorkerSourceOutcome } = input;
+  const runLayerSource: WorkerDispatch | undefined = rawRunLayerSource && onWorkerSourceOutcome
+    ? async (request, signal) => {
+        const result = await rawRunLayerSource(request, signal);
+        const measurements = result.kind === 'pixels' ? result.measurements : {};
+        onWorkerSourceOutcome({
+          kind: request.kind, refused: result.kind === 'refused',
+          ...(measurements.removalMethod !== undefined ? { removalMethod: measurements.removalMethod } : {}),
+          ...(measurements.textureTiles !== undefined ? { textureTiles: measurements.textureTiles } : {}),
+          summary: result.kind === 'pixels' ? result.summary : result.reason,
+        });
+        return result;
+      }
+    : rawRunLayerSource;
   const activeWorkerLayerSources = new Set(runLayerSource ? layerSources : []);
   const sliceFullMaskToRoi = (
     fullMask: Uint8Array,

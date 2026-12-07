@@ -141,7 +141,9 @@ async function runLocalOldMarkRemoval(
   readonly sourceKind: Extract<MarkReplaceSubstrateSource, 'local-remove-mark' | 'local-donor' | 'local-match-ring'>;
   readonly donorRefused: boolean;
 }> {
+  let markRemovalTried = false;
   if (localMethod === 'remove-mark' && ctx.runWorkerMarkRemoval) {
+    markRemovalTried = true;
     try {
       const removed = await ctx.runWorkerMarkRemoval({ rgbCrop, alpha: oldMark, ring: oldRing });
       return {
@@ -176,6 +178,19 @@ async function runLocalOldMarkRemoval(
     };
   } catch (error) {
     if (!(error instanceof SourceUnavailableError)) throw error;
+    // An unverified donor must not fall straight to a flat fill: the worker removal can synthesise texture.
+    if (!markRemovalTried && ctx.runWorkerMarkRemoval) {
+      try {
+        const removed = await ctx.runWorkerMarkRemoval({ rgbCrop, alpha: oldMark, ring: oldRing });
+        return {
+          cleanPlate: clampCropToMatte(rgbCrop, removed, oldMark, { preserveAlpha: true, linearBlend: true }),
+          sourceKind: 'local-remove-mark',
+          donorRefused: true,
+        };
+      } catch (removalError) {
+        if (!(removalError instanceof SourceUnavailableError)) throw removalError;
+      }
+    }
     const filled = fillMatchRing(rgbCrop, oldMark, oldRing);
     return {
       cleanPlate: clampCropToMatte(rgbCrop, filled, oldMark, { preserveAlpha: true, linearBlend: true }),

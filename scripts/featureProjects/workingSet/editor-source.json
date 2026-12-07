@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1cdb8dc4f61d8ff9cf613d6359e6b273dd15bb70",
-  "editorRevision": "1cdb8dc4f61d8ff9cf613d6359e6b273dd15bb70",
+  "qualifiedBase": "14698d21714130c1346245279c3d644e52644820",
+  "editorRevision": "14698d21714130c1346245279c3d644e52644820",
   "files": [
     {
       "path": "index.html",
@@ -2841,8 +2841,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "3aea47a25b2fba388c533a6a76682981dcd92c69a592b6ff93f6a994f5616842",
-      "bytes": 46333
+      "sha256": "8291414fe615cca20c8f78816d63d0d8d845145e90196edf64ad9a398b80b6e8",
+      "bytes": 47414
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -5981,8 +5981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanCopy.ts",
-      "sha256": "72bde6164b1a4494cd6e8a4dde0bc75d7269f016dce4161b5f7135fb1e2bccd4",
-      "bytes": 1129
+      "sha256": "73f91115d0b87443dd5947a6e0c4358be647cc0852a817573ecb380eb25a7b44",
+      "bytes": 1227
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
@@ -6001,8 +6001,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationRemoval.ts",
-      "sha256": "6428570083989de392a26f12924ec2959f79cdd16998c5a12a6f84762a937d76",
-      "bytes": 30173
+      "sha256": "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39",
+      "bytes": 30338
     },
     {
       "path": "src/lib/automation/generalImage/operationSceneFacts.ts",
@@ -6381,8 +6381,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "aad049e606fa172c5bfbb4c345dcfaa53b082063a7a3ba799c78b866ad163bf2",
-      "bytes": 52989
+      "sha256": "d13bed06d2d6030c5e495f6d8cc2b7f185c135c368da1b232344158616f044f0",
+      "bytes": 53668
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
@@ -6461,8 +6461,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/runSource.ts",
-      "sha256": "2d752ab75bfce7cdabb99cea99d4761fb4d36b5763b2d2e46064c35ead18fb99",
-      "bytes": 3944
+      "sha256": "7a1b35199d40566d1fcf55440cf1274db3d4702269940f7ecc53b69afb930ad1",
+      "bytes": 4164
     },
     {
       "path": "src/lib/automation/generalImage/sources/seamContinuation.ts",
@@ -6476,8 +6476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/types.ts",
-      "sha256": "16b38a5dd23f0a2b026efb8018c637d181b4f042ce73d6eb0a103eb268478d4d",
-      "bytes": 9471
+      "sha256": "2fe1c3293e12b7153ffe4a6c0bd370b5c1cc7ae1c295e0b09ef26325de5b31ba",
+      "bytes": 9553
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
