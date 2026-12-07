@@ -33,7 +33,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   title: 'Engine',
   start: 'Start',
   startAgain: 'Start Again',
-  makeThreeOptions: 'Make 3 Options',
   unconfirmedHoldsHeading: 'Unconfirmed holds',
   clearUnconfirmedHold: (amount: string) => `I checked my provider account: clear this (${amount})`,
   spendLedgerUnreadable: 'The spending record could not be read. Check your provider account before starting another request.',

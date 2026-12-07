@@ -36,10 +36,6 @@ import { GENERAL_IMAGE_FOLLOWUP_COPY as FOLLOWUP_COPY } from '@/automationRuntim
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
-// The original-reference intake binds real pixels to a real capability; here it reports only whether it was asked.
-const referenceIntake = vi.hoisted(() => ({ sentinel: Object.freeze({ sourceAssetId: 'source' }), calls: [] as boolean[] }));
-vi.mock('./generalImageOriginalReferenceIntake', () => ({ generalImageOriginalReferenceIntake: async (_source: unknown, status: { imageService?: unknown } | null, allowed: boolean) => {
-  referenceIntake.calls.push(allowed); return allowed && status?.imageService ? referenceIntake.sentinel : null; } }));
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -1706,7 +1702,9 @@ describe('GeneralImageTaskPanel', () => {
         expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
         expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
       });
-      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000, originalReferenceSharing: referenceIntake.sentinel }));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000 }));
+      // The original-reference path was retired with the paid best-of-N; a paid start never shares the original.
+      expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
       await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / image-model' })));
     });
 
@@ -1725,7 +1723,6 @@ describe('GeneralImageTaskPanel', () => {
 
     it('opens the disclosed Send card from Ask when the remembered setup is paid, and starts only after clicking Send on the card', async () => {
       generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_500_000, imageServiceName: 'gemini / image-model' });
-      referenceIntake.calls.length = 0;
       const task = controller();
       express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
       // Must open the Send card with the paid hold disclosure instead of auto-dispatching on the Ask click.
@@ -1736,24 +1733,22 @@ describe('GeneralImageTaskPanel', () => {
       });
       expect(task.start).not.toHaveBeenCalled();
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
-      // Clicking the disclosed Send button on the card starts with the remembered paid setup through the same intake.
+      // Clicking the disclosed Send button on the card starts with the remembered paid setup.
       const sendWithoutPhoto = screen.getByRole('button', { name: SEND_COPY.sendWithoutPhoto });
       await waitFor(() => expect(sendWithoutPhoto).toHaveProperty('disabled', false));
       fireEvent.click(sendWithoutPhoto);
       await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
-      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_500_000, originalReferenceSharing: referenceIntake.sentinel, maxModelCostMicros: 900_000 }));
-      expect(referenceIntake.calls).toEqual([true]);
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_500_000, maxModelCostMicros: 900_000 }));
+      expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
     });
 
     it('starts from Ask with no image service when the remembered choice is off, even if the engine offers one', async () => {
       generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', ...off });
-      referenceIntake.calls.length = 0;
       const task = controller();
       express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
       await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
       expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 0 }));
       expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
-      expect(referenceIntake.calls).toEqual([]);
     });
 
     it('hands the choice back to the form when the engine now names a different image service', async () => {
