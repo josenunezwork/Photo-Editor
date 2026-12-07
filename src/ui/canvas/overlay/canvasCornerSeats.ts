@@ -20,9 +20,8 @@
  *
  * Below `sm` (a phone) the old vertical stack stays: the bar scrolls across the
  * whole width there, so the bell, the Jobs launcher and the strip sit above it.
- * The Jobs launcher keeps that stacked seat at every width: it renders in
- * `automationRuntime`, outside this lane of files, and joining it to the row
- * needs its own 44 px chip brought to 28 px first.
+ * The Jobs launcher is stacked there too; at `sm` and wider on a fine pointer
+ * it is a 36 px capsule that joins the row left of the bell.
  *
  * Every class string below is written as a literal on purpose: Tailwind scans
  * this file (`content: ['./src/**\/*.{ts,tsx}']`) for the arbitrary-value
@@ -93,6 +92,19 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS = {
   fine: 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))]',
 } as const;
 
+/**
+ * Seat 3 on the row — at `sm` and wider on a fine pointer the Jobs launcher is
+ * a 36 px capsule IN the bottom row, not a 44 px square above it. It shares
+ * the view bar's inset and stands left of the bell: the bar's measured width,
+ * 0.375 rem of air, the bell's 2.25 rem, and 0.375 rem more. On a coarse
+ * pointer it keeps the stacked seat and its 44 px floor. The strip's right
+ * reserve ({@link JOBS_LAUNCHER_ROW_RESERVE_REM}) clears the capsule.
+ */
+export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:fine)]:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+0.375rem+2.25rem+0.375rem)] sm:[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
+
+/** Room the action bar leaves for the launcher capsule: its air plus the widest capsule (icon and count badge). */
+export const JOBS_LAUNCHER_ROW_RESERVE_REM = 4.5;
+
 /** The `calc()` body of a `bottom-[calc(…)]` class token, without its wrapper. */
 function calcBody(classToken: string): string {
   return classToken.slice(classToken.indexOf('calc(') + 'calc('.length, classToken.lastIndexOf(')]'));
@@ -138,7 +150,7 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * corner with it: AppShell hides the strip's portal while the card is up, and
  * the strip returns here, unmoved, when the card goes.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+3.5rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
 
 /**
  * The action row's own height on a fine pointer: `p-1` around a 28 px control,
@@ -154,7 +166,7 @@ export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.25;
  * {@link CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}); when it retires, the strip
  * is back where it was.
  */
-export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+3.5rem)]';
+export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
 
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
