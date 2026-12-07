@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fe2c6f89bdbfe752147e5267f7769641b3cd8d0f",
-  "editorRevision": "fe2c6f89bdbfe752147e5267f7769641b3cd8d0f",
+  "qualifiedBase": "3196394a45b1ef2b59e19a6665bfb6a31c6ce948",
+  "editorRevision": "3196394a45b1ef2b59e19a6665bfb6a31c6ce948",
   "files": [
     {
       "path": "index.html",
@@ -9346,8 +9346,8 @@
     },
     {
       "path": "src/lib/pixelOps/normalMap.ts",
-      "sha256": "de47b0f34c5a5e7c938f8225aadd91b828a308324394d2edf915ae53e080a1c9",
-      "bytes": 2889
+      "sha256": "c520dc43dce1a3aef503be96e67fe1d10916cba797812a6dea9a624c81c29dab",
+      "bytes": 3296
     },
     {
       "path": "src/lib/pixelOps/pixelArt.ts",
@@ -9386,13 +9386,13 @@
     },
     {
       "path": "src/lib/pixelOps/totalVariation.ts",
-      "sha256": "c49387007267522ea6aa43d3a6a7da7ae0e63921ea9a8254afd6c57474469841",
-      "bytes": 3733
+      "sha256": "fbe13ff28e21fb139537f7424edcf44aac9f03c386da2a28426f44ab7060b24f",
+      "bytes": 5119
     },
     {
       "path": "src/lib/pixelOps/xdog.ts",
-      "sha256": "52bad1817a4d8fce794eb6ce8ff1127a75fbe25eb9d1167b4e78d4d91fbe84cd",
-      "bytes": 4903
+      "sha256": "964223a7fae44f58e56f71425ebee5d4d8a6d15b26616aaa85c5a4025724d70c",
+      "bytes": 5803
     },
     {
       "path": "src/lib/pixelOutput.ts",
@@ -14151,8 +14151,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
-      "sha256": "0793e39b676ab5372f42d2e86c58d62548ccfc29a13cd7ecb8f1e7a8e794f16e",
-      "bytes": 16575
+      "sha256": "a04f6ceb7a95318c3818b3500b2669806543ad0736407bce3750f81786b0e9d8",
+      "bytes": 16526
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
