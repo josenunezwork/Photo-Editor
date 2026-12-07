@@ -1173,6 +1173,15 @@ export function regionalAfterFreeTurnAllowed(
   return turn.freeAttemptMade || !turn.assessTogether;
 }
 
+/**
+ * A reviewer finding that the removed object is still visible: any location or content finding except protected
+ * detail, composition or intent. Callers apply it to removal layers only (the dispatch gates check the layer).
+ */
+export function isRemovalResidueFinding(doubt: Doubt): boolean {
+  return doubt.from === 'review' && doubt.about !== 'intent'
+    && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition' && doubt.primitive !== 'intent';
+}
+
 function isPaidRepairRung(rung: string): boolean {
   return rung === 'model:generative-source' || rung === 'source:generative';
 }
@@ -2179,6 +2188,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
+  /** The draft-defect witness on a removal layer's retained patch, or null when there is no patch to measure. */
+  const removalDraftWitness = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined,
+  ): Readonly<{ escalate: boolean; reason: string }> | null => {
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!draft || !patch || layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal') return null;
+    const raster = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
+    const core = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
+    const matte = layerSourceVerificationMatte(layer.source, { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
+    return shouldEscalateRemoval(measureRemovalDraftDefects({
+      before: workingSource, draft: raster, matte, ...(core?.some(Boolean) ? { core } : {}),
+    }));
+  };
+  const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
+    witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
   const dispatchRegionalRepair = async (
     route: RegionalRepairTraceEvent['route'], active: LayerProgram, layerId: string, instruction: string,
     draft: LayerProgramExecutionResult | null,
@@ -3835,6 +3861,38 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             continue;
           }
         }
+        // Witness route: right after a local removal draft, a draft the witness flags goes to the one regional call
+        // when the clean-plate pass below would not consider the layer (it covers measured mark removals only).
+        if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed && !activeOpenMemoryCandidate
+          && !questions.length && !grounding.doubts.length && !hasPaidBlockingUnconfirmedLayers) {
+          let dispatchedByWitness = false;
+          for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+            if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) continue;
+            const witness = removalDraftWitness(activeProgram, layer.id, execution);
+            const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true
+              && (('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))
+                || attemptedRemovalUnmix.has(layer.id));
+            if (!witness?.escalate || coveredByPass1) {
+              input.onRegionalRepairTrace?.(Object.freeze({ route: 'witness' as const, layerId: layer.id, admitted: false, gate: null,
+                stage: 'pass-1' as const, witness: describeWitness(witness),
+                reason: !witness?.escalate ? 'The local draft shows no removal defect.' : 'The clean-plate pass weighs this layer.' }));
+              continue;
+            }
+            input.onRegionalRepairTrace?.(Object.freeze({ route: 'witness' as const, layerId: layer.id, admitted: true, gate: null,
+              stage: 'pass-1' as const, witness: describeWitness(witness), reason: 'The witness escalates the local draft.' }));
+            if (await dispatchRegionalRepair('witness', activeProgram, layer.id,
+              `surrounding surface texture with no trace of the removed object (${witness.reason})`, execution)) {
+              dispatchedByWitness = true;
+              break;
+            }
+          }
+          const witnessHalted = checkLive(program);
+          if (witnessHalted) return witnessHalted;
+          if (dispatchedByWitness) {
+            onProgram?.(program);
+            continue;
+          }
+        }
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
           && !questions.length && !grounding.doubts.length
@@ -4665,9 +4723,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       .some(rung => rung !== step.rung && (rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer'));
     // The model turn was this finding's free rung. When it can do no more for a reviewed defect on a removal layer,
     // the finding stays open and goes to the one regional paid call (all guards in regionalRepairRefusal).
+    // A residue finding on a removal layer, or a witness that sees the removed object's defects in the draft, goes to
+    // the one regional call once this turn has been spent; every dispatch gate still applies.
     const regionalAfterFreeTurn = async (layerId: string): Promise<boolean> => {
-      if (!regionalAfterFreeTurnAllowed(repairDoubt, { freeAttemptMade, assessTogether, freeMatteOrModelTried })
-        || !program || regionalRepairRefusal(program, layerId, repairDraft) !== null) return false;
+      if (!program) return false;
+      const witness = removalDraftWitness(program, layerId, repairDraft);
+      const residue = isRemovalResidueFinding(repairDoubt);
+      const allowed = regionalAfterFreeTurnAllowed(repairDoubt, { freeAttemptMade, assessTogether, freeMatteOrModelTried })
+        || residue || witness?.escalate === true;
+      if (!allowed) {
+        input.onRegionalRepairTrace?.(Object.freeze({ route: 'review-finding' as const, layerId, admitted: false, gate: null,
+          stage: 'finding' as const, witness: describeWitness(witness),
+          reason: `Finding (${repairDoubt.about}/${repairDoubt.primitive}, ${repairDoubt.from}) does not route to the paid call; `
+            + `free attempt ${freeAttemptMade ? 'made' : 'not made'}, ${assessTogether ? 'grouped' : 'single'} turn.` }));
+        return false;
+      }
       const dispatched = await dispatchRegionalRepair('review-finding', program, layerId,
         `surrounding surface texture with no trace of ${repairDoubt.note}`, repairDraft);
       if (dispatched) {
@@ -4714,6 +4784,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (primaryToPaid) continue;
       pendingForcedDoubt = nextNamedDoubt(openDoubts(verdict, program));
       if (pendingForcedDoubt) continue;
+      // Nothing free is left for the primary finding: before stopping, it may still take the one regional call.
+      if (primaryFinding && byId.get(primaryFinding.findingId)?.decision !== 'cannot'
+        && await regionalAfterFreeTurn(primaryFinding.targetLayerId)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        continue;
+      }
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung, sourceKind: 'model:repair-layer',
         outcome: 'cannot-meet', reason: stopReason, costMicros: 0,
