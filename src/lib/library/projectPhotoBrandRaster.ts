@@ -7,7 +7,7 @@ const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
 
 /** An OffscreenCanvas context where available (workers), else a DOM canvas; `null` with neither. */
 function readback2dContext(width: number, height: number): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null {
-  const options = { colorSpace: 'srgb', willReadFrequently: true } as const;
+  const options: CanvasRenderingContext2DSettings = { colorSpace: 'srgb', willReadFrequently: true };
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height).getContext('2d', options);
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
