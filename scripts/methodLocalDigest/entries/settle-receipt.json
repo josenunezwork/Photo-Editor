@@ -1,14 +1,14 @@
 {
-  "base": "13e13744e3c7891dc529bca05b18147f48d10acfbd9b4fc0713c21f1d51d19ef",
-  "accepted": "da296f2d291e8db54a0d65852f9f1e0d50a81d499be66ac1c4a59c6a8fdd1a31",
+  "base": "d08148c653a6b3d14007238bbffc5d8a3c8d46fc6e087bce4c2d7a626d5b0bf4",
+  "accepted": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
   "declarations": [
     {
-      "lane": "decode-plan-once",
+      "lane": "catclosure",
       "files": [
-        "src/lib/automation/project/jobs/types.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "decodeAutomationJobPlan gives the same accept/reject result and the same decoded plan for every input. It reuses a prior decode only for plain data (what IndexedDB returns): byte-identical JSON text with plain prototypes, no toJSON, symbol, non-enumerable or accessor properties; anything else takes the unchanged full decoder, and every hit returns a private clone. No saved Look can produce different output or holds (types.planMemo.test.ts; types/database/projectMethod suites green)."
+      "reason": "downsamplePixelBuffer moved to a pure leaf module and re-exported unchanged; same function, same output."
     }
   ],
   "legacyIdentity": []

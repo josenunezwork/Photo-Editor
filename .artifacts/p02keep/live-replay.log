@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
 stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
 P02_PROTECT_GROUNDING {"archive":"census5/census5-bdaa4cb97","resolverCalls":2,"missingProtects":[]}

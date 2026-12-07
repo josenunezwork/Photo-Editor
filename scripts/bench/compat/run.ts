@@ -23,7 +23,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
 import { HARNESS_MODULES, harnessRun, harnessWarm, type HarnessResult, type Surface } from './harness';
 import { refuseHeldOutPath, validateManifest, type CompatManifest } from './manifest';
-import { aggregate, formatReport, judgeFile, type ExportObservation, type OpenObservation, type Pixels, type ScoredFile, type SurfaceScore } from './score';
+import { aggregate, formatReport, HARNESS_ERROR_PREFIX, judgeFile, type ExportObservation, type OpenObservation, type Pixels, type ScoredFile, type SurfaceScore } from './score';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const CORPUS = join(ROOT, 'tests/fixtures/compat');
@@ -50,7 +50,8 @@ function decodeExport(format: 'png' | 'jpeg', bytes: Buffer): Pixels {
     const png = PNG.sync.read(bytes);
     return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
   }
-  const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+  // The corpus has one 96-megapixel file; raise jpeg-js's default memory cap for it.
+  const img = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 200, maxMemoryUsageInMB: 2048 });
   return { width: img.width, height: img.height, data: img.data };
 }
 
@@ -62,7 +63,14 @@ function toObservations(result: HarnessResult): { open: OpenObservation; exports
     ...(result.error !== undefined ? { error: result.error } : {}),
     ...(result.refWidth !== undefined ? { refWidth: result.refWidth, refHeight: result.refHeight } : {}),
     ...(result.layerCount !== undefined ? { layerCount: result.layerCount } : {}),
-    ...(result.pixels ? { pixels: { width: result.pixels.width, height: result.pixels.height, data: new Uint8Array(Buffer.from(result.pixels.b64, 'base64')) } } : {}),
+    ...(result.pixels ? {
+      pixels: {
+        width: result.pixels.width,
+        height: result.pixels.height,
+        data: new Uint8Array(Buffer.from(result.pixels.b64, 'base64')),
+        ...(result.pixels.fullWidth !== undefined ? { fullWidth: result.pixels.fullWidth, fullHeight: result.pixels.fullHeight } : {}),
+      },
+    } : {}),
     ...(result.openError !== undefined ? { openError: result.openError } : {}),
   };
   const exports = (result.exports ?? []).map((ex): ExportObservation => {
@@ -153,7 +161,7 @@ async function main(): Promise<void> {
             new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), PER_FILE_TIMEOUT_MS)),
           ]);
         } catch (error) {
-          result = { ingestable: true, added: false, error: 'harness: ' + (error instanceof Error ? error.message.split('\n')[0]! : String(error)) };
+          result = { ingestable: true, added: false, error: HARNESS_ERROR_PREFIX + (error instanceof Error ? error.message.split('\n')[0]! : String(error)) };
         }
         const { open, exports } = toObservations(result);
         const verdict = judgeFile(entry, open, exports, radius);

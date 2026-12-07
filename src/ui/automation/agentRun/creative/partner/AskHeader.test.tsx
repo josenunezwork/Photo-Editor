@@ -1,6 +1,6 @@
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
@@ -66,11 +66,14 @@ describe('AskHeader before a first request', () => {
     expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
     expect(header().querySelectorAll('button')).toHaveLength(1);
     const escape = screen.getByRole('button', { name: ASK_COPY.showEditorPanels });
-    // An icon with the same accessible name: no visible words, and the 44 px floor of every Ask control.
+    // An icon with the same accessible name: no visible words, a 28 px ghost button, and the 44 px floor on coarse pointers.
     expect(escape.textContent).toBe('');
     expect(escape.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    expect(escape.className).toContain('min-h-11');
-    expect(escape.className).toContain('min-w-11');
+    expect(escape.className).toContain('h-7');
+    expect(escape.className).toContain('w-7');
+    expect(escape.className).toContain('[@media(pointer:coarse)]:h-11');
+    expect(escape.className).toContain('[@media(pointer:coarse)]:w-11');
+    expect(header().className).toContain('h-11');
     escape.click();
     expect(onShowEditorPanels).toHaveBeenCalledOnce();
   });
@@ -102,7 +105,9 @@ describe('AskHeader task workspace', () => {
 
     expect(header().getAttribute('data-ask-header-task')).toBeNull();
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
-    expect(screen.getByText(ASK_COPY.wholePhoto).className).not.toContain('sr-only');
+    // The photo's name is the Meta line beside the title; the scope sentence stays for assistive technology.
+    expect(screen.getByLabelText(ASK_COPY.source).className).not.toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
     // UX10 A1: after a first request too, they live in More Options below the box.
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
@@ -110,21 +115,29 @@ describe('AskHeader task workspace', () => {
   });
 });
 
-describe('AskHeader short-viewport compaction', () => {
-  it('takes every compaction rule from the shared threshold', () => {
-    render(<><AskHeader {...props({ sourceLabel: 'Portrait.png' })} /><AskHeaderOptions {...optionsProps()} /></>);
+describe('AskHeader options', () => {
+  it('shows a Meta line when the host supplies no name, in the same 44 px row', () => {
+    render(<AskHeader {...props({ simplifiedEmpty: true })} />);
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).not.toContain('sr-only');
+    expect(header().className).toContain('h-11');
+  });
 
-    expect(header().className).toContain(ASK_SHORT_CHROME.stackGap);
-    expect(header().className).toContain(ASK_SHORT_CHROME.padY);
-    expect(secondary().className).toContain(ASK_SHORT_CHROME.stackGap);
-    expect(screen.getByLabelText(ASK_COPY.source).className).toContain(ASK_SHORT_CHROME.truncateSource);
+  it('puts the supplied options control between the panels toggle and Close', () => {
+    render(<AskHeader {...props({ onClose: vi.fn(), options: <button type="button" data-testid="options">Options</button> })} />);
+    const order = [...header().querySelectorAll('button')].map(button => button.getAttribute('data-testid') ?? button.getAttribute('aria-label'));
+    expect(order).toEqual([ASK_COPY.showEditorPanels, 'options', ASK_COPY.close]);
+  });
 
-    // The priority order CP1 §3 states, each band with its own wrapping basis.
-    expect(screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation }).className)
-      .toContain(ASK_SHORT_CHROME.switcherBasis);
-    // The manual-panels escape sits in the identity row, never with the options.
-    expect(secondary().contains(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }))).toBe(false);
-    expect(secondary().lastElementChild?.className).toContain(ASK_SHORT_CHROME.involvementBasis);
+  it('draws the view switcher as one segmented group inside a named nav, and involvement beneath it', () => {
+    const onBodyChange = vi.fn();
+    render(<AskHeaderOptions {...optionsProps({ onBodyChange })} />);
+    const nav = screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation });
+    const conversation = within(nav).getByRole('radio', { name: ASK_COPY.conversation });
+    expect(conversation.getAttribute('aria-checked')).toBe('true');
+    expect(within(nav).getAllByRole('radio')).toHaveLength(3);
+    within(nav).getByRole('radio', { name: ASK_COPY.context }).click();
+    expect(onBodyChange).toHaveBeenCalledExactlyOnceWith('context');
+    expect(secondary().lastElementChild?.contains(screen.getByRole('combobox', { name: ASK_COPY.involvement }))).toBe(true);
   });
 
   it('withdraws the involvement meaning line only while involvement is a real choice', () => {
@@ -167,13 +180,14 @@ describe('Ask shared-row dock control', () => {
   });
 });
 
-it('reserves the same identity band before and after the first request', () => {
+it('keeps the title and the name on one Meta line before and after the first request', () => {
   const input = props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png' });
   const mounted = render(<AskHeader {...input} />);
-  const identity = screen.getByRole('heading', { name: ASK_COPY.title }).parentElement!;
-  expect(identity.className).toContain('min-h-[52px]');
+  const title = screen.getByRole('heading', { name: ASK_COPY.title });
+  expect(title.className).toContain('text-[15px]');
   mounted.rerender(<AskHeader {...input} simplifiedEmpty={false} />);
-  expect(screen.getByRole('heading', { name: ASK_COPY.title }).parentElement).toBe(identity);
+  expect(screen.getByRole('heading', { name: ASK_COPY.title })).toBe(title);
   expect(screen.getByLabelText(ASK_COPY.source).className).toContain('truncate');
-  expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('leading-4');
+  expect(screen.getByLabelText(ASK_COPY.source).className).toContain('text-[11px]');
+  expect(header().className).toContain('h-11');
 });

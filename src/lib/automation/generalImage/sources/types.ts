@@ -166,7 +166,7 @@ export function clampCropToMatte(
   baseCrop: RgbCrop,
   produced: RgbCrop,
   alpha: Uint8Array,
-  options: { readonly preserveAlpha?: boolean; readonly linearBlend?: boolean } = {},
+  options: { readonly preserveAlpha?: boolean; readonly linearBlend?: boolean; readonly fullReplace?: boolean } = {},
 ): RgbCrop {
   const { width, height, roi } = baseCrop;
   const pixelCount = width * height;
@@ -181,7 +181,7 @@ export function clampCropToMatte(
   const out = baseCrop.data.slice();
 
   for (let i = 0; i < pixelCount; i++) {
-    const a = alpha[i]!;
+    const a = options.fullReplace ? (alpha[i]! > 0 ? 255 : 0) : alpha[i]!;
     if (a === 0) continue;
     const o = i * 4;
     if (a === 255) {

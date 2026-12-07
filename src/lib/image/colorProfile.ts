@@ -32,7 +32,42 @@ export function extractColorProfileFromBytes(bytes: Uint8Array): ExtractedColorP
     // A malformed ancillary profile must not make an otherwise decodable image impossible to open.
   }
 
+  if (container === 'unknown') {
+    const tiffProfile = extractTiffProfileSummary(bytes);
+    if (tiffProfile) return { container, data: null, summary: tiffProfile };
+  }
+
   return { container, data: null, summary: { ...UNMANAGED_PROFILE } };
+}
+
+const TIFF_PROFILE_NOT_APPLIED = 'Embedded profile not applied (treated as sRGB)';
+
+/**
+ * A TIFF whose first image directory carries an ICC profile (tag 34675). The editor's TIFF decoder
+ * does not apply it, so the summary says so rather than claiming an untagged file, and the profile is
+ * not kept as the document's (`data` stays null): the pixels were read as sRGB. Never throws.
+ */
+function extractTiffProfileSummary(bytes: Uint8Array): ColorProfileSummary | null {
+  if (bytes.length < 8) return null;
+  const little = bytes[0] === 0x49 && bytes[1] === 0x49;
+  if (!little && !(bytes[0] === 0x4d && bytes[1] === 0x4d)) return null;
+  const u16 = (at: number) => (little ? ((bytes[at + 1] ?? 0) << 8) | (bytes[at] ?? 0) : readU16(bytes, at));
+  const u32 = (at: number) => (little ? readU32Le(bytes, at) : readU32(bytes, at));
+  if (u16(2) !== 42) return null;
+  const ifd = u32(4);
+  const entries = u16(ifd);
+  for (let index = 0; index < entries && ifd + 14 + index * 12 <= bytes.length; index += 1) {
+    const entry = ifd + 2 + index * 12;
+    if (u16(entry) !== 34675) continue;
+    const type = u16(entry + 2);
+    const length = u32(entry + 4);
+    if (length === 0) return null;
+    const offset = length <= 4 ? entry + 8 : u32(entry + 8);
+    const readable = (type === 1 || type === 7) && length <= MAX_EMBEDDED_ICC_PROFILE_BYTES && offset + length <= bytes.length;
+    const details = readable ? summarizeIccProfile(bytes.subarray(offset, offset + length)) : UNMANAGED_PROFILE;
+    return { ...details, name: TIFF_PROFILE_NOT_APPLIED, source: 'unmanaged' };
+  }
+  return null;
 }
 
 function detectContainer(bytes: Uint8Array): ImageContainer {

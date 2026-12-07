@@ -1641,7 +1641,7 @@
       "logoPlacement.candidate.ts": "4a998ab87069afb792b223ef48c35225fe69fd6d501c87b8f7f49350423e7df2",
       "assetSource.prebreak.txt": "7eacbc2978f5d10b927b905c68ce693e0d4e0ee34e3f5be68cde9087ac52d96f"
     },
-    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/surfaceink",
+    "archive": "~/.gimpshop-tools/paid-receipts/surfaceink",
     "testEvidence": {
       "localGrain": {
         "passed": 26,

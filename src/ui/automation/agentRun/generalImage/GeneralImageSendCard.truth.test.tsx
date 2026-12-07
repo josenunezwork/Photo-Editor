@@ -105,7 +105,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient('Gemini'));
   expect(cropDisclosure?.textContent).toMatch(/Gemini.*may receive a crop of your photo/u);
   expect(container.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.cropFirstPill);
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 held of $0.50');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 reserved, you pay only what is used · $0.50 left');
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceRegionalDetail('gemini / gemini-nano-banana-2.1', '$0.15', '$1.50'))).toBeTruthy();
@@ -331,7 +331,7 @@ it('says each thing once with plain display names, single money line beside Send
   fireEvent.blur(limitInput);
   expect(limitInput.value).toBe('$2.00');
   const paidHoldEl = container.querySelector('[data-general-image-paid-hold="send-card"]');
-  expect(paidHoldEl?.textContent).toBe('1 image · up to $1.50 held of $2.00 · usually about $0.05');
+  expect(paidHoldEl?.textContent).toBe('1 image · up to $1.50 reserved, you pay only what is used · $2.00 left · usually about $0.05');
   // Money appears strictly once in card-face prose (only inside the paid-hold line beside Send); no tab-persistence footnote.
   const tickedFaceWithoutHold = (() => {
     const clone = container.cloneNode(true) as HTMLElement;
@@ -371,7 +371,7 @@ it('says each thing once with plain display names, single money line beside Send
   );
   expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol), up to $1.50.')).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'))).toBeTruthy();
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.30 held of $2.00');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.30 reserved, you pay only what is used · $2.00 left');
   expect(cardFaceText(container)).not.toContain('$0.05');
   expect(cardFaceText(container)).not.toContain('gpt-image-2.6-sunburst');
 
@@ -528,7 +528,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(refToggle.checked).toBe(false);
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini'))).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
-  const expectedHold = '1 image · up to $1.50 held of $2.00 · usually about $0.05';
+  const expectedHold = '1 image · up to $1.50 reserved, you pay only what is used · $2.00 left · usually about $0.05';
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
 
   fireEvent.click(refToggle);

@@ -8,7 +8,11 @@ export type InsetCanvasSize = CanvasSize & {
 };
 export interface CanvasSeatRect { left: number; right: number; top: number; bottom: number }
 export const CANVAS_SEAT_GAP = 8;
-export const CANVAS_DRAFT_TOP = 48;
+/** The bottom-centre seat: 12 px from the canvas edge, at most 640 px wide. */
+export const CANVAS_DRAFT_EDGE = 12;
+export const CANVAS_DRAFT_MAX_WIDTH = 640;
+/** Narrower than this, a gap beside the bottom-row controls cannot hold the bar on one row. */
+export const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
 
 /** Reserve only visible chrome that crosses this canvas, including portals outside its DOM tree. */
 export function canvasFitInsets(canvas: CanvasSeatRect, top: readonly CanvasSeatRect[], bottom: readonly CanvasSeatRect[]): CanvasFitInsets {
@@ -20,13 +24,49 @@ export function canvasFitInsets(canvas: CanvasSeatRect, top: readonly CanvasSeat
   };
 }
 
-/** A manual view keeps its pixels fixed; use a full-width gutter only when the bar fits there. */
-export function manualDraftTop(photo: CanvasSeatRect, canvas: CanvasSeatRect, height: number, bottomInset: number, topInset = 0): number {
-  const firstClearRow = topInset + CANVAS_SEAT_GAP;
-  if (photo.top - canvas.top >= firstClearRow + height + CANVAS_SEAT_GAP) return firstClearRow;
-  const below = Math.max(firstClearRow, photo.bottom - canvas.top + CANVAS_SEAT_GAP);
-  if (below + height + CANVAS_SEAT_GAP <= canvas.bottom - canvas.top - bottomInset) return below;
-  return Math.max(firstClearRow, CANVAS_DRAFT_TOP);
+/** Where the floating draft bar sits, relative to the canvas box. */
+export interface CanvasDraftSeat { bottom: number; centerX: number; width: number }
+
+/**
+ * The bottom-centre seat. The bar takes the bottom row when a gap there beside the other bottom-row controls (the
+ * view bar, the bell, Jobs) is wide enough; otherwise it is centred and lifted just above them. `leftInset` is the
+ * vertical ruler, which the bar clears.
+ */
+export function canvasDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[]): CanvasDraftSeat {
+  const lo = canvas.left + leftInset + CANVAS_DRAFT_EDGE;
+  const hi = Math.max(lo, canvas.right - CANVAS_DRAFT_EDGE);
+  const rowBottom = canvas.bottom - CANVAS_DRAFT_EDGE;
+  const rowTop = rowBottom - height;
+  const inRow = seats.filter(seat => seat.bottom > seat.top && seat.right > seat.left
+    && seat.top < rowBottom && seat.bottom > rowTop && seat.right > lo && seat.left < hi)
+    .sort((x, y) => x.left - y.left);
+  const centred = (from: number, to: number, bottom: number): CanvasDraftSeat => {
+    const width = Math.min(CANVAS_DRAFT_MAX_WIDTH, to - from);
+    return { bottom, centerX: (from + to) / 2 - canvas.left, width };
+  };
+  if (!inRow.length) return centred(lo, hi, CANVAS_DRAFT_EDGE);
+  let best = { from: lo, to: lo };
+  let cursor = lo;
+  for (const seat of [...inRow, { left: hi + CANVAS_SEAT_GAP, right: hi, top: 0, bottom: 0 }]) {
+    const to = seat.left - CANVAS_SEAT_GAP;
+    if (to - cursor > best.to - best.from) best = { from: cursor, to };
+    cursor = Math.max(cursor, seat.right + CANVAS_SEAT_GAP);
+  }
+  if (best.to - best.from >= CANVAS_DRAFT_MIN_ROW_WIDTH) return centred(best.from, best.to, CANVAS_DRAFT_EDGE);
+  return centred(lo, hi, Math.max(...inRow.map(seat => canvas.bottom - seat.top)) + CANVAS_SEAT_GAP);
+}
+
+/** The seat as a box in page pixels. */
+export function canvasDraftRect(canvas: CanvasSeatRect, seat: CanvasDraftSeat, height: number): CanvasSeatRect {
+  const left = canvas.left + seat.centerX - seat.width / 2;
+  const bottom = canvas.bottom - seat.bottom;
+  return { left, right: left + seat.width, top: bottom - height, bottom };
+}
+
+/** True when two boxes come closer than the seat gap. */
+export function seatsTouch(a: CanvasSeatRect, b: CanvasSeatRect): boolean {
+  return a.left < b.right + CANVAS_SEAT_GAP && b.left < a.right + CANVAS_SEAT_GAP
+    && a.top < b.bottom + CANVAS_SEAT_GAP && b.top < a.bottom + CANVAS_SEAT_GAP;
 }
 
 export function sameCanvasInsets(left: CanvasFitInsets | undefined, right: CanvasFitInsets | undefined): boolean {

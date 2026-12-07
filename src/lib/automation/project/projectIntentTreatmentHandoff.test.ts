@@ -62,7 +62,7 @@ describe('Project Intent treatment handoff v1', () => {
   });
 
   it('preserves long absolute and relative paths through detached canonical handoff serialization', () => {
-    for (const description of ['/Users/josenunez/Projects/' + 'asset-'.repeat(80) + 'source.png', 'assets/' + 'campaign/'.repeat(70) + 'source.png']) {
+    for (const description of ['/Users/person/Projects/' + 'asset-'.repeat(80) + 'source.png', 'assets/' + 'campaign/'.repeat(70) + 'source.png']) {
       const plan = sourcePlan();
       plan.replayableBatch!.recipe.description = description;
       const { planFingerprint: _ignored, ...unsignedPlan } = plan;

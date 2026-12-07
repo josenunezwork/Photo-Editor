@@ -606,23 +606,23 @@
   },
   "artifacts": {
     "80-visual-proof.png": {
-      "path": "/Users/josenunez/.gimpshop-tools/paid-receipts/cliloop2/80-visual-proof.png",
+      "path": "~/.gimpshop-tools/paid-receipts/cliloop2/80-visual-proof.png",
       "sha256": "1f492304f471fe00a341c9627720ca11fcf734ff2eb4c5093a62179a352bed5f"
     },
     "91-visual-proof.png": {
-      "path": "/Users/josenunez/.gimpshop-tools/paid-receipts/cliloop2/91-visual-proof.png",
+      "path": "~/.gimpshop-tools/paid-receipts/cliloop2/91-visual-proof.png",
       "sha256": "98af4ae74fb0f589d0fc6618ed04276c4647815be185cf5e5cc8ec1099be45a5"
     },
     "contact-1440x900.png": {
-      "path": "/Users/josenunez/.gimpshop-tools/paid-receipts/cliloop2/contact-1440x900.png",
+      "path": "~/.gimpshop-tools/paid-receipts/cliloop2/contact-1440x900.png",
       "sha256": "cb07c516d82170d587eef9736c4cccd042e3ecda42120069e2e8ef419727dee7"
     },
     "contact-1280x720.png": {
-      "path": "/Users/josenunez/.gimpshop-tools/paid-receipts/cliloop2/contact-1280x720.png",
+      "path": "~/.gimpshop-tools/paid-receipts/cliloop2/contact-1280x720.png",
       "sha256": "420ec47541ebad564f89d5f1325bf901e24106bde770fa2aae1e7f9deb38f5d5"
     },
     "review.html": {
-      "path": "/Users/josenunez/.gimpshop-tools/paid-receipts/cliloop2/review.html",
+      "path": "~/.gimpshop-tools/paid-receipts/cliloop2/review.html",
       "sha256": "7089ccfe83131e3dd234edbc8a68550b050159b3819a62fb5a15abf8f71d3e9e"
     }
   },

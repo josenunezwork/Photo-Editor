@@ -14,9 +14,10 @@ npx vite-node scripts/bench/compat/run.ts -- --baseline   # also refresh docs/be
 
 The runner starts a Vite dev server of the checkout with the app's own `vite.config.ts` on a free port
 (`strictPort`), opens headless Chromium with the shared GPU launch options, drives the editor modules
-with `page.evaluate`, and stops both when it ends. It takes about two minutes for 41 files on two
+with `page.evaluate`, and stops both when it ends. It takes about two minutes for 66 files on two
 surfaces. Receipts go to `.tmp/bench/compat/receipt-<time>.json`. The committed baseline is
-[`docs/bench/compat/baseline.json`](../bench/compat/baseline.json).
+[`docs/bench/compat/baseline.json`](../bench/compat/baseline.json); its `commit` field names the
+editor code it measured.
 
 ## What counts
 
@@ -26,7 +27,15 @@ surfaces. Receipts go to `.tmp/bench/compat/receipt-<time>.json`. The committed 
 - **Exports:** `exportConfiguredProjectPhotoDetailed` (the project batch export) writes PNG and JPEG
   (quality 90) that, decoded again by pngjs and jpeg-js, match the same samples. JPEG export is not
   checked on translucent samples, since it flattens them.
-- `SCORE` is files that pass both, over all files. `OPENS` is files that open.
+- **Fails safely:** a file whose manifest outcome is `refuse` (empty, truncated) passes only when
+  nothing is added to the project and the import gives a reason, or the name is not admitted. An
+  `open-or-refuse` file (a format the editor may legitimately not support, such as JPEG XL) passes
+  either by opening correctly or by failing safely.
+- `SCORE` is files that pass, over all files. `OPENS` is files that open. `FAILS-SAFELY` counts the
+  passes that were safe refusals.
+- Images above 16 megapixels come back from the page as their top-left 512x512 crop plus their real
+  size, so the bench never ships hundreds of MB through `page.evaluate`. The 96 MP file keeps its chart
+  in that corner.
 
 Two surfaces are scored:
 
@@ -44,7 +53,8 @@ so the browser surfaces cover it.
 Each failing file gets the first class that applies, in this order: `skipped-extension`,
 `decode-error`, `wrong-dimensions` / `wrong-orientation` (size swapped, or pixels match the chart
 turned 180 degrees), `alpha-lost`, `wrong-colour`, `layers-lost`, then `export-error` and
-`export-mismatch`.
+`export-mismatch`. Files expected to be refused fail as `accepted-invalid` (the import added a photo)
+or `unsafe-failure` (no reason given, or the harness timed out or crashed).
 
 ## Tolerance
 
@@ -58,10 +68,21 @@ CIEDE2000).
 
 ## The corpus
 
-`tests/fixtures/compat/` holds 41 files (about 2 MB) made from a procedural 240x160 chart: saturated
-patches, a grey ramp, a gradient, text-like edges, mid-tones and an alpha ramp. It is never made from
-a photograph. `manifest.json` lists each file, the tool that made it, the expected size, expected sRGB
-samples and limits, and the tool versions. The committed files are the source of truth.
+`tests/fixtures/compat/` holds 66 files (about 4 MB; keep it under 12 MB) made from a procedural
+240x160 chart: saturated patches, a grey ramp, a gradient, text-like edges, mid-tones and an alpha
+ramp. It is never made from a photograph. `manifest.json` (version 2) lists each file, the tool that
+made it, the expected outcome, size, sRGB samples and limits, and the tool versions. The committed
+files are the source of truth.
+
+Round 2 added the files people bring that round 1 did not cover: ICC v4 (parametric curves) and cICP
+tags, 16-bit ProPhoto PNG and TIFF, Adobe RGB TIFF, 32-bit float TIFF and PSD (linear light, tagged
+with a linear sRGB profile), a grey JPEG with a gamma 2.2 profile, JPEG XL, animated WebP and APNG
+(first frame expected), a PSD with smart-object, text and adjustment layers (its composite is computed
+from the layers in the generator), a TIFF with Photoshop layers, an XMP-only orientation, a 12000x8000
+JPEG, 1x1 and 3x2 images, empty and truncated files, content under the wrong extension, and Unicode
+and emoji names (NFC). Two expectations are judgements, recorded in
+`docs/adr/0217-draft-adr-compatibility-corpus-round-2-refusals-as-an.md`: an XMP `tiff:Orientation` without Exif is honoured, and a TIFF's
+Photoshop layers are kept.
 
 Regenerate only to change the corpus, and review the manifest diff:
 
@@ -69,10 +90,11 @@ Regenerate only to change the corpus, and review the manifest diff:
 npx vite-node scripts/bench/compat/makeCorpus.ts
 ```
 
-It needs `cjpeg`, `tiffcp`, `heif-enc`, `avifenc`, `cwebp` and Python 3 with Pillow (`COMPAT_PYTHON`
+It needs `cjpeg`, `tiffcp`, `heif-enc`, `avifenc`, `cwebp`, `img2webp`, `cjxl` and Python 3 with Pillow (`COMPAT_PYTHON`
 picks the interpreter). Output is byte-identical between runs with the same tool versions. The wide-gamut ICC profiles
 are written from the colour math in `scripts/bench/compat/colour.ts`, so no vendor profile is
-embedded. CMYK files are untagged; the expected result is naive CMYK to RGB.
+embedded. Expected values never come from the editor's output; an independent check through Pillow and
+LittleCMS (ICC files) and libtiff (TIFF structure) agreed with them when round 2 was made. CMYK files are untagged; the expected result is naive CMYK to RGB.
 
 ## Changing the bench
 

@@ -1,6 +1,6 @@
 import type { OtherProjectSavedLook } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 
 function placeholderTileDataUrl(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -43,21 +43,21 @@ export function ProjectMethodOtherProjectsView({
             {looks.map(look => {
               const key = `${look.projectId}:${look.methodId}`;
               const itemId = `project-method-other-look-${look.projectId}-${look.methodId}`;
-              return <li className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-panel-raised p-3"
+              return <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-panel-raised p-3"
                 data-project-method-other-look={key} key={key}>
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded border border-border bg-input">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-input">
                     {look.samplePreviewDataUrl
                       ? <img alt={COPY.otherLookSampleAlt(look.name, look.projectName)} className="max-h-full max-w-full object-contain" src={look.samplePreviewDataUrl} />
                       : <img alt={COPY.otherLookPlaceholderAlt(look.name, look.projectName)} className="h-full w-full object-contain" data-project-method-other-placeholder="true" src={placeholderTileDataUrl(look.name)} />}
                   </span>
                   <div className="grid min-w-0 gap-0.5" id={itemId}>
-                    <p className="truncate text-[12px] font-medium text-primary">{look.name}</p>
+                    <p className="truncate text-[13px] font-medium text-primary">{look.name}</p>
                     <p className="truncate text-[11px] text-secondary">{COPY.fromProject(look.projectName)}</p>
                     <p className="text-[11px] text-secondary">{look.settingsSummary}</p>
                   </div>
                 </div>
-                <button aria-describedby={itemId} className={PRIMARY} disabled={busy} onClick={() => onSelect(look)} type="button">
+                <button aria-describedby={itemId} className={TINTED} disabled={busy} onClick={() => onSelect(look)} type="button">
                   {COPY.useThisLook}
                 </button>
               </li>;
@@ -87,7 +87,7 @@ export function ProjectMethodImportedBanner({
   readonly onChangeSettings: () => void;
   readonly onTry: () => void;
 }) {
-  return <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised p-2.5" data-project-method-imported="true">
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-panel-raised p-3" data-project-method-imported="true">
     <div className="grid min-w-0 gap-0.5">
       <p className="truncate text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
       <p className="text-[11px] text-secondary">{settingsSummary}</p>
@@ -95,7 +95,7 @@ export function ProjectMethodImportedBanner({
       {maxEnlargementDefaulted ? <p className="text-[11px] text-secondary" data-project-method-imported-enlargement="true">{COPY.importedEnlargementDefault}</p> : null}
     </div>
     {canShowActions ? <div className="flex flex-wrap gap-2">
-      <button className={BUTTON} onClick={onChangeSettings} type="button">{COPY.changeImportedSettings}</button>
+      <button className={GHOST} onClick={onChangeSettings} type="button">{COPY.changeImportedSettings}</button>
       <button className={PRIMARY} disabled={!canTry} onClick={onTry} type="button">{canTryDirectly ? COPY.tryOnSamples : COPY.retrySetUp}</button>
     </div> : null}
   </div>;

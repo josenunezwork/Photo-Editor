@@ -807,7 +807,7 @@ function ProjectMethodTeachStepBody({
           </label>
         ) : null}
         {kind !== 'verdict' && example.positive ? (
-          <div className="grid gap-1 text-[10px] text-secondary">
+          <div className="grid gap-1 text-[11px] text-secondary">
             {example.box ? (
               <div className="flex items-center justify-between gap-1">
                 <span>{COPY.boxSummary(example.box.x, example.box.y, example.box.width, example.box.height)}</span>

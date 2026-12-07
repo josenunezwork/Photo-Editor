@@ -24,6 +24,8 @@
   --ask-action: #ff7a50;
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
+  /* The Ask composer's focus halo and working state only (docs/adr/0221-ask-glow-and-the-ask-composer-surface.md). */
+  --ask-glow: rgba(255, 122, 80, 0.22);
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
   --action: #0071e3;
   --action-hover: #0072e4;
@@ -53,6 +55,9 @@
   --control-fill: var(--bg-panel-raised);
   --control-track-fill: #323234;
   --control-hover: #404043;
+  /* Buttons on a panel lift above it; fields stay inset (docs/adr/0215-buttons-on-panels-lift-fields-stay-inset.md). */
+  --control-button-fill-on-panel: #404043;
+  --control-button-hover-on-panel: #48484a;
   --control-hairline: rgba(255, 255, 255, 0.06);
   --ruler-ink: #8b8b90;
   --radius: 8px;
@@ -98,6 +103,7 @@
   --ask-action: #ff7a50;
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
+  --ask-glow: rgba(255, 122, 80, 0.22);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;
@@ -123,6 +129,8 @@
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;
+  --control-button-fill-on-panel: #ffffff;
+  --control-button-hover-on-panel: #e4e4e4;
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);

@@ -121,6 +121,80 @@
     height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
   }
 
+  /*
+   * Editor: the seat is the top-centre floating seat over the canvas gutter, 12 px under
+   * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
+   * notice arrives. Notices stack downward to two, then the seat scrolls. The seat itself
+   * ignores the pointer; its notices and scrollbar take it back.
+   */
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat {
+    align-content: flex-start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    inset-inline: var(--toolbar-w) 0;
+    justify-content: flex-start;
+    margin-inline: auto;
+    max-height: calc(2 * 2.25rem + 0.5rem + 0.5rem);
+    overflow-x: hidden;
+    padding: 0.25rem 0;
+    pointer-events: none;
+    position: absolute;
+    scrollbar-gutter: auto;
+    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
+    width: min(40rem, calc(100% - var(--toolbar-w) - 1.5rem));
+    z-index: 30;
+  }
+
+  .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
+    top: 0.75rem;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
+    padding: 0;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > * {
+    align-self: center;
+    border-radius: 0.625rem;
+    box-shadow: 0 6px 20px var(--shadow-floating);
+    flex: none;
+    height: 2.25rem;
+    pointer-events: auto;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > .sr-only {
+    box-shadow: none;
+  }
+
+  .app-chrome[data-hub-open='false'] .editor-notice {
+    height: 2.25rem;
+  }
+
+  /*
+   * Hub: the notice seat row is 0 while the seat is empty, so the page sits right
+   * under the top bar. A notice arriving opens the row over 200 ms. In the editor the
+   * seat is a floating overlay (below), so none of this applies outside the hub.
+   */
+  .app-chrome[data-hub-open='true'] {
+    --hub-notice-row: 0px;
+    transition: grid-template-rows 200ms ease-out;
+  }
+
+  .app-chrome[data-hub-open='true']:has(> .editor-notice-seat > :not(.sr-only)) {
+    --hub-notice-row: var(--editor-notice-h);
+  }
+
+  /* The seat always holds a polite live region (sr-only); only visible children count. */
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
+    padding: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-chrome[data-hub-open='true'] {
+      transition: none;
+    }
+  }
+
   @media (pointer: coarse) {
     .app-chrome {
       --editor-notice-h: 3.5rem;
@@ -445,11 +519,30 @@
     --control-hover: #222225;
   }
 
+  /* Buttons on a panel lift instead of sinking into the field inset; raised hosts keep the inset (draft-lookbuttons). */
+  :root:not([data-theme='light']) :where(.bg-panel-raised):not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
+    --control-button-fill: initial;
+    --control-button-hover: initial;
+  }
+
+  :root:not([data-theme='light']) :where(.bg-panel):not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
+    --control-button-fill: var(--control-button-fill-on-panel);
+    --control-button-hover: var(--control-button-hover-on-panel);
+  }
+
   /* Inset cards need a raised field so nested controls cannot disappear into their host. */
   :root:not([data-theme='light']) .bg-input:not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
     --control-fill: var(--bg-panel);
     --control-track-fill: var(--bg-panel);
     --control-hover: var(--bg-panel-raised);
+    --control-button-fill: initial;
+    --control-button-hover: initial;
+  }
+
+  /* Only plain buttons read the panel lift; comboboxes, fields and segments keep their own fill. */
+  :root:not([data-theme='light']) button:not([role='combobox'], .control-field, .control-track, .control-segment) {
+    --control-surface: var(--control-button-fill);
+    --control-surface-hover: var(--control-button-hover);
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'], [aria-pressed='true'][class~='aria-pressed:border-accent'])) {
@@ -458,7 +551,7 @@
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:is([aria-pressed='true'][class~='aria-pressed:bg-active'], [aria-pressed='true'][class~='aria-pressed:bg-accent-surface'], [aria-selected='true'][class~='aria-selected:bg-active'], [data-state='open'][class~='data-[state=open]:bg-active'], [data-state='on'][class~='data-[state=on]:bg-active'])) {
-    background-color: var(--control-fill);
+    background-color: var(--control-surface, var(--control-fill));
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'], [aria-pressed='true'][class~='aria-pressed:border-accent'])):not(:focus-visible):not(:focus-within) {
@@ -466,7 +559,12 @@
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:is([aria-pressed='true'][class~='aria-pressed:bg-active'], [aria-pressed='true'][class~='aria-pressed:bg-accent-surface'], [aria-selected='true'][class~='aria-selected:bg-active'], [data-state='open'][class~='data-[state=open]:bg-active'], [data-state='on'][class~='data-[state=on]:bg-active'])):hover:not(:disabled):not([aria-disabled='true']) {
-    background-color: var(--control-hover);
+    background-color: var(--control-surface-hover, var(--control-hover));
+  }
+
+  /* Quiet labels brighten on the lifted hover so they keep 4.5:1. */
+  :root:not([data-theme='light']) .bg-panel button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not([role='combobox']):hover:not(:disabled):not([aria-disabled='true']) {
+    color: var(--text-primary);
   }
 
   :root:not([data-theme='light']) .control-track > :is(button, span > button) {
@@ -515,6 +613,8 @@
     --control-fill: var(--bg-panel-raised);
     --control-track-fill: #323234;
     --control-hover: #404043;
+    --control-button-fill: initial;
+    --control-button-hover: initial;
   }
 
   :root:not([data-theme='light']) .graphite-tabs > div {
@@ -562,6 +662,8 @@
 
   :root:not([data-theme='light']) .control-track {
     --control-fill: var(--control-track-fill);
+    --control-button-fill: initial;
+    --control-button-hover: initial;
     min-height: 28px;
   }
 

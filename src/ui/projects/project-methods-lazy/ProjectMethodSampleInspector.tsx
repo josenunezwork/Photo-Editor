@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
-import { ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide } from './ProjectMethodInspectorViewport';
+import { ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide } from './ProjectMethodInspectorViewport';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { PROJECT_METHOD_SAMPLE_INSPECTOR_COPY as SAMPLE_COPY } from './projectMethodSampleInspectorCopy';
-import { BUTTON } from './projectMethodsStyles';
+import { ChevronLeft } from 'lucide-react';
+import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 
@@ -33,11 +35,18 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
   const native = hasNativeSamplePixels(candidate);
+  const content = useRef<HTMLDivElement>(null);
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
-      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col gap-3 rounded-lg border border-border bg-panel p-4 text-primary shadow-2xl"
+      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl"
         data-project-method-sample-inspector="true"
+        ref={content}
+        // Start on the photo, not on Back: focus on Back would open its tooltip, and Escape would close that first.
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          (content.current?.querySelector<HTMLElement>('[role="region"][tabindex="0"]') ?? content.current)?.focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={event => { event.preventDefault(); returnFocus()?.focus({ preventScroll: true }); }}
         // Escape closes this view only; the method dialog behind it stays open on the sample.
         onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
@@ -52,14 +61,22 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
           if (key === 'f') setMode(current => current === 'fit' ? 'actual' : 'fit');
           else setSide(current => current === 'before' ? 'after' : 'before');
         }}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Dialog.Title className="mr-auto min-w-0 truncate text-base font-semibold">{COPY.title(title)}</Dialog.Title>
-          <button className={BUTTON} onClick={onClose} type="button">{SAMPLE_COPY.close}</button>
+        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            <TooltipProvider><Tooltip content={SAMPLE_COPY.backTip} side="bottom">
+              <button aria-label={SAMPLE_COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip></TooltipProvider>
+            <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
+          </div>
+          {native ? <ProjectMethodInspectorViewControls mode={mode} side={side} onMode={setMode} onSide={setSide} /> : <span />}
+          <span />
         </div>
-        <Dialog.Description className="text-xs text-secondary" id="method-sample-inspector-help">{SAMPLE_COPY.help}</Dialog.Description>
+        <Dialog.Description className="sr-only" id="method-sample-inspector-help">{SAMPLE_COPY.help}</Dialog.Description>
         {native
-          ? <ProjectMethodInspectorViewport candidate={candidate} mode={mode} side={side} onMode={setMode} onSide={setSide} />
-          : <p role="status">{SAMPLE_COPY.draftOnly}</p>}
+          ? <ProjectMethodInspectorViewport candidate={candidate} mode={mode} side={side} />
+          : <p className="p-4 text-[13px]" role="status">{SAMPLE_COPY.draftOnly}</p>}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;

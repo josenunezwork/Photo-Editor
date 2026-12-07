@@ -11,7 +11,8 @@ import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { toBrowserDecodableImageFile } from './foreignImageFormat';
 
@@ -143,7 +144,7 @@ async function openImageFileInternal(
   options: OpenImageOptions = {},
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
-  // HEIC and TIFF arrive here as a lossless PNG of the same name; every other file is unchanged.
+  // HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
   const file = await toBrowserDecodableImageFile(pickedFile);
   // An admission probe for this exact File already read the natural size through
   // the same `<img>` path, so re-loading it would decode the header twice for one
@@ -160,7 +161,7 @@ async function openImageFileInternal(
   // to fit the GPU texture limit: the file's stated dpi is what the user set, and
   // the resize is already surfaced as its own warning.
   const dpi = extractImageDensityFromBytes(sourceBytes);
-  // Provenance names the file the person chose (HEIC, TIFF), not the PNG it was converted to.
+  // Provenance names the file the person chose (HEIC), not the PNG it was converted to.
   const sourceProvenancePromise = pickedFile === file
     ? createRasterSourceProvenance(file, sourceImportMode, content)
     : pickedFile.arrayBuffer().then(original => createRasterSourceProvenance(pickedFile, sourceImportMode, original));
@@ -169,7 +170,9 @@ async function openImageFileInternal(
   const request = { file, ...target, preview: false };
   const workerSurface = await (options.decodeSurface
     ? options.decodeSurface(request, sourceBytes)
-    : (options.decodeWorker ?? decodeImageInWorker)(request));
+    : (options.decodeWorker ?? decodeImageInWorker)(request))
+    // TIFF has no browser decoder below, so without a worker it decodes on this thread.
+    ?? (isTiffSignature(sourceBytes) ? await decodeTiffOnThisThread(request, sourceBytes) : null);
   if (workerSurface) {
     return {
       ...workerSurface, width: target.width, height: target.height,
@@ -578,7 +581,17 @@ function closeBitmap(source: TexImageSource): void {
   }
 }
 
+async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
+  const { decodeImageSurface } = await import('./decodeImageSurface');
+  return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
+}
+
 async function probeImageDimensions(file: File): Promise<{ width: number; height: number }> {
+  // `<img>` cannot decode TIFF; its header gives the displayed size (Orientation applied).
+  if (typeof file.slice === 'function' && file.size >= 8 && isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+    const { readTiffDimensions } = await import('./tiffDecoder');
+    return readTiffDimensions(new Uint8Array(await file.arrayBuffer()));
+  }
   const url = URL.createObjectURL(file);
 
   try {

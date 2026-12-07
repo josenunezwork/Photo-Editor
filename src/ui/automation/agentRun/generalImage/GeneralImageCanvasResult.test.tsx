@@ -318,10 +318,11 @@ it('contains comparison keys while leaving editor shortcuts available', () => {
 });
 
 it('keeps through one action while review advice changes, with a visible publication state', () => {
-  const { props, view } = show({ advice: COPY.checkingDraft });
+  const { props, view } = show({ advice: COPY.draftChecking(1), keepPrimary: false });
   const keep = screen.getByRole('button', { name: props.keepLabel! });
   expect(keep).toHaveProperty('disabled', false);
-  expect(screen.getByRole('status').textContent).toBe(COPY.checkingDraft);
+  expect(keep.dataset.keepEmphasis).toBe('plain');
+  expect(screen.getByRole('status').textContent).toBe(COPY.draftChecking(1));
   view.rerender(<GeneralImageCanvasResult {...props} advice={COPY.checked('The hair edge looks rough.')} />);
   expect(screen.getByRole('status').textContent).toBe(COPY.checked('The hair edge looks rough.'));
   fireEvent.click(keep);

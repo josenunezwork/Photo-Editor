@@ -2,9 +2,10 @@ import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { BrandKitsButton } from './BrandKitsButton';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 
-import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
+import { Cloud, FolderInput, FolderKanban, FolderPlus, MoreHorizontal } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -25,7 +26,7 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Select } from '@/ui/primitives';
+import { Dropdown, Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -40,6 +41,7 @@ import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy'
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import {
+  HUB_PROJECT_ACTION_KINDS,
   HUB_PROJECT_ROLLUP_KINDS,
   PROJECTS_SECTION_COPY,
   libraryLoadErrorCanRetry,
@@ -49,7 +51,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
-import { HubPhotoEntry } from './HubPhotoEntry';
+import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
   ProjectStatusProbes,
@@ -99,15 +101,17 @@ const ROLLUP_RANK: Readonly<Record<HubProjectRollupKind, number>> = {
   review: 2,
   'new-photos': 3,
   'stale-look': 4,
+  exported: 5,
 };
 
 /** Status dot tones match the card strip (`ProjectCard`) using Graphite tokens. */
 const STATUS_DOT_CLASS: Readonly<Record<HubProjectRollupKind, string>> = {
-  running: 'bg-ask',
+  running: 'bg-accent',
   stopped: 'bg-warn',
-  review: 'bg-ask',
+  review: 'bg-accent',
   'new-photos': 'bg-muted',
   'stale-look': 'bg-warn',
+  exported: 'bg-muted',
 };
 
 function isRollupKind(kind: HubProjectStatus['kind']): kind is HubProjectRollupKind {
@@ -116,7 +120,7 @@ function isRollupKind(kind: HubProjectStatus['kind']): kind is HubProjectRollupK
 
 /** True when at least one active project carries an action-needing hub status. */
 export function hasWaitingProjectStatus(summary: HubProjectStatusSummary): boolean {
-  return HUB_PROJECT_ROLLUP_KINDS.some((kind) => summary[kind] > 0);
+  return HUB_PROJECT_ACTION_KINDS.some((kind) => summary[kind] > 0);
 }
 
 /** Defaults to "Needs you first" only when something is waiting and the person has not chosen a sort. */
@@ -1024,13 +1028,100 @@ export function ProjectsSection() {
   const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
-      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
+      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
+      data-project-import-folder="true"
       onClick={() => void importFolder()}
       title={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable}
       type="button">
       <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
       {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolder}
     </button>
+  );
+  const createEmptyAction = (label: string): HubEmptyAction => ({
+    'aria-busy': creation.pending,
+    'data-project-create-first': 'true',
+    disabled: creation.busy,
+    icon: FolderPlus,
+    label: creation.pending ? PROJECT_CREATE_COPY.creating : label,
+    onClick: event => creation.begin(event.currentTarget),
+    title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
+  });
+  const keepOnDevice = () => {
+    void requestBrowserStoragePersistence().then((granted) => {
+      setPersisted(granted ? true : false);
+      setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
+    });
+  };
+  // One header row for the whole Projects page: title, count, scope, then the actions. The
+  // actions belong to the Active grid, so Archived and Recently deleted keep only the scope.
+  const showProjectActions = !hasNothing && lifecycleView === 'active';
+  const pageHeader = (
+    <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-4" data-projects-header="true">
+      <h2 className="text-[20px] font-semibold leading-7 text-primary">{PROJECTS_SECTION_COPY.title}</h2>
+      {showProjectActions ? (
+        <span className="numeric whitespace-nowrap text-[11px] text-secondary" data-project-count>
+          {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
+        </span>
+      ) : null}
+      <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+        if (archivedSearchId) selectHubProject(null);
+        lifecycleViewRef.current = view;
+        setLifecycleView(view);
+      }} />
+      {showProjectActions ? (
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
+            <span aria-hidden="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
+            <Select
+              className="w-32 border-transparent bg-transparent"
+              label="Sort projects"
+              onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
+              options={PROJECT_SORT_OPTIONS}
+              value={sortOrder}
+            />
+          </div>
+          <BrandKitsButton />
+          <button
+            aria-busy={creation.pending}
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            data-project-create="true"
+            disabled={creation.busy}
+            onClick={event => creation.begin(event.currentTarget)}
+            type="button"
+          >
+            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+          </button>
+          {importFolderButton}
+          {/* Offered only when the browser has not granted persistence: on `true` there is nothing
+              to ask for, and on `null` the API is absent so the request would fail silently. It lives
+              in the overflow menu, not as a fourth button beside the primary. */}
+          {persisted === false ? (
+            <Dropdown
+              align="end"
+              items={[{ label: LIBRARY_STORAGE_COPY.keepLabel, onSelect: keepOnDevice }]}
+              trigger={
+                <button
+                  aria-label={PROJECTS_SECTION_COPY.moreActions}
+                  className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                  data-project-more="true"
+                  title={LIBRARY_STORAGE_COPY.keepDescription}
+                  type="button"
+                >
+                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                </button>
+              }
+            />
+          ) : null}
+          <BrowserRefreshButton />
+          {/* Mounted at rest and empty: it carries the transition, never the
+              ambient persisted figure (that lives in the empty-state prose). */}
+          <span aria-live="polite" className="sr-only" data-project-storage-announcement role="status">
+            {persistOutcome}
+          </span>
+        </div>
+      ) : null}
+    </header>
   );
   // `hydrationFailure` is null on every non-error status; the pane below renders
   // only for `error`, where an unclassified failure reads as `unknown`.
@@ -1084,11 +1175,7 @@ export function ProjectsSection() {
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
       <ProjectStatusProbes jobsByProject={jobsByProject} lookLabels={lookLabels} projects={projects} />
       <ProjectDeletionNotice />
-      {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
-        if (archivedSearchId) selectHubProject(null);
-        lifecycleViewRef.current = view;
-        setLifecycleView(view);
-      }} /> : null}
+      {!selectedProject ? pageHeader : null}
       {!selectedProject ? importNotices : null}
       {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={`${reviewedImportResult.id}-${importResultReview.mode ?? 'result'}`}
         result={reviewedImportResult} reports={shownImportResults} review={importResultReview}
@@ -1147,21 +1234,59 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10" data-project-list-scroll="true"
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
-          <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
-          {hasNothing ? (
-            <HubPhotoEntry compact={false} prominent={false} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
-          ) : null}
-          {/* Grid-scoped toolbar: renders only over the grid (never above
-              ProjectDetail) and only when the library is non-empty — the empty
-              state carries its own create CTA, so the toolbar is suppressed there. */}
+          <div className="flex min-h-full flex-col">
           {!hasNothing ? (
-            <header className="mt-1 flex flex-wrap items-center gap-3 gap-y-2 py-2">
-              <h2 className="mr-1 text-[15px] font-medium text-primary">{START_SECTION_COPY.recentProjects}</h2>
-              <span className="numeric whitespace-nowrap text-[11px] text-muted" data-project-count>
-                {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
-              </span>
+            <p className="pb-3 text-[11px] text-secondary" data-hub-drop-hint="true">
+              {PROJECTS_SECTION_COPY.dropHint}
+            </p>
+          ) : null}
+
+          {!hasNothing ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pb-3">
+              {visibleRollupKinds.length > 0 || statusFilterActive ? (
+                <div
+                  aria-label={PROJECTS_SECTION_COPY.statusFilterGroup}
+                  className="flex flex-wrap items-center gap-1.5"
+                  data-project-status-filter="true"
+                  role="group"
+                >
+                  {visibleRollupKinds.map((kind) => {
+                    const count = summary[kind];
+                    const active = statusFilter.has(kind);
+                    return (
+                      <button
+                        aria-pressed={active}
+                        className={
+                          'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                          (active
+                            ? 'border-accent-muted bg-accent-muted text-primary'
+                            : 'border-border bg-[var(--control-fill)] text-secondary hover:bg-hover hover:text-primary')
+                        }
+                        data-project-status-chip={kind}
+                        key={kind}
+                        onClick={() => toggleStatusFilter(kind)}
+                        type="button"
+                      >
+                        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
+                        <span>{PROJECTS_SECTION_COPY.statusChipLabel(kind)}</span>{' '}
+                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{count}</span>
+                      </button>
+                    );
+                  })}
+                  {statusFilterActive ? (
+                    <button
+                      className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
+                      data-project-status-reset="true"
+                      onClick={clearAllFilters}
+                      type="button"
+                    >
+                      {PROJECTS_SECTION_COPY.showAll}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
               {usedColorTags.length > 0 ? (
                 <div
                   aria-label="Filter projects by color"
@@ -1211,175 +1336,37 @@ export function ProjectsSection() {
                   })}
                 </div>
               ) : null}
-              <div className="ml-auto flex flex-wrap items-center gap-2">
-                {importFolderButton}
-                <div data-project-sort={sortOrder}>
-                  <Select
-                    className="w-36"
-                    label="Sort projects"
-                    onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
-                    options={PROJECT_SORT_OPTIONS}
-                    value={sortOrder}
-                  />
-                </div>
-                <button
-                  aria-busy={creation.pending}
-                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                  data-project-create="true"
-                  disabled={creation.busy}
-                  onClick={event => creation.begin(event.currentTarget)}
-                  type="button"
-                >
-                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
-                </button>
-                {/* Offered only when the browser has not granted persistence: on
-                    `true` there is nothing to ask for, and on `null` the API is
-                    absent so the request would fail silently. */}
-                {persisted === false ? (
-                  <button
-                    className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10"
-                    data-project-storage-persist="true"
-                    onClick={() => {
-                      void requestBrowserStoragePersistence().then((granted) => {
-                        setPersisted(granted ? true : false);
-                        setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
-                      });
-                    }}
-                    title={LIBRARY_STORAGE_COPY.keepDescription}
-                    type="button"
-                  >
-                    {LIBRARY_STORAGE_COPY.keepLabel}
-                  </button>
-                ) : null}
-                <BrowserRefreshButton />
-              </div>
-              {/* Mounted at rest and empty: it carries the transition, never the
-                  ambient persisted figure (that lives in the empty-state prose). */}
-              <span aria-live="polite" className="sr-only" data-project-storage-announcement role="status">
-                {persistOutcome}
-              </span>
-            </header>
-          ) : null}
-
-          {!hasNothing ? (
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pb-2">
-              {visibleRollupKinds.length > 0 || statusFilterActive ? (
-                <div
-                  aria-label={PROJECTS_SECTION_COPY.statusFilterGroup}
-                  className="flex flex-wrap items-center gap-1.5"
-                  data-project-status-filter="true"
-                  role="group"
-                >
-                  {visibleRollupKinds.map((kind) => {
-                    const count = summary[kind];
-                    const active = statusFilter.has(kind);
-                    return (
-                      <button
-                        aria-pressed={active}
-                        className={
-                          'focus-ring inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
-                          (active
-                            ? 'border-accent-muted bg-accent-muted text-primary'
-                            : 'border-border bg-[var(--control-fill)] text-secondary hover:bg-hover hover:text-primary')
-                        }
-                        data-project-status-chip={kind}
-                        key={kind}
-                        onClick={() => toggleStatusFilter(kind)}
-                        type="button"
-                      >
-                        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
-                        <span>{PROJECTS_SECTION_COPY.statusChipLabel(kind)}</span>{' '}
-                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{count}</span>
-                      </button>
-                    );
-                  })}
-                  {statusFilterActive ? (
-                    <button
-                      className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
-                      data-project-status-reset="true"
-                      onClick={clearAllFilters}
-                      type="button"
-                    >
-                      {PROJECTS_SECTION_COPY.showAll}
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-              <p className="text-[11px] text-muted" data-hub-drop-hint="true">
-                {PROJECTS_SECTION_COPY.dropHint}
-              </p>
             </div>
           ) : null}
 
-          <div className="min-h-0 flex-1 py-2">
+          <div className={hasNothing ? 'flex min-h-0 flex-1 flex-col py-2' : 'min-h-0 flex-1 py-2'}>
             {hasNothing ? (
-              <div className="pt-2">
-                <div
-                  className="max-w-md rounded border border-border bg-panel-raised p-5 text-left"
-                  data-projects-empty="true"
-                >
-                  <div className="flex items-start gap-3">
-                    <FolderKanban aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-muted" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium text-primary">{PROJECTS_SECTION_COPY.emptyTitle}</p>
-                      <p className="mt-1 text-[12px] text-secondary">
-                        {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
-                      </p>
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {hasDirectoryPicker ? (
-                          <>
-                            <button
-                              aria-busy={importingFolder || undefined}
-                              aria-disabled={!canImportFolder || importingFolder || undefined}
-                              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
-                              data-project-import-folder-first="true"
-                              onClick={() => void importFolder()}
-                              title={PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES)}
-                              type="button"
-                            >
-                              <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
-                              {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolderPrimary}
-                            </button>
-                            <button
-                              aria-busy={creation.pending}
-                              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                              data-project-create-first="true"
-                              disabled={creation.busy}
-                              title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                              onClick={event => creation.begin(event.currentTarget)}
-                              type="button"
-                            >
-                              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                              {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirstEmpty}
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            aria-busy={creation.pending}
-                            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                            data-project-create-first="true"
-                            disabled={creation.busy}
-                            title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                            onClick={event => creation.begin(event.currentTarget)}
-                            type="button"
-                          >
-                            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <HubEmptyState
+                description={PROJECTS_SECTION_COPY.emptyDescription}
+                ghost={hasDirectoryPicker ? createEmptyAction(PROJECTS_SECTION_COPY.createFirstEmpty) : undefined}
+                icon={FolderKanban}
+                meta={persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
+                primary={hasDirectoryPicker
+                  ? {
+                      'aria-busy': importingFolder || undefined,
+                      'aria-disabled': !canImportFolder || importingFolder || undefined,
+                      'data-project-import-folder-first': 'true',
+                      icon: FolderInput,
+                      label: importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolderPrimary,
+                      onClick: () => void importFolder(),
+                      title: PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES),
+                    }
+                  : createEmptyAction(PROJECTS_SECTION_COPY.createFirst)}
+                title={PROJECTS_SECTION_COPY.emptyTitle}
+                wrapperProps={{ 'data-projects-empty': 'true' }}
+              />
             ) : (
               <div className="flex flex-col gap-5">
               {visibleProjects.length > 0 ? (
                 <div
-                  className="grid gap-x-6 gap-y-7"
+                  className="grid gap-x-6 gap-y-8"
                   data-project-grid="true"
-                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
+                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
                     <ProjectCard

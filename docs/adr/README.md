@@ -216,3 +216,16 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0207 | [A wall-clock speed bench drives the real app headlessly, outside every gate](0207-a-wall-clock-speed-bench-drives-the-real-app-headlessly.md) |
 | 0208 | [Draft ADR: file compatibility corpus and bench](0208-draft-adr-file-compatibility-corpus-and-bench.md) |
 | 0209 | [Draft: lint and contract enforcement of four layering rules](0209-draft-lint-and-contract-enforcement-of-four-layering-rules.md) |
+| 0210 | [One real-GPU compile check for every shader, and destructive git denied for Claude agents](0210-one-real-gpu-compile-check-for-every-shader-and-destructive.md) |
+| 0211 | [Draft: instruction-doc enforcement in docs:check](0211-draft-instruction-doc-enforcement-in-docs-check.md) |
+| 0212 | [Device-local brand kits that start a project from a saved look](0212-device-local-brand-kits-that-start-a-project-from-a-saved.md) |
+| 0213 | [Draft ADR: PSB admitted, CMYK PSD imported composite-only](0213-draft-adr-psb-admitted-cmyk-psd-imported-composite-only.md) |
+| 0214 | [Local record of which photo heads each project delivered](0214-local-record-of-which-photo-heads-each-project-delivered.md) |
+| 0215 | [Buttons on panels lift; fields stay inset](0215-buttons-on-panels-lift-fields-stay-inset.md) |
+| 0216 | [Draft ADR: post-encode qualification runs in a child per parallel Prepare slot](0216-draft-adr-post-encode-qualification-runs-in-a-child-per.md) |
+| 0217 | [Draft ADR: compatibility corpus round 2, refusals as an outcome](0217-draft-adr-compatibility-corpus-round-2-refusals-as-an.md) |
+| 0218 | [Draft ADR: one single-image file list, and an in-repo TIFF decoder](0218-draft-adr-one-single-image-file-list-and-an-in-repo-tiff.md) |
+| 0219 | [Draft ADR: land first, verify on main](0219-draft-adr-land-first-verify-on-main.md) |
+| 0220 | [Draft ADR: two-phase process controllers in the landing gate](0220-draft-adr-two-phase-process-controllers-in-the-landing-gate.md) |
+| 0221 | [`--ask-glow` and the Ask composer surface](0221-ask-glow-and-the-ask-composer-surface.md) |
+| 0222 | [Draft: prune the agent instructions to what no check can hold](0222-draft-prune-the-agent-instructions-to-what-no-check-can-hold.md) |

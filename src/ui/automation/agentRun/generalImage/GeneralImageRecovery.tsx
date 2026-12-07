@@ -2,14 +2,16 @@ import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automati
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY as TASK_COPY } from './generalImageCopy';
+import { generalImagePlainNote } from './generalImagePlainNotes';
 import { currentGeneralImageWorkingResult, generalImageFailureCause, generalImageRecoveryGuidance, hasEarlierGeneralImageCritique, hasUnmetGeneralImageRequirements, generalImageRecoveryReview, hasUnmetGeneralImageMethodRequirements, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 
 export function GeneralImageRequestContext({ view }: Readonly<{ view: GeneralImageTaskView }>) {
   const working = currentGeneralImageWorkingResult(view);
+  const plainUnmet = view.unmet.flatMap(text => generalImagePlainNote(text) ?? []);
   return <dl className="grid gap-1 break-words text-[12px] leading-5 text-secondary">
     <dt className="font-medium text-primary">{COPY.submittedGoal}</dt><dd>{view.goal}</dd>
     <dt className="font-medium text-primary">{COPY.workingResult}</dt><dd>{working?.summary ?? COPY.noWorkingResult}{working && hasUnmetGeneralImageRequirements(view) ? <p>{COPY.workingResultPartial}</p> : null}</dd>
-    {view.unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{view.unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
+    {plainUnmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{plainUnmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
   </dl>;
 }
 
@@ -30,8 +32,10 @@ export function GeneralImageRecovery({ view, selected, error, onSelect, canRetry
   // not go through. Neither forwards error text.
   const cause = generalImageFailureCause(view) ?? (view.error || error ? COPY.safeError : null);
   // The controller records a refused turn's sentence as the summary and as an unmet item; it is said once, as the cause.
-  const summary = view.summary && view.summary !== selected?.reviewSummary && view.summary !== cause ? view.summary : null;
-  const unmet = view.unmet.filter(text => text !== cause && text !== summary);
+  // Scene-model and measurement wording stays in the diagnostic; a known internal sentence is said plainly.
+  const plainSummary = generalImagePlainNote(view.summary);
+  const summary = plainSummary && view.summary !== selected?.reviewSummary && view.summary !== cause ? plainSummary : null;
+  const unmet = view.unmet.filter(text => text !== cause && text !== view.summary).flatMap(text => generalImagePlainNote(text) ?? []).filter(text => text !== summary);
   const reviewStatus = generalImageRecoveryReview(selected, view);
   const rejected = view.candidates.filter(candidate => candidate.review === 'rejected' || candidate.review === 'revise');
   return <section aria-label={COPY.taskStatus} className="grid gap-2 py-2">

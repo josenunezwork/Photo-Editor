@@ -14,7 +14,7 @@ The owner requests another round of better autonomy and a cooler, modern, tastef
 The established workflow is Fable planning followed by Codex implementation. Baseline is
 `9f54d438e13f4d62c27de5e608ef8e46109169a3` on local main; tracked files are clean and
 untracked `.artifacts/` is preserved. Integration is `codex/image-autonomy-refinement` in
-`/Users/josenunez/.codex/worktrees/general-image-agent/Photo Editor`. Root alone writes
+`~/.codex/worktrees/general-image-agent/Photo Editor`. Root alone writes
 that checkout. Reused lane worktrees start new branches without resetting prior branches.
 
 Fable consultation completed through Claude Code 2.1.258, model `claude-fable-5-1`, with

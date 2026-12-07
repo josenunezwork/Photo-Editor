@@ -20,7 +20,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
 }));
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const readMethodCandidate = vi.hoisted(() => vi.fn(async () => null));
-const ports = vi.hoisted(() => ({ estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
+const ports = vi.hoisted(() => { const single = { estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   listItemsSince: async (_id: string, from: number, to: number) => ({ items: items.value.slice(from, to), corruptCount: 0 }),
@@ -181,6 +181,24 @@ it('shows the running view instead of result cards while the run is live, and of
   expect(footer.queryByRole('button', { name: REVIEW_COPY.closeReview })).toBeNull();
   expect(footer.queryByText(/held ·/u)).toBeNull();
   expect(readMethodCandidate).not.toHaveBeenCalled();
+});
+
+it('lays the live footer out as Cancel Run at the left, then Pause and the one primary Run in Background at the right', async () => {
+  const footer = renderReview(job());
+  const background = await footer.findByRole('button', { name: RUNNING_COPY.runInBackground });
+  const pause = footer.getByRole('button', { name: CONTROL_COPY.pause });
+  const cancel = footer.getByRole('button', { name: CONTROL_COPY.cancelRun });
+  const buttons = footer.getAllByRole('button');
+  // Cancel opens the row; the forward action closes it, with Pause beside it and never Cancel.
+  expect(buttons[0]).toBe(cancel);
+  expect(buttons.at(-1)).toBe(background);
+  expect(buttons.at(-2)).toBe(pause);
+  expect(cancel.dataset.projectMethodRunCancel).toBe('true');
+  expect(cancel.className).toContain('text-danger');
+  expect(cancel.className).not.toContain('bg-input');
+  expect(background.className).toContain('bg-action');
+  expect(pause.className).not.toContain('bg-action');
+  expect(footer.getAllByRole('button').filter(button => button.className.includes('bg-action'))).toHaveLength(1);
 });
 
 it('pins the stopped status and Resume in a sticky banner when Review opens at Ready', async () => {

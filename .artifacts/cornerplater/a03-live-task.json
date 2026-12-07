@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "defaultPhotoRoot": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000",
+  "defaultPhotoRoot": "~/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000",
   "tasks": [
     {
       "id": "A03",

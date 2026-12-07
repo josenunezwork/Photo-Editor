@@ -208,7 +208,7 @@ describe('GeneralImageTaskPanel', () => {
     });
     await pairTask(task);
     expect(screen.getAllByRole('status').filter(status => status.textContent === note)).toHaveLength(1);
-    expect(screen.queryByText(RESULT_COPY.checkingDraft)).toBeNull();
+    expect(screen.queryByText(RESULT_COPY.draftChecking(1))).toBeNull();
     expect(screen.queryByText(RESULT_COPY.criticNotSatisfied(retained.reviewSummary))).toBeNull();
     const keep = screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
     expect(keep.disabled).toBe(false);
@@ -1018,8 +1018,8 @@ describe('GeneralImageTaskPanel', () => {
     const download = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
     try {
       await pairTask(task);
-      const action = screen.getByRole('button', { name: FAILURE_COPY.download });
-      expect(action.closest('details')).toBeNull();
+      const action = screen.getByRole('button', { name: FAILURE_COPY.download, hidden: true });
+      expect(action.closest('details')?.open).toBe(false);
       expect(download).not.toHaveBeenCalled();
       fireEvent.click(action);
       expect(download).toHaveBeenCalledTimes(1);
@@ -2404,11 +2404,44 @@ describe('a layer-program draft', () => {
       ['a task error', { error: 'worker error' }, {}],
       ['failed hard checks', {}, { hardChecks: 'failed' as const }],
       ['no layer program', { layerProgram: undefined }, {}],
-    ] as const)('leaves Download Diagnostic in view with %s', (_label, overrides, selectedOverrides) => withDocument(async () => {
+    ] as const)('keeps Download Diagnostic behind its disclosure with %s', (_label, overrides, selectedOverrides) => withDocument(async () => {
       await pairTask(controller(partial(overrides, selectedOverrides)));
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(within(recovery).getByRole('button', { name: FAILURE_COPY.download }).closest('details')).toBeNull();
-      expect(recovery.querySelector('[data-general-image-diagnostic-disclosure]')).toBeNull();
+      const disclosure = recovery.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure="true"]');
+      expect(disclosure?.open).toBe(false);
+      expect(within(disclosure!).getByRole('button', { name: FAILURE_COPY.download, hidden: true })).toBeTruthy();
     }));
+  });
+});
+
+describe('which draft Keep invites', () => {
+  const checked: GeneralImageCandidate = { ...candidate, id: 'candidate-1', review: 'accepted', reviewRevision: 0, reviewSummary: 'The result adds a warm glow.' };
+  const checking: GeneralImageCandidate = { ...candidate, id: 'candidate-2', review: 'pending', reviewRevision: null };
+
+  it('keeps Keep plain, names the draft in view and offers the checked draft while a newer one is being checked', async () => {
+    const task = controller({ ...idle, taskId: 'task', phase: 'ready', source, candidates: [checked, checking], selectedCandidateId: checking.id });
+    await pairTask(task);
+    const keep = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.keep });
+    expect(keep.dataset.keepEmphasis).toBe('plain');
+    expect(keep.disabled).toBe(false);
+    expect(screen.getByText(RESULT_COPY.draftChecking(2))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: RESULT_COPY.showCheckedDraft(1) }));
+    expect(task.selectCandidate).toHaveBeenCalledExactlyOnceWith(checked.id);
+    expect(task.keep).not.toHaveBeenCalled();
+  });
+
+  it('gives Keep the accent once the draft in view has passed its check', async () => {
+    await pairTask(controller({ ...idle, taskId: 'task', phase: 'ready', source, candidates: [checked], selectedCandidateId: checked.id }));
+    expect((await screen.findByRole<HTMLButtonElement>('button', { name: COPY.keep })).dataset.keepEmphasis).toBe('primary');
+    expect(screen.queryByRole('button', { name: RESULT_COPY.showCheckedDraft(1) })).toBeNull();
+  });
+
+  it('lists at most two plain things to check and leaves measurement wording out', async () => {
+    const noted: GeneralImageCandidate = { ...checked, verificationNotes: ['Small person region checked without erosion using overall relative colour shift.', 'Check the edge of the lid.', 'Check the label.', 'Check the shadow.'] };
+    await pairTask(controller({ ...idle, taskId: 'task', phase: 'ready', source, candidates: [noted], selectedCandidateId: noted.id }));
+    await screen.findByRole('button', { name: COPY.keep });
+    const notes = [...document.querySelectorAll('[data-general-image-verification-note="true"]')].map(note => note.textContent);
+    expect(notes).toEqual(['Check the edge of the lid.', 'Check the label.']);
+    expect(screen.queryByText(/without erosion/)).toBeNull();
   });
 });

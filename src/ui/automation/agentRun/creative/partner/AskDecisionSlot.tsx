@@ -6,6 +6,7 @@ import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativeP
 import type { AskProgressiveDisplay, AskSlots } from './askPresentationTypes';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_DECISION_COPY, ASK_PRIMARY_CLASS, askKeptPartial } from './askCopy';
 import { useAskKeep, type AskKeepControl } from './useAskKeep';
+import { ASK_CHIP_CLASS } from './askConversationStyle';
 
 export { askCanReviewKeep } from './useAskKeep';
 
@@ -67,11 +68,16 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   // and assistive technology, and the Partial disposition, which still says what it is.
   const quietReceipt = receipt && !keptPartial;
   const keepElsewhere = keepOffered && keepOnPhoto;
+  // E1-3: a question from Ask is its next line in the conversation, directly above the composer: Body text with its
+  // answers as chips, not a bordered band under a title. The heading stays for focus and assistive technology.
+  const question = !recovery && !receipt && view.publication !== 'committing' && !keepOffered
+    && (decision?.kind === 'clarification' || decision?.kind === 'constraint') && !(external && external.decisionId === decision.decisionId);
   const frame = quietReceipt || keepElsewhere && !partial ? 'sr-only'
+    : question ? `grid shrink-0 gap-2 px-4 pb-3 ${ASK_SHORT_CHROME.stackGap}`
     : `grid shrink-0 gap-2 border-t border-border px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`;
   return <section aria-labelledby={`${id}-title`} data-ask-decision={recovery ? 'recovery' : receipt ? 'kept' : decision?.kind ?? 'keep-review'}
     className={`${frame} ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
-    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep || receipt && !keptPartial ? 'sr-only' : 'text-[12px] font-medium text-primary outline-none'}>
+    <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className={quietKeep || question || receipt && !keptPartial ? 'sr-only' : 'text-[12px] font-medium text-primary outline-none'}>
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
         : receipt ? keptPartial ? ASK_COPY.keptPartial : ASK_COPY.kept
         : decision?.kind === 'keep-review' ? ASK_DECISION_COPY['keep-review'] : decision ? ASK_DECISION_COPY[decision.kind] : partial ? ASK_COPY.partial : ASK_DECISION_COPY['keep-review']}
@@ -106,9 +112,11 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
         <p id={`${id}-keep-reason`} className={partial || reason !== null && !checking && !pending ? 'text-[11px] leading-4 text-secondary' : 'sr-only'}>
           {partial && canKeep ? ASK_COPY.keepPartialDetail : reason}</p>
       </> : decision?.kind === 'clarification' || decision?.kind === 'constraint' ? clarification ?? <>
-        <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.clarification(view.brief?.originalText ?? '', view.currentDraft !== null)}</p>
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={onReply}>{ASK_COPY.writeReply}</button>
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.discardQuestionedDraft}</button>
+        <p className="break-words text-[13px] leading-5 text-primary">{ASK_COPY.clarification(view.brief?.originalText ?? '', view.currentDraft !== null)}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={ASK_CHIP_CLASS} onClick={onReply}>{ASK_COPY.writeReply}</button>
+          <button type="button" className={ASK_CHIP_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.discardQuestionedDraft}</button>
+        </div>
       </> : <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.decisionUnavailable}</p>}
     {failure ? <p className="text-[12px] leading-5 text-primary">{failure}</p> : null}
   </section>;

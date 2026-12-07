@@ -30,7 +30,6 @@ import { LayersPanel } from './LayersPanel';
 import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_STORAGE_KEY } from './layerFindTools';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
-import { LAYER_MOVE_COPY } from './layerMoveCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
@@ -366,7 +365,8 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      const height = this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
+      // The empty status line between the list and the footer takes no height; the Essentials tail is what follows the list.
+      const height = this.className === 'relative' ? 0 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
@@ -379,7 +379,8 @@ describe('LayersPanel document and row presentation', () => {
     </TooltipProvider></CanvasActionsProvider>);
     const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
     const box = scroll.parentElement!;
-    expect(box.style.maxHeight).toBe(workspace === 'essentials' ? '161px' : '214px');
+    // Essentials now counts what follows the list (footer + status), since its panel fills the dock and has slack below it.
+    expect(box.style.maxHeight).toBe('214px');
     expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
     expect((parseFloat(box.style.maxHeight) - 2) % 53).toBe(0);
@@ -660,26 +661,30 @@ describe('LayersPanel document and row presentation', () => {
     installStandardDocument();
     renderPanel();
     const viewport = document.querySelector('[data-layer-list-scroll]')!;
-    expect(viewport.parentElement?.className).toContain('min-h-[53px]');
+    expect(viewport.parentElement?.className).toContain('min-h-10');
     expect(document.querySelector('[data-layer-search-query]')?.className).toContain('h-full');
   });
 
-  it('disables moves at sibling stack boundaries and explains each refusal on focus', async () => {
+  it('shows a move arrow only where the active layer has somewhere to go', () => {
     const base = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
     const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });
     installDocument(createDocument({ id: 'boundaries', name: 'Boundaries', width: 32, height: 32,
       layers: [base, top], activeLayerId: base.id }));
     renderPanel();
-    const down = screen.getByRole('button', { name: 'Move layer Bottom down' });
-    expect(down.getAttribute('aria-disabled')).toBe('true');
-    expect(down.tabIndex).toBe(0);
-    fireEvent.focus(down);
-    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent', LAYER_MOVE_COPY.atBottom);
-    fireEvent.blur(down);
+    expect(screen.queryByRole('button', { name: 'Move layer Bottom down' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Bottom up' }).getAttribute('aria-disabled')).toBeNull();
     act(() => useEditorStore.getState().setActiveLayer(top.id));
-    const up = screen.getByRole('button', { name: 'Move layer Top up' });
-    expect(up.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Move layer Top up' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Move layer Top down' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('draws no reorder controls for a one-layer stack', () => {
+    const only = createRasterLayer({ id: 'only', name: 'Only', width: 32, height: 32 });
+    installDocument(createDocument({ id: 'single', name: 'Single', width: 32, height: 32,
+      layers: [only], activeLayerId: only.id }));
+    renderPanel();
+    expect(screen.queryByRole('button', { name: /^Move layer Only/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Move Layer/u })).toBeNull();
   });
 
   it('refuses the arrange buttons under a filter, with the same sentence the drag path uses', async () => {

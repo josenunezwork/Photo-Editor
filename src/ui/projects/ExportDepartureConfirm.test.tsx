@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ExportDepartureConfirm } from './ExportDepartureConfirm';
+import { guardExportDeparture } from './exportDepartureGuard';
+import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+
+const copy = PROJECT_BATCH_EXPORT_COPY.departure;
+
+function Page({ running, onStop, onLeave }: { running: boolean; onStop: () => void; onLeave: () => void }) {
+  const [stopped, setStopped] = useState(false);
+  return (
+    <div>
+      <button onClick={() => guardExportDeparture(onLeave)} type="button">All projects</button>
+      <span data-testid="state">{stopped ? 'stopped' : 'ok'}</span>
+      <ExportDepartureConfirm onStop={() => { setStopped(true); onStop(); }} running={running} />
+    </div>
+  );
+}
+
+afterEach(cleanup);
+
+describe('ExportDepartureConfirm', () => {
+  it('asks only while an export is running, with Keep Exporting focused', async () => {
+    const onLeave = vi.fn();
+    render(<Page onLeave={onLeave} onStop={vi.fn()} running />);
+    fireEvent.click(screen.getByText('All projects'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain(copy.title);
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: copy.keep }));
+  });
+
+  it('leaves at once with no question when nothing is running', () => {
+    const onLeave = vi.fn();
+    const onStop = vi.fn();
+    render(<Page onLeave={onLeave} onStop={onStop} running={false} />);
+    fireEvent.click(screen.getByText('All projects'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('Keep Exporting closes the question, stops nothing and does not leave', async () => {
+    const onLeave = vi.fn();
+    const onStop = vi.fn();
+    render(<Page onLeave={onLeave} onStop={onStop} running />);
+    fireEvent.click(screen.getByText('All projects'));
+    fireEvent.click(await screen.findByRole('button', { name: copy.keep }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('Stop and Leave cancels once, then leaves once', async () => {
+    const order: string[] = [];
+    render(<Page onLeave={() => order.push('leave')} onStop={() => order.push('stop')} running />);
+    fireEvent.click(screen.getByText('All projects'));
+    fireEvent.click(await screen.findByRole('button', { name: copy.stop }));
+    expect(order).toEqual(['stop', 'leave']);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('drops the question without leaving when the export settles while it is open', async () => {
+    const onLeave = vi.fn();
+    const onStop = vi.fn();
+    const view = render(<Page onLeave={onLeave} onStop={onStop} running />);
+    fireEvent.click(screen.getByText('All projects'));
+    await screen.findByRole('alertdialog');
+    await act(async () => { view.rerender(<Page onLeave={onLeave} onStop={onStop} running={false} />); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onLeave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('All projects'));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+});

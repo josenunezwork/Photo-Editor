@@ -30,6 +30,7 @@ import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -286,7 +287,8 @@ describe('Follow This Edit host rebinding', () => {
     const submit = screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     act(() => { demonstration.open(); });
-    fireEvent.click(screen.getAllByRole('radio')[0]);
+    // The header's view switcher is also a radio group; the range choice is the first radio outside the view switcher.
+    fireEvent.click(screen.getAllByRole('radio').filter(radio => !radio.closest('nav'))[0]);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: DEMONSTRATION_RANGE_COPY.check })); });
     fireEvent.click(screen.getByRole('button', { name: FOLLOW_THIS_EDIT_COPY.propose }));
     await waitFor(() => { expect(screen.getByText(FOLLOW_THIS_EDIT_COPY.proposed)).toBeTruthy(); });
@@ -332,19 +334,23 @@ describe('Ask series mount and saved Activity', () => {
     const mounted = render(<HostedAccessGate><CreativePartnerWorkspaceHost active presentation="column" /></HostedAccessGate>);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(seriesHost.get).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
     expect(seriesHost.get).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: HOST_COPY.reviewSeries }));
     expect(seriesHost.get).toHaveBeenCalledOnce();
     // The launcher starts with no project or saved example chosen and prepares nothing.
-    const launcher = document.querySelector('[data-series-launch="true"]');
-    expect(launcher).not.toBeNull();
+    // The review screens arrive in their own download, so the launcher appears a moment after the action.
+    const launcher = await waitFor(() => {
+      const found = document.querySelector('[data-series-launch="true"]');
+      expect(found).not.toBeNull();
+      return found;
+    });
     for (const select of Array.from(launcher!.querySelectorAll('select'))) expect(select.value).toBe('');
     expect((screen.getByRole('button', { name: SERIES_COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: SERIES_COPY.prepare })).toBeNull();
     expect(seriesHost.runtime.prepare).not.toHaveBeenCalled();
     // Body navigation, ending Ask and unmounting all leave the helper alone.
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.conversation }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.conversation }));
     useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
     act(openAgentWorkspace);
     expect(session.dispose).not.toHaveBeenCalled();
@@ -360,7 +366,7 @@ describe('Ask series mount and saved Activity', () => {
       ? { status: 'ready', records: [savedManifestRecord('project-1')], unknownRecords: 0 } : { status: 'unavailable' });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
     const heading = await screen.findByRole('heading', { name: /Saved Series/ });
     expect(savedRecords.list).toHaveBeenCalledWith('project-1');
     const card = heading.closest('article')!;
@@ -378,7 +384,7 @@ describe('Ask series mount and saved Activity', () => {
     savedRecords.list.mockResolvedValue({ status: 'ready', records: [], unknownRecords: 1 });
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
     expect(await screen.findByText(HOST_COPY.savedSeriesPartial)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: HOST_COPY.refreshSavedReviews }));
     await waitFor(() => expect(savedRecords.list.mock.calls.length).toBeGreaterThan(1));
@@ -424,7 +430,7 @@ describe('Ask production workspace host', () => {
     const mounted = render(<CreativePartnerWorkspaceHost {...props} presentation="column" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Keep this unsent direction' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.context }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.context }));
     expect(screen.getByRole('textbox', { name: ASK_COPY.initialLabel })).toBe(composer);
     mounted.rerender(<CreativePartnerWorkspaceHost {...props} presentation="editor-panels" />);
     expect(document.querySelector('[data-ask-composer="true"]')).toBe(composer);
@@ -590,7 +596,7 @@ describe('Ask production workspace host', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Keep my current words' } });
     act(() => { publishProjectContextHandoffV1({ projectId: 'review-project', projectRevision: 1, records: [], briefRevision: null }, 'edit-context'); });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.context }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.context }));
     expect((screen.getByRole('button', { name: HOST_COPY.reviewProjectContext }) as HTMLButtonElement).disabled).toBe(true);
     expect(useProjectContextHandoffStore.getState().pending?.projectId).toBe('review-project');
     expect(useProjectContextHandoffStore.getState().assignmentOccupied).toBe(true);
@@ -622,12 +628,12 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool, ASK_REFERENCE_ATTACHMENT_COPY.attach]);
+        .toEqual([ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
       expect(visible('input, textarea, select')).toEqual([composer]);
-      expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreMoods, ASK_COPY.moreOptions]);
+      expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
@@ -1924,7 +1930,7 @@ describe('Ask production workspace host', () => {
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   });
 
-  it('retains image-service starting points while connected without changing the remembered sharing choice', async () => {
+  it('hides image-service starting points while the engine gives no route signal, without changing the remembered sharing choice', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     engineConnection.state = { phase: 'connected', worker: null };
     sessionFixture();
@@ -1934,12 +1940,13 @@ describe('Ask production workspace host', () => {
     const remembered = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
     try {
       act(() => generalImageSessionSetup.set(remembered));
-      expect(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeTruthy();
+      expect(screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
       expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
       act(() => generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
-      for (const starter of ASK_IMAGE_STARTERS) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
+      for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
       act(() => generalImageSessionSetup.clear());
-      expect(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
       expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
     } finally { generalImageSessionSetup.clear(); }
   });
@@ -1976,7 +1983,7 @@ describe('Ask production workspace host', () => {
     await waitFor(() => expect(auditionClear).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     expect(admitSource).toHaveBeenCalledOnce(); expect(dispatch).not.toHaveBeenCalled();
-    const later = screen.getByRole('button', { name: ASK_COPY.activity }); later.focus();
+    const later = screen.getByRole('radio', { name: ASK_COPY.activity }); later.focus();
     await act(async () => { finish({ code: 'admitted' }); });
     expect(screen.getByText(HOST_COPY.pendingRequestCancelled)).toBeTruthy();
     expect(dispatch).not.toHaveBeenCalled(); expect(composer.value).toBe('Make it warmer');
@@ -2497,9 +2504,7 @@ it('fills live starter tiles lazily without blocking composer typing, ranks extr
   expect(renderJobs).toHaveLength(jobsAfterInitial);
 
   // Opening alternatives re-ranks the whole set so new moods cannot duplicate an existing tile.
-  const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
-  disclosure.open = true;
-  fireEvent(disclosure, new Event('toggle'));
+  fireEvent.click(screen.getByRole('button', { name: ASK_STARTING_POINTS_COPY.moreStartingPoints }));
   await waitFor(() => {
     const vintage = screen.getByRole('button', { name: 'Vintage' });
     expect(vintage.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v1-vintage');
@@ -2900,7 +2905,7 @@ it('retains an open photo’s active Ask body when its project becomes available
   useEditorStore.setState({ document: createBlankDocument(12, 12, 'Portrait') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel, hidden: true });
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+  fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
   expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
   const sessionCount = actions.createCreativePartnerSession.mock.calls.length;
   const project = { id: 'late-photo-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };

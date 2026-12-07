@@ -191,7 +191,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                                 value={existingRef?.thumbnail}
                                 className="h-full w-full object-contain"
                                 wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
-                                fallback={<span className="text-[10px] text-secondary">—</span>}
+                                fallback={<span className="text-[11px] text-secondary">—</span>}
                               />
                               <span className="min-w-0">
                                 <span className="block text-[11px] text-secondary">{COPY.currentLabel}</span>
@@ -208,7 +208,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                                 value={incomingRef?.thumbnail}
                                 className="h-full w-full object-contain"
                                 wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
-                                fallback={<span className="text-[10px] text-secondary">—</span>}
+                                fallback={<span className="text-[11px] text-secondary">—</span>}
                               />
                               <span className="min-w-0">
                                 <span className="block text-[11px] text-secondary">{COPY.incomingLabel}</span>

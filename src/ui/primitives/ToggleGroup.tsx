@@ -8,6 +8,7 @@ import { Tooltip } from './Tooltip';
 export interface ToggleGroupItem {
   ariaLabel?: string;
   disabled?: boolean;
+  describedBy?: string;
   disabledReason?: string;
   icon?: ReactNode;
   label: string;
@@ -32,6 +33,11 @@ interface ToggleGroupProps {
   /** Coarse-pointer sizing tier; omit to keep the 28 px density this primitive has always had. */
   coarse?: ToggleGroupCoarseTier;
   onValueChange?: (value: string) => void;
+  /**
+   * Pass -1 to take the whole group out of the tab order, for a container that keeps one tab stop
+   * for many items (a results section's roving card). Omit for the usual one-stop arrow-key group.
+   */
+  tabIndex?: number;
 }
 
 /**
@@ -41,11 +47,14 @@ interface ToggleGroupProps {
 export const TOGGLE_GROUP_COARSE_FLOOR_CLASS =
   '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11';
 
-export function ToggleGroup({ value, items, label, coarse = 'default', onValueChange }: ToggleGroupProps) {
+export function ToggleGroup({ value, items, label, coarse = 'default', onValueChange, tabIndex }: ToggleGroupProps) {
+  const removed = tabIndex !== undefined && tabIndex < 0;
   return (
     <ToggleGroupPrimitive.Root
       aria-label={label}
       className="control-track inline-flex overflow-hidden rounded border border-control bg-input"
+      // Radix's roving focus would make the root itself a tab stop again, so it is off while removed.
+      rovingFocus={!removed}
       onValueChange={(next) => {
         if (next) {
           onValueChange?.(next);
@@ -69,6 +78,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         );
         const control = item.disabled ? (
           <button
+            aria-describedby={item.describedBy}
             aria-disabled="true"
             aria-label={itemLabel}
             aria-pressed={item.value === value}
@@ -76,14 +86,17 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
             data-disabled=""
             data-state={item.value === value ? 'on' : 'off'}
             onClick={(event) => event.preventDefault()}
+            tabIndex={removed ? tabIndex : undefined}
             type="button"
           >
             {content}
           </button>
         ) : (
           <ToggleGroupPrimitive.Item
+            aria-describedby={item.describedBy}
             aria-label={itemLabel}
             className={itemClassName}
+            tabIndex={removed ? tabIndex : undefined}
             value={item.value}
           >
             {content}

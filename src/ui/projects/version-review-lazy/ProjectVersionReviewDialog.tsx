@@ -16,12 +16,8 @@ import type {
   VersionReviewPreview,
   VersionReviewSource,
 } from './versionReviewModel';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
-const ACTION =
-  'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 '
-  + DIALOG_ACTION_HEIGHT_CLASS;
-const TOOL_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center gap-1 rounded px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundImage:
     'conic-gradient(var(--checker-tint) 25%, transparent 0 50%, var(--checker-tint) 0 75%, transparent 0)',
@@ -129,7 +125,7 @@ function PaneHeader({
           <summary className="focus-ring cursor-pointer rounded px-1 hover:bg-hover">
             {COPY.details}
           </summary>
-          <p className="mt-1 break-all rounded border border-border bg-panel p-1.5 text-[10px]">
+          <p className="mt-1 break-all rounded border border-border bg-panel p-1.5 text-[11px]">
             {COPY.snapshot(source.tileDocumentId)}
           </p>
         </details> : null}
@@ -195,7 +191,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         >
           <button
             aria-pressed={viewport.mode === 'side-by-side'}
-            className={`${TOOL_BUTTON} ${viewport.mode === 'side-by-side' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+            className={`${GHOST} ${viewport.mode === 'side-by-side' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
             onClick={() => viewport.setMode('side-by-side')}
             type="button"
           >
@@ -204,7 +200,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.mode === 'split'}
-            className={`${TOOL_BUTTON} ${viewport.mode === 'split' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+            className={`${GHOST} ${viewport.mode === 'split' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
             onClick={() => viewport.setMode('split')}
             type="button"
           >
@@ -220,7 +216,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         >
           <button
             aria-label={COPY.zoomOut}
-            className={TOOL_BUTTON}
+            className={GHOST}
             onClick={() => viewport.stepZoom(-1)}
             type="button"
           >
@@ -234,7 +230,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </span>
           <button
             aria-label={COPY.zoomIn}
-            className={TOOL_BUTTON}
+            className={GHOST}
             onClick={() => viewport.stepZoom(1)}
             type="button"
           >
@@ -242,7 +238,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'fit'}
-            className={`${TOOL_BUTTON} ${viewport.zoomMode === 'fit' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+            className={`${GHOST} ${viewport.zoomMode === 'fit' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
             onClick={viewport.setZoomToFit}
             type="button"
           >
@@ -250,7 +246,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01}
-            className={`${TOOL_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+            className={`${GHOST} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 0.5) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
             onClick={() => viewport.setZoomScale(0.5)}
             type="button"
           >
@@ -258,7 +254,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01}
-            className={`${TOOL_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+            className={`${GHOST} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
             data-version-review-zoom-100="true"
             onClick={() => viewport.setZoomScale(1)}
             type="button"
@@ -267,14 +263,14 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
           <button
             aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01}
-            className={`${TOOL_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+            className={`${GHOST} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
             onClick={() => viewport.setZoomScale(2)}
             type="button"
           >
             {COPY.doubleSize}
           </button>
           {viewport.isPanned ? (
-            <button className={TOOL_BUTTON} onClick={viewport.resetPan} type="button">
+            <button className={GHOST} onClick={viewport.resetPan} type="button">
               {COPY.centerView}
             </button>
           ) : null}
@@ -420,7 +416,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               style={{ left: `${viewport.splitPercent.toFixed(2)}%` }}
             >
               <div className="mx-auto h-full w-0.5 bg-primary shadow-sm" />
-              <div className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-control bg-panel-raised text-[10px] text-primary shadow-md">
+              <div className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-control bg-panel-raised text-[11px] text-primary shadow-md">
                 ↔
               </div>
             </div>
@@ -463,7 +459,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <button
-            className={ACTION}
+            className={`${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
             disabled={previews.busy || Boolean(previews.chosen.originalHandle)}
             onClick={() => props.openCopy(previews.chosen.id)}
             type="button"
@@ -471,7 +467,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             {COPY.open}
           </button>
           <button
-            className={ACTION}
+            className={`${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
             disabled={previews.busy || Boolean(previews.chosen.originalHandle)}
             onClick={() => props.restore(previews.chosen.id)}
             type="button"

@@ -11,7 +11,7 @@ rounds after [requirement continuation](gia-requirement-continuation.md).
 
 Primary main is 0d687de382362d3f5d6f74233efa3d5d54bb612a; only untracked
 .artifacts/ exists and is preserved. Integration uses codex/image-repair-continuity
-in /Users/josenunez/.codex/worktrees/general-image-agent/Photo Editor. Root is the
+in ~/.codex/worktrees/general-image-agent/Photo Editor. Root is the
 sole writer there. Every implementation lane uses a separate clean worktree and new
 branch from this contract commit, preserving prior branches.
 

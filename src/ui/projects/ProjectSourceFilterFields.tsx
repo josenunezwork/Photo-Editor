@@ -31,15 +31,15 @@ export function ProjectSourceFilterFields({ query, inventory, onChange }: Projec
   return (
     <fieldset className="mt-3 min-w-0 rounded border border-border p-2.5" data-project-source-filters="true">
       <legend className="px-1 text-[12px] font-medium text-primary">{COPY.group}</legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.source}</span>
-          <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.source} options={SOURCE_OPTIONS}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.source}:</span>
+          <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.source} options={SOURCE_OPTIONS}
             onChange={value => onChange({ source: value as ProjectPhotoQuery['source'] })} value={query.source} /></div>
-        <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.structure}</span>
-          <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.structure} options={STRUCTURE_OPTIONS}
+        <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.structure}:</span>
+          <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.structure} options={STRUCTURE_OPTIONS}
             onChange={value => onChange({ structure: value as ProjectPhotoQuery['structure'] })} value={query.structure} /></div>
-        <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.versions}</span>
-          <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.versions} options={VERSION_OPTIONS}
+        <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.versions}:</span>
+          <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.versions} options={VERSION_OPTIONS}
             onChange={value => onChange({ versions: value as ProjectPhotoQuery['versions'] })} value={query.versions} /></div>
       </div>
       {query.structure !== 'any' ? <p className="mt-2 text-[11px] leading-4 text-secondary">{COPY.structureHelp}</p> : null}

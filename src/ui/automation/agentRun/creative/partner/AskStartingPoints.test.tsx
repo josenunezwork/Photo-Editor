@@ -6,28 +6,37 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligible, type AskStarterTileRoom } from './AskStartingPoints';
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
+import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, creativeAssignmentLookV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 
 afterEach(cleanup);
 const button = (starter: AskStarter) => <button key={starter.id} type="button">{starter.label}</button>;
+const more = () => screen.getByRole('button', { name: ASK_STARTING_POINTS_COPY.moreStartingPoints });
+const tileLabels = () => [...document.querySelectorAll('[data-ask-starter-tiles="recommended"] button')].map(element => element.textContent);
 
 describe('Ask starting point groups', () => {
-  it('starts with three photo looks and reveals the alternatives only by disclosure', () => {
+  it('starts with six photo looks and extends the same grid in place from a chevron row', () => {
     render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} />);
     expect(screen.getAllByRole('button')[0]!.textContent).toBe(ASK_STARTERS[0]!.label);
-    expect(document.querySelector('[data-ask-starter-tiles="recommended"]')?.childElementCount).toBe(3);
-    const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
-    expect(disclosure.open).toBe(false);
-    fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
-    expect(disclosure.open).toBe(true);
+    expect(tileLabels()).toHaveLength(6);
+    expect(document.querySelector('details')).toBeNull();
+    expect(more().getAttribute('aria-expanded')).toBe('false');
+    for (const starter of ASK_MORE_MOODS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
+    fireEvent.click(more());
+    const toggle = screen.getByRole('button', { name: ASK_STARTING_POINTS_COPY.fewerStartingPoints });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-controls')).toBe(document.querySelector('[data-ask-starter-tiles="recommended"]')!.id);
+    // The extra looks join the recommended grid itself; nothing opens below it.
+    expect(tileLabels()).toHaveLength(ASK_STARTERS.length + ASK_MORE_MOODS.length);
     for (const starter of ASK_MORE_MOODS) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
   });
 
   it('asks the planner table which operations fit a region and omits whole-photo and engine suggestions there', () => {
     const mounted = render(<AskStartingPoints area engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} />);
-    expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
+    expect(screen.getByText(ASK_STARTING_POINTS_COPY.areaIntro)).toBeTruthy();
+    if (screen.queryByRole('button', { name: ASK_STARTING_POINTS_COPY.moreStartingPoints })) fireEvent.click(more());
     for (const starter of [...ASK_STARTERS, ...ASK_MORE_MOODS]) {
       const kinds = starter.property
         ? CREATIVE_ASSIGNMENT_STEPS_V1[starter.property].steps.map(([kind]) => kind)
@@ -42,8 +51,9 @@ describe('Ask starting point groups', () => {
     expect(screen.queryByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeNull();
     expect(askStarterAvailableInArea({ id: 'unknown', label: 'Unknown', text: 'unknown' })).toBe(false);
     mounted.rerender(<AskStartingPoints area={false} engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} />);
-    expect(screen.queryByText(ASK_COPY.areaStarters)).toBeNull();
-    fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
+    expect(screen.queryByText(ASK_STARTING_POINTS_COPY.areaIntro)).toBeNull();
+    // The grid stays extended across the rerender.
+    expect(document.querySelector('[data-ask-starters-more]')?.getAttribute('aria-expanded')).toBe('true');
     for (const starter of [...ASK_STARTERS, ...ASK_ENGINE_STARTERS]) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
   });
 });
@@ -65,7 +75,7 @@ it('offers the subject and background group from first paint only for an eligibl
   const ranked = [...ASK_SUBJECT_STARTERS, ASK_STARTERS[0]!].map(starter => starter.text);
   // Before ranking arrives (or if it never arrives), background buttons are already present.
   const mounted = render(<AskStartingPoints area={false} subjectBackground engineStarters={[]} renderStarter={button} />);
-  expect(screen.getByText(ASK_COPY.firstScreen)).toBeTruthy();
+  expect(screen.getByText(ASK_STARTING_POINTS_COPY.intro)).toBeTruthy();
   const group = screen.getByRole('group', { name: ASK_COPY.subjectBackground });
   expect([...group.querySelectorAll('button')].map(el => el.textContent)).toEqual(ASK_SUBJECT_STARTERS.map(s => s.label));
   expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
@@ -74,8 +84,8 @@ it('offers the subject and background group from first paint only for an eligibl
   expect([...group.querySelectorAll('button')].map(el => el.textContent)).toEqual(ASK_SUBJECT_STARTERS.map(s => s.label));
 
   mounted.rerender(<AskStartingPoints area subjectBackground engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} ranked={ranked} />);
-  expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
-  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.getByText(ASK_STARTING_POINTS_COPY.areaIntro)).toBeTruthy();
+  expect(screen.queryByText(ASK_STARTING_POINTS_COPY.intro)).toBeNull();
   for (const starter of ASK_SUBJECT_STARTERS) expect(screen.queryByRole('button', { name: starter.label, hidden: true })).toBeNull();
   expect(screen.queryByRole('group', { name: ASK_COPY.subjectBackground })).toBeNull();
   expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
@@ -101,11 +111,11 @@ it('admits single-photo shapes at any resolution above three megapixels while re
 
 it('omits the invitation when returning starting points after a request', () => {
   render(<AskStartingPoints area={false} introduced={false} engineStarters={[]} renderStarter={button} />);
-  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.queryByText(ASK_STARTING_POINTS_COPY.intro)).toBeNull();
   expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
 });
 
-it('renders one three-column photo row with alternatives and engine actions as text choices', () => {
+it('renders one two-column grid of photo tiles, extends it in place, and keeps text starters as chips', () => {
   const rooms = new Map<string, AskStarterTileRoom>();
   const tileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     rooms.set(starter.id, room);
@@ -124,38 +134,65 @@ it('renders one three-column photo row with alternatives and engine actions as t
     />,
   );
 
-  expect(document.querySelector('[data-ask-starter-tiles="recommended"]')?.className).toContain('grid-cols-3');
-  expect(document.querySelector('[data-ask-starter-tiles="recommended"]')?.childElementCount).toBe(3);
+  const grid = document.querySelector('[data-ask-starter-tiles="recommended"]')!;
+  expect(grid.className).toContain('grid-cols-[repeat(2,8rem)]');
+  expect(grid.childElementCount).toBe(6);
+  // One of each kind leads, then the catalogue order fills the six.
+  expect(tileLabels().slice(0, 3)).toEqual(['enhance', 'golden-hour', 'vignette'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label));
   expect(rooms.get('golden-hour')).toBe('featured');
-  expect(rooms.get('enhance')).toBe('featured');
-  expect(rooms.get('vignette')).toBe('featured');
 
-  const disclosure = screen.getByText(ASK_COPY.moreMoods).closest('details')!;
-  disclosure.open = true;
-  fireEvent(disclosure, new Event('toggle'));
+  fireEvent.click(more());
   expect(onMoreMoodsOpenChange).toHaveBeenLastCalledWith(true);
-  expect(document.querySelector('[data-ask-starter-tiles="more-moods"]')?.className).toContain('grid-cols-3');
-  for (const starter of ASK_MORE_MOODS) {
-    expect(rooms.get(starter.id)).toBe('featured');
-  }
+  const extension = grid.querySelector('[data-ask-starter-tiles="more-moods"]')!;
+  expect(extension.className).toBe('contents');
+  for (const starter of ASK_MORE_MOODS) expect(rooms.get(starter.id)).toBe('featured');
+  fireEvent.click(screen.getByRole('button', { name: ASK_STARTING_POINTS_COPY.fewerStartingPoints }));
+  expect(onMoreMoodsOpenChange).toHaveBeenLastCalledWith(false);
+  expect(grid.querySelector('[data-ask-starter-tiles="more-moods"]')).toBeNull();
 
   expect(screen.getByRole('group', { name: ASK_COPY.subjectBackground })).toBeTruthy();
   for (const starter of ASK_ENGINE_STARTERS) expect(screen.getByRole('button', { name: starter.label }).getAttribute('data-tile-room')).toBeNull();
-  expect(screen.getByRole('group', { name: ASK_COPY.withEngine }).className).not.toContain('border-t');
-
-
+  // Keyboard order: tiles, then subject chips, then engine starters, then the More row.
+  const order = screen.getAllByRole('button').map(element => element.textContent);
+  expect(order.indexOf(ASK_SUBJECT_STARTERS[0]!.label)).toBeGreaterThan(order.indexOf(tileLabels().at(-1)!));
+  expect(order.at(-1)).toBe(ASK_STARTING_POINTS_COPY.moreStartingPoints);
 });
 
+it('shows four tiles when the window is shorter than 820 px', () => {
+  const matchMedia = vi.fn((query: string) => ({ matches: query.includes('max-height'), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.stubGlobal('matchMedia', matchMedia);
+  try {
+    render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} />);
+    expect(tileLabels()).toHaveLength(4);
+    expect(matchMedia).toHaveBeenCalledWith('(max-height: 819.98px)');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
-it('uses the photo ranking for the visible row and puts only distinct alternatives in the disclosure', () => {
+it('leaves out looks that cannot preview, and on a blank canvas shows only the sentence and what Ask can do', () => {
+  const looks = Object.fromEntries(ASK_STARTERS.map((starter, index) => [starter.text, index === 1 ? null : `data:${starter.id}`]));
+  const mounted = render(<AskStartingPoints area={false} subjectBackground engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} looks={looks} />);
+  expect(tileLabels()).toHaveLength(6);
+  expect(tileLabels()).not.toContain(ASK_STARTERS[1]!.label);
+
+  const blank = Object.fromEntries(ASK_STARTERS.map(starter => [starter.text, null]));
+  mounted.rerender(<AskStartingPoints area={false} subjectBackground engineStarters={ASK_ENGINE_STARTERS} renderStarter={button} looks={blank} />);
+  const group = screen.getByRole('group', { name: ASK_COPY.starters });
+  expect(group.getAttribute('data-ask-starters-blank')).toBe('true');
+  expect(screen.getByText(ASK_STARTING_POINTS_COPY.blankIntro)).toBeTruthy();
+  expect(screen.getByText(ASK_STARTING_POINTS_COPY.blankLine)).toBeTruthy();
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+});
+
+it('uses the photo ranking for the visible tiles and puts only distinct alternatives behind More', () => {
   const order = [ASK_STARTERS[3]!, ASK_STARTERS[5]!, ASK_STARTERS[8]!, ASK_STARTERS[4]!];
   render(<AskStartingPoints area={false} subjectBackground engineStarters={[]} renderStarter={button}
     renderTileStarter={button} ranked={order.map(starter => starter.text)} />);
-  const row = document.querySelector('[data-ask-starter-tiles="recommended"]')!;
-  expect([...row.querySelectorAll('button')].map(element => element.textContent)).toEqual(order.slice(0, 3).map(starter => starter.label));
+  expect(tileLabels()).toEqual(order.map(starter => starter.label));
+  fireEvent.click(more());
   const alternatives = document.querySelector('[data-ask-starter-tiles="more-moods"]')!;
-  expect(alternatives.querySelector('button')?.textContent).toBe(order[3]!.label);
-  expect(alternatives.textContent).not.toContain(order[0]!.label);
+  expect([...alternatives.querySelectorAll('button')].map(element => element.textContent)).toEqual(ASK_MORE_MOODS.map(starter => starter.label));
   expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label, hidden: true })).toBeNull();
   expect(screen.getByRole('group', { name: ASK_COPY.subjectBackground })).toBeTruthy();
 });

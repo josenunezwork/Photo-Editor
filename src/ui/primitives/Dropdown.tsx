@@ -7,7 +7,7 @@ import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorComm
 
 import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
 
-import { Tooltip } from './Tooltip';
+import { Tooltip, TooltipProvider } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 
 export interface DropdownItem {
@@ -71,7 +71,7 @@ export interface DropdownItem {
   onSelect?: () => unknown | Promise<unknown>;
 }
 
-const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto floating-material rounded-floating border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(320px,calc(100vw-24px))] min-w-[220px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded-floating border border-border bg-[color-mix(in_srgb,var(--bg-panel-raised)_97%,transparent)] p-1 text-[12px] backdrop-blur-[20px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 // `group` plus the per-span `group-data-[disabled]` dimming below, rather than
 // one `data-[disabled]:opacity-55` on the row: dimming the whole row composited
 // the unavailable-reason chip down to about 2.74 against the surface behind it,
@@ -92,52 +92,48 @@ function dropdownItemRole(item: DropdownItem): 'menuitem' | 'menuitemcheckbox' |
   return item.standaloneToggle ? 'menuitemcheckbox' : 'menuitemradio';
 }
 
-function DropdownItemContent({ item, previewing = false }: { item: DropdownItem; previewing?: boolean }) {
-  const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
+/**
+ * The reveal for a disabled command's reason: a tooltip on hover. The same
+ * sentence is already in the item's aria-label, so nothing here is the only
+ * route to it. Radix skips disabled items in keyboard navigation, so the pointer
+ * is the one way to reach this; the label still reads aloud. The local provider
+ * keeps the menu usable wherever it is mounted without an app-level one.
+ */
+function DisabledReasonTip({ item, children }: { item: DropdownItem; children: ReactNode }) {
+  const reason = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).reasonLabel;
 
+  if (!reason) {
+    return <>{children}</>;
+  }
+
+  return (
+    <TooltipProvider delayDuration={250}>
+      <Tooltip content={reason} side="right">{children}</Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function DropdownItemContent({ item, previewing = false }: { item: DropdownItem; previewing?: boolean }) {
   return (
     <>
       {/*
-        The reason is a row under the label, not a chip beside it. As a `shrink-0`
-        peer in the right-hand cluster it won the width fight against the command's
-        own name: 30 of the menu tree's 33 visible reasons were cut mid-word inside
-        198px, and "Merge Selected as HDR (Exposure Fusion)" was drawn at 178 of the
-        240px it needs. A column gives the sentence the menu's own width, which the
-        420px content cap already bounds. MENU_ITEM_CLASS stays `items-center`: it
-        centres this column and the chord against each other, and `items-start`
-        would un-centre every enabled single-line row in all nine menus.
-
-        `flex-wrap`, not `flex-col`: a reason that fits beside its label stays on
-        the label's line and only a longer one drops under it. An unconditional
-        second line grew Edit from 557 to 719 px — eight short reasons such as
-        "Nothing to undo" — and put Preferences below the fold at 1280×720.
+        One row per item. A disabled command's reason used to be a chip on a second
+        line, which made the Image menu 410 px wide for 20-character labels; it now
+        lives in the tooltip `DisabledReasonTip` puts around the row, and in the
+        item's aria-label, so the row is the same height whether or not it is
+        available. Only the label and the chord dim, so the menu stays readable.
       */}
-      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="flex min-w-0 items-center gap-2 group-data-[disabled]:opacity-55">
-          {typeof item.checked === 'boolean' ? (
-            <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
-              {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
-            </span>
-          ) : null}
-          <span className="min-w-0 truncate">{item.label}</span>
-        </span>
-        {disabledMeta.reasonLabel ? (
-          // The full sentence already reaches assistive technology through the
-          // item's aria-label. A native title is the reveal the command palette
-          // uses for the identical chip; a Radix tooltip inside an open menu
-          // fights the menu's own focus layer. It stays here now as the reveal
-          // for the rare reason still wider than the menu.
-          <span
-            className="max-w-full whitespace-normal rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-4 text-secondary"
-            title={disabledMeta.reasonLabel}
-          >
-            {disabledMeta.reasonLabel}
+      <span className="flex min-w-0 flex-1 items-center gap-2 group-data-[disabled]:opacity-55">
+        {typeof item.checked === 'boolean' ? (
+          <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
+            {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
           </span>
         ) : null}
+        <span className="min-w-0 truncate">{item.label}</span>
       </span>
       <span className="flex shrink-0 items-center gap-2">
-        {previewing ? <span aria-hidden="true" className="text-[10px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
-        {item.shortcut ? <span className="numeric text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
+        {previewing ? <span aria-hidden="true" className="text-[11px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
+        {item.shortcut ? <span className="numeric text-right text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
     </>
@@ -162,13 +158,15 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
     if (item.children?.length) {
       return (
         <DropdownMenu.Sub key={`${item.label}-${index}`}>
-          <DropdownMenu.SubTrigger
-            aria-label={disabledMeta.ariaLabel}
-            className={MENU_ITEM_CLASS}
-            disabled={item.disabled}
-          >
-            <DropdownItemContent item={item} />
-          </DropdownMenu.SubTrigger>
+          <DisabledReasonTip item={item}>
+            <DropdownMenu.SubTrigger
+              aria-label={disabledMeta.ariaLabel}
+              className={MENU_ITEM_CLASS}
+              disabled={item.disabled}
+            >
+              <DropdownItemContent item={item} />
+            </DropdownMenu.SubTrigger>
+          </DisabledReasonTip>
           <DropdownMenu.Portal>
             <DropdownMenu.SubContent
               alignOffset={-4}
@@ -234,6 +232,7 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: O
     };
   }, [end]);
   return (
+    <DisabledReasonTip item={item}>
     <DropdownMenu.Item
       aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
       aria-label={dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).ariaLabel}
@@ -253,6 +252,7 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: O
     >
       <DropdownItemContent item={item} previewing={previewing} />
     </DropdownMenu.Item>
+    </DisabledReasonTip>
   );
 }
 

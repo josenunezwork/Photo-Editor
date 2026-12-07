@@ -4,7 +4,7 @@ Owner request: complete a substantial application-performance round. Test-runner
 
 ## Baseline and method
 
-- Initial repository: `/Users/josenunez/Projects/Photo Editor`, clean `main`, `9f727fbe0ea218154dfa21a0ed57f73f98aa96b0`, one checkout tracking `origin/main`.
+- Initial repository: `~/Projects/Photo Editor`, clean `main`, `9f727fbe0ea218154dfa21a0ed57f73f98aa96b0`, one checkout tracking `origin/main`.
 - Node 26.3.0, npm 11.16.0, macOS 27.0 build 26A5416b. MacBook Pro Mac17,8, Apple M5 Pro, 18 CPU cores (6 Super / 12 Performance), 64 GiB RAM.
 - Native Chrome 152.0.7977.83, ANGLE Metal on Apple M5 Pro. CAS viewport 1440×1000; IO viewport 1280×720. The narrow interaction check uses 320×720 and reduced motion.
 - Initial load averages were 5.41 / 6.95 / 6.29. Measurements used one root-owned browser/kernel process at a time, without concurrent agent tests or builds. Ordinary WindowServer, Codex and macOS background work remained. No unrelated user process was stopped; these are desktop measurements, not laboratory isolation.

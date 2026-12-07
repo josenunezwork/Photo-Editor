@@ -11,22 +11,22 @@ afterEach(cleanup);
 const photo: LibraryDocumentRef = { id: 'p1', title: 'Photo one.png', width: 8, height: 6, layerCount: 1, thumbnail: null,
   addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-p1' } };
 
-function renderTile(lookState: ProjectGridTileProps['lookState']) {
+function renderTile(lookState: ProjectGridTileProps['lookState'], item: LibraryDocumentRef = photo) {
   const host = createRef<ProjectGridTileHost>() as { current: ProjectGridTileHost | null };
   host.current = null;
   const pane = createRef<HTMLDivElement>() as { current: HTMLDivElement | null };
   pane.current = null;
-  return render(<ProjectGridTile host={host as ProjectGridTileProps['host']} photo={photo} projectId="project" pane={pane as ProjectGridTileProps['pane']}
+  return render(<ProjectGridTile host={host as ProjectGridTileProps['host']} photo={item} projectId="project" pane={pane as ProjectGridTileProps['pane']}
     selected={false} searchHit={false} tabStop={false} working={false} selectionMode={false} square={false} thumbnailHeight={120}
     triageReason={undefined} preview={null} edited={false} edits={null} lookState={lookState} detailsOpen={false} details={null} />);
 }
 
-describe('grid tile look pill', () => {
-  it('shows a neutral Fixed pill for a photo the person fixed', () => {
+describe('grid tile look state', () => {
+  it('shows a neutral Fixed state for a photo the person fixed', () => {
     const { container } = renderTile('fixed');
     const pill = container.querySelector('[data-project-look-state="fixed"]');
     expect(pill?.textContent).toBe(PROJECT_GRID_COPY.lookStates.fixed);
-    expect(pill?.className).toContain('border-border');
+    expect(pill?.querySelector('span')?.className).toContain('bg-secondary');
   });
 
   it('keeps the existing pills unchanged and shows none without a look', () => {
@@ -35,5 +35,27 @@ describe('grid tile look pill', () => {
     unmount();
     const none = renderTile('none');
     expect(none.container.querySelector('[data-project-look-state]')).toBeNull();
+  });
+});
+
+describe('grid tile caption', () => {
+  it('puts the state in the caption, never over the photo', () => {
+    const { container } = renderTile('needs-check');
+    const state = container.querySelector('[data-project-look-state]')!;
+    expect(state.closest('[data-project-doc-footer]')).not.toBeNull();
+    expect(container.querySelector('[data-project-photo-target]')?.parentElement?.contains(state)).toBe(false);
+  });
+
+  it('shortens a long name once, by width, with a fixed tail so names that differ at the end stay distinct', () => {
+    const a = { ...photo, id: 'a', title: 'Locker bank front view - walnut finish - 2400px.png' };
+    const b = { ...photo, id: 'b', title: 'Locker bank front view - walnut finish - 1200px.png' };
+    const tailOf = (container: HTMLElement) => container.querySelector('[data-project-doc-title] span > span:last-child')!;
+    const first = renderTile('none', a).container;
+    expect(first.querySelector('[data-project-doc-title]')!.textContent).toBe(a.title);
+    const firstTail = tailOf(first).textContent;
+    expect(tailOf(first).className).toContain('shrink-0');
+    cleanup();
+    const second = renderTile('none', b).container;
+    expect(tailOf(second).textContent).not.toBe(firstTail);
   });
 });

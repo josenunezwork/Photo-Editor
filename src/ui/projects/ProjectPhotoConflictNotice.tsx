@@ -18,6 +18,7 @@ import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { editableSnapshotDecision } from './projectSnapshotModel';
 import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjectVersionWorkLease,
   subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
+import { SECONDARY } from './projectButtonStyles';
 
 async function reloadLatest(actions: CanvasActions, project: LibraryProject, refId: string, source: Document, sourceTabId: string) {
   const readTab = () => {
@@ -74,8 +75,7 @@ export interface ProjectPhotoConflictNoticeProps {
   editor?: boolean;
 }
 
-const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-50';
-const EDITOR_BUTTON = BUTTON + ' pointer-events-auto shrink-0 [@media(pointer:coarse)]:min-h-11';
+const EDITOR_BUTTON = SECONDARY + ' pointer-events-auto';
 
 export function ProjectPhotoConflictNotice({ actions, project, photo, document, tabId, busy, forced, onSaveAsNew, onReloaded, editor }: ProjectPhotoConflictNoticeProps) {
   const [reloading, setReloading] = useState(false);
@@ -90,13 +90,13 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
     </div>
     <div className={editor ? 'flex shrink-0 gap-1.5' : 'flex flex-wrap gap-1.5'}>
       <button type="button" id={editor ? RELOAD_BUTTON_ID : undefined} ref={editor ? setCanvasConflictTarget : undefined}
-        className={editor ? EDITOR_BUTTON : BUTTON} disabled={busy || reloading} onClick={() => {
+        className={editor ? EDITOR_BUTTON : SECONDARY} disabled={busy || reloading} onClick={() => {
         setReloading(true); setFailure(false);
         void reloadLatest(actions, project, photo.id, document, tabId)
           .then(reloaded => { if (reloaded) onReloaded?.(); })
           .catch(() => setFailure(true)).finally(() => setReloading(false));
       }}>{COPY.reloadLatest}</button>
-      <button type="button" className={editor ? EDITOR_BUTTON : BUTTON} disabled={busy || reloading} onClick={event => onSaveAsNew(head, event)}>{COPY.saveAsNewVersion}</button>
+      <button type="button" className={editor ? EDITOR_BUTTON : SECONDARY} disabled={busy || reloading} onClick={event => onSaveAsNew(head, event)}>{COPY.saveAsNewVersion}</button>
     </div>
   </div>;
 }

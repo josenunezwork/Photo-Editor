@@ -102,5 +102,4 @@ prove the exact selected file union with terminal outcomes. Only all successful 
 establish the aggregate unit scope. Static checks, default browser and artifact readers can
 share the CPU phase; browser-unit work follows the default browser and chunk check and can
 share the Ask/census phase. A failed overlapped step reruns alone after every peer settles.
-See [ADR 0130](../../docs/adr/0130-concurrent-landing-gate.md) and
-[the verification playbook](../../docs/agents/verify-baseline.md) for measured qualification.
+See [ADR 0130](../../docs/adr/0130-concurrent-landing-gate.md) for measured qualification.

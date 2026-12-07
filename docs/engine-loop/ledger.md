@@ -1082,7 +1082,7 @@ Node 24.20.0 typecheck, all 1,084 controller tests, all 2,441 worker tests and 2
 
 The merge at `9b5cfe1a6` retains current main's larger critic overviews, native detail crops and saved Look identities alongside v2's single review before Ready. A measured draft stays visible and keepable while the critic checks it. The larger overviews support framing and enlargement across different output grids. Native detail crops support small marks, repair boundaries and finish preservation on a common grid.
 
-Main A2 finished from frozen engine `b0e43295ba774388f6318af8c9f5652271385261` and evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015`. The frozen commit changes only files under `scripts/engine-eval/`. The archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The candidate reader independently validated all 228 development receipts and their development fixture digest. The registration archive contains 108 complete fresh receipts. Each arm uses three repeats, four workers, a 1,200 s task limit, a 600 s planner-turn limit, Node 24.20.0 and Sol at ultrafast. It uses the candidate's development judging policy and Gemini plus Sol consensus on the fresh cohort.
+Main A2 finished from frozen engine `b0e43295ba774388f6318af8c9f5652271385261` and evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015`. The frozen commit changes only files under `scripts/engine-eval/`. The archive is `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The candidate reader independently validated all 228 development receipts and their development fixture digest. The registration archive contains 108 complete fresh receipts. Each arm uses three repeats, four workers, a 1,200 s task limit, a 600 s planner-turn limit, Node 24.20.0 and Sol at ultrafast. It uses the candidate's development judging policy and Gemini plus Sol consensus on the fresh cohort.
 
 | Main A2 | Recorded | Delivered | All-request mean | All checks passed |
 | --- | ---: | ---: | ---: | ---: |
@@ -1093,7 +1093,7 @@ Main A2 took approximately 4 h 46 min and settled $6.413661. The protocol SHA-25
 
 The archived development catalogue audit reproduced the exact match on 10/10 source and output bindings against each old main arm. Judges disagreed for five pairs against Main A and seven against Main B, with no missing checks. The original catalogue alarm stays recorded as judge noise on identical results. The new evaluator records the same diagnostic against the expanded pair.
 
-Main A2 recorded zero terminal model or transport refusals over 336 trials. The seven-hour cutoff interrupted Main B2 with exit 130. It recorded 83/228 development trials and delivered 70 with zero judge errors or terminal refusals in those receipts. The partial report is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. B2 settled $2.158995 and produced no `score.json`. The ledger closed at $8.572656 settled with zero open reservations or fail-closed charges. The largest settled edit was $0.086532. The $22 reservation cap and $20 settled stop stayed in force.
+Main A2 recorded zero terminal model or transport refusals over 336 trials. The seven-hour cutoff interrupted Main B2 with exit 130. It recorded 83/228 development trials and delivered 70 with zero judge errors or terminal refusals in those receipts. The partial report is `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. B2 settled $2.158995 and produced no `score.json`. The ledger closed at $8.572656 settled with zero open reservations or fail-closed charges. The largest settled edit was $0.086532. The $22 reservation cap and $20 settled stop stayed in force.
 
 Node 24.20.0 typecheck passed. The immediate post-merge run passed 3,836 controller, worker, evaluator and focused tests. The later run passed 1,087 controller tests, 217 evaluator tests and 91 focused tests. It passed 2,443 of 2,444 worker tests, with a 3.106 s result against the 3 s local critic limit. The isolated worker test file passed all 26 tests, including the timed case at 1.712 s. Removing the settled-stop guard caused its spending regression test to fail. Restoring the guard returned it to green.
 
@@ -1278,15 +1278,15 @@ The integrated candidate branch (`cx/v2int1`) combines the v2 framing, registry 
 
 ### Tomorrow’s scoring commands
 
-Scoring compares this candidate against Main A2 pinned to `b0e43295ba774388f6318af8c9f5652271385261`, using Main A2 alone with the historical A/B noise table (owner decision 2026-11-23). Main A2 is complete at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json` (protocol SHA-256 `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, dev fixture digest `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`, full fixture digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`). Run the three candidate phases below against A2 alone with the historical A/B noise table from a clean commit sharing one **$10.00 reservation cap** (`--budget-micros 10000000`) and **$9.00 settled stop** (`--settled-stop-micros 9000000`) with $0.50 per-edit reservations. Each phase supports clean stop/resume (exit code 75).
+Scoring compares this candidate against Main A2 pinned to `b0e43295ba774388f6318af8c9f5652271385261`, using Main A2 alone with the historical A/B noise table (owner decision 2026-11-23). Main A2 is complete at `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json` (protocol SHA-256 `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, dev fixture digest `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`, full fixture digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`). Run the three candidate phases below against A2 alone with the historical A/B noise table from a clean commit sharing one **$10.00 reservation cap** (`--budget-micros 10000000`) and **$9.00 settled stop** (`--settled-stop-micros 9000000`) with $0.50 per-edit reservations. Each phase supports clean stop/resume (exit code 75).
 
 ```sh
 export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
 OUT="$PWD/.tmp/v2int1-score"
-PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
-MAIN_A2="/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json"
+PRIOR="/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+MAIN_A2="~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json"
 # Score against Main A2 alone using the historical A/B noise table (owner decision 2026-11-23).
 mkdir -p -m 700 "$OUT/heldout"
 
@@ -1309,22 +1309,22 @@ COMMON=(
 )
 
 # 1. Screen (promote before running sequential dev)
-python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
-  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+python3 ~/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
   "${COMMON[@]}" --screen --out "$OUT/screen" --budget-scope v2int1-screen
 
 # 2. Sequential development (proceed to fresh qualification only on dev efficacy)
-python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
-  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+python3 ~/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
   "${COMMON[@]}" --score --dev-only --out "$OUT/dev" --budget-scope v2int1-dev
 
 # 3. Fresh held-out qualification (standalone dual-judge fresh cohort)
-python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
-  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+python3 ~/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
   "${COMMON[@]}" --qualify-heldout --out "$OUT/fresh/heldout" --budget-scope v2int1-fresh

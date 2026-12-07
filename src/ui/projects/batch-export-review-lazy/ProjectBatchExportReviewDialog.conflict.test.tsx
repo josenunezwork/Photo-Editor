@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  BATCH_EXPORT_SETTINGS_STORAGE_KEY,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
+  readRememberedBatchExportSettings,
+  writeRememberedBatchExportSettings,
+} from '@/lib/library/batchExportSettings';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
+
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
+
+const photo = (id: string): LibraryDocumentRef => ({
+  id, title: `${id}.png`, width: 4000, height: 3000, layerCount: 1, thumbnail: null, addedAt: 1,
+  source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
+});
+
+function open(count: number, onConfirm = vi.fn()) {
+  render(
+    <ProjectBatchExportReviewDialog
+      documents={Array.from({ length: count }, (_, index) => photo(`p${index}`))}
+      lookStates={new Map()} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+      scope={PROJECT_COPY.photoScopes.selected}
+    />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+  return onConfirm;
+}
+
+async function choose(user: ReturnType<typeof userEvent.setup>, optionLabel: string) {
+  await user.click(screen.getByRole('combobox', { name: COPY.conflictLabel }));
+  await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
+
+beforeEach(() => {
+  window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+  vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({ kind: 'directory' })));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+});
+
+describe('export dialog: folder choices', () => {
+  it('starts on keep both, and a default export carries no conflict policy', async () => {
+    const onConfirm = open(3);
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
+    expect(screen.queryByText(COPY.conflictReplaceWarning)).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(3) }));
+    expect(onConfirm.mock.calls[0]![0].settings).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+  });
+
+  it('hides the choice when the browser cannot pick a folder', () => {
+    vi.stubGlobal('showDirectoryPicker', undefined);
+    open(3);
+    expect(screen.queryByRole('combobox', { name: COPY.conflictLabel })).toBeNull();
+  });
+
+  it('sends skip to the folder export and remembers it', async () => {
+    const user = userEvent.setup();
+    const onConfirm = open(3);
+    await choose(user, COPY.conflictPolicies.skip);
+    await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
+    expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('skip');
+    expect(readRememberedBatchExportSettings().conflictPolicy).toBe('skip');
+  });
+
+  it('warns on replace, uses it once, and never remembers it', async () => {
+    const user = userEvent.setup();
+    const onConfirm = open(3);
+    await choose(user, COPY.conflictPolicies.replace);
+    expect(screen.getByText(COPY.conflictReplaceWarning)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
+    expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('replace');
+    expect(readRememberedBatchExportSettings().conflictPolicy).toBeUndefined();
+    expect(window.localStorage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY)).not.toContain('replace');
+  });
+
+  it('never opens on replace, even from supplied starting settings', () => {
+    render(
+      <ProjectBatchExportReviewDialog
+        documents={[photo('a'), photo('b'), photo('c')]} initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'replace' }}
+        lookStates={new Map()} onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+        scope={PROJECT_COPY.photoScopes.selected}
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
+  });
+
+  it('opens on a remembered skip', () => {
+    writeRememberedBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'skip' });
+    open(3);
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies.skip);
+  });
+
+  it('offers a folder and a ZIP for one or two photos, with separate downloads still the main action', async () => {
+    const user = userEvent.setup();
+    const onConfirm = open(2);
+    expect(screen.getByRole('button', { name: COPY.confirm(2) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.saveToFolder(2) })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm.mock.calls[0]![0].destination).toEqual({ kind: 'downloads' });
+    await user.click(screen.getByRole('button', { name: COPY.zipInstead }));
+    expect(onConfirm.mock.calls[1]![0].destination).toEqual({ kind: 'zip' });
+  });
+});

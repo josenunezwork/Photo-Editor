@@ -18,9 +18,9 @@ Start the worker in a second terminal, using the evaluated runtime:
 
 ```sh
 npm run automation:image-worker -- --origin http://127.0.0.1:5173 \
-  --sam31-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam31-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
-  --sam31-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam
+  --sam31-python ~/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam31-checkpoint ~/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
+  --sam31-code-root ~/Projects/sam-mac-evaluation-20261031/muggled_sam
 ```
 
 All three arguments are required together. They are operator-owned
@@ -142,15 +142,15 @@ Only the API planners and the paid image service read a key; a CLI planner signs
 on its own. Without `--credential-source`, the worker reads the keys from the
 `photo-editor` login-session cache whenever that cache's client is installed and
 speaks the cache-only protocol (`ready-only-v1`), and never falls back to
-inherited environment keys: a shell that sourced `~/.config/ai-keys/load.zsh`, or a
-command started through `~/.config/ai-keys/run.zsh`, holds the stale `shared`
+inherited environment keys: a shell that sourced your own key wrapper's loader, or a
+command started through your own key wrapper, holds the stale `shared`
 profile's keys. When no such client is installed, or a `NODE_DEBUG`,
 `NODE_DEBUG_NATIVE` or `NODE_OPTIONS` variable is set, the default is the
 environment. `npm run engine` (and `npm run engine:doctor`) therefore start the
 engine through the key session's wrapper whenever it is installed:
 
 ```bash
-~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
+<your own key wrapper> run \
   --profile photo-editor --aliases openai,gemini -- vite-node scripts/generalImageWorker/engine.ts -- …
 ```
 

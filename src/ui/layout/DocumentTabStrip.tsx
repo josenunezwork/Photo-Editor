@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
@@ -255,7 +255,7 @@ export function DocumentTabStrip() {
       <div className="flex shrink-0 items-center border-r border-strong px-1">
         <button
           aria-label={returnLabel}
-          className="focus-ring inline-flex h-6 max-w-[168px] items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring inline-flex h-6 max-w-[168px] items-center gap-0.5 rounded pl-1 pr-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-tab-return-project={linkedProject ? 'true' : undefined}
           onClick={() => {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(returnTarget);
@@ -264,7 +264,7 @@ export function DocumentTabStrip() {
           title={returnLabel}
           type="button"
         >
-          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{returnText}</span>
         </button>
       </div>
@@ -296,7 +296,7 @@ export function DocumentTabStrip() {
 
           return (
             <div
-              className={`group flex min-w-[120px] max-w-[220px] shrink-0 items-center border-r border-strong transition-colors duration-150 ease-pro ${active ? 'bg-panel text-primary' : 'bg-app text-muted hover:bg-hover hover:text-secondary'}`}
+              className={`group flex min-w-[120px] max-w-[240px] shrink-0 items-center border-r border-strong transition-colors duration-150 ease-pro ${active ? 'bg-panel text-primary' : 'bg-app text-muted hover:bg-hover hover:text-secondary'}`}
               data-document-tab={tab.id}
               data-document-tab-active={active ? 'true' : 'false'}
               key={tab.id}
@@ -306,7 +306,7 @@ export function DocumentTabStrip() {
                 aria-controls="canvas-workspace"
                 aria-label={label}
                 aria-selected={active}
-                className="focus-ring flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-[11px]"
+                className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
                 disabled={transitionBusy}
                 id={`document-tab-${tab.id}`}
                 onAuxClick={(event) => {
@@ -333,16 +333,19 @@ export function DocumentTabStrip() {
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
                   {tab.preview ? <img alt="" className="h-full w-full object-contain" src={tab.preview} /> : null}
                 </span>
+                {/* One dot rule: accent means unsaved, nothing means saved. The slot
+                    stays 6 px wide either way so a tab never shifts on save. */}
                 <span
                   aria-hidden="true"
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${tabDirty ? 'bg-accent' : active ? 'bg-muted' : 'bg-transparent'}`}
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${tabDirty ? 'bg-accent' : 'bg-transparent'}`}
+                  data-tab-unsaved-dot={tabDirty ? 'true' : undefined}
                 />
-                <span className="min-w-0 truncate">{baseTitle}</span>
+                <span className="min-w-0 truncate">{shortenName(baseTitle, DOCUMENT_TAB_STRIP_COPY.nameMax)}</span>
                 {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
-                className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
+                className="focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
                 disabled={transitionBusy}
                 onClick={(event) => {
                   if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);

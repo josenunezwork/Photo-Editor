@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -21,7 +22,7 @@ import { runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
 import baselineDigests from './fixtures/marketplace-baseline-digests.json';
 import { measureCataloguePhoto } from '@/lib/automation/generalImage/catalogueSetSummary';
 
-const DEV_PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
+const DEV_PHOTO_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`;
 const E15_BATCH_PHOTOS = [
   '01-61362GY-A_f1.jpg',
   '02-62362TN-A_f.jpg',

@@ -69,6 +69,8 @@ export class SourceRegistry {
     return clampCropToMatte(rgbCrop, produced, alpha, {
       preserveAlpha: !sourceChangesAlpha(source),
       linearBlend: true,
+      // A removal replaces its whole matte (no inward ramp that leaves the removed object's rim) and writes nothing outside it.
+      fullReplace: ('op' in source && source.op === 'remove-mark') || 'inpaint' in source,
     });
   }
 }

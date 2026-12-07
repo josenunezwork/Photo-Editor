@@ -220,7 +220,7 @@ describe('importing a folder from Projects', () => {
 
     await waitFor(() => expect(created).toHaveLength(1));
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
-    expect(screen.getByRole('heading', { name: PROJECT_LIFECYCLE_COPY.archived })).toBeTruthy();
+    expect(screen.getByRole('region', { name: PROJECT_LIFECYCLE_COPY.archived })).toBeTruthy();
     expect(showToast).toHaveBeenCalledWith(
       START_SECTION_COPY.dropProjectAdded(1, created[0]!.name), 'success', expect.any(Object),
     );

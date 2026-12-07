@@ -12,6 +12,7 @@ import * as editorSession from './editorSession';
 import { hash, parseListings, type Listing } from './identity';
 import * as framing from './presentationFrameProgram';
 import * as prepareMarkGuard from './prepareMarkGuard';
+import * as qualifyPool from './releaseQualifyWorkerPool';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
 import { builtinStages, StageFailure } from './stages';
@@ -668,7 +669,13 @@ async function parallelFixture(root: string) {
   return fixture.options;
 }
 
-function parallelSessions(reverse: boolean, failName?: string) {
+// Concurrent Prepare starts one child process per slot to qualify outputs. Spawning and warming those children
+// dominates these tests under load; the pool's fallback is the in-process qualifier, which yields identical bytes,
+// so only the test that asserts the off-thread path starts real children.
+function parallelSessions(reverse: boolean, failName?: string, inProcessQualify = true) {
+  if (inProcessQualify) {
+    vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(() => ({ ...qualifyPool.inProcessQualifier, warm: async () => {} }));
+  }
   const analysis = new Map<string, number>();
   const names = new Map<string, string>();
   const rendered: { name: string; session: number }[] = [];
@@ -743,9 +750,18 @@ it.each([false, true])('parallel prepare preserves artifacts and affinity under 
     expect(before[3]!.toString().trim().split('\n').map(line => (JSON.parse(line) as { key: string }).key))
       .toEqual(serialManifest.rows.map(row => row.imageId));
     vi.restoreAllMocks(); clock();
-    const parallel = parallelSessions(true);
+    const parallel = parallelSessions(true, undefined, hardware);
+    // Each parallel slot qualifies its outputs in its own child process; the bytes must match the serial in-process run.
+    const startWorker = qualifyPool.startQualifyWorker;
+    const offThread = { workers: 0, qualified: 0, fallbacks: [] as string[] };
+    vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(onFallback => {
+      offThread.workers++;
+      const worker = startWorker(reason => { offThread.fallbacks.push(reason); onFallback?.(reason); });
+      return { ...worker, qualify: async job => { offThread.qualified++; return worker.qualify(job); } };
+    });
     const out = join(root, 'parallel');
     await runCatalogue({ ...options, out, concurrency: 3, ...(hardware ? { hardwareTone: true as const } : {}) }, () => {});
+    expect(offThread).toEqual({ workers: 3, qualified: 6, fallbacks: [] });
     expect(parallel.stats()).toEqual({ created: 3, peak: 3 });
     expect(parallel.settled.slice(0, 3)).toEqual(['parallel-2.png', 'parallel-1.png', 'parallel-0.png']);
     expect(parallel.closed.sort()).toEqual([0, 1, 2]);

@@ -1413,6 +1413,18 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(document.body.textContent).toContain(COPY.keptLeftOut(3, 2, 1));
     });
 
+    it('names held photos as held and not included, never as ready to keep', () => {
+      const ready = new Map(states);
+      ready.set('n3', 'ready');
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
+        namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
+      { wrapper: TooltipPrimitive.Provider });
+      const text = document.body.textContent ?? '';
+      expect(text).toContain('1 photo held, not included.');
+      expect(text).not.toContain('ready to keep');
+      expect(COPY.keptLeftOut(3, 0, 3)).toBe('3 photos with the kept look. 3 photos held, not included.');
+    });
+
     it('keeps the old line when nothing is left out', () => {
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
         keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });

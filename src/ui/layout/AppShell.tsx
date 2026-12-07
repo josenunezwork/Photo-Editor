@@ -1219,9 +1219,10 @@ export function AppShell() {
             <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
-              className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
+              className="app-chrome relative grid h-full w-full overflow-hidden bg-app text-primary"
               data-ask-stage={agentSharedRowActive || undefined}
               data-hub-open={hubOpen ? 'true' : 'false'}
+              data-zen={zenMode || undefined}
               data-automation-isolated={
                 automationDocumentIsolationActive ? 'true' : 'false'
               }
@@ -1234,10 +1235,10 @@ export function AppShell() {
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
-                  ? 'var(--topbar-h) var(--editor-notice-h) minmax(0, 1fr)'
+                  ? 'var(--topbar-h) var(--hub-notice-row) minmax(0, 1fr)'
                   : zenMode
-                    ? 'var(--editor-notice-h) minmax(0, 1fr)'
-                    : 'var(--topbar-h) var(--optionsbar-h) var(--editor-notice-h) minmax(0, 1fr) var(--statusbar-h)',
+                    ? 'minmax(0, 1fr)'
+                    : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
               }}
             >
               {/*

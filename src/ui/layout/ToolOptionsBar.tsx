@@ -91,7 +91,7 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
-import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
@@ -354,7 +354,7 @@ export function ToolOptionsBar() {
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary"
+        <button className={GHOST_OPTION_BUTTON_CLASS}
           onClick={() => useEditorStore.getState().swapColors()} type="button"
           title={toolOptionsBarCopy.maskSwap}>
           {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
@@ -371,7 +371,7 @@ export function ToolOptionsBar() {
           />
           {(['subject', 'background'] as const).map(target => (
             <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-              <button className="focus-ring min-h-7 shrink-0 rounded border border-border px-2 text-[11px] hover:bg-hover aria-disabled:opacity-50" aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
+              <button className={GHOST_OPTION_BUTTON_CLASS} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
                 {SUBJECT_SELECTION_COPY[target]}
               </button>
             </Tooltip>
@@ -738,7 +738,7 @@ export function ToolOptionsBar() {
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
           {activeTool === 'brush' ? group('paint-pressure', (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-[11px] text-muted [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
               <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}
                 value={options.brushPressure ?? 'size-and-flow'}
@@ -1066,7 +1066,7 @@ export function ToolOptionsBar() {
           <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview}
-              className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              className={GHOST_OPTION_BUTTON_CLASS}
               onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
               type="button"
             >
@@ -1076,7 +1076,7 @@ export function ToolOptionsBar() {
           <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
-              className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              className={GHOST_OPTION_BUTTON_CLASS}
               onClick={(event) => {
                 if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
               }}
@@ -1203,7 +1203,7 @@ export function ToolOptionsBar() {
         className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         ref={optionsViewportRef}
       >
-        <div className="flex min-w-max items-center gap-2 pr-2" ref={optionsContentRef}>
+        <div className="flex min-w-max items-center gap-4 pr-2" ref={optionsContentRef}>
           <OptionsOverflowContext.Provider value={overflowedGroups}>{row}</OptionsOverflowContext.Provider>
         </div>
       </div>
@@ -1223,7 +1223,7 @@ export function ToolOptionsBar() {
           <Popover.Trigger asChild>
             <button
               aria-label={toolOptionsBarCopy.more}
-              className="focus-ring ml-2 flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover data-[state=open]:bg-active"
+              className={GHOST_OPTION_BUTTON_CLASS + ' ml-2 flex items-center gap-1 data-[state=open]:bg-active data-[state=open]:text-primary'}
               data-options-more=""
               ref={moreButtonRef}
               type="button"
@@ -1473,7 +1473,7 @@ function GradientRampEditor({
           <div className="mb-2 flex items-center justify-between gap-2">
             <div>
               <div className="text-[12px] font-semibold text-primary">Custom gradient</div>
-              <div className="text-[10px] text-muted">Color, opacity, and exact stop position</div>
+              <div className="text-[11px] text-muted">Color, opacity, and exact stop position</div>
             </div>
             <button
               aria-label="Reset custom gradient"
@@ -1491,7 +1491,7 @@ function GradientRampEditor({
 
               return (
                 <button
-                  className="focus-ring flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary hover:bg-hover hover:text-primary"
+                  className="focus-ring flex items-center gap-2 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover hover:text-primary"
                   key={preset.id}
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
@@ -1506,7 +1506,7 @@ function GradientRampEditor({
           </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {normalized.map((stop, index) => (
-              <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-1.5" key={stop.id}>
+              <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-2" key={stop.id}>
                 <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
                 <input
                   aria-label={toolOptionsBarCopy.gradientStopColor(index + 1)}
@@ -1526,7 +1526,7 @@ function GradientRampEditor({
                 />
                 <DraftNumberInput
                   aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
-                  className="!h-6 !border-border !px-1 !text-[10px]"
+                  className="!h-6 !border-border !px-1 !text-[11px]"
                   label=""
                   max={100}
                   min={0}
@@ -1908,7 +1908,7 @@ function ViewportTextButton({
     <Tooltip content={tooltip} side="bottom">
       <button
         aria-label={label}
-        className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        className={GHOST_OPTION_BUTTON_CLASS}
         onClick={onClick}
         type="button"
       >
@@ -2097,7 +2097,7 @@ function BrushTipPicker({
           <Popover.Content align="start" className="z-50 w-[286px] rounded border border-border bg-panel p-2 shadow-xl shadow-black/30" sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-medium text-primary">Brush Tips</span>
-              <span className="text-[10px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
+              <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} type="button">
@@ -2119,10 +2119,10 @@ function BrushTipPicker({
                 </div>
               ))}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-2 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
-            {brushTipLibraryFull ? <p className="mt-1 text-[10px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
+            {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
             <Popover.Arrow className="fill-border" />
           </Popover.Content>
@@ -2397,7 +2397,7 @@ function VectorColorPill({
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Inspector.'} side="bottom">
-      <div className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+      <div className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
@@ -2500,7 +2500,7 @@ function CompactNumber({
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
 
   return (
-    <div className="flex min-w-[96px] items-center gap-1.5">
+    <div className="flex min-w-[96px] items-center gap-2">
       {/*
         Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
         undo-tracked). The grip shows the label while the input owns the figure,

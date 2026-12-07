@@ -61,7 +61,7 @@ The photo input is the absolute development fixture directory in the main checko
 export PATH="/opt/homebrew/opt/python@3.11/libexec/bin:$PATH"
 slot="$HOME/.gimpshop-tools/scheduler/slot"
 "$slot" run --class test -- npx --no-install vite-node --script scripts/engine-eval/oracleBudget.ts \
-  --photos '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos' \
+  --photos '~/Projects/Photo Editor/tests/fixtures/photos' \
   --docker-image gimpshop/general-image-worker:cx-p23merge-main-40bf5141d
 python3 scripts/engine-eval/summarizeOracleBudget.py .tmp/p26oracle/study.json
 python3 scripts/engine-eval/summarizeOracleBudget.py .tmp/p26oracle/study.json --csv

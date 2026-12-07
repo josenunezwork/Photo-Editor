@@ -102,14 +102,14 @@ export function SizeOnlyDialog({
           </div>
         ) : null}
         {aspectLocked !== undefined && onAspectLockedChange ? (
-          <label className="focus-ring-within flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11">
-            <span>Constrain proportions</span>
+          <label className="focus-ring-within flex min-h-8 cursor-pointer items-center gap-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11">
             <input
               checked={aspectLocked}
-              className="h-3.5 w-3.5 accent-[var(--accent)]"
+              className="h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
               onChange={(event) => onAspectLockedChange(event.currentTarget.checked)}
               type="checkbox"
             />
+            <span>Constrain proportions</span>
           </label>
         ) : null}
         {sizeHint ? (
@@ -144,8 +144,18 @@ export function SizeFields({
   // the Result guide could describe a size the dialog would then refuse.
   return (
     <div className="grid grid-cols-2 gap-3">
-      <DraftNumberInput aria-label="Width in pixels" inputRef={widthInputRef} label="W" min={1} max={16384} onCommit={onWidthChange} value={width} />
-      <DraftNumberInput aria-label="Height in pixels" label="H" min={1} max={16384} onCommit={onHeightChange} value={height} />
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <DraftNumberInput aria-label="Width in pixels" inputRef={widthInputRef} label="Width" min={1} max={16384} onCommit={onWidthChange} value={width} />
+        </div>
+        <span className="text-[11px] text-secondary">px</span>
+      </div>
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <DraftNumberInput aria-label="Height in pixels" label="Height" min={1} max={16384} onCommit={onHeightChange} value={height} />
+        </div>
+        <span className="text-[11px] text-secondary">px</span>
+      </div>
     </div>
   );
 }

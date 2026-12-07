@@ -1,7 +1,9 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
 import { countNoun } from '@/lib/shell/copyFormat';
+import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
+import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
-  { description: 'Images', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.heic', '.heif', '.tif', '.tiff'] } },
+  { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS] as `.${string}`[] } },
   { description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } },
   { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
   { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },

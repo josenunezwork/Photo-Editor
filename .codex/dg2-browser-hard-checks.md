@@ -451,7 +451,7 @@ line next to the existing controller import (`GeneralImageTaskHost.tsx:8`).
 - `PLAN.md`, `CHANGELOG`
 - `package.json` and the lockfile (no new dependencies)
 - any other UI component
-- anything under `/Users/josenunez/Projects/Photo Editor Research/` (read-only; replay output goes
+- anything under `~/Projects/Photo Editor Research/` (read-only; replay output goes
   to a temp dir)
 - existing tests, except to add new ones
 
@@ -600,8 +600,8 @@ npm run -s comments:check 2>&1 | tee /tmp/dg2-base-comments.txt | tail -3  # exp
    with `--repo` pointing first at the main checkout, then at the worktree, and compare:
 
    ```bash
-   cd "/Users/josenunez/Projects/Photo Editor Research/20261103-lean"
-   node delivery-replay.mjs runs/pool-dev12-delivery-001 --repo "/Users/josenunez/Projects/Photo Editor" --out /tmp/dg2-replay-main
+   cd "~/Projects/Photo Editor Research/20261103-lean"
+   node delivery-replay.mjs runs/pool-dev12-delivery-001 --repo "~/Projects/Photo Editor" --out /tmp/dg2-replay-main
    node delivery-replay.mjs runs/pool-dev12-delivery-001 --repo "<worktree>" --out /tmp/dg2-replay-dg2
    diff <(jq -S 'del(..|.generatedAt?, .elapsedMs?)' /tmp/dg2-replay-main/*.json) <(jq -S 'del(..|.generatedAt?, .elapsedMs?)' /tmp/dg2-replay-dg2/*.json)
    ```

@@ -7,7 +7,9 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
 import { limitWriteAlpha } from './matteWriteScope';
-import { limitChromaticMarkFringe } from './markCollarRepair';
+import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepair';
+import { MIN_RESIDUE_PIXELS } from './markResidue';
+import { isRemovalRequest } from './removalRequest';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
@@ -501,6 +503,9 @@ function estimateFloorWallPlanes(
 }
 
 // ── 2. SceneModel implementation ──────────────────────────────────────────
+/** The layer-program grounder also says when a find query is a layer's primary target (not a protection). */
+type FindGroundingContext = PartGroundingContext & { readonly primaryTarget?: true; readonly removalTarget?: true };
+
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
   readonly documentRevision: string;
@@ -1396,7 +1401,7 @@ class SceneModelImpl implements SceneModel {
     id: PartId,
     query: PartQuery,
     signal?: AbortSignal,
-    context?: PartGroundingContext,
+    context?: FindGroundingContext,
   ): Promise<PartGroundingResult> {
     const activeSignal = signal ?? new AbortController().signal;
 
@@ -1579,55 +1584,125 @@ class SceneModelImpl implements SceneModel {
       }
 
       case 'find': {
-        const withinPart = query.within ? this.resolvePartByRef(query.within) : null;
-        if (query.within && !withinPart) {
-          return Object.freeze({ status: 'missing', reason: 'Scoping `within` part was not found in the scene.' });
-        }
-        const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
-
-        const writeScope = this.combineWriteScopes(this.makeWriteScope(query.near, withinPart), withinPart?.writeScope);
-        const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
-        const rawByNoun = new Map<string, Promise<readonly SceneRawSegmentMask[] | null>>();
-        const textMasks = (noun: string) => {
-          let pending = rawByNoun.get(noun);
-          if (!pending) {
-            pending = this.tools.segmentText?.(noun, activeSignal).catch(() => null) ?? Promise.resolve(null);
-            rawByNoun.set(noun, pending);
-          }
-          return pending;
-        };
-        const achromatic = context?.nativeMarkRemoval && !query.within && !query.near
-          ? explicitAchromaticCaption(query.noun, context.goal) : null;
-        if (context && achromatic) {
-          // The ordinary caption alias can bind a padded margin mark without checking ink or the native collar.
-          const measured = achromatic.matches && query.count === 'one' && !context.hasExternalWriteScope
-            && await this.recoverNeutralOverlay(id, query.noun, context.nativeMarkRead, activeSignal,
-              { colour: achromatic.colour, alternatives: () => textMasks(query.noun) });
-          return measured || { status: 'missing', reason: COPY.groundingCaptionLocation };
-        }
-        if (hasGroundingAttributes(attributes) && attributes.noun) {
-          const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
-          if (evidence) return evidence;
-        }
-        const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes,
-          writeScope, context);
-        if (ordinary.status !== 'missing' || context?.hasExternalWriteScope) return ordinary;
-        if (this.tools.segmentText) {
-          const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
-          const extraAttributes = prompts.length && parseExtraMarkAttributes({ noun: query.noun, ...context });
-          if (extraAttributes && (extraAttributes.count ?? 0) <= (query.count === 'one' ? 1 : 8)) {
-            for (const prompt of prompts) {
-              const extra = await this.confirmFindQuery(id, query, extraAttributes, withinPart, textMasks, activeSignal,
-                writeScope, { prompt, nearBox });
-              if (extra?.status === 'resolved') return extra;
-            }
-          }
-        }
-        if (query.within || query.near || hasGroundingAttributes(attributes)
-          || !isNeutralOverlayQuery(query.noun, context?.goal ?? context?.intent)) return ordinary;
-        return await this.recoverNeutralOverlay(id, query.noun, context?.nativeMarkRead, activeSignal) ?? ordinary;
+        const removal = Boolean(context?.nativeMarkRemoval
+          || context?.removalTarget && isRemovalRequest(context.goal ?? context.intent ?? ''));
+        // The person marked the thing to remove. Their mask is the target; no text search can do better or fail.
+        const personRemoval = removal && context?.removalTarget && !query.within && this.tools.resolvePersonSelection
+          ? await this.resolveFindFromPersonMask(id, query, activeSignal) : null;
+        if (personRemoval) return this.growRemovalFringe(id, personRemoval);
+        const result = await this.groundFindQuery(id, query, activeSignal, context);
+        if (removal) return this.growRemovalFringe(id, result);
+        if (result.status !== 'missing' || !context?.primaryTarget || !this.tools.resolvePersonSelection) return result;
+        return await this.resolveFindFromPersonMask(id, query, activeSignal) ?? result;
       }
     }
+  }
+
+  /** A person mask stands in for a target the detectors could not name. It is never refined past its own edge. */
+  private async resolveFindFromPersonMask(
+    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
+  ): Promise<PartGroundingResult | null> {
+    const raw = await this.tools.resolvePersonSelection?.('person-mask', signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!raw || raw.unreliable) return null;
+    const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
+      ? raw.alpha
+      : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+    const part = this.makePartFromWorkingAlpha({
+      name: id,
+      kind: 'custom',
+      label: query.noun,
+      tier: 1,
+      alpha,
+      confidence: raw.score,
+      scoreKind: raw.scoreKind,
+      provenance: 'tier1-person-selection',
+      writeScope: this.makeWriteScope(undefined, null, alpha),
+      markCore: raw.alreadyGrown ? undefined : alpha,
+      ...(raw.regionId ? { regionId: raw.regionId } : {}),
+    });
+    return part ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) }) : null;
+  }
+
+  /** Detector and person mattes for a removal grow over the object's measured fringe; see `growMatteOverFringe`. */
+  private growRemovalFringe(id: PartId, result: PartGroundingResult): PartGroundingResult {
+    if (result.status !== 'resolved' || result.parts.length !== 1) return result;
+    const part = result.parts[0]!;
+    if (part.name !== id || part.unreliable
+      || (part.provenance !== 'tier1-sam' && part.provenance !== 'tier1-person-selection')) return result;
+    const { width, height } = this.workingSize;
+    const full = { x: 0, y: 0, width, height };
+    const bound = part.writeScope ? part.writeScope('working', full, this.workingSize) : null;
+    const growth = growMatteOverFringe({
+      source: this.source, matte: part.mask.resolveWorkingMask(), bound, residueThreshold: MIN_RESIDUE_PIXELS,
+    });
+    if (!growth) return result;
+    const grown = this.makePartFromWorkingAlpha({
+      name: part.name, kind: part.kind, label: part.label, tier: part.tier, alpha: growth.alpha,
+      confidence: part.confidence, scoreKind: part.scoreKind, provenance: part.provenance, alreadyGrown: true,
+      metadata: { ...part.metadata, fringeGrownPx: growth.grown, fringeRingBefore: growth.ringResidueBefore,
+        fringeRingAfter: growth.ringResidueAfter },
+      // The grown matte is the object: its whole extent and rim are the core written at full alpha.
+      markCore: Uint8Array.from(growth.alpha, value => value >= 128 ? 255 : 0),
+      ...(part.markTargets ? { markTargets: part.markTargets } : {}),
+      ...(part.writeScope ? { writeScope: part.writeScope } : {}),
+      ...(part.parentName ? { parentName: part.parentName } : {}),
+      ...(part.mask.regionId ? { regionId: part.mask.regionId } : {}),
+    });
+    if (!grown) return result;
+    return Object.freeze({ ...result, parts: Object.freeze([this.registerPart(grown)]) });
+  }
+
+  private async groundFindQuery(
+    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, activeSignal: AbortSignal, context?: FindGroundingContext,
+  ): Promise<PartGroundingResult> {
+    const withinPart = query.within ? this.resolvePartByRef(query.within) : null;
+    if (query.within && !withinPart) {
+      return Object.freeze({ status: 'missing', reason: 'Scoping `within` part was not found in the scene.' });
+    }
+    const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
+
+    const writeScope = this.combineWriteScopes(this.makeWriteScope(query.near, withinPart), withinPart?.writeScope);
+    const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
+    const rawByNoun = new Map<string, Promise<readonly SceneRawSegmentMask[] | null>>();
+    const textMasks = (noun: string) => {
+      let pending = rawByNoun.get(noun);
+      if (!pending) {
+        pending = this.tools.segmentText?.(noun, activeSignal).catch(() => null) ?? Promise.resolve(null);
+        rawByNoun.set(noun, pending);
+      }
+      return pending;
+    };
+    const achromatic = context?.nativeMarkRemoval && !query.within && !query.near
+      ? explicitAchromaticCaption(query.noun, context.goal) : null;
+    if (context && achromatic) {
+      // The ordinary caption alias can bind a padded margin mark without checking ink or the native collar.
+      const measured = achromatic.matches && query.count === 'one' && !context.hasExternalWriteScope
+        && await this.recoverNeutralOverlay(id, query.noun, context.nativeMarkRead, activeSignal,
+          { colour: achromatic.colour, alternatives: () => textMasks(query.noun) });
+      return measured || { status: 'missing', reason: COPY.groundingCaptionLocation };
+    }
+    if (hasGroundingAttributes(attributes) && attributes.noun) {
+      const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
+      if (evidence) return evidence;
+    }
+    const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes,
+      writeScope, context);
+    if (ordinary.status !== 'missing' || context?.hasExternalWriteScope) return ordinary;
+    if (this.tools.segmentText) {
+      const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
+      const extraAttributes = prompts.length && parseExtraMarkAttributes({ noun: query.noun, ...context });
+      if (extraAttributes && (extraAttributes.count ?? 0) <= (query.count === 'one' ? 1 : 8)) {
+        for (const prompt of prompts) {
+          const extra = await this.confirmFindQuery(id, query, extraAttributes, withinPart, textMasks, activeSignal,
+            writeScope, { prompt, nearBox });
+          if (extra?.status === 'resolved') return extra;
+        }
+      }
+    }
+    if (query.within || query.near || hasGroundingAttributes(attributes)
+      || !isNeutralOverlayQuery(query.noun, context?.goal ?? context?.intent)) return ordinary;
+    return await this.recoverNeutralOverlay(id, query.noun, context?.nativeMarkRead, activeSignal) ?? ordinary;
   }
 
   private async recoverNeutralOverlay(

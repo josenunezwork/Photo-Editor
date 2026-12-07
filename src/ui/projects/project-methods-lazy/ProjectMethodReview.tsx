@@ -6,7 +6,9 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
-import { ProjectMethodInspector } from './ProjectMethodInspector';
+import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './ProjectMethodInspector';
+import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
+import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
 import { ProjectMethodComparisonCache } from './projectMethodComparisonCache';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -50,7 +52,8 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage }
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
-import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
+import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
+import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -70,6 +73,9 @@ import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethod
 import { useProjectMethodReviewSeen } from './projectMethodReviewSeen';
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 import { useRovingResultSection } from './useRovingResultSection';
+import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
+import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
+import { Tooltip, TooltipProvider } from '@/ui/primitives/Tooltip';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module Constants and Props — Constants, digests, and the props contract shared by the review surface.
@@ -211,6 +217,9 @@ const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspe
   return <ProjectMethodComparison {...props} onInspect={inspect ? opener => inspect(ordinal, opener) : undefined} />;
 });
 
+/** The pinned header fades into the results beneath it, so a card scrolled up to it never meets its border edge-on. */
+const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-panel after:to-transparent';
+
 function stepReadyCard(
   event: KeyboardEvent<HTMLUListElement>,
   onHold?: (card: HTMLElement) => void,
@@ -280,6 +289,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [unsavedHolds, setUnsavedHolds] = useState<ReadonlySet<number>>(() => new Set());
   const [previews, setPreviews] = useState<ReadonlyMap<number, { key: string; pixels: ReturnType<typeof prepareMethodComparison> | null }>>(new Map());
   const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
+  // A section in storefront mode shows After-only tiles; guides draw the Look's margin over each one.
+  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean }>>>({});
+  // Belongs to Review, not the inspector, so it holds across opening and closing the inspector.
+  const [inspectorAutoAdvance, setInspectorAutoAdvance] = useState(false);
   const comparisonCache = useRef(new ProjectMethodComparisonCache());
   const appliedComparisonRows = useRef(new Map<number, ProjectMethodResultRow>());
   const visibleOrdinals = useRef(new Set<number>());
@@ -512,6 +525,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       return parseStoredMethodSampleProof(JSON.parse(proofJson))?.parameters;
     } catch { return undefined; }
   }, [proofJson]);
+  const lookGuides = useMemo(() => projectMethodGuidesOf(lookDefinition, proofParameters), [lookDefinition, proofParameters]);
+  const lookBackdrop = projectMethodBackdropOf(lookDefinition);
   const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
   const reviewPlan = scope?.reviewDrafts && profile && Math.max(profile.width, profile.height) > LOCAL_METHOD_REVIEW_EDGE
     && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' ? job?.plan : undefined;
@@ -745,32 +760,41 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (headroomRequest.current === request) setAvailableBytes(bytes);
     });
   }, []);
-  const checkCapacity = useCallback((ordinal: number) => {
-    const target = targets?.[ordinal];
-    if (!actions || !target || !profile) return;
-    const size = smallerResultSizes.get(ordinal);
-    const request = projectMethodKeepPorts(actions).estimatePublication(projectId, target, size ? { ...profile, ...size } : profile).catch(() => null);
-    keepRequests.current.set(ordinal, request);
-    void request.then(estimate => {
-      if (keepRequests.current.get(ordinal) !== request) return;
-      setKeepChecks(previous => new Map(previous).set(ordinal, estimate));
-      setMessages(previous => {
-        const message = previous.get(ordinal)?.text;
-        if (message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) return previous;
-        const next = new Map(previous);
-        next.delete(ordinal);
-        return next;
-      });
+  // One batch estimate per pass: the texture limit, open tabs and saved headers are read once for every photo.
+  const checkCapacity = useCallback((ordinals: readonly number[]) => {
+    if (!actions || !profile) return;
+    const entries = ordinals.flatMap(ordinal => {
+      const target = targets?.[ordinal];
+      const size = smallerResultSizes.get(ordinal);
+      return target ? [{ ordinal, target, profile: size ? { ...profile, ...size } : profile }] : [];
     });
+    if (!entries.length) return;
+    const batch = projectMethodKeepPorts(actions).estimatePublications(projectId, entries)
+      .catch(() => new Map<number, ProjectMethodKeepEstimate>());
+    for (const { ordinal } of entries) {
+      const request = batch.then(estimates => estimates.get(ordinal) ?? null);
+      keepRequests.current.set(ordinal, request);
+      void request.then(estimate => {
+        if (keepRequests.current.get(ordinal) !== request) return;
+        setKeepChecks(previous => new Map(previous).set(ordinal, estimate));
+        setMessages(previous => {
+          const message = previous.get(ordinal)?.text;
+          if (message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) return previous;
+          const next = new Map(previous);
+          next.delete(ordinal);
+          return next;
+        });
+      });
+    }
   }, [actions, profile, projectId, smallerResultSizes, targets]);
   useEffect(() => {
     if (!actions || !profile || busy || !changed.some(ordinal => targets?.[ordinal])) return;
     if (!headroomRequest.current) refreshHeadroom();
     // Review refreshes the job rows while results load. Each ordinal needs just one initial estimate.
-    for (const ordinal of changed) if (!keepRequests.current.has(ordinal)) checkCapacity(ordinal);
+    checkCapacity(changed.filter(ordinal => !keepRequests.current.has(ordinal)));
     const refreshCapacity = () => {
       refreshHeadroom();
-      for (const ordinal of changed) checkCapacity(ordinal);
+      checkCapacity(changed);
     };
     window.addEventListener('focus', refreshCapacity);
     return () => window.removeEventListener('focus', refreshCapacity);
@@ -778,11 +802,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
 
   useEffect(() => {
     if (!actions || !profile || !terminal || busy) return;
-    for (const row of rows) {
-      if (!row.undoneOperationId || undoneCheckCurrent(row)?.refusal || keepRequests.current.has(row.ordinal)) continue;
-      if (!headroomRequest.current) refreshHeadroom();
-      checkCapacity(row.ordinal);
-    }
+    const undone = rows.filter(row => row.undoneOperationId && !undoneCheckCurrent(row)?.refusal && !keepRequests.current.has(row.ordinal));
+    if (!undone.length) return;
+    if (!headroomRequest.current) refreshHeadroom();
+    checkCapacity(undone.map(row => row.ordinal));
   }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
 
   // A single Keep parks focus on the status line. When it settles, focus returns to the grid so J/K keep working.
@@ -1343,7 +1366,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
     && (passing.length > 0 || awaitingBulkCapacity);
   const showKeepAgain = terminal && Boolean(actions) && !staleLook && repeatOperations.size > 0;
-  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain;
+  // The footer's right group is More, Proof Sheet, Close and the one forward action; the rest of what a state adds lives in More.
+  const exportKeptPrimary = terminal && !showKeepAllReady && !showKeepAgain && keptIds.length > 0 && Boolean(onExportKept);
+  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
@@ -1356,14 +1381,70 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   ] as const;
   const sections = [readySection, ...otherSections];
   const firstResultSection = sections.find(section => section.count > 0);
+  // The strip stays in the held-only view too, with a selected Held segment; the other filtered views hide it.
+  const navigationShown = (prepared.length > 0 || checks.length > 0 || resolvedCount > 0) && (!activeShowOnly || showingHeld) && terminal;
+  const heldSegmentId = 'method-review-held';
+  const navigationIds = navigationShown ? showingHeld ? [
+    ...(readySection.count > 0 ? [readySection.id] : []),
+    ...(checks.length > 0 ? ['method-review-checks'] : []),
+    heldSegmentId,
+  ] : [
+    ...(readySection.count > 0 ? [readySection.id] : []),
+    ...(checks.length > 0 ? ['method-review-checks'] : []),
+    ...(resolvedCount > 0 ? ['method-review-resolved'] : []),
+    ...otherSections.filter(section => section.count > 0).map(section => section.id),
+  ] : [];
+  const navigationKey = navigationIds.join(' ');
+  // The segmented strip marks the section under the header; it follows scrolling as well as clicks.
+  const reviewHeader = useRef<HTMLDivElement>(null);
+  const [trackedSection, setCurrentSection] = useState<string | null>(null);
+  const currentSection = showingHeld ? heldSegmentId
+    : trackedSection && navigationIds.includes(trackedSection) ? trackedSection : navigationIds[0] ?? null;
+  useEffect(() => {
+    const ids = navigationKey ? navigationKey.split(' ') : [];
+    if (ids.length < 2 || ids.includes(heldSegmentId)) return;
+    let frame = 0;
+    const track = () => {
+      frame = 0;
+      const edge = (reviewHeader.current?.getBoundingClientRect().bottom ?? 0) + 8;
+      let current = ids[0]!;
+      for (const id of ids) {
+        const top = document.getElementById(id)?.getBoundingClientRect().top;
+        if (top !== undefined && top <= edge) current = id;
+      }
+      setCurrentSection(current);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(track); };
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('scroll', onScroll, true);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [navigationKey]);
+  // Choosing Ready or Need a check from the held-only view leaves it first; the jump waits for those sections to render.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [pendingJump, setPendingJump] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pendingJump || showingHeld) return;
+    setPendingJump(null);
+    document.getElementById(pendingJump)?.focus({ preventScroll: true });
+    document.getElementById(pendingJump)?.scrollIntoView?.({ block: 'start' });
+  }, [pendingJump, showingHeld]);
   const focusSection = (id: string) => {
     const heading = document.getElementById(id);
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView?.({ block: 'start' });
   };
-  const sectionLink = (id: string, label: string) => <a className={BUTTON} href={`#${id}`} key={id} onClick={event => {
+  const sectionLink = (id: string, label: string) => <a aria-current={currentSection === id ? 'location' : undefined} className={REVIEW_SEGMENT} href={`#${id}`} key={id} onClick={event => {
     event.preventDefault();
-    focusSection(id);
+    setCurrentSection(id);
+    if (showingHeld && id !== heldSegmentId) {
+      if (busy) return;
+      setShowOnly(null);
+      setPendingJump(id);
+      return;
+    }
+    focusSection(id === heldSegmentId ? readySection.id : id);
   }}>{label}</a>;
   const smallerResultsToggle = smallerResultSizes.size > 0 ? (
     <button
@@ -1413,26 +1494,49 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     kept: useRovingResultSection(sectionRefIds('kept')),
     undone: useRovingResultSection(sectionRefIds('undone')),
   };
+  const readyInHeader = navigationShown && !runBanner && shownPrepared.some(row => row.state === 'changed');
+  const sectionViewControls = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[]) => {
+    const sectionView = sectionComparisonViews[state];
+    const storefront = state === 'undone' ? undefined : storefrontSections[state];
+    const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
+    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
+      onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
+      {REVIEW_COPY.storefrontGrid}
+    </button>;
+    return <div className="ml-auto flex items-center gap-1">
+      {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={GHOST_TOGGLE}
+        onClick={() => setSectionComparisonViews(current => ({
+          ...current,
+          [state]: { view: current[state]?.view === 'logo' ? 'whole' : 'logo' },
+        }))}
+        type="button">{COPY.sectionLogoDetail}</button> : null}
+      {state !== 'undone' ? <>
+        {state === 'changed' ? <Tooltip content={KEYS_COPY.readyKeys} side="bottom">{storefrontToggle}</Tooltip> : storefrontToggle}
+        {storefront && lookGuides ? <button aria-pressed={storefront.guides} className={GHOST_TOGGLE} type="button"
+          onClick={() => setStorefrontSections(current => ({ ...current, [state]: { guides: !current[state]?.guides } }))}>
+          {REVIEW_COPY.guides}
+        </button> : null}
+      </> : null}
+    </div>;
+  };
   const renderPreparedSection = (section: typeof sections[number]) => {
     const { onFocus: trackActiveCard, tabIndex: cardTabIndex } = roving[section.state];
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
     if (!sectionRows.length) return null;
     const sectionView = sectionComparisonViews[section.state];
-    const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
-    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="grid gap-2" key={section.state}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+    const storefront = section.state === 'undone' ? undefined : storefrontSections[section.state];
+    // Ready's own heading row folds into the review header: the strip already names it, and its view toggles sit at the right.
+    const inHeader = section.state === 'changed' && readyInHeader;
+    // The shortcut hint stays the section's description; on screen it lives in the Storefront Grid tooltip.
+    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
+      <div className={inHeader ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
+        <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
-        {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={TOGGLE}
-          onClick={() => setSectionComparisonViews(current => ({
-            ...current,
-            [section.state]: { view: current[section.state]?.view === 'logo' ? 'whole' : 'logo' },
-          }))}
-          type="button">{COPY.sectionLogoDetail}</button> : null}
+        {inHeader ? null : sectionViewControls(section.state, sectionRows)}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
-      <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onFocus={trackActiveCard}
+      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
         onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
@@ -1447,7 +1551,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const pinned = Boolean(storedMessage || refusal || redone || operationPins?.has(row.ordinal));
           const tab = cardTabIndex(row.documentRefId);
-          return <ResultCardShell className={`${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+          return <ResultCardShell className={storefront ? 'focus-ring scroll-mt-24 min-w-0 rounded p-1' : `${CARD} ${FOCUS_CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             ordinal={row.ordinal} onVisible={onVisible} observeSeen={section.state === 'changed' ? observeReadySeen : undefined}
             onSeen={section.state === 'changed' ? markReadySeen : undefined} pinned={pinned} tabIndex={tab} bodyReady={previews.get(row.ordinal)?.key === comparisonKey(row)} title={title}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}
@@ -1459,6 +1563,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);
               const message = editorConflict ? storedMessage : refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
                 : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
+              if (storefront) {
+                // The grid is for spotting outliers; Keep, Fix and their messages stay on the Before/After card.
+                return <>
+                  <ProjectMethodStorefrontTile title={title} after={comparison?.whole.after ?? null} backdrop={lookBackdrop}
+                    fallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+                    guides={storefront.guides ? lookGuides : null} held={row.state === 'changed' && held.has(row.ordinal)} holdDisabled={busy}
+                    onHold={row.state === 'changed' && terminal ? () => toggleHold(row.ordinal) : undefined}
+                    onInspect={row.state === 'changed' ? opener => inspect(row.ordinal, opener) : undefined} tabIndex={tab} />
+                  {message ? <p className="text-[11px] text-secondary">{message}</p> : null}
+                </>;
+              }
               const estimate = keepChecks.get(row.ordinal);
               const quotaDetail = messageForRow(messages, row, true)
                 ?? (refusal === 'keep-storage' && typeof estimate === 'number' && availableBytes != null && estimate > availableBytes
@@ -1472,7 +1587,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
               const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
               return <>
-                <ResultCardComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+                <ResultCardComparison inspectUnavailable={comparison === null} afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
                   ordinal={row.ordinal} inspect={row.state === 'changed' ? inspect : undefined} tabIndex={tab}
                   comparison={comparison ?? null} sectionView={sectionView} thumbnail={refs.get(row.documentRefId)?.thumbnail} title={title} />
                 {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
@@ -1484,15 +1599,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                 </details> : null}
                 <div className="flex min-h-8 flex-wrap items-center gap-2">
                   {row.state === 'changed' && terminal && actions && !refusal && !staleLook
-                    ? <button tabIndex={tab} className={PRIMARY} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
+                    ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   {row.state === 'changed' && terminal
-                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={TOGGLE} disabled={busy}
+                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} disabled={busy}
                       onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
                   {row.state === 'changed' && terminal ? fixMenu(row, tab) : null}
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
                     ? <button tabIndex={tab} className={BUTTON} disabled={busy} onClick={() => {
                       refreshHeadroom();
-                      checkCapacity(row.ordinal);
+                      checkCapacity([row.ordinal]);
                     }} type="button">{COPY.checkAgain}</button> : null}
                   {row.state === 'kept' ? <>
                     <span className="text-[12px] font-medium text-primary">{COPY.kept}</span>
@@ -1500,7 +1615,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   </> : null}
                   {row.state === 'undone' ? <>
                     <span className="text-[12px] text-secondary">{COPY.undone}</span>
-                    {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button tabIndex={tab} className={BUTTON} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
+                    {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   </> : null}
                   {canApplyAgain
                     ? <button tabIndex={tab} className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
@@ -1518,12 +1633,55 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </ul>
     </section>;
   };
-  return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={showPaused ? 'paused' : terminal && !cancelling ? 'ready' : 'running'} ref={reviewBody}>
-    {/* A paused or stopped run pins its status and Resume above the results, so opening at Ready never scrolls them away.
-        The wrapper is display:contents otherwise, which keeps the status element mounted across Pause and Resume for focus. */}
-    <div className={runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2' : 'contents'} data-project-method-run-banner={runBanner ?? undefined}>
-    <div className={runBanner ? 'flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2' : 'flex flex-wrap items-center justify-between gap-2'}>
-      <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
+  const moreItems: ProjectMethodReviewMoreItem[] = [
+    ...(terminal && unusualOrdinals.size > 0 && !showingUnusual ? [{ key: 'unusual', label: REVIEW_COPY.showUnusual(unusualOrdinals.size), disabled: busy,
+      hook: { 'data-project-method-show-unusual': 'true' }, onSelect: () => setShowOnly({ kind: 'unusual' }) }] : []),
+    ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy,
+      hook: { 'data-project-method-show-unseen': 'true' }, onSelect: () => setShowOnly({ kind: 'unseen', ordinals: new Set(unseenPassing) }) }] : []),
+    ...(held.size > 0 && !showingHeld ? [{ key: 'held', label: REVIEW_COPY.showHeld(held.size), disabled: busy,
+      hook: { 'data-project-method-show-held': 'true' }, onSelect: () => setShowOnly({ kind: 'held' }) }] : []),
+    ...(terminal && heldIds.length > 0 && onSelectInProject ? [{ key: 'select-held', label: REVIEW_COPY.selectHeldInProject, disabled: busy,
+      hook: { 'data-project-method-select-held': 'true' }, onSelect: () => onSelectInProject(heldIds) }] : []),
+    ...(terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? [{ key: 'try-held', label: REVIEW_COPY.tryHeldAgain, disabled: busy,
+      hook: { 'data-project-method-try-held': 'true' }, onSelect: () => onTryGroupAgain(heldIds) }] : []),
+    ...(terminal && actions && keptOrdinals.length > 0 ? [{ key: 'undo-all-kept', label: COPY.undoAllKept(keptOrdinals.length), disabled: busy,
+      hook: { 'data-project-method-undo-all-kept': 'true' }, onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
+    ...(terminal && firstNotKeptRef ? [{ key: 'show-result', label: singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult, disabled: busy,
+      hook: { 'data-project-method-show-keep-result': 'true' }, onSelect: showKeepResult }] : []),
+    ...(terminal && keptIds.length > 0 && onExportKept && !exportKeptPrimary ? [{ key: 'export-kept', label: COPY.exportKept, disabled: busy,
+      hook: { 'data-project-method-export-kept': 'true' }, onSelect: () => onExportKept(keptIds, lookName, hasTransparency) }] : []),
+    ...(terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0) ? [{ key: 'export-reviewed', label: GROUP_DECISION_COPY.exportReviewed, disabled: busy,
+      hook: { 'data-project-method-export-reviewed': 'true' }, onSelect: () => onExportReviewed([...new Set(keptIds)], originalIds, lookName, hasTransparency) }] : []),
+    ...(showKeepAgain && showKeepAllReady ? [{ key: 'keep-again', label: COPY.keepAgain(repeatOperations.size), disabled: busy || checkingLookVersion,
+      hook: { 'data-project-method-keep-again': 'true' }, onSelect: () => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, undefined) }] : []),
+    ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy,
+      hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
+    ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy,
+      hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
+  ];
+  const sizeMeta = profile ? smallerResultSizes.size > 0
+    ? COPY.mixedResultSize(profile.width, profile.height, smallerResultSizes.size)
+    : REVIEW_COPY.resultSizeMeta(profile.width, profile.height) : null;
+  return <TooltipProvider><section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={showPaused ? 'paused' : terminal && !cancelling ? 'ready' : 'running'} ref={reviewBody}
+    onKeyDown={event => {
+      // "?" opens the keyboard sheet from anywhere in Review's own body; dialogs portalled out of it keep their keys.
+      if (event.key !== '?' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing
+        || !terminal || runBanner || activeInspectorOrdinal !== null || !(event.target instanceof Element)
+        || !reviewBody.current?.contains(event.target)
+        || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"]')) return;
+      event.preventDefault();
+      setShortcutsOpen(true);
+    }}>
+    {/* One header row: title and size, the section strip, and Ready's view toggles. A paused or stopped run pins its status
+        and Resume above the results instead, so opening at Ready never scrolls them away. The same elements stay mounted
+        across Pause and Resume, which keeps the status element's focus. */}
+    <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2'
+      : 'sticky -top-4 z-10 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-panel py-2'}`}
+      data-project-method-review-header="true" data-project-method-run-banner={runBanner ?? undefined} ref={reviewHeader}>
+    <div className={runBanner ? 'flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2' : 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1'}>
+      <h3 className="focus-ring rounded text-[15px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{REVIEW_COPY.title}</h3>
+      {sizeMeta ? <p className="text-[11px] tabular-nums text-secondary" data-project-method-result-size="true">{sizeMeta}</p> : null}
+      {!showSmallerToggleInBanner ? smallerResultsToggle : null}
       {runStatus ? <p className={`focus-ring rounded text-[12px] ${runBanner ? 'text-primary' : 'text-secondary'}`} ref={bindRunStatus} role="status" tabIndex={-1}>{runStatus}</p> : null}
       {runBanner ? <div className="ml-auto flex flex-wrap items-center gap-2">
         {runControlMode ? <button className={PRIMARY} disabled={runControl.pending !== null}
@@ -1532,28 +1690,26 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </button> : null}
       </div> : null}
     </div>
-    {/* Pull flush into DIALOG_BODY_CLASS's top p-4 padding without negative x-margins that widen the scroll grid. */}
-    {(prepared.length > 0 || checks.length > 0 || resolvedCount > 0) && !activeShowOnly && !live ? <nav aria-label={REVIEW_COPY.navigation} className={`${runBanner ? '' : 'sticky -top-4 z-10 border-b border-border bg-panel py-2 '}flex flex-wrap gap-2`} data-project-method-review-navigation="true">
-      {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
-      {held.size > 0 ? <a aria-disabled={busy || undefined} className={`${BUTTON}${busy ? ' pointer-events-none opacity-50' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
+    {navigationShown ? <nav aria-label={REVIEW_COPY.navigation} className="flex min-w-0 flex-wrap items-center gap-2" data-project-method-review-navigation="true">
+      {navigationIds.length > 0 ? <div className={REVIEW_SEGMENTS}>
+        {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
+        {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
+        {resolvedCount > 0 && !showingHeld ? sectionLink('method-review-resolved', GROUP_DECISION_COPY.goToResolved) : null}
+        {showingHeld ? sectionLink(heldSegmentId, REVIEW_COPY.heldSegment(held.size))
+          : otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
+      </div> : null}
+      {held.size > 0 && !showingHeld ? <a aria-disabled={busy || undefined} className={`${GHOST}${busy ? ' pointer-events-none opacity-50' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
         event.preventDefault();
         if (busy) return;
         setShowOnly({ kind: 'held' });
         focusSection(readySection.id);
       }}>{REVIEW_COPY.showHeld(held.size)}</a> : null}
-      {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
-      {resolvedCount > 0 ? sectionLink('method-review-resolved', GROUP_DECISION_COPY.goToResolved) : null}
-      {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
     </nav> : null}
-    </div>
-    {profile ? <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
-      <p>
-        {smallerResultSizes.size > 0
-          ? COPY.mixedResultSize(profile.width, profile.height, smallerResultSizes.size)
-          : COPY.resultSize(profile.width, profile.height)}
-      </p>
-      {!showSmallerToggleInBanner ? smallerResultsToggle : null}
+    {readyInHeader ? sectionViewControls('changed', shownPrepared.filter(row => row.state === 'changed')) : null}
+    {terminal && !runBanner ? <div className={readyInHeader ? undefined : 'ml-auto'}>
+      <ProjectMethodReviewShortcuts onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
     </div> : null}
+    </div>
     {stepActivityParts.length > 0 ? (
       <p className="text-[12px] text-secondary" data-project-method-step-activity="true">
         {COPY.reviewStepActivity(stepActivityParts)}
@@ -1664,17 +1820,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       />
     </section> : null}
     {live ? null : otherSections.map(renderPreparedSection)}
-    {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">
+    {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2" data-project-method-review-footer="true">
       {runControl.refusal ?? runControl.notice ? <div className="flex w-full flex-wrap items-center gap-2">
         <p className="text-[12px] text-primary" role="status">{runControl.refusal ?? runControl.notice}</p>
         {runControl.grantAccess ? <button className={BUTTON} onClick={() => void runControl.grantAccess?.()} type="button">{CONTROL_COPY.grantAccess}</button> : null}
       </div> : null}
-      <div className="flex flex-wrap items-center gap-3">
-        {allowRerun && terminal && !staleLook && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <button aria-describedby="method-review-rerun-help" className="focus-ring min-h-8 rounded px-1 text-[12px] text-secondary underline underline-offset-2 hover:text-primary disabled:opacity-50"
-            disabled={busy} onClick={onChangeSettings} type="button">{COPY.changeSettings}</button>
-          <span className="text-[11px] text-secondary" id="method-review-rerun-help">{COPY.changeSettingsHelp}</span>
-        </div> : null}
+      {/* One row: counts and progress at the left; at the right the few actions, the one primary last. */}
+      <div className="flex w-full min-w-0 items-center gap-3">
+      {/* Cancel Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
+      {job && (live || paused) ? <button className={DANGER_GHOST} data-project-method-run-cancel="true" disabled={cancelling}
+        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
           <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
             ? COPY.undoing
@@ -1719,81 +1875,44 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             </button>
           </> : null}
         </div> : null}
-      </div>
-      <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-        {/* Cancel Run stays here across Pause, so a person who moved focus to it keeps it when the run settles. */}
-        {job && (live || paused) ? <>
-          {live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
-            onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
-            {pendingRunStatus ?? CONTROL_COPY.pause}
-          </button> : null}
-          <button className={BUTTON} disabled={cancelling}
-            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button>
-        </> : null}
-        {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
-        {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
+        {/* One status line, 12 px at full contrast: kept, held and need-a-check read as one sentence. */}
+        {terminal ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}
         </p> : null}
-        {terminal ? <p className="text-[12px] tabular-nums text-secondary" role="status">
+        {terminal ? <><span aria-hidden="true" className="-mx-1.5 text-[12px] text-muted">·</span><p className="text-[12px] tabular-nums text-primary" role="status">
           {REVIEW_COPY.unresolvedStatus(held.size, checks.length)}
-        </p> : null}
-        {held.size > 0 ? <button className={BUTTON} data-project-method-show-held="true" disabled={busy}
-          onClick={() => setShowOnly(showingHeld ? null : { kind: 'held' })} type="button">
-          {showingHeld ? COPY.undoAllShowAll : REVIEW_COPY.showHeld(held.size)}
-        </button> : null}
-        {terminal && unusualOrdinals.size > 0 ? <button aria-pressed={showingUnusual} className={BUTTON} data-project-method-show-unusual="true" disabled={busy}
-          onClick={() => setShowOnly(showingUnusual ? null : { kind: 'unusual' })} type="button">
-          {showingUnusual ? COPY.undoAllShowAll : REVIEW_COPY.showUnusual(unusualOrdinals.size)}
-        </button> : null}
-        {terminal && heldIds.length > 0 && onSelectInProject ? <button className={BUTTON} data-project-method-select-held="true" disabled={busy}
-          onClick={() => onSelectInProject(heldIds)} type="button">
-          {REVIEW_COPY.selectHeldInProject}
-        </button> : null}
-        {terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? <button className={BUTTON} data-project-method-try-held="true" disabled={busy}
-          onClick={() => onTryGroupAgain(heldIds)} type="button">
-          {REVIEW_COPY.tryHeldAgain}
-        </button> : null}
+        </p></> : null}
+        {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {holds.unreadable ? <p className="text-[12px] text-primary" role="status">{REVIEW_COPY.holdsUnreadable}</p> : null}
         {unsavedHolds.size > 0 ? <p className="text-[12px] text-primary" role="status">{REVIEW_COPY.holdNotSaved}</p> : null}
-        {terminal && firstNotKeptRef ? <button aria-describedby="method-review-keep-status" className={BUTTON} disabled={busy}
-          onClick={showKeepResult} type="button">{singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult}</button> : null}
-        {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
-          onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
-        {terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0)
-          ? <button className={BUTTON} disabled={busy} type="button"
-            onClick={() => onExportReviewed([...new Set(keptIds)], originalIds, lookName, hasTransparency)}>
-            {GROUP_DECISION_COPY.exportReviewed}
-          </button> : null}
+        {/* The not-yet-seen rule is Keep All Ready's description and tooltip, not a line of its own. */}
+        {showKeepAllReady && unseenPassing.length > 0 ? (
+          <span className="sr-only" id="method-review-unseen-status">{REVIEW_COPY.notYetSeen(unseenPassing.length)}</span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <ProjectMethodReviewMoreMenu items={moreItems} />
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
           onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
-        {terminal && actions && keptOrdinals.length > 0 ? (
-          <button className={BUTTON} data-project-method-undo-all-kept="true" disabled={busy}
-            onClick={() => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length })} type="button">
-            {COPY.undoAllKept(keptOrdinals.length)}
-          </button>
-        ) : null}
-        {showKeepAllReady ? <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
-          disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
-          onClick={event => keepAllReady(event.currentTarget)} type="button">{COPY.keepPassing(passing.length)}</button> : null}
-        {showKeepAllReady && unseenPassing.length > 0 ? (
-          <span className="text-[12px] tabular-nums text-secondary" id="method-review-unseen-status">
-            {REVIEW_COPY.notYetSeen(unseenPassing.length)}
-          </span>
-        ) : null}
-        {showingUnseen ? (
-          <button className={BUTTON} data-project-method-show-unseen="true" disabled={busy}
-            onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button>
-        ) : showKeepAllReady && unseenPassing.length > 0 ? (
-          <button aria-describedby="method-review-unseen-status" className={BUTTON} data-project-method-show-unseen="true" disabled={busy}
-            onClick={() => setShowOnly({ kind: 'unseen', ordinals: new Set(unseenPassing) })} type="button">{REVIEW_COPY.showUnseen}</button>
-        ) : null}
-        {showKeepAgain ? <button className={showKeepAllReady ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}
-          onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
-          {COPY.keepAgain(repeatOperations.size)}
+        {/* Pause sits beside the forward action; Cancel Run is at the far left of the row, never next to it. */}
+        {job && live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
+          onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
+          {pendingRunStatus ?? CONTROL_COPY.pause}
         </button> : null}
-        <button className={doneIsPrimary ? PRIMARY : BUTTON} disabled={busy} onClick={onDone} type="button">
+        <button className={doneIsPrimary || live ? PRIMARY : BUTTON} disabled={busy} onClick={onDone} type="button">
           {live ? RUNNING_COPY.runInBackground : unresolved > 0 ? REVIEW_COPY.closeReview : COPY.done}
         </button>
+        {showKeepAllReady ? (() => {
+          const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
+            disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
+            onClick={event => keepAllReady(event.currentTarget)} type="button">{COPY.keepPassing(passing.length)}</button>;
+          return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
+        })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
+          onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
+          {COPY.keepAgain(repeatOperations.size)}
+        </button> : exportKeptPrimary && onExportKept ? <button className={PRIMARY} disabled={busy}
+          onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
+      </div>
       </div>
     </div>, footerHost) : null}
     {undoAllPhase ? <ProjectMethodUndoAllDialog phase={undoAllPhase} onConfirm={() => void undoAll(keptOrdinals)}
@@ -1831,6 +1950,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           });
         });
       };
+      // The rasters warm both neighbours at background priority (at most two, protected from eviction).
+      const prefetch: ProjectMethodInspectorPrefetch | undefined = inspectorRasters && !busy && !staleLook
+        ? ordinals => inspectorRasters.prefetch(ordinals) : undefined;
+      const activePhoto = activeRow ? refs.get(activeRow.documentRefId) : undefined;
+      const openActiveInEditor = activeRow && onOpenInEditor && !busy && activePhoto && activePhoto.source.kind !== 'placeholder'
+        ? (opener: HTMLButtonElement) => {
+          onOpenInEditor(activeRow.documentRefId, opener);
+          setActiveInspectorOrdinal(null);
+        } : undefined;
       const returnInspectorFocus = () => {
         const refId = lastInspectorRefId.current;
         if (refId) {
@@ -1852,6 +1980,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         keeping={keeping}
         onKeep={activeRow && terminal && actions && !refusals.has(activeRow.ordinal) && !staleLook ? keepFromInspector : undefined}
         onClose={() => setActiveInspectorOrdinal(null)}
+        guides={lookGuides} autoAdvance={inspectorAutoAdvance} onAutoAdvance={setInspectorAutoAdvance}
+        nextOrdinal={next?.ordinal} previousOrdinal={previous?.ordinal} prefetch={prefetch} onOpenInEditor={openActiveInEditor}
+        readDraft={ordinal => automationJobsDatabase.readMethodCandidate(jobId, ordinal).then(record =>
+          record && (!activeRow?.candidateDigest || record.payloadDigest === activeRow.candidateDigest) ? record.candidate : null)}
         returnFocus={returnInspectorFocus} />;
     })() : null}
     {proofSheetOpen ? (
@@ -1869,5 +2001,5 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         projectName={project.name}
       />
     ) : null}
-  </section>;
+  </section></TooltipProvider>;
 }

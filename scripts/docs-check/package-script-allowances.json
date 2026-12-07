@@ -1,0 +1,29 @@
+{
+  "$comment": "One-shot allowances for deliberately renamed, rewritten or removed package.json scripts; see scripts/docs-check/packageScripts.ts. Each entry is {script, from, to (null for removal), reason} and matches only that exact transition.",
+  "allowances": [
+    {
+      "script": "automation:agent-companion:live",
+      "fromSha256": "d027f0eba5d515364c86972c61344a0411d8fd7803f7ff9f4f61b8c0b62ba414",
+      "to": "node scripts/key-session-run.mjs --aliases openai,gemini -- npm run automation:agent-companion",
+      "reason": "pathscrub: the live alias starts through scripts/key-session-run.mjs, which derives the key wrapper location from the home folder, so package.json no longer names the private wrapper path. The old value is matched by hash so this allowance does not commit it."
+    },
+    {
+      "script": "automation:agent-gemini-eval:live",
+      "fromSha256": "148e12a425bec70f537fbb0e6ff935ad107ec04f00974a692f7964484b423d30",
+      "to": "node scripts/key-session-run.mjs --aliases gemini -- npm run automation:agent-gemini-eval -- --live --allow-remote-content",
+      "reason": "pathscrub: the live alias starts through scripts/key-session-run.mjs, which derives the key wrapper location from the home folder, so package.json no longer names the private wrapper path. The old value is matched by hash so this allowance does not commit it."
+    },
+    {
+      "script": "automation:ai-companion:live",
+      "fromSha256": "8c2d86e39e0829c0b0a41fbf1e4432b23bf83c050f693ee227fa49b88d395260",
+      "to": "node scripts/key-session-run.mjs --aliases openai,gemini -- npm run automation:ai-companion",
+      "reason": "pathscrub: the live alias starts through scripts/key-session-run.mjs, which derives the key wrapper location from the home folder, so package.json no longer names the private wrapper path. The old value is matched by hash so this allowance does not commit it."
+    },
+    {
+      "script": "automation:gemini-edit:live",
+      "fromSha256": "fc6bc76cc510550d829fffecb653d0d608ef6b0a0de15454f66bb8b9ae7ea146",
+      "to": "node scripts/key-session-run.mjs --aliases gemini -- npm run automation:gemini-edit --",
+      "reason": "pathscrub: the live alias starts through scripts/key-session-run.mjs, which derives the key wrapper location from the home folder, so package.json no longer names the private wrapper path. The old value is matched by hash so this allowance does not commit it."
+    }
+  ]
+}
