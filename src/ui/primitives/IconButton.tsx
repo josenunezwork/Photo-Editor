@@ -22,7 +22,9 @@ export function iconButtonClassName({
 }): string {
   return clsx(
     'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow,transform] duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 active:bg-active disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
-    active && 'border-accent-muted bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
+    // The pressed marker is a box-shadow utility, which outranks `.focus-ring:focus-visible`; restate the ring so a
+    // pressed toggle keeps its keyboard focus indicator.
+    active && 'border-accent-muted bg-active text-primary shadow-[inset_2px_0_0_var(--accent)] focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover),0_0_0_3px_color-mix(in_srgb,var(--accent-hover)_45%,transparent)]',
     size === 'md' && 'graphite-icon-button',
     size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9',
     className,
