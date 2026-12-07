@@ -16,7 +16,7 @@ import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from
 import { cohortMaskPython, resolveLocalRemovalWorker, startCatalogueWorker } from './cohortMaskIO';
 import { finishCleanPlate, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
-import { PaidBatch, createAiKeysBatchRunner, type BatchJobRunner } from '../generalImageWorker/geminiBatchImageService';
+import { PaidBatch, createAiKeysBatchRunner, type BatchJobRunner, type PaidBatchOutcome } from '../generalImageWorker/geminiBatchImageService';
 import { cleanPlateSpendCap, openCleanPlateLedger, isRetryableCleanPlateEmptyReply } from './generatedCleanPlateSpend';
 import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubric';
 
@@ -264,6 +264,7 @@ export async function removeCatalogueClassCascade(input: string, output: string,
   const batch = options.paidBatch && cap !== undefined
     ? new PaidBatch({ capMicros: cap, directory: out, runner: options.batchRunner ?? createAiKeysBatchRunner() }) : undefined;
   const queued = new Set<string>();
+  const quoteOf = new Map<string, number>();
   try {
     for (const [id, { row, ink, feasibility }] of eligibility) {
       const removal = await loadRemoval(out, row, ink);
@@ -291,6 +292,7 @@ export async function removeCatalogueClassCascade(input: string, output: string,
             if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
             if (!batch.enqueue(id, plan.payload, plan.quote)) return { reason: 'clean-plate-reservation-denied' };
             queued.add(id);
+            quoteOf.set(id, plan.quote);
             return { reason: 'clean-plate-batch-pending' };
           }
           return tryCleanPlate(id, removal,
@@ -307,11 +309,28 @@ export async function removeCatalogueClassCascade(input: string, output: string,
       cases[id] = { ...decision, candidateSha256 };
     }
     if (batch && queued.size) {
-      const settled = await batch.dispatch();
+      const first = await batch.dispatch();
+      // Same one-retry-on-empty-reply rule as the synchronous path, as a second batch inside the same cap.
+      const retried = new Map<string, PaidBatchOutcome>();
+      if (!batch.stopped) {
+        for (const [id, { row, ink }] of eligibility) {
+          const outcome = first.get(id);
+          if (!queued.has(id) || !outcome?.reply || outcome.fallback || !isRetryableCleanPlateEmptyReply(outcome.reply, quoteOf.get(id)!)) continue;
+          const removal = await loadRemoval(out, row, ink);
+          const plan = prepareCleanPlate(removal.ground.native, removal.atlas.limit, removal.support);
+          if (plan) batch.enqueue(id, plan.payload, plan.quote);
+        }
+        for (const [id, outcome] of await batch.dispatch()) retried.set(id, outcome);
+      }
+      const spendOf = (o: { micros: number; status: string; batchRateMicros?: number; jobName?: string; latencyMs?: number }) =>
+        ({ micros: o.micros, status: o.status, batchRateMicros: o.batchRateMicros, jobName: o.jobName, latencyMs: o.latencyMs });
       for (const [id, { row, ink }] of eligibility) {
-        const outcome = settled.get(id);
-        if (!queued.has(id) || !outcome) continue;
-        const spendEvidence = { micros: outcome.micros, status: outcome.status, jobName: outcome.jobName, latencyMs: outcome.latencyMs };
+        const firstOutcome = first.get(id);
+        if (!queued.has(id) || !firstOutcome) continue;
+        const retry = retried.get(id);
+        const outcome = retry ?? firstOutcome;
+        const spendEvidence = retry ? { ...spendOf(retry), micros: firstOutcome.micros + retry.micros,
+          attempts: [spendOf(firstOutcome), spendOf(retry)] } : spendOf(firstOutcome);
         const held = cases[id]!;
         let attempt: Attempt;
         if (outcome.fallback || !outcome.reply) {
@@ -325,11 +344,17 @@ export async function removeCatalogueClassCascade(input: string, output: string,
         }
         const { draft, ...recorded } = attempt;
         const attempts = { ...held.attempts, 'clean-plate': recorded };
+        const directory = join(out, 'cases', caseId(row));
         if (recorded.accepted && draft) {
           const bytes = encodePngBytes(draft);
-          await writeFile(await developmentPath(join(out, 'cases', caseId(row), 'accepted.png'), true), bytes, { flag: 'wx' });
+          await writeFile(await developmentPath(join(directory, 'accepted.png'), true), bytes, { flag: 'wx' });
           cases[id] = { status: 'completed', selected: 'clean-plate', feasibility: held.feasibility, attempts,
             candidateSha256: cleanPlateDigest(bytes) };
+        } else if (draft) {
+          // As the synchronous router does, a rejected plate draft replaces the on-device one for review.
+          const bytes = encodePngBytes(draft);
+          await writeFile(await developmentPath(join(directory, 'review.png'), true), bytes);
+          cases[id] = { ...held, reason: recorded.reason ?? 'shop-ready-review', attempts, candidateSha256: cleanPlateDigest(bytes) };
         } else {
           cases[id] = { ...held, reason: recorded.reason ?? 'shop-ready-review', attempts };
         }
