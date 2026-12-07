@@ -793,7 +793,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const perspectiveRequest = readPerspectiveStraightenRequest(captured.goal);
       const perspectiveCompound = typeof perspectiveRequest === 'object' ? perspectiveRequest : null;
       if (captured.assets.length === 1 && !captured.areaEdit && !captured.canonicalRegionKey && !captured.canonicalRegion
-        && !userMask && !captured.selectedMethods?.length && !captured.originalReferenceSharing
+        && !userMask && !captured.selectedMethods?.length
         && (perspectiveRequest === 'crop' || perspectiveCompound)) {
         scene = Object.freeze({ ...scene, perspective: true, ...(perspectiveCompound ? { perspectiveCompound } : {}) });
       }
