@@ -97,7 +97,7 @@ describe('removal fringe growth in the scene model', () => {
     const strap = maskOf(isStrap);
     const segmentText = vi.fn(async (noun: string) => {
       if (noun === 'watch') return [raw(strap)];
-      if (noun === 'person' || noun === 'face') return [];
+      if (noun === 'person' || noun === 'human face') return [];
       return [raw(tight(90, 45))];
     });
     const model = scene({ segmentText }, sceneSource({ strap: true }));

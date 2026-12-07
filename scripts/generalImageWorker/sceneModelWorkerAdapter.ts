@@ -3,7 +3,6 @@ import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automat
 import {
   getOrBuildSceneModel,
   SCENE_MODEL_GRID,
-  SCENE_MODEL_LIMITS,
   SceneModelCache,
   type SceneGlassPaneDetection,
   type SceneModel,
@@ -23,13 +22,17 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { cleanSamMask } from './samMaskCleanup';
-import { isUnreliableSamMask } from './samRegionCheck';
+import { isUnreliableSamMask, SAM_NAME_CHECK_MIN_SCORE } from './samRegionCheck';
+import { GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS } from '@/lib/automation/generalImage/deliveryGateTypes';
 
 export interface WorkerSceneModelSegmenter {
   segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>;
   prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal): Promise<void>;
   readonly failed?: boolean;
 }
+
+// The delivery gate's protection prompts (and the bare legacy face) keep every score so a weak person is seen.
+const PROTECTION_TEXTS: ReadonlySet<string> = new Set([...GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS, 'face']);
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -106,7 +109,8 @@ export function createWorkerSceneModelTools(
     response: Sam31Response,
     expectedMode: 'text' | 'interactive',
     expectedScoreKind: 'predicted-iou' | 'detector-confidence',
-    minScore: number = SCENE_MODEL_LIMITS.minSamScore,
+    // Weak 0.50-0.79 detections cross the transport so the scene model can admit them only with corroboration.
+    minScore: number = SAM_NAME_CHECK_MIN_SCORE,
   ): readonly SceneRawSegmentMask[] | null => {
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
       || response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height
@@ -130,7 +134,8 @@ export function createWorkerSceneModelTools(
         scoreKind: raw.scoreKind,
       }));
     }
-    return out.length > 0 ? Object.freeze(out) : null;
+    // A completed search with nothing above the floor is [], never null (null means the worker failed).
+    return Object.freeze(out);
   };
 
   const segmentText = async (text: string, signal: AbortSignal) => {
@@ -139,7 +144,7 @@ export function createWorkerSceneModelTools(
       version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text,
     }, signal).catch(() => null);
     // Protection needs to distinguish a weak person detection from a completed empty search.
-    const floor = /^(?:person|face)$/.test(text) ? 0 : SCENE_MODEL_LIMITS.minSamScore;
+    const floor = PROTECTION_TEXTS.has(text) ? 0 : SAM_NAME_CHECK_MIN_SCORE;
     return response?.requestId === requestId ? parseMasks(response, 'text', 'detector-confidence', floor) : null;
   };
 
