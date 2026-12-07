@@ -386,6 +386,12 @@ const PAID_DETAIL_MIN_STROKE_PX = 4;
  * 2026-12-07 on a removed white cable: grain fill 6% of ridge pixels in streaks, a drawn seam line 100%.
  */
 const PAID_DETAIL_MIN_STROKE_SHARE = 0.25;
+/**
+ * A seam step along the removal matte that traces the removed object's silhouette, not a faint fill seam: the same 12
+ * levels the contour measure takes as an edge. Measured 2026-12-07: a grain fill over a white cable stepped 18.7 against
+ * a surround of 2.9; a near-surround fill over a dark sticker stepped 9.3.
+ */
+const SILHOUETTE_MIN_SEAM_STEP = 12;
 
 /**
  * Per-zone-pixel flag for the removed object's structure band: pixels within a few px of an edge of the object (a
@@ -3418,7 +3424,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           // draft is the one still showing the object.
           const silhouetteKept = localContour !== null && localContour <= MARK_CONTOUR_LIMIT && (() => {
             const local = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution);
-            const traced = local?.kinds.filter(kind => kind === 'seam' || kind === 'halo') ?? [];
+            const traced = local?.kinds.filter(kind => kind === 'halo'
+              || (kind === 'seam' && local.scores.seamStep >= SILHOUETTE_MIN_SEAM_STEP)) ?? [];
             if (!traced.length) return false;
             const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
             return paid !== null && !traced.some(kind => paid.kinds.includes(kind));
