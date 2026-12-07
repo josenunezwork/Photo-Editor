@@ -2,7 +2,7 @@ import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { archivePaidProviderInputs, archivePaidProviderResponse } from './paidResponseArchive';
 import { runWorkerRaster } from './computePool';
 import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiNoImageActualCost, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import {
   GEMINI_SAME_PHOTO_REFERENCE_LABEL,
