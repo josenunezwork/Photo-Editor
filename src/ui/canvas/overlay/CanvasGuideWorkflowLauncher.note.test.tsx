@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -8,6 +11,16 @@ import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 import { GUIDE_WORKFLOW_LAUNCHER_COPY as COPY } from './guideWorkflowLauncherCopy';
 
 afterEach(cleanup);
+
+describe('canvas bottom row tooltips', () => {
+  it('open below the row, so none covers Keep and Discard on the Ask draft bar above it', () => {
+    for (const file of ['CanvasViewBar.tsx', 'CanvasGuideWorkflowLauncher.tsx']) {
+      const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/overlay', file), 'utf8');
+      expect(source, file).toContain('side="bottom"');
+      expect(source, file).not.toContain('side="top"');
+    }
+  });
+});
 
 describe('CanvasGuideWorkflowLauncher refusal note', () => {
   it('says why Guides cannot open in one short line, and takes the line away when focus leaves', () => {

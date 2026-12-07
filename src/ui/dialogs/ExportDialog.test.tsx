@@ -101,7 +101,7 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -480,6 +480,19 @@ describe('ExportDialog', () => {
 
     expect(primary?.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
     expect(primary?.className).not.toContain('bg-accent-muted');
+  });
+
+  it('lifts Cancel like every other dialog footer and does not repeat the preset label inside its select', () => {
+    renderExportDialog();
+    const cancel = screen.getByRole('button', { name: /Cancel/u });
+
+    expect(cancel.className).toBe(DIALOG_CANCEL_BUTTON_CLASS);
+    // Buttons lift only on a plain panel footer; on a raised one the same class sank to the field inset.
+    expect(cancel.closest('footer')!.className).toContain('bg-panel ');
+    expect(cancel.closest('footer')!.className).not.toContain('bg-panel-raised');
+    const preset = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
+    expect([...preset.querySelectorAll('option')].map(option => option.textContent)).not.toContain(EXPORT_FLOW_COPY.presets);
+    expect(preset.querySelector('option[value=""]')!.textContent).toBe(EXPORT_FLOW_COPY.presetPlaceholder);
   });
 
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {

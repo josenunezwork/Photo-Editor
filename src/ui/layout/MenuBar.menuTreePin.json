@@ -30,6 +30,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Try Sample",
             "sideEffect": "external"
           },
@@ -44,6 +47,9 @@
           {
             "label": "Try Sample: Handoff",
             "sideEffect": "external"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Open Recent…",
@@ -102,6 +108,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
@@ -149,6 +158,9 @@
             "commandId": "editor.file.export-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Copy to Clipboard",
@@ -2635,6 +2647,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Try Sample",
             "sideEffect": "external"
           },
@@ -2649,6 +2664,9 @@
           {
             "label": "Try Sample: Handoff",
             "sideEffect": "external"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Open Recent…",
@@ -2707,6 +2725,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
@@ -2754,6 +2775,9 @@
             "commandId": "editor.file.export-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Copy to Clipboard",
@@ -5232,6 +5256,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Try Sample",
             "sideEffect": "external"
           },
@@ -5246,6 +5273,9 @@
           {
             "label": "Try Sample: Handoff",
             "sideEffect": "external"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Open Recent…",
@@ -5300,6 +5330,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
@@ -5341,6 +5374,9 @@
             "commandId": "editor.file.export-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Copy to Clipboard",

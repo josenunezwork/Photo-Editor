@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { Document } from '@/model/Document';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -36,30 +36,19 @@ export function askSubjectStartersEligible(document: Document | null): boolean {
   return rest.every(layer => layer.type === 'adjustment');
 }
 
-/** Photo tiles shown before "More starting points": six, or four when the window is shorter than 820 px. */
+/** Photo tiles shown before "More starting points": two rows of three at every desktop size. */
 export const ASK_STARTER_TILES_VISIBLE = 6;
-export const ASK_STARTER_TILES_VISIBLE_SHORT = 4;
-const SHORT_QUERY = '(max-height: 819.98px)';
 
-function subscribeShort(onChange: () => void): () => void {
-  const query = globalThis.matchMedia?.(SHORT_QUERY);
-  query?.addEventListener?.('change', onChange);
-  return () => query?.removeEventListener?.('change', onChange);
-}
-function readShort(): boolean {
-  try { return globalThis.matchMedia?.(SHORT_QUERY).matches === true; } catch { return false; }
-}
-
-/** A starter photo tile: one fixed square, the look on the whole photo, a same-size skeleton until it is ready. */
-export const ASK_STARTER_TILE_CLASS = 'focus-ring group grid w-32 min-w-0 content-start gap-1 rounded p-0 text-left';
+/** A starter photo tile: a square as wide as its column, filled edge to edge by the look, a same-size skeleton until it is ready. */
+export const ASK_STARTER_TILE_CLASS = 'focus-ring group grid w-full min-w-0 content-start gap-1 rounded p-0 text-left';
 export function AskStarterTileFace({ label, lookUrl }: Readonly<{ label: string; lookUrl: string | null }>) {
   return <>
     <span aria-hidden="true" data-ask-starter-thumb={lookUrl ? 'ready' : 'empty'}
-      className={`relative block size-32 overflow-hidden rounded ${lookUrl ? 'bg-canvas' : 'bg-panel-raised animate-pulse motion-reduce:animate-none'}`}>
+      className={`relative block aspect-square w-full overflow-hidden rounded ${lookUrl ? 'bg-canvas' : 'bg-panel-raised animate-pulse motion-reduce:animate-none'}`}>
       {lookUrl ? <img src={lookUrl} alt="" decoding="async"
-        className="size-full object-contain transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
+        className="size-full object-cover transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
     </span>
-    <span className="block h-4 whitespace-nowrap text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label}</span>
+    <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label}</span>
   </>;
 }
 /** Subject-and-background and text starters: one wrapping row of 28 px chips (44 px under a coarse pointer). */
@@ -100,7 +89,6 @@ export function AskStartingPoints({
 }>) {
   const [explainNoSubject, setExplainNoSubject] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const short = useSyncExternalStore(subscribeShort, readShort, () => false);
   const noSubjectReasonId = useId();
   const gridId = useId();
   const noSubject = subjectStatus === 'no-subject';
@@ -130,9 +118,8 @@ export function AskStartingPoints({
     leadingTiles = [...leading, ...ordered.filter(starter => !leading.includes(starter))];
     moreMoods = ASK_MORE_MOODS.filter(usable);
   }
-  const visibleCount = short ? ASK_STARTER_TILES_VISIBLE_SHORT : ASK_STARTER_TILES_VISIBLE;
-  const shown = leadingTiles.slice(0, visibleCount);
-  const extra = [...leadingTiles.slice(visibleCount), ...moreMoods];
+  const shown = leadingTiles.slice(0, ASK_STARTER_TILES_VISIBLE);
+  const extra = [...leadingTiles.slice(ASK_STARTER_TILES_VISIBLE), ...moreMoods];
   const toggleMore = () => {
     const next = !expanded;
     setExpanded(next);
@@ -176,8 +163,8 @@ export function AskStartingPoints({
     </div> : null;
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="grid gap-3">
     {introduced ? <p data-ask-intro="true" className="text-[13px] leading-5 text-primary">{intro}</p> : null}
-    {/* Fixed 128 px squares in two columns: a tile never changes size as its look arrives. */}
-    <div id={gridId} className="grid grid-cols-[repeat(2,8rem)] content-start gap-2" data-ask-starter-tiles="recommended">
+    {/* Three equal columns across the panel: a tile's size comes from its column, never from its look. */}
+    <div id={gridId} className="grid grid-cols-3 content-start gap-2" data-ask-starter-tiles="recommended">
       {shown.map(starter => renderTileStarter(starter, 'featured'))}
       {expanded && extra.length > 0 ? <div className="contents" data-ask-starter-tiles="more-moods">
         {extra.map(starter => renderTileStarter(starter, 'featured'))}
