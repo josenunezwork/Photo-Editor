@@ -6,7 +6,8 @@ import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency N]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
-npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid]
+npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid] [--paid-batch [--batch-wait-minutes N]]
+npm run catalogue:fix -- --input DIR --out EXISTING_CASCADE_DIR --collect-batch JOB_NAME|all-pending
 npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
 With --hero, explicit width, height and margin win. The report includes a reusable PresentationSpec.
@@ -82,13 +83,26 @@ async function main() {
       continue;
     }
     const value = argv[++i];
-    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap', '--concurrency'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap', '--concurrency', '--collect-batch', '--batch-wait-minutes'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (wholeSet && options.has('--comparable-views')) throw new Error('Comparable views cannot be combined with whole-set tone');
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
+  const collectBatch = options.get('--collect-batch');
+  if (collectBatch !== undefined) {
+    const input = options.get('--input');
+    if (!input || options.size !== 3 || classCascade || paid || noPaid || paidBatch) throw new Error('--collect-batch takes only --input, --out and its value');
+    const { collectCatalogueBatch } = await import('./catalogueRemovalCascade');
+    process.stdout.write(JSON.stringify(await collectCatalogueBatch(input, out, collectBatch)) + '\n');
+    return;
+  }
+  const waitMinutes = options.get('--batch-wait-minutes');
+  options.delete('--batch-wait-minutes');
+  if (waitMinutes !== undefined && (!paidBatch || !/^\d+(\.\d+)?$/u.test(waitMinutes) || Number(waitMinutes) <= 0)) {
+    throw new Error('--batch-wait-minutes needs --paid-batch and a positive number');
+  }
   const textCensus = options.get('--text-census'), textArtwork = options.get('--text-artwork');
   const cohortMaskEngine = options.get('--cohort-mask-engine');
   const explicitSpendCap = options.get('--spend-cap');
@@ -109,8 +123,13 @@ async function main() {
     }
     if (classCascade) {
       const { removeCatalogueClassCascade } = await import('./catalogueRemovalCascade');
-      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch });
+      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch,
+        ...(waitMinutes === undefined ? {} : { batchWaitMs: Math.round(Number(waitMinutes) * 60_000) }) });
       process.stdout.write(JSON.stringify(summary) + '\n');
+      if ('pendingBatchJob' in summary) {
+        process.stderr.write(`Batch job ${summary.pendingBatchJob} is still pending (reservation held). On-device results were written. `
+          + `Collect with: npm run catalogue:fix -- --input ${input} --out ${out} --collect-batch ${summary.pendingBatchJob}\n`);
+      }
       if (onError !== 'report-and-continue' && (summary.held || summary.needsCleanSource)) process.exitCode = 2;
       return;
     }
