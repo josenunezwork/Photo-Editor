@@ -16,6 +16,7 @@ import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from
 import { cohortMaskPython, resolveLocalRemovalWorker, startCatalogueWorker } from './cohortMaskIO';
 import { finishCleanPlate, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
+import { PaidBatch, createAiKeysBatchRunner, type BatchJobRunner, type PaidBatchOutcome } from '../generalImageWorker/geminiBatchImageService';
 import { cleanPlateSpendCap, openCleanPlateLedger, isRetryableCleanPlateEmptyReply } from './generatedCleanPlateSpend';
 import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubric';
 
@@ -169,7 +170,7 @@ export async function tryCleanPlate(id: string, { ground, support, atlas, matte 
   matte: Removal['matte'];
 },
   ledger: () => Promise<SpendLedger>): Promise<Attempt> {
-  const { native, working } = ground;
+  const { native } = ground;
   const plan = prepareCleanPlate(native, atlas.limit, support);
   if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
   const opened = await ledger();
@@ -189,7 +190,17 @@ export async function tryCleanPlate(id: string, { ground, support, atlas, matte 
       spend = { ...firstSpend, retryDenied: 'cap-or-ledger' };
     }
   }
-  const { reply } = call;
+  return composeCleanPlate({ ground, support, atlas, matte }, plan, call.reply, spend);
+}
+
+type CleanPlateInput = Parameters<typeof tryCleanPlate>[1];
+type CleanPlatePlan = NonNullable<ReturnType<typeof prepareCleanPlate>>;
+
+/** Registers, finishes and audits one returned plate. Shared by the synchronous call and the batch result. */
+async function composeCleanPlate({ ground, support, atlas, matte }: CleanPlateInput, plan: CleanPlatePlan,
+  reply: { readonly ok: boolean; readonly mimeType?: 'image/jpeg' | 'image/png'; readonly imageBase64?: string } | undefined,
+  spend: unknown): Promise<Attempt> {
+  const { native, working } = ground;
   if (!reply?.ok || !reply.mimeType || !reply.imageBase64) return { reason: 'clean-plate-provider-refused', evidence: spend };
   try {
     const returned = await decodePilotCandidateImage(Buffer.from(reply.imageBase64, 'base64'), reply.mimeType);
@@ -206,8 +217,9 @@ export async function tryCleanPlate(id: string, { ground, support, atlas, matte 
 }
 
 export async function removeCatalogueClassCascade(input: string, output: string, census: string, artwork: string,
-  image: string, spendCap?: string) {
+  image: string, spendCap?: string, options: { readonly paidBatch?: boolean; readonly batchRunner?: BatchJobRunner } = {}) {
   const cap = spendCap === undefined ? undefined : cleanPlateSpendCap(spendCap);
+  if (options.paidBatch && cap === undefined) throw new Error('--paid-batch needs paid clean plates: remove --no-paid.');
   const [root, out, labels] = await Promise.all([developmentPath(input), developmentPath(output, true), developmentPath(census)]);
   const args = ['--input', root, '--out', out, '--class-cascade'];
   await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
@@ -248,6 +260,11 @@ export async function removeCatalogueClassCascade(input: string, output: string,
 
   let sandbox: ReturnType<typeof startCatalogueWorker> | undefined;
   let ledger: SpendLedger | undefined;
+  // Opt-in batch: the paid stage only queues a request; results are composed after the loop. Never reached by default.
+  const batch = options.paidBatch && cap !== undefined
+    ? new PaidBatch({ capMicros: cap, directory: out, runner: options.batchRunner ?? createAiKeysBatchRunner() }) : undefined;
+  const queued = new Set<string>();
+  const quoteOf = new Map<string, number>();
   try {
     for (const [id, { row, ink, feasibility }] of eligibility) {
       const removal = await loadRemoval(out, row, ink);
@@ -270,6 +287,14 @@ export async function removeCatalogueClassCascade(input: string, output: string,
         },
         paid: cap === undefined ? undefined : async () => {
           if (localEvidenceUnavailable) return { reason: 'local-evidence-unavailable' };
+          if (batch) {
+            const plan = prepareCleanPlate(ground.native, removal.atlas.limit, support);
+            if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
+            if (!batch.enqueue(id, plan.payload, plan.quote)) return { reason: 'clean-plate-reservation-denied' };
+            queued.add(id);
+            quoteOf.set(id, plan.quote);
+            return { reason: 'clean-plate-batch-pending' };
+          }
           return tryCleanPlate(id, removal,
             async () => ledger ??= await openCleanPlateLedger(await developmentPath(join(out, 'spend-ledger.jsonl'), true), cap));
         },
@@ -283,6 +308,58 @@ export async function removeCatalogueClassCascade(input: string, output: string,
       }
       cases[id] = { ...decision, candidateSha256 };
     }
+    if (batch && queued.size) {
+      const first = await batch.dispatch();
+      // Same one-retry-on-empty-reply rule as the synchronous path, as a second batch inside the same cap.
+      const retried = new Map<string, PaidBatchOutcome>();
+      if (!batch.stopped) {
+        for (const [id, { row, ink }] of eligibility) {
+          const outcome = first.get(id);
+          if (!queued.has(id) || !outcome?.reply || outcome.fallback || !isRetryableCleanPlateEmptyReply(outcome.reply, quoteOf.get(id)!)) continue;
+          const removal = await loadRemoval(out, row, ink);
+          const plan = prepareCleanPlate(removal.ground.native, removal.atlas.limit, removal.support);
+          if (plan) batch.enqueue(id, plan.payload, plan.quote);
+        }
+        for (const [id, outcome] of await batch.dispatch()) retried.set(id, outcome);
+      }
+      const spendOf = (o: { micros: number; status: string; batchRateMicros?: number; jobName?: string; latencyMs?: number }) =>
+        ({ micros: o.micros, status: o.status, batchRateMicros: o.batchRateMicros, jobName: o.jobName, latencyMs: o.latencyMs });
+      for (const [id, { row, ink }] of eligibility) {
+        const firstOutcome = first.get(id);
+        if (!queued.has(id) || !firstOutcome) continue;
+        const retry = retried.get(id);
+        const outcome = retry ?? firstOutcome;
+        const spendEvidence = retry ? { ...spendOf(retry), micros: firstOutcome.micros + retry.micros,
+          attempts: [spendOf(firstOutcome), spendOf(retry)] } : spendOf(firstOutcome);
+        const held = cases[id]!;
+        let attempt: Attempt;
+        if (outcome.fallback || !outcome.reply) {
+          // The on-device result stands. Never a synchronous paid call.
+          attempt = { reason: outcome.fallback ?? 'clean-plate-batch-failed', evidence: spendEvidence };
+        } else {
+          const removal = await loadRemoval(out, row, ink);
+          const plan = prepareCleanPlate(removal.ground.native, removal.atlas.limit, removal.support);
+          attempt = plan ? await composeCleanPlate(removal, plan, outcome.reply, spendEvidence)
+            : { reason: 'no-admitted-clean-plate-crop', evidence: spendEvidence };
+        }
+        const { draft, ...recorded } = attempt;
+        const attempts = { ...held.attempts, 'clean-plate': recorded };
+        const directory = join(out, 'cases', caseId(row));
+        if (recorded.accepted && draft) {
+          const bytes = encodePngBytes(draft);
+          await writeFile(await developmentPath(join(directory, 'accepted.png'), true), bytes, { flag: 'wx' });
+          cases[id] = { status: 'completed', selected: 'clean-plate', feasibility: held.feasibility, attempts,
+            candidateSha256: cleanPlateDigest(bytes) };
+        } else if (draft) {
+          // As the synchronous router does, a rejected plate draft replaces the on-device one for review.
+          const bytes = encodePngBytes(draft);
+          await writeFile(await developmentPath(join(directory, 'review.png'), true), bytes);
+          cases[id] = { ...held, reason: recorded.reason ?? 'shop-ready-review', attempts, candidateSha256: cleanPlateDigest(bytes) };
+        } else {
+          cases[id] = { ...held, reason: recorded.reason ?? 'shop-ready-review', attempts };
+        }
+      }
+    }
   } finally {
     try {
       await sandbox?.close();
@@ -290,9 +367,10 @@ export async function removeCatalogueClassCascade(input: string, output: string,
       await ledger?.close();
     }
   }
-  const spend = ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };
+  const spend = batch?.snapshot() ?? ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };
   const maxPackedCharacters = sandbox?.maxPackedCharacters() ?? 0;
-  await saveJson(join(out, 'cascade-routing.json'), { cases, feasibilityCounts, maxPackedCharacters, spend, providerRequests: spend.attempted });
+  await saveJson(join(out, 'cascade-routing.json'), { cases, feasibilityCounts, maxPackedCharacters, spend, providerRequests: spend.attempted,
+    ...(batch ? { paidBatch: batch.job } : {}) });
   const totals = JSON.parse(await cohortMaskPython(['publish', ...args])) as { held: number; needsCleanSource: number };
   await writeCascadeTriage(root, out, spend);
   return { ...totals, feasibilityCounts, maxPackedCharacters, providerRequests: spend.attempted, spend };

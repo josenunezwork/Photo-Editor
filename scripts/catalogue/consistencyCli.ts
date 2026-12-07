@@ -55,6 +55,7 @@ async function main() {
   let classCascade = false;
   let paid = false;
   let noPaid = false;
+  let paidBatch = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
@@ -72,6 +73,7 @@ async function main() {
     if (key === '--class-cascade' && !classCascade) { classCascade = true; continue; }
     if (key === '--paid' && !paid) { paid = true; continue; }
     if (key === '--no-paid' && !noPaid) { noPaid = true; continue; }
+    if (key === '--paid-batch' && !paidBatch) { paidBatch = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
       const mode = key.slice('--tone-anchors='.length);
@@ -91,6 +93,8 @@ async function main() {
   const cohortMaskEngine = options.get('--cohort-mask-engine');
   const explicitSpendCap = options.get('--spend-cap');
   if (classCascade && !cohortMaskEngine) throw new Error('--class-cascade requires --cohort-mask-engine');
+  if (paidBatch && !classCascade) throw new Error('--paid-batch requires --class-cascade');
+  if (paidBatch && noPaid) throw new Error('--paid-batch cannot be combined with --no-paid');
   const spendCap = classCascadeSpendCap({ classCascade, paid, noPaid, spendCap: explicitSpendCap });
   if (classCascade && (resume || railExtrusion || ghostSuppression || toneHarmonisation)) {
     throw new Error('--class-cascade runs all local refinements and requires a fresh output');
@@ -105,7 +109,7 @@ async function main() {
     }
     if (classCascade) {
       const { removeCatalogueClassCascade } = await import('./catalogueRemovalCascade');
-      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap);
+      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch });
       process.stdout.write(JSON.stringify(summary) + '\n');
       if (onError !== 'report-and-continue' && (summary.held || summary.needsCleanSource)) process.exitCode = 2;
       return;
