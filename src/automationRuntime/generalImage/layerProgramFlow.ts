@@ -2633,8 +2633,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           });
         }
       }
+      // Unconfirmed SAM-find targets that are all removal layers do not block the witness route (as for review findings).
+      const witnessTargetExempt = (active: LayerProgram) => allUnconfirmedLayerIds.every(id => {
+        const layer = [...active.pre, ...active.post].find(item => item.id === id);
+        return layer?.kind === 'patch' && classifyCompetitionKind(layer.source) === 'removal';
+      });
       const regionalTargetExempt = pendingPaidRepair?.regionalRoute !== undefined && (
         pendingPaidRepair.regionalRoute === 'followup'
+        || (pendingPaidRepair.regionalRoute === 'witness' && witnessTargetExempt(pendingPaidRepair.localProgram))
         || (bestVerdict !== null && allUnconfirmedLayerIds.every(id =>
           paidEligibleConfirmedLayerIds.has(id) || bestReviewedGrounding.has(id)))
       );
@@ -3300,12 +3306,22 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? compositePaidPatchOverLocal(evidence.localExecution.raster, retainedPaid.patch, roi, retainedPaid.alpha) : paid;
           // When the local draft still shows the removed object's outline and the paid draft does not, the local's
           // "recovered" edges are that outline: the detail-retention veto does not apply to them.
-          const contourOf = (raster: Raster) => evidence.core.length === roi.width * roi.height
-            ? measureRetainedMarkContour({ width: roi.width, height: roi.height, data: sliceDestinationRoi(workingSource, roi) },
-              { width: roi.width, height: roi.height, data: sliceDestinationRoi(raster, roi) }, evidence.core, true) : null;
+          // The grounded core first, then the removal matte; if neither measures the local draft, the witness decides.
+          const beforeCrop = { width: roi.width, height: roi.height, data: sliceDestinationRoi(workingSource, roi) };
+          const contourOf = (raster: Raster) => {
+            const after = { width: roi.width, height: roi.height, data: sliceDestinationRoi(raster, roi) };
+            for (const mask of [evidence.core, evidence.matte.alpha]) {
+              if (mask.length !== roi.width * roi.height) continue;
+              const value = measureRetainedMarkContour(beforeCrop, after, mask, true);
+              if (value !== null) return value;
+            }
+            return null;
+          };
           const localContour = contourOf(evidence.incumbent), paidContour = contourOf(composite);
-          const localShowsObject = localContour !== null && localContour > MARK_CONTOUR_LIMIT
-            && paidContour !== null && paidContour <= MARK_CONTOUR_LIMIT;
+          const localWitness = localContour === null
+            ? removalDraftWitness(evidence.localProgram, evidence.layer.id, evidence.localExecution) : null;
+          const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT : localWitness?.escalate === true;
+          const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
             paid: composite, roi, admittedAlpha: evidence.matte.alpha });
           const vetoed = detail.vetoed && !localShowsObject;
@@ -3315,12 +3331,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? { winner: 'local' as const, rankCalls: 0,
               reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
             : await paidPatchWins({ ...evidence, paid: composite, layerId: evidence.layer.id,
-              taskKind: 'clean-plate',
+              taskKind: 'clean-plate', localShowsObject,
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
           if (evidence.regionalRoute) {
             input.onRegionalRepairTrace?.(Object.freeze({ route: evidence.regionalRoute, layerId: evidence.layer.id,
               admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
+              ...(localWitness ? { witness: describeWitness(localWitness) } : {}),
               reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}, paid ${paidContour ?? 'n/a'}; `
                 + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}.` }));
           }
@@ -3880,7 +3897,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // Witness route: right after a local removal draft, a draft the witness flags goes to the one regional call
         // when the clean-plate pass below would not consider the layer (it covers measured mark removals only).
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed && !activeOpenMemoryCandidate
-          && !questions.length && !grounding.doubts.length && !hasPaidBlockingUnconfirmedLayers) {
+          && !questions.length && !grounding.doubts.length && (!hasPaidBlockingUnconfirmedLayers || witnessTargetExempt(activeProgram))) {
           let dispatchedByWitness = false;
           for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
             if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) continue;
@@ -3911,7 +3928,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         } else if (!candidateWasPaid && !evaluatingRepair) {
           const blocking = [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
             activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
-            grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && 'unconfirmed target']
+            grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && !witnessTargetExempt(activeProgram) && 'unconfirmed target']
             .filter(Boolean).join(', ');
           for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
             if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) continue;

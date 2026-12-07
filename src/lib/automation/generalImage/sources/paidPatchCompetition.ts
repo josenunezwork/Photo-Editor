@@ -71,6 +71,8 @@ export interface PaidPatchShowdown {
   readonly taskKind?: GeneratedDraftTaskKind;
   readonly landmarks?: readonly PixelRect[];
   readonly registrationQuality?: EvaluateGeneratedVsLocalInput['registrationQuality'];
+  /** The caller measured that the local draft still shows the removed object and the paid draft does not. */
+  readonly localShowsObject?: boolean;
   /** Ignored: selection is decided at $0 on truth-free signals; kept so existing callers compile. */
   readonly rank?: CandidateRankerFn;
   readonly signal: AbortSignal;
@@ -106,8 +108,9 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
   // The quality score weighs ring colour and grain; a relit surround can cost the paid draft that margin even when
   // it removed the object the local draft left visible. Only the soft margin is overridden, never a hard rejection.
   const localContour = selection.local.retainedContour, paidContour = selection.paid.retainedContour;
-  if (selection.reason === 'no-measurable-improvement' && localContour !== null && localContour > MARK_CONTOUR_LIMIT
-    && paidContour !== null && paidContour <= MARK_CONTOUR_LIMIT) {
+  const measuredHere = localContour !== null && localContour > MARK_CONTOUR_LIMIT
+    && paidContour !== null && paidContour <= MARK_CONTOUR_LIMIT;
+  if (selection.reason === 'no-measurable-improvement' && (measuredHere || input.localShowsObject === true)) {
     return { winner: 'paid', rankCalls: 0, reason: `object-outline-removed (local ${localContour}, paid ${paidContour})` };
   }
   return { winner: 'local', rankCalls: 0, reason: selection.reason };
