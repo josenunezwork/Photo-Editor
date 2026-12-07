@@ -7,7 +7,7 @@ import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCa
 
 export type GeneralImageFinishTool = 'heal' | 'clone';
 
-export function GeneralImageFailureCard({ view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory, diagnosticInDetails = false }: Readonly<{
+export function GeneralImageFailureCard({ view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory }: Readonly<{
   view: GeneralImageTaskView;
   sentence: string;
   help: GeneralImageFailureHelp | null;
@@ -21,8 +21,6 @@ export function GeneralImageFailureCard({ view, sentence, help, disabled, retryD
   onNewRequest: () => void;
   onKeepAndFinish?: (tool: GeneralImageFinishTool) => void;
   checkHistory?: string;
-  /** On a keepable partial draft the diagnostic is a support file, not a next step, so it waits behind a disclosure. */
-  diagnosticInDetails?: boolean;
 }>) {
   const retryDescriptionId = useId();
   const retry = help?.action === 'try-again';
@@ -37,18 +35,18 @@ export function GeneralImageFailureCard({ view, sentence, help, disabled, retryD
       {retryDisclosure ? <p>{retryDisclosure}</p> : null}
       {retryBlockedReason ? <p>{retryBlockedReason}</p> : null}
     </div> : null}
-    {help || onKeepAndFinish || !diagnosticInDetails ? <div className="flex flex-wrap items-center gap-2">
+    {help || onKeepAndFinish ? <div className="flex flex-wrap items-center gap-2">
       {help ? <button type="button" data-general-image-failure-action={help.action} className={onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS}
         aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}>{help.actionLabel}</button> : null}
       {onKeepAndFinish ? <>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('clone')}>{COPY.keepAndClone}</button>
       </> : null}
-      {diagnosticInDetails ? null : diagnostic}
     </div> : null}
-    {diagnosticInDetails ? <details data-general-image-diagnostic-disclosure="true">
-      <summary className="focus-ring w-fit cursor-pointer text-[11px] leading-4 text-secondary hover:text-primary">{COPY.download}</summary>
+    {/* The diagnostic is a support file, never a next step, so it always waits behind a closed disclosure. */}
+    <details data-general-image-diagnostic-disclosure="true">
+      <summary className="focus-ring w-fit cursor-pointer text-[11px] leading-4 text-secondary hover:text-primary">{COPY.supportDetails}</summary>
       <div className="pt-1.5">{diagnostic}</div>
-    </details> : null}
+    </details>
   </section>;
 }

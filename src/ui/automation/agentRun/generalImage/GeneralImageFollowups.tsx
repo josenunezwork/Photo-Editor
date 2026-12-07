@@ -10,13 +10,16 @@ export function GeneralImageFollowups({
   keptUndone = false,
   paidHoldSummary = null,
   framed = false,
-}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; framed?: boolean }>) {
+  failureReason = null,
+}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; framed?: boolean; failureReason?: string | null }>) {
   const state = session.snapshot();
   if (!state.count) return null;
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
     : /\b(replace|change|swap)\b[^.!?;]*\bbackground\b/iu.test(state.goal) ? COPY.background
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;
-  const notice = keptUndone && state.notice === COPY.kept ? null : state.notice;
+  // A pass that gave nothing keepable says why, from the panel's closed causes, and what to try next.
+  const notice = keptUndone && state.notice === COPY.kept ? null
+    : state.notice === COPY.unsupported && failureReason ? `${failureReason} ${COPY.unsupportedNext}` : state.notice;
   const strengthAvailable = state.strengthAvailable ?? !framed;
   // On a lone first step the strip and Undo only lead back to the original, so they wait; they return
   // once there is a second step or the person has stepped back (for example by typing "undo that"),
