@@ -8,18 +8,25 @@ import {
   isTransparentLookBackground,
   lookBatchExportSettings,
   normalizeBatchExportSettings,
-  planConfiguredBatchExportNames,
   quoteCsvCell,
   readRememberedBatchExportSettings,
   rememberLookExportChoices,
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   writeRememberedBatchExportSettings,
-  type BatchExportNamingPlan,
   type BatchExportSettings,
 } from './batchExportSettings';
-import { runProjectExport, type BatchExportPlanEntry, type NamedExportSubject } from './batchExport';
+import { planConfiguredBatchExportNames, type BatchExportNamingPlan } from './batchExportNamePlanner';
+import {
+  runControlledProjectExport, type BatchExportPlanEntry, type NamedExportSubject, type ProjectExportDeps,
+} from './batchExport';
 import type { LibraryDocumentRef } from './types';
+
+/** An export nobody stops or edits underneath: every handoff stays current. */
+const runProjectExport = async (documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps) =>
+  (await runControlledProjectExport(documents, deps, {
+    current: () => true, sourceCurrent: () => true, sourceChangedReason: 'changed', progress: () => {},
+  })).summary;
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -309,7 +316,7 @@ describe('batchExportSettings', () => {
     expect(normalized.quality).toBe(10);
   });
 
-  it('plans unique filenames across naming patterns and honors planFileNames in runProjectExport', async () => {
+  it('plans unique filenames across naming patterns and honors planFileNames in the export run', async () => {
     const subjects = [
       { id: '1', title: 'studio-sample-card.png' },
       { id: '2', title: 'Studio Sample Card.jpg' },

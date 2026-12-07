@@ -66,24 +66,36 @@ export function decollideExportStems(
   entries: readonly { id: string; title: string; stem: string }[],
   extension: string,
 ): BatchExportPlanEntry[] {
-  const usedLower = new Set<string>();
-  const plan: BatchExportPlanEntry[] = [];
+  const usedKeys = new Set<string>();
+  return entries.map((entry) => ({
+    id: entry.id,
+    title: entry.title,
+    fileName: reserveExportFileName(entry.stem || 'document', extension, usedKeys),
+  }));
+}
 
-  for (const entry of entries) {
-    const base = entry.stem || 'document';
-    let fileName = `${base}${extension}`;
-    let suffix = 2;
-
-    while (usedLower.has(exportNameKey(fileName))) {
-      fileName = `${base} (${suffix.toString()})${extension}`;
-      suffix += 1;
+/**
+ * The one ` (2)`, ` (3)`… rule: returns `stem + extension` or the first numbered variant whose
+ * {@link exportNameKey} is not in `usedKeys`, and records the key it returns. A numbered variant
+ * must also avoid `reservedKeys` (names planned for other files); the requested name itself may not
+ * be refused by them, since those are its own planned name.
+ */
+export function reserveExportFileName(
+  stem: string,
+  extension: string,
+  usedKeys: Set<string>,
+  reservedKeys?: ReadonlySet<string>,
+): string {
+  const requested = `${stem}${extension}`;
+  let candidate = requested;
+  for (let suffix = 2; ; suffix += 1) {
+    const key = exportNameKey(candidate);
+    if (!usedKeys.has(key) && (candidate === requested || !reservedKeys?.has(key))) {
+      usedKeys.add(key);
+      return candidate;
     }
-
-    usedLower.add(exportNameKey(fileName));
-    plan.push({ id: entry.id, title: entry.title, fileName });
+    candidate = `${stem} (${suffix.toString()})${extension}`;
   }
-
-  return plan;
 }
 
 export function planUniqueExportNames(
