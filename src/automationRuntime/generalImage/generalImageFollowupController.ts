@@ -417,7 +417,6 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         ...(abandonedReplay ? { skipProgramMemory: true } : {}),
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
-        originalReferenceSharing: undefined,
         goal: nextRequest,
         assets,
         ...(inheritedAreaEdit ? { areaEdit: true, canonicalRegionKey: inheritedCanonicalRegionKey, ...(original.canonicalRegion ? { canonicalRegion: original.canonicalRegion } : {}), areaOrigin: inheritedAreaOrigin } : {}),
@@ -631,7 +630,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           original = { ...original, binding: capture.binding, sourceKey: capture.sourceKey,
             assets: [capture.asset, capture.selectionMask!, ...original.assets.filter(asset => asset.role === 'reference'), ...(references ?? [])],
             areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
-            nativeSourceSize: undefined, originalReferenceSharing: undefined };
+            nativeSourceSize: undefined };
           publicationBase = capture.asset;
           changedCounts = new WeakMap();
           steps = [];
