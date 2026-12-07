@@ -70,8 +70,14 @@ export function nextZoomPercent(currentZoom: number, direction: ZoomStepDirectio
   const nextZoom = direction === 'in'
     ? safeZoom * ZOOM_STEP_FACTOR
     : safeZoom / ZOOM_STEP_FACTOR;
+  const stepped = clampZoomPercent(nextZoom * 100);
+  // Below 5% a 1.2× step rounds back to the percent it started from (2% in, 3% out), so a step
+  // always crosses to the next whole percent. The clamp still ends it at either limit.
+  const currentPercent = Number((safeZoom * 100).toFixed(6));
 
-  return clampZoomPercent(nextZoom * 100);
+  return direction === 'in'
+    ? clampZoomPercent(Math.max(stepped, Math.floor(currentPercent) + 1))
+    : clampZoomPercent(Math.min(stepped, Math.ceil(currentPercent) - 1));
 }
 
 export function viewportZoomActionLabel(action: ViewportZoomAction, hasDocument: boolean): string {
