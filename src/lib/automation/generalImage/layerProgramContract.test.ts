@@ -146,6 +146,30 @@ describe('layerProgramContract', () => {
     expect(schema.length).toBeLessThan(55 * 1024);
   });
 
+  it('offers JPEG artefact repair as a whole-photo pre clean-up and refuses it after a reframe', () => {
+    const repair = { id: 'jpeg', kind: 'patch', where: { part: 'whole-photo' }, detail: 'none',
+      source: { op: 'repair-compression', params: {} } };
+    const crop = { kind: 'crop', box: { left: 2650, top: 2200, right: 4200, bottom: 6500 },
+      width: 1200, height: 1500, margin: 0.1, padding: 'refuse' };
+    const parts = [...baseScene.parts, { ...baseScene.parts[1]!, id: 'whole-photo', pick: 4 }];
+    const context = { ...planContext, scene: { ...baseScene, parts } };
+    const cropContext = { ...planContext, scene: { ...baseScene, parts, subject: null, upscale: false } };
+    const plan = (pre: readonly unknown[], post: readonly unknown[], reframe: unknown) => parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', queries: [], reframe, pre, post, summary: 'Clean up compression artefacts.',
+      intent: [{ id: 'clean', layerId: 'jpeg', say: 'Remove the JPEG blocking.' },
+        ...(reframe ? [{ id: 'crop', layerId: 'reframe', say: 'Crop the photo.' }] : [])],
+    });
+    const before = plan([repair], [], null);
+    expect(before).toMatchObject({ pre: [{ source: { op: 'repair-compression', params: {} } }] });
+    expect(generalImageLayerProgramReplyAllowed(before!, context, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(plan([repair], [], crop)!, cropContext, false)).toBe(true);
+    const reasons: string[] = [];
+    expect(generalImageLayerProgramReplyAllowed(plan([], [repair], crop)!, cropContext, false,
+      reason => reasons.push(reason))).toBe(false);
+    expect(reasons).toEqual([expect.stringMatching(/repair-compression.*source grid.*\bpre\b/)]);
+    expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false, true))).toContain('"repair-compression"');
+  });
+
   it('checks the effective frame and shadow order of a diff', () => {
     const currentProgram: LayerProgram = {
       programId: 'studio', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
