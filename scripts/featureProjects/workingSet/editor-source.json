@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fc1128e9f1d3eea213ab243e1a62855b424940cf",
-  "editorRevision": "fc1128e9f1d3eea213ab243e1a62855b424940cf",
+  "qualifiedBase": "24364d9f365d468f2588e90224578efbc952b767",
+  "editorRevision": "24364d9f365d468f2588e90224578efbc952b767",
   "files": [
     {
       "path": "index.html",
@@ -6426,8 +6426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "24fbc7ad0e026365517fecda1d90b4f02cfce114b22c23cdb809b46035bf7a05",
-      "bytes": 21887
+      "sha256": "7fcd11fd67ce31f6d437cacc80d539cbe25245e7e6c487e3aa9529a03c44eb55",
+      "bytes": 22176
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
@@ -8541,8 +8541,8 @@
     },
     {
       "path": "src/lib/layer/layerAlign.ts",
-      "sha256": "3cb18263211a205afd251545eb3ad4372bb566af090bc5400ec1808f6194ead4",
-      "bytes": 8015
+      "sha256": "d2fdaaf8d88d46720b77ca8870446c6fdf46a2a09280e5f211ef04218629d7f5",
+      "bytes": 8107
     },
     {
       "path": "src/lib/layer/layerAlignment.ts",
@@ -8555,9 +8555,14 @@
       "bytes": 4324
     },
     {
+      "path": "src/lib/layer/layerCopyList.ts",
+      "sha256": "3e8251f2b7e79db798d0770e9d889687a95dc08de52279a5aa154dc5be20afcb",
+      "bytes": 278
+    },
+    {
       "path": "src/lib/layer/layerCss.ts",
-      "sha256": "86957b202749930146e26b86f769015279d03dd0b4083d55cee682b94e8ce5e7",
-      "bytes": 3779
+      "sha256": "6889929a9200abe69ed05317e3827249e07b68e994930f2fa4153928515cb234",
+      "bytes": 3777
     },
     {
       "path": "src/lib/layer/layerCssCopy.ts",
@@ -8586,13 +8591,13 @@
     },
     {
       "path": "src/lib/layer/layerMerge.ts",
-      "sha256": "f77d7732a97717de2f0d707f765a65c260df79412cf2a2eae8bdd82135585615",
-      "bytes": 4708
+      "sha256": "5a3810316fc7bc5f91415e644470ba4172cf2000915685ca8b8288c1cfb47dc3",
+      "bytes": 4454
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
-      "sha256": "a53ea66e3d09e0e60c6ca573ea78d56bd4447d5e0b9046b9a7a6a99dbe0ebab8",
-      "bytes": 28361
+      "sha256": "417e7cebe2520b1628ed57a550dbae2518ae33c72abb2d0cd63260cbb781c068",
+      "bytes": 28146
     },
     {
       "path": "src/lib/layer/layerNames.ts",
@@ -8611,7 +8616,7 @@
     },
     {
       "path": "src/lib/layer/layerQuad.ts",
-      "sha256": "576842f81f65e6e94cb274f19376ed15e7e5891c81c6baadac52c8d0aaa38e3c",
+      "sha256": "298af0032814593037b17e98719cfb798b19ef9d15482e0b3bef9a2a7e1bdbe2",
       "bytes": 10886
     },
     {
@@ -8636,8 +8641,8 @@
     },
     {
       "path": "src/lib/layer/layerTransform.ts",
-      "sha256": "ad9cd620c969b53aaedf6b1b7da2be00e493eab557ae61ed975cf67c4278f5b0",
-      "bytes": 27843
+      "sha256": "e553827626e5661f3b176c9929a1aa1777b7e89ad9100771d63fbea4cc20dd82",
+      "bytes": 27839
     },
     {
       "path": "src/lib/layer/layerUngroup.ts",
