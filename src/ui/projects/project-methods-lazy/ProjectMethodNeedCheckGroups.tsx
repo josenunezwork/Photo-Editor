@@ -1003,7 +1003,8 @@ export function ProjectMethodNeedCheckGroups({
             </button> : null}
             <button
                 tabIndex={tab}
-              className={BUTTON}
+              className={GHOST}
+              data-project-method-open-editor="true"
               disabled={busy || !onOpenInEditor || !ref || ref.source.kind === 'placeholder'}
               onClick={event => onOpenInEditor?.(row.documentRefId, event.currentTarget)}
               type="button"
@@ -1076,7 +1077,7 @@ export function ProjectMethodNeedCheckGroups({
           {activeIndex >= 0 && orderedChecks.length > 1 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
             {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}
           </span> : null}
-          {groups.length > 1 ? <div aria-label={REVIEW_COPY.reasons} className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group">
+          {groups.length > 1 ? <div aria-label={REVIEW_COPY.reasons} className="flex min-w-0 items-center gap-1 overflow-x-auto pr-6 [mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]" data-project-method-reason-chips="true" role="group">
             {groups.map((group, index) => <button aria-current={group.groupKey === currentGroupKey ? 'true' : undefined}
               aria-label={REVIEW_COPY.reason(COPY.needCheckGroupHeading(group.title, group.rows.length))}
               className={CHIP} key={group.groupKey} onClick={() => {
