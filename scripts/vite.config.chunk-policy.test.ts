@@ -1020,6 +1020,8 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts': ['agent-run', 'agent-image-task'],
+  'src/automationRuntime/generalImage/imageRouteAvailability.ts': ['agent-run', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
@@ -1396,6 +1398,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageRecoveryContext.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageRecoveryCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-run', 'agent-image-task'],

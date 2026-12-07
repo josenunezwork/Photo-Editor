@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "29a153221071b4c28a5c2226e5e2f78caa18ffc3",
-  "editorRevision": "29a153221071b4c28a5c2226e5e2f78caa18ffc3",
+  "qualifiedBase": "13eb672893980fb3018ebff1792fec25f9c67794",
+  "editorRevision": "13eb672893980fb3018ebff1792fec25f9c67794",
   "files": [
     {
       "path": "index.html",
@@ -10846,8 +10846,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "a0bf7e9efd58c54e7350f1b946a820d26dad1b3753c466a8f345a2b915a2cb84",
-      "bytes": 113396
+      "sha256": "c6bec66bd200ab533cd1e7b8d99def144da58f1979a0ecc8d48bf37680445072",
+      "bytes": 113705
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -10901,8 +10901,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
-      "sha256": "5f044c092e95552bcaf306ba2c36080d923a1275eb755f06b2f730a138a258f9",
-      "bytes": 11603
+      "sha256": "40a6060dffa7978ada5b0593437a35f70c4851211a62f999b4e4ceba0eba35fd",
+      "bytes": 11871
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStrength.tsx",
@@ -10996,8 +10996,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "91348f615b3eda6e4086a231d8f52888a5cd3b0b5399faa54ac8163ca1313996",
-      "bytes": 33199
+      "sha256": "e3635b250bd5663a02edde5df097cd3011e404694d1c99c4e919eaa8d0d3063b",
+      "bytes": 34129
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -11351,8 +11351,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "00dd03707d61d33d5ea4650594cd43b4d211712694ada89b189782ff8c2712d0",
-      "bytes": 150028
+      "sha256": "4283f3bc2733416224726c393f4c06f7c0e6fcdd98c8da98351ced789e306cf9",
+      "bytes": 150960
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
@@ -12151,8 +12151,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts",
-      "sha256": "8fd297d74134d99b1c945322efc628e016e06a0d6f4fc7aea2c651d83c766023",
-      "bytes": 7235
+      "sha256": "3eeb71531eee55af47902aed5e9175212a2f15117a6e71a7d35fb9aef1bd8ec7",
+      "bytes": 7717
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts",
@@ -12243,6 +12243,11 @@
       "path": "src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts",
       "sha256": "65ca0d057ca0376e1d27740e0a3a3521a643499ab96c246233464dab644dacc9",
       "bytes": 1303
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts",
+      "sha256": "e9404593b451b017b301d4ba561ce6884ea32943d0b75d8b57bc4045da481004",
+      "bytes": 3445
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
@@ -17866,8 +17871,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "7242c2a82cae43ff58af9e08be5ddf65dd56a944add8a182570d001e4ca6d1cf",
-      "bytes": 139651
+      "sha256": "15c3d45b945c70d642f7c7c7d6639f7aa065bb2d70df90076b49d012f69c3524",
+      "bytes": 139955
     }
   ]
 }
