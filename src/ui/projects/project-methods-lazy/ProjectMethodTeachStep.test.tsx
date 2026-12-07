@@ -21,6 +21,9 @@ import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import type { ProjectMethodFix, ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
+import { isProjectMethodFixGroup, projectMethodFixGroups, type ProjectMethodFixGroup } from './projectMethodFixGroups';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
@@ -979,5 +982,119 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       readSource,
     });
     expect(directRefusal).toEqual({ status: 'unproven' });
+  });
+});
+
+describe('Teach the Look from these fixes', () => {
+  const unchangedHead = (id: string) => ({ tileDocumentId: id, revisionAtAdd: null, versionCount: 0 });
+  const ledgerFix = (ordinal: number, id: string, kind: ProjectMethodFixKind, fixedHead = unchangedHead(id)): ProjectMethodFix => (
+    { jobId: 'job-fix', ordinal, documentRefId: id, kind, recordedHead: unchangedHead(id), fixedHead, decidedAt: 1 });
+  const marginRows = (count: number): ProjectMethodResultRow[] => Array.from({ length: count }, (_, ordinal) => ({
+    ordinal, documentRefId: `photo-${ordinal}`, state: 'needs-check', reason: 'Text in the margin.', failure: { failures: ['margin-text'] },
+  }));
+  const withCreatedAt = (project: LibraryProject) => ({ ...project, createdAt: 7 }) as LibraryProject;
+
+  beforeEach(() => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    sessionCapMicros = PROJECT_CAPABILITY_AUTHORING.capMicros;
+    connectionState = { phase: 'connected', worker: candidateFixtureStatus };
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  it('opens with the set-aside photos labelled Hold, asks for every remaining label, and sends nothing before consent', async () => {
+    const user = userEvent.setup();
+    const { project, readSource, readyPhotoIds, savedMethod } = makeFixture(6);
+    const { groups } = projectMethodFixGroups({ jobId: 'job-fix', rows: marginRows(2), documents: project.documents,
+      fixes: [ledgerFix(0, 'photo-0', 'left-out'), ledgerFix(1, 'photo-1', 'original')] });
+    const group = groups[0] as ProjectMethodFixGroup;
+    expect(isProjectMethodFixGroup(group)).toBe(true);
+    // A margin-text group on its own defaults to cleaning marks; set-aside photos are Hold examples instead.
+    expect(defaultTeachStepKindForGroup(group.kind).defaultKind).toBe('exclusion-mask');
+    const client: TeachStepClientPort = { status: vi.fn(), authorTurn: vi.fn() };
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={client}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'gpt-6.2-sol' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelectorAll('[data-teach-step-example]').length).toBeGreaterThanOrEqual(6));
+    expect(screen.getByText(COPY.fixesStartedNotice(2))).toBeTruthy();
+    const verdictRadio = screen.getByRole('radio', { name: COPY.kindOptions.verdict }) as HTMLInputElement;
+    expect(verdictRadio.checked).toBe(true);
+    expect((screen.getByDisplayValue(COPY.fixesStepSentence(group.title)) as HTMLInputElement).value).toBe(COPY.fixesStepSentence(group.title));
+    for (const card of document.querySelectorAll<HTMLElement>('[data-teach-step-example]')) {
+      const id = card.getAttribute('data-teach-step-example');
+      const hold = within(card).getByRole('button', { name: COPY.labelHold });
+      expect(hold.getAttribute('aria-pressed')).toBe(id === 'photo-0' || id === 'photo-1' ? 'true' : 'false');
+    }
+
+    const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
+    const submitBtn = document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement;
+    expect(shareBox.checked).toBe(false);
+    expect(submitBtn.disabled).toBe(true);
+    await user.click(submitBtn);
+    expect(client.authorTurn).not.toHaveBeenCalled();
+    expect(client.status).not.toHaveBeenCalled();
+  });
+
+  it('offers the button from two set-aside photos and hands Teach a Step the group without any fixed photo as a passing example', async () => {
+    const user = userEvent.setup();
+    const { project: base } = makeFixture(6);
+    const project = withCreatedAt(base);
+    const rows: ProjectMethodResultRow[] = [...marginRows(2),
+      { ordinal: 2, documentRefId: 'photo-2', state: 'changed', reason: null, hasCandidate: true },
+      { ordinal: 3, documentRefId: 'photo-3', state: 'changed', reason: null, hasCandidate: true },
+      { ordinal: 4, documentRefId: 'photo-4', state: 'changed', reason: null, hasCandidate: true }];
+    const save = (fixes: readonly ProjectMethodFix[]) => window.localStorage.setItem(`gimpshop.projectMethodFixes.v1:${project.id}:7`, JSON.stringify({ v: 1, fixes }));
+    save([ledgerFix(0, 'photo-0', 'left-out')]);
+    const onTeach = vi.fn();
+    const view = render(<ProjectMethodFixLearn jobId="job-fix" onTeach={onTeach} project={project} readyPhotoIds={['photo-2', 'photo-3', 'photo-4']} rows={rows} />);
+    expect(document.querySelector('[data-project-method-fix-learn]')).toBeNull();
+
+    // A hand fix gives the photo a new version, so it is counted, never preselected.
+    save([ledgerFix(0, 'photo-0', 'left-out'), ledgerFix(1, 'photo-1', 'original'),
+      ledgerFix(3, 'photo-3', 'by-hand', { tileDocumentId: 'photo-3-fixed', revisionAtAdd: null, versionCount: 1 })]);
+    const edited = withCreatedAt({ ...base, documents: base.documents.map(ref => ref.id === 'photo-3'
+      ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'photo-3-fixed' }, versions: [{}] } : ref) } as unknown as LibraryProject);
+    view.unmount();
+    render(<ProjectMethodFixLearn jobId="job-fix" onTeach={onTeach} project={edited} readyPhotoIds={['photo-2', 'photo-3', 'photo-4']} rows={rows} />);
+    const button = await screen.findByRole('button', { name: COPY.teachFromFixesAction });
+    expect(screen.getByText(COPY.fixesEditedNotUsed(1))).toBeTruthy();
+    await user.click(button);
+    expect(onTeach).toHaveBeenCalledTimes(1);
+    const [group, readyIds] = onTeach.mock.calls[0] as [ProjectMethodFixGroup, string[]];
+    expect(isProjectMethodFixGroup(group)).toBe(true);
+    expect(group.rows.map(row => row.documentRefId)).toEqual(['photo-0', 'photo-1']);
+    expect(readyIds).toEqual(['photo-2', 'photo-4']);
+  });
+
+  it('keeps the 6-photo minimum for the unseen test', async () => {
+    const user = userEvent.setup();
+    const { project: base } = makeFixture(5);
+    const project = withCreatedAt(base);
+    window.localStorage.setItem(`gimpshop.projectMethodFixes.v1:${project.id}:7`,
+      JSON.stringify({ v: 1, fixes: [ledgerFix(0, 'photo-0', 'left-out'), ledgerFix(1, 'photo-1', 'left-out')] }));
+    const onTeach = vi.fn();
+    render(<ProjectMethodFixLearn jobId="job-fix" onTeach={onTeach} project={project} readyPhotoIds={[]} rows={marginRows(2)} />);
+    const button = screen.getByRole('button', { name: COPY.teachFromFixesAction });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('title')).toBe(COPY.teachStepNeedsPhotosHint);
+    await user.click(button);
+    expect(onTeach).not.toHaveBeenCalled();
   });
 });

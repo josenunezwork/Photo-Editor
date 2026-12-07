@@ -93,6 +93,9 @@ export default tseslint.config(
       // exit 1 on code no commit touched. Retiring a worktree is the cleanup step; this
       // keeps a forgotten one from reading as a red gate.
       '.claude/worktrees/**',
+      // Git-ignored scratch space: tests that simulate crashes leave generated .mjs files here,
+      // and they must not turn a landing gate red.
+      '.tmp/**',
       'dist/**',
       // The ADR 0046 agentic artifact builds here so a mode switch can never
       // race the standalone `dist/` the shipped suite and privacy inspector read.
@@ -204,6 +207,32 @@ export default tseslint.config(
     },
   },
 
+  // enforce-then-prune item 14: execution code must not import the parity-decision table. Non-test
+  // files only (its own test imports it), so this is a separate block from NAV3 above.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./',
+              message:
+                'Use the `@/` alias for imports that leave the current directory — parent-relative paths hide from grep.',
+            },
+            {
+              group: ['@/lib/automation/agent/agentCommandParityDecisions'],
+              message:
+                'agentCommandParityDecisions is a review-time decision table, not execution input. Execution code must not read it; only its own test may.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // NAV4: scripts and tests share the `@/` alias, but their legitimate parent imports may target
   // repository-local docs, scripts, or fixtures. Ban only the spellings that resolve into `src/`.
   // The companion plugins are loaded while Vite bundles its config,
@@ -291,6 +320,54 @@ export default tseslint.config(
               ],
               message:
                 'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',
+            },
+            {
+              group: ['@/lib/automation/agent/agentCommandParityDecisions'],
+              message:
+                'agentCommandParityDecisions is a review-time decision table, not execution input. Execution code must not read it; only its own test may.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  // `src/lib/automation` is UI-neutral (enforce-then-prune item 8): the full lower-layer contract
+  // plus no React / Radix / icon imports. Repeats every pattern of the composition block above.
+  {
+    files: ['src/lib/automation/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./',
+              message:
+                'Use the `@/` alias for imports that leave the current directory — parent-relative paths hide from grep.',
+            },
+            {
+              group: [
+                '@/ui',
+                '@/ui/*',
+                '@/ui/**',
+                '@/automationRuntime',
+                '@/automationRuntime/*',
+                '@/automationRuntime/**',
+              ],
+              message:
+                'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',
+            },
+            {
+              group: ['@/lib/automation/agent/agentCommandParityDecisions'],
+              message:
+                'agentCommandParityDecisions is a review-time decision table, not execution input. Execution code must not read it; only its own test may.',
+            },
+            {
+              group: ['react', 'react-dom', 'react-dom/*', 'react/*', '@radix-ui/*', 'lucide-react'],
+              message:
+                'src/lib/automation is UI-neutral: no React, DOM-component or icon imports. Put the component in src/ui/automation.',
             },
           ],
         },

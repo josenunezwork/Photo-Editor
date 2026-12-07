@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { deltaE2000, deltaE2000Srgb8, srgbToSpace, SPACES } from './colour';
-import type { CompatEntry, ExpectedSample } from './manifest';
-import { aggregate, classifyExport, classifyOpen, compareSamples, formatReport, judgeFile, type OpenObservation, type Pixels } from './score';
+import type { CompatEntry, ExpectedSample, OpenExpectation } from './manifest';
+import {
+  aggregate, classifyExport, classifyOpen, classifyRefusal, compareSamples, formatReport, HARNESS_ERROR_PREFIX, judgeFile, type OpenObservation, type Pixels,
+} from './score';
 
 const W = 8;
 const H = 4;
@@ -27,7 +29,7 @@ const samples: ExpectedSample[] = [
   { id: 'green', x: 6, y: 2, rgba: [0, 200, 0, 128] },
 ];
 
-function entry(overrides: Partial<CompatEntry['expected']> = {}, s: readonly ExpectedSample[] = samples): CompatEntry {
+function entry(overrides: Partial<OpenExpectation> = {}, s: readonly ExpectedSample[] = samples): CompatEntry & { expected: OpenExpectation } {
   return {
     file: 'x.png',
     category: 'png',
@@ -133,15 +135,86 @@ describe('classifyExport and judgeFile', () => {
 
   it('aggregates and ranks failure classes by count', () => {
     const files = [
-      { file: 'a.tif', category: 'tiff', opens: false, exports: false, failure: 'skipped-extension' as const, detail: '' },
-      { file: 'b.tif', category: 'tiff', opens: false, exports: false, failure: 'skipped-extension' as const, detail: '' },
-      { file: 'c.png', category: 'png', opens: true, exports: false, failure: 'export-mismatch' as const, detail: '' },
-      { file: 'd.png', category: 'png', opens: true, exports: true, failure: null, detail: '' },
+      { file: 'a.tif', category: 'tiff', opens: false, exports: false, failsSafely: false, failure: 'skipped-extension' as const, detail: '' },
+      { file: 'b.tif', category: 'tiff', opens: false, exports: false, failsSafely: false, failure: 'skipped-extension' as const, detail: '' },
+      { file: 'c.png', category: 'png', opens: true, exports: false, failsSafely: false, failure: 'export-mismatch' as const, detail: '' },
+      { file: 'd.png', category: 'png', opens: true, exports: true, failsSafely: false, failure: null, detail: '' },
     ];
     const score = aggregate(files);
     expect(score).toMatchObject({ total: 4, passed: 1, opened: 2 });
     expect(score.failures.map((f) => [f.failure, f.count])).toEqual([['skipped-extension', 2], ['export-mismatch', 1]]);
     expect(score.byCategory.png).toEqual({ total: 2, passed: 1, opened: 2 });
     expect(formatReport('t', files, score)).toContain('SCORE 1/4 (25.0%)');
+  });
+});
+
+const refuseEntry: CompatEntry = { file: 'broken.jpg', category: 'broken', description: 'test', tool: 'test', expected: { outcome: 'refuse', why: 'zero bytes' } };
+
+describe('refusals (the fails-safely outcome)', () => {
+  it('a reasoned refusal or an unadmitted name is safe; silence, a harness crash or an added photo is not', () => {
+    expect(classifyRefusal({ ingestable: false, added: false }).safe).toBe(true);
+    expect(classifyRefusal({ ingestable: true, added: false, skipReason: 'Could not decode image' })).toEqual({ safe: true, detail: 'refused: Could not decode image' });
+    expect(classifyRefusal({ ingestable: true, added: false, error: 'Unsupported file' }).safe).toBe(true);
+    expect(classifyRefusal({ ingestable: true, added: false }).safe).toBe(false);
+    expect(classifyRefusal({ ingestable: true, added: false, skipReason: '  ' }).safe).toBe(false);
+    expect(classifyRefusal({ ingestable: true, added: false, error: HARNESS_ERROR_PREFIX + 'timed out' }).safe).toBe(false);
+    expect(classifyRefusal(opened(chartPixels())).safe).toBe(false);
+  });
+
+  it('judges a refuse file: fails safely, accepted-invalid or unsafe-failure', () => {
+    expect(judgeFile(refuseEntry, { ingestable: true, added: false, skipReason: 'empty file' }, [], 2)).toMatchObject({ opens: false, exports: false, failsSafely: true, failure: null });
+    const accepted = judgeFile(refuseEntry, opened(chartPixels()), [{ format: 'png', pixels: chartPixels() }], 2);
+    expect(accepted).toMatchObject({ failsSafely: false, failure: 'accepted-invalid' });
+    expect(accepted.detail).toContain('zero bytes');
+    expect(judgeFile(refuseEntry, { ingestable: true, added: false }, [], 2)).toMatchObject({ failsSafely: false, failure: 'unsafe-failure' });
+    expect(judgeFile(refuseEntry, { ingestable: true, added: false, error: HARNESS_ERROR_PREFIX + 'timed out' }, [], 2).failure).toBe('unsafe-failure');
+  });
+
+  it('judges an open-or-refuse file: a safe refusal passes, an open is held to the samples', () => {
+    const maybe = entry({ outcome: 'open-or-refuse' });
+    expect(judgeFile(maybe, { ingestable: false, added: false }, [], 1)).toMatchObject({ failsSafely: true, failure: null });
+    expect(judgeFile(maybe, { ingestable: true, added: false }, [], 1).failure).toBe('unsafe-failure');
+    const good = judgeFile(maybe, opened(chartPixels()), [{ format: 'png', pixels: chartPixels() }], 1);
+    expect(good).toMatchObject({ opens: true, exports: true, failsSafely: false });
+    const wrong = chartPixels();
+    for (let i = 0; i < wrong.data.length; i += 4) if (wrong.data[i] === 255) wrong.data[i + 2] = 40;
+    expect(judgeFile(maybe, opened(wrong), [], 1).failure).toBe('wrong-colour');
+  });
+
+  it('counts safe refusals in SCORE and reports them', () => {
+    const files = [
+      { file: 'e.jpg', category: 'broken', opens: false, exports: false, failsSafely: true, failure: null, detail: 'refused: empty' },
+      { file: 'f.jpg', category: 'broken', opens: false, exports: false, failsSafely: false, failure: 'accepted-invalid' as const, detail: '' },
+      { file: 'd.png', category: 'png', opens: true, exports: true, failsSafely: false, failure: null, detail: '' },
+    ];
+    const score = aggregate(files);
+    expect(score).toMatchObject({ total: 3, passed: 2, opened: 1, failedSafely: 1 });
+    expect(score.byCategory.broken).toEqual({ total: 2, passed: 1, opened: 0 });
+    const text = formatReport('t', files, score);
+    expect(text).toContain('fails-safely');
+    expect(text).toContain('FAILS-SAFELY 1');
+    expect(text).toContain('SCORE 2/3 (66.7%)');
+  });
+});
+
+describe('tiny and very large images', () => {
+  it('uses the entry sample radius, so single pixels of a tiny image are compared alone', () => {
+    const tiny: Pixels = { width: 2, height: 1, data: Uint8Array.from([255, 0, 0, 255, 0, 0, 255, 255]) };
+    const tinySamples: ExpectedSample[] = [{ id: 'a', x: 0, y: 0, rgba: [255, 0, 0, 255] }, { id: 'b', x: 1, y: 0, rgba: [0, 0, 255, 255] }];
+    const e = entry({ width: 2, height: 1, hasAlpha: false, sampleRadius: 0 }, tinySamples);
+    expect(classifyOpen(e, opened(tiny), 2).failure).toBeNull();
+    expect(classifyExport(e, { format: 'png', pixels: tiny }, 2).failure).toBeNull();
+    // Without the override the chart's radius blends the two pixels and fails.
+    expect(classifyOpen(entry({ width: 2, height: 1, hasAlpha: false }, tinySamples), opened(tiny), 2).failure).toBe('wrong-colour');
+  });
+
+  it('checks a cropped open against the real size and samples the crop', () => {
+    const crop = { ...chartPixels(), fullWidth: 12000, fullHeight: 8000 };
+    const big = entry({ width: 12000, height: 8000 });
+    expect(classifyOpen(big, opened(crop, { refWidth: 12000, refHeight: 8000 }), 1).failure).toBeNull();
+    expect(classifyOpen(big, opened({ ...crop, fullWidth: 6000 }, { refWidth: 12000, refHeight: 8000 }), 1).failure).toBe('wrong-dimensions');
+    const shifted = { ...chartPixels(), fullWidth: 12000, fullHeight: 8000 };
+    for (let i = 0; i < shifted.data.length; i += 4) if (shifted.data[i] === 255) shifted.data[i + 2] = 40;
+    expect(classifyOpen(big, opened(shifted, { refWidth: 12000, refHeight: 8000 }), 1).failure).toBe('wrong-colour');
   });
 });

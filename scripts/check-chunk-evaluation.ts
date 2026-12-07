@@ -48,13 +48,65 @@ export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[
   ]), ...workerEntries.map(file => ({ label: `worker ${file}`, files: [file], worker: true }))];
 }
 
+/**
+ * Concurrent browser contexts. Serial by default: on a loaded machine the pool measured slower than serial
+ * (2026-12-05, 508 contexts: 64 s serial vs 155-253 s pooled). Set CHUNK_EVAL_CONCURRENCY after a quiet-machine re-time.
+ */
+export function chunkEvaluationConcurrency(
+  override: string | undefined = process.env.CHUNK_EVAL_CONCURRENCY,
+): number {
+  const trimmed = override?.trim();
+  if (trimmed !== undefined && trimmed !== '') {
+    if (!/^[1-9]\d*$/u.test(trimmed)) {
+      throw new Error(`Invalid CHUNK_EVAL_CONCURRENCY value: ${JSON.stringify(override)}. Expected a positive integer.`);
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed)) {
+      throw new Error(`Invalid CHUNK_EVAL_CONCURRENCY value: ${JSON.stringify(override)}. Expected a positive integer.`);
+    }
+    return parsed;
+  }
+  return 1;
+}
+
+/** Runs probes through a bounded worker pool and returns failures in input order so reports stay deterministic. */
+export async function evaluateChunkOrders(
+  orders: readonly ChunkEvaluationOrder[],
+  evaluateOrder: (order: ChunkEvaluationOrder) => Promise<readonly string[]>,
+  concurrency: number = chunkEvaluationConcurrency(),
+): Promise<string[]> {
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+    throw new Error(`Invalid chunk evaluation concurrency: ${String(concurrency)}. Expected a positive integer.`);
+  }
+  if (orders.length === 0) return [];
+  const perOrderFailures: string[][] = Array.from({ length: orders.length }, () => []);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, orders.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (nextIndex < orders.length) {
+      const index = nextIndex++;
+      const order = orders[index]!;
+      try {
+        const errors = await evaluateOrder(order);
+        perOrderFailures[index] = [...new Set(errors)].map(error => `${order.label}: ${error}`);
+      } catch (error) {
+        perOrderFailures[index] = [`${order.label}: ${String(error)}`];
+      }
+    }
+  }));
+  return perOrderFailures.flat();
+}
+
 /** Uses emitted bytes without the app's preload links, which would hide a first-import failure. */
 export async function checkChunkEvaluation(dist: string): Promise<void> {
   const started = performance.now();
-  const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
+  const distRoot = resolve(dist);
+  const manifest = JSON.parse(readFileSync(resolve(distRoot, '.vite/manifest.json'), 'utf8')) as Manifest;
   const cycle = editorCoreImportCycle(manifest);
   if (cycle) throw new Error(`Static editor-core import cycle\n${cycle.join(' → ')}`);
   const orders = chunkEvaluationOrders(manifest);
+  const concurrency = chunkEvaluationConcurrency();
+  const fileCache = new Map<string, Buffer | null>();
   const server = createServer((request, response) => {
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
     if (pathname === '/') {
@@ -62,23 +114,28 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
       response.end('<!doctype html><html><head></head><body><div id="root"></div></body></html>');
       return;
     }
-    const file = resolve(dist, `.${decodeURIComponent(pathname)}`);
-    if (!file.startsWith(`${dist}${sep}`)) { response.writeHead(403).end(); return; }
-    try {
-      response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
-      response.end(readFileSync(file));
-    } catch { response.writeHead(404).end(); }
+    const file = resolve(distRoot, `.${decodeURIComponent(pathname)}`);
+    if (!file.startsWith(`${distRoot}${sep}`)) { response.writeHead(403).end(); return; }
+    let body = fileCache.get(file);
+    if (body === undefined) {
+      try { body = readFileSync(file); } catch { body = null; }
+      fileCache.set(file, body);
+    }
+    if (body === null) { response.writeHead(404).end(); return; }
+    response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+    response.end(body);
   });
   await new Promise<void>((accept, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', accept); });
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Chunk evaluation server has no TCP address.');
   const origin = `http://127.0.0.1:${String(address.port)}`;
-  const failures: string[] = [];
+  let failures: string[] = [];
   try {
     const { chromium } = await import('@playwright/test');
+    // Keep Playwright's default headless shell without Metal flags: Metal is slower for short import-only contexts.
     const browser = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
-      for (const order of orders) {
+      failures = await evaluateChunkOrders(orders, async (order) => {
         const context = await browser.newContext({ serviceWorkers: 'block' });
         try {
           // No evaluation probe may contact a provider or inherit another probe's local data.
@@ -111,12 +168,12 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
               } finally { clearTimeout(timer); }
             })()`);
           } catch (error) { errors.add(String(error)); }
-          for (const error of errors) failures.push(`${order.label}: ${error}`);
+          return [...errors];
         } finally { await context.close(); }
-      }
+      }, concurrency);
     } finally { await browser.close(); }
   } finally { await new Promise<void>((accept, reject) => server.close(error => error ? reject(error) : accept())); }
-  console.log(`Chunk evaluation: ${String(orders.length)} fresh-page import orders in ${((performance.now() - started) / 1000).toFixed(2)}s`);
+  console.log(`Chunk evaluation: ${String(orders.length)} fresh-page import orders (concurrency ${String(concurrency)}) in ${((performance.now() - started) / 1000).toFixed(2)}s`);
   if (failures.length) throw new Error(`Production chunk evaluation failed:\n${failures.join('\n')}`);
 }
 

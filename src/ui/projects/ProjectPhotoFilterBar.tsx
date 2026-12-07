@@ -13,6 +13,8 @@ import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
+import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
+import { SECONDARY } from './projectButtonStyles';
 
 const SIZE_OPTIONS = [
   { value: 'any', label: COPY.anySize }, { value: 'under-500', label: COPY.under500 },
@@ -25,7 +27,7 @@ const SHAPE_OPTIONS = [
 const LOOK_STATE_OPTIONS = [
   { value: 'any', label: COPY.anyLookState }, { value: 'kept', label: COPY.keptLook },
   { value: 'ready', label: COPY.readyLook }, { value: 'needs-check', label: COPY.needsCheckLook },
-  { value: 'none', label: COPY.noLookYet },
+  { value: 'fixed', label: COPY.fixedLook }, { value: 'none', label: COPY.noLookYet },
 ];
 const FLAG_OPTIONS = [
   { value: 'any', label: COPY.anyFlag }, { value: 'pick', label: COPY.pick },
@@ -40,7 +42,8 @@ const CAPTURE_OPTIONS = [
   { value: 'unknown', label: COPY.unknownCapture },
 ];
 const FIELD_CLASS = 'focus-ring h-8 min-w-0 w-full rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
-const BUTTON_CLASS = 'focus-ring inline-flex h-8 items-center justify-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
+/** The search field in the grid toolbar: a quiet visible field, so its left edge can be seen to line up with Back and the photos. */
+const SEARCH_CLASS = 'focus-ring h-7 w-full min-w-0 rounded border border-control bg-input pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-hover focus:bg-hover [@media(pointer:coarse)]:min-h-11';
 
 interface ProjectPhotoFilterBarProps {
   query: ProjectPhotoQuery;
@@ -87,11 +90,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
     <div className="min-w-0 space-y-2" data-project-photo-query="true">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-[160px] flex-1">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
+      <div className={`flex items-center gap-x-4 gap-y-2 ${stackGridControls ? 'flex-wrap' : 'flex-nowrap'}`} data-project-grid-toolbar="true">
+        <label className="relative w-[240px] min-w-[160px] shrink">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <span className="sr-only">{COPY.titleLabel}</span>
-          <input className={FIELD_CLASS + ' pl-8'} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
+          <input className={SEARCH_CLASS} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
             onChange={event => onChange({ title: event.currentTarget.value })}
             onKeyDown={event => {
               if (event.key !== 'Escape') return;
@@ -100,18 +103,20 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             }}
             placeholder={photosOnly ? COPY.photoTitlePlaceholder : COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
         </label>
-        <button aria-controls={disclosureId} aria-expanded={expanded} className={BUTTON_CLASS}
-          data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
-          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
-          {expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3" /> : <ChevronRight aria-hidden="true" className="h-3 w-3" />}
-        </button>
-        {active ? <button className={BUTTON_CLASS} data-project-photo-clear="true" type="button"
-          onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
-        <p aria-atomic="true" aria-live="polite" className={count ? 'numeric whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
-          data-project-photo-count="true">
-          {count}
-        </p>
-        {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-2' : 'contents'}>{children}</div> : null}
+        <div className="flex shrink-0 items-center gap-1">
+          <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
+            data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
+            <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
+            {expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3 w-3 text-muted" />}
+          </button>
+          {active ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
+            onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
+          <p aria-atomic="true" aria-live="polite" className={count ? 'numeric whitespace-nowrap px-1 text-[11px] text-secondary' : 'sr-only'}
+            data-project-photo-count="true">
+            {count}
+          </p>
+        </div>
+        {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>
       {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
@@ -119,18 +124,18 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       <div hidden={!expanded} id={disclosureId}>
         <div className="flex flex-wrap items-center gap-2">
           <ProjectPhotoQuickFilters query={query} onChange={onChange} />
-          <button aria-controls={advancedId} aria-expanded={advanced} className={BUTTON_CLASS}
+          <button aria-controls={advancedId} aria-expanded={advanced} className={SECONDARY}
             onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
         </div>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.size}</span>
-            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
               onChange={value => onChange({ size: value as ProjectPhotoSize })} value={query.size} /></div>
-          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.shape}</span>
-            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.shape} options={SHAPE_OPTIONS}
+          <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.shape}:</span>
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.shape} options={SHAPE_OPTIONS}
               onChange={value => onChange({ shape: value as ProjectPhotoShape })} value={query.shape} /></div>
-          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.lookState}</span>
-            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={LOOK_STATE_OPTIONS}
+          <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.lookState}:</span>
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={LOOK_STATE_OPTIONS}
               onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
         </div>
         <div hidden={!advanced} id={advancedId}>

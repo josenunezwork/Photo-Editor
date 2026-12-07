@@ -1,5 +1,6 @@
 import type {
   BatchExportBackground,
+  BatchExportConflictPolicy,
   BatchExportFormat,
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
@@ -24,17 +25,23 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   lookTitle: 'Export Kept Photos',
   description: 'Review the export settings. Your choices are remembered on this device.',
   lookDescription: 'Naming and the CSV list are remembered on this device. Size and format follow this export only.',
+  groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write' },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
-    `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
-  keptLeftOut: (kept: number, needsCheck: number, ready: number) => {
+    `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+  keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
     const others = [
       needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',
-      ready > 0 ? `${ready.toString()} ${ready === 1 ? 'other is' : 'others are'} ready to keep` : '',
+      fixed > 0 ? `${fixed.toString()} ${fixed === 1 ? 'photo you fixed is' : 'photos you fixed are'} turned off` : '',
     ].filter(Boolean).join(' and ');
-    return `${countNoun(kept, 'photo')} with the kept look. ${others} and ${needsCheck + ready === 1 ? 'is' : 'are'} not in this export.`;
+    const left = needsCheck + fixed;
+    const notIncluded = others ? ` ${others} and ${left === 1 ? 'is' : 'are'} not in this export.` : '';
+    const heldNote = held > 0 ? ` ${countNoun(held, 'photo')} held, not included.` : '';
+    return `${countNoun(kept, 'photo')} with the kept look.${notIncluded}${heldNote}`;
   },
+  includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
+  includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',
   noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
   lookStatus: {
     loading: 'Checking which photos have a kept look…',
@@ -121,11 +128,22 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
+  zipInstead: 'Download as ZIP',
   zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
   keptScopeChanged: 'The kept photos changed while choosing a folder. Review the photos before exporting.',
   resumeFolderHelp: 'Choose the same folder to finish the export. Files already saved stay there.',
   folderWriteUnavailable: 'This browser could not open the file for writing.',
+  folderInvalidName: (name: string) => `“${name}” can’t be used as a file name in a folder.`,
+  folderTargetIsFolder: (name: string) => `A folder named “${name}” is already there, so the photo was not saved.`,
+  skippedExisting: (name: string) => `“${name}” was already in the folder, so it was left alone.`,
+  conflictLabel: 'If a file is already in the folder',
+  conflictPolicies: {
+    'keep-both': 'Keep both (add a number)',
+    skip: 'Skip it',
+    replace: 'Replace it',
+  } satisfies Record<BatchExportConflictPolicy, string>,
+  conflictReplaceWarning: 'Replace overwrites files with the same name in the folder you pick. This choice is not remembered.',
   couldNotDecode: (detail: string) => detail ? `Could not read the image pixels. ${detail}` : 'Could not read the image pixels.',
   linkedCompositeMissing: 'The linked document has no saved composite.',
   zipWriteFailed: 'The ZIP could not recover from a write failure.',

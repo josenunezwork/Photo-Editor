@@ -43,6 +43,8 @@ interface DialogProps {
   /** Override the default 420px surface width, e.g. for wide dialogs. */
   surfaceWidthClass?: string;
   title: string;
+  /** A control placed before the title in the title bar, such as a step's Back, so it costs no body row. */
+  titleLeading?: ReactNode;
 }
 
 /** Shared guard for every close gesture Radix exposes on a dialog surface. */
@@ -102,6 +104,7 @@ export function Dialog({
   surfaceStyle,
   surfaceWidthClass,
   title,
+  titleLeading,
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
   const restoreAfterExit = useDialogFocusRestore(open, returnFocusFallback, returnFocusTarget);
@@ -181,6 +184,7 @@ export function Dialog({
           style={surfaceStyle}
         >
           <div className={DIALOG_HEADER_CLASS}>
+            {titleLeading ? <div className="mr-2 flex shrink-0 items-center">{titleLeading}</div> : null}
             <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
               {title}
             </DialogPrimitive.Title>

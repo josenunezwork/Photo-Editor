@@ -1234,7 +1234,7 @@ export function AppShell() {
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
-                  ? 'var(--topbar-h) var(--editor-notice-h) minmax(0, 1fr)'
+                  ? 'var(--topbar-h) var(--hub-notice-row) minmax(0, 1fr)'
                   : zenMode
                     ? 'var(--editor-notice-h) minmax(0, 1fr)'
                     : 'var(--topbar-h) var(--optionsbar-h) var(--editor-notice-h) minmax(0, 1fr) var(--statusbar-h)',

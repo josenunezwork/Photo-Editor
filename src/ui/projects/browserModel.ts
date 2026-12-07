@@ -9,8 +9,8 @@ import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
-/** The IMP9 hub sort orders for the project grid (`data-project-sort`). */
-export type ProjectSortOrder = 'updated' | 'name' | 'created' | 'size';
+/** The hub sort orders for the project grid (`data-project-sort`). */
+export type ProjectSortOrder = 'needs-you' | 'updated' | 'name' | 'created' | 'size';
 
 /** The document-grid sort orders (`data-doc-sort`); `capture` is IMP17. */
 export type DocumentSortOrder = 'added' | 'rating' | 'title' | 'capture';
@@ -96,7 +96,9 @@ export function documentOrientation(ref: LibraryDocumentRef): number | null {
 
 /**
  * Newest-updated-first ordering by default, matching `useLibraryStore`'s
- * persisted sort. `order` selects the IMP9 hub sort:
+ * persisted sort. `order` selects the hub sort:
+ * - `needs-you` — projects ranked in `statusRank` first (lowest rank first),
+ *   then unranked projects, breaking ties by newest `updatedAt`;
  * - `updated` / `created` — newest timestamp first (the recency idiom);
  * - `name` — case-insensitive locale ascending (A→Z);
  * - `size` — largest first on the known local Library footprint. A legacy
@@ -109,9 +111,16 @@ export function documentOrientation(ref: LibraryDocumentRef): number | null {
 export function sortProjects(
   projects: readonly LibraryProject[],
   order: ProjectSortOrder = 'updated',
+  statusRank?: ReadonlyMap<string, number>,
 ): LibraryProject[] {
   const copy = [...projects];
   switch (order) {
+    case 'needs-you':
+      return copy.sort((a, b) => {
+        const rankA = statusRank?.get(a.id) ?? Number.POSITIVE_INFINITY;
+        const rankB = statusRank?.get(b.id) ?? Number.POSITIVE_INFINITY;
+        return rankA !== rankB ? rankA - rankB : b.updatedAt - a.updatedAt;
+      });
     case 'updated':
       return copy.sort((a, b) => b.updatedAt - a.updatedAt);
     case 'created':

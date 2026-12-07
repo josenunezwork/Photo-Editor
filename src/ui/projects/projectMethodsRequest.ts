@@ -79,6 +79,11 @@ export function rememberProjectMethodReturn(projectId: string, slot: ProjectMeth
   pendingReview = { projectId, jobId: slot.jobId };
 }
 
+/** Remembers where Review should put focus when it reopens on this page, without asking the page to reopen it. */
+export function rememberProjectMethodFocusReturn(projectId: string, slot: ProjectMethodReturn): void {
+  reviewReturns.set(projectId, slot);
+}
+
 export function takeProjectMethodReturn(projectId: string, jobId: string | null): ProjectMethodReturn | null {
   const slot = reviewReturns.get(projectId);
   if (!slot) return null;

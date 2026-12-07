@@ -97,86 +97,89 @@ async function buildNoCapabilityLook(): Promise<GeneralImageMethodDefinition> {
   };
 }
 
+// Lockers and mailboxes are separate tests with their own budgets: each is one full runLocalMethod pass per real
+// photo (inherently heavy), and a single shared 180 s budget timed out under machine load although both halves pass alone.
 describe.skipIf(!SMB_ROOT)('Ruling 6: looks without capabilities remain byte-identical on real SMB photos', () => {
-  it('matches pinned main output digests and runs all real SMB lockers and mailboxes with zero capability invocation or receipt drift', async () => {
-    const look = await buildNoCapabilityLook();
-    const openSpy = vi.fn();
+  let lookPromise = null as Promise<GeneralImageMethodDefinition> | null;
+  const sharedLook = () => (lookPromise ??= buildNoCapabilityLook());
 
-    const lockers = await readSetRasters(join(SMB_ROOT!, 'lockers'),
-      await readSmbLockerPhotoNames(SMB_ROOT!), join(SMB_ROOT!, 'lockers-1000'));
-    const mailboxes = await readSetRasters(join(SMB_ROOT!, 'mailboxes'), smbMailboxPhotoNames);
-    expect(lockers.length).toBeGreaterThan(0);
-    expect(mailboxes.length).toBeGreaterThan(0);
+  const summarizeSet = async (
+    label: string,
+    items: readonly { readonly name: string; readonly raster: BrandMarkRaster }[],
+    openSpy: ReturnType<typeof vi.fn>,
+    pinnedDigests?: Readonly<Record<string, string>>,
+  ) => {
+    const look = await sharedLook();
+    const markSet = learnBrandMarks(items.map(i => i.raster));
+    let ready = 0;
+    let needsCheck = 0;
+    let pinnedMatched = 0;
 
-    const summarizeSet = async (
-      label: string,
-      items: readonly { readonly name: string; readonly raster: BrandMarkRaster }[],
-      pinnedDigests?: Readonly<Record<string, string>>,
-    ) => {
-      const markSet = learnBrandMarks(items.map(i => i.raster));
-      let ready = 0;
-      let needsCheck = 0;
-      let pinnedMatched = 0;
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx]!;
+      const baseSource: LocalMethodSource = {
+        width: item.raster.width,
+        height: item.raster.height,
+        rgba: item.raster.rgba,
+        identity: item.name,
+        revision: '1',
+        decoder: 'test-srgb',
+        orientation: 1,
+        profile: 'srgb',
+      };
+      const markEvidence = await buildLocalMethodMarkEvidence(baseSource, markSet);
+      const source: LocalMethodSource = { ...baseSource, markEvidence };
 
-      for (let idx = 0; idx < items.length; idx++) {
-        const item = items[idx]!;
-        const baseSource: LocalMethodSource = {
-          width: item.raster.width,
-          height: item.raster.height,
-          rgba: item.raster.rgba,
-          identity: item.name,
-          revision: '1',
-          decoder: 'test-srgb',
-          orientation: 1,
-          profile: 'srgb',
-        };
-        const markEvidence = await buildLocalMethodMarkEvidence(baseSource, markSet);
-        const source: LocalMethodSource = { ...baseSource, markEvidence };
+      const withOpts = await runLocalMethod(look, source, {}, undefined, {
+        openCapabilitySandbox: openSpy,
+      });
+      expect(withOpts.receipt.capabilityVerdicts, `${label}/${item.name} no capabilityVerdicts`).toBeUndefined();
+      expect(withOpts.receipt.capabilityMeasurements, `${label}/${item.name} no capabilityMeasurements`).toBeUndefined();
 
-        const withOpts = await runLocalMethod(look, source, {}, undefined, {
-          openCapabilitySandbox: openSpy,
-        });
-        expect(withOpts.receipt.capabilityVerdicts, `${label}/${item.name} no capabilityVerdicts`).toBeUndefined();
-        expect(withOpts.receipt.capabilityMeasurements, `${label}/${item.name} no capabilityMeasurements`).toBeUndefined();
-
-        const expectedDigest = pinnedDigests?.[item.name];
-        if (expectedDigest || idx < 5) {
-          const withoutOpts = await runLocalMethod(look, source);
-          expect(withOpts.status, `${label}/${item.name} status`).toBe(withoutOpts.status);
-          expect(withOpts.receipt.failures, `${label}/${item.name} failures`).toEqual(withoutOpts.receipt.failures);
-          expect(withOpts.receipt.maskDigest, `${label}/${item.name} maskDigest`).toBe(withoutOpts.receipt.maskDigest);
-          expect(withOpts.receipt.outputPixelDigest, `${label}/${item.name} outputPixelDigest`).toBe(withoutOpts.receipt.outputPixelDigest);
-          expect(withOpts.receipt.planDigest, `${label}/${item.name} planDigest`).toBe(withoutOpts.receipt.planDigest);
-          expect(withoutOpts.receipt.capabilityVerdicts).toBeUndefined();
-          expect(withoutOpts.receipt.capabilityMeasurements).toBeUndefined();
-        }
-
-        if (withOpts.status === 'checks-passed') ready++;
-        else needsCheck++;
-
-        if (expectedDigest) {
-          expect(withOpts.status, `${label}/${item.name} pinned status`).toBe('checks-passed');
-          expect(withOpts.receipt.outputPixelDigest, `${label}/${item.name} pinned main digest`).toBe(expectedDigest);
-          pinnedMatched++;
-        }
+      const expectedDigest = pinnedDigests?.[item.name];
+      if (expectedDigest || idx < 5) {
+        const withoutOpts = await runLocalMethod(look, source);
+        expect(withOpts.status, `${label}/${item.name} status`).toBe(withoutOpts.status);
+        expect(withOpts.receipt.failures, `${label}/${item.name} failures`).toEqual(withoutOpts.receipt.failures);
+        expect(withOpts.receipt.maskDigest, `${label}/${item.name} maskDigest`).toBe(withoutOpts.receipt.maskDigest);
+        expect(withOpts.receipt.outputPixelDigest, `${label}/${item.name} outputPixelDigest`).toBe(withoutOpts.receipt.outputPixelDigest);
+        expect(withOpts.receipt.planDigest, `${label}/${item.name} planDigest`).toBe(withoutOpts.receipt.planDigest);
+        expect(withoutOpts.receipt.capabilityVerdicts).toBeUndefined();
+        expect(withoutOpts.receipt.capabilityMeasurements).toBeUndefined();
       }
 
-      if (pinnedDigests) {
-        expect(pinnedMatched).toBe(Object.keys(pinnedDigests).length);
+      if (withOpts.status === 'checks-passed') ready++;
+      else needsCheck++;
+
+      if (expectedDigest) {
+        expect(withOpts.status, `${label}/${item.name} pinned status`).toBe('checks-passed');
+        expect(withOpts.receipt.outputPixelDigest, `${label}/${item.name} pinned main digest`).toBe(expectedDigest);
+        pinnedMatched++;
       }
-      return { total: items.length, ready, needsCheck, pinnedMatched };
-    };
+    }
 
-    const lockersSummary = await summarizeSet('lockers', lockers, EXPECTED_MAIN_LOCKER_DIGESTS);
-    const mailboxesSummary = await summarizeSet('mailboxes', mailboxes);
-
+    if (pinnedDigests) {
+      expect(pinnedMatched).toBe(Object.keys(pinnedDigests).length);
+    }
     expect(openSpy).not.toHaveBeenCalled();
-    expect(lockersSummary.ready + lockersSummary.needsCheck).toBe(lockers.length);
-    expect(mailboxesSummary.ready + mailboxesSummary.needsCheck).toBe(mailboxes.length);
+    expect(ready + needsCheck).toBe(items.length);
     // Log exact counts so test output records real-photo parity numbers.
     console.info(
-      `[capability-parity] lockers=${lockersSummary.total} (ready=${lockersSummary.ready}, needs-check=${lockersSummary.needsCheck}, pinned-main=${lockersSummary.pinnedMatched}/7), `
-      + `mailboxes=${mailboxesSummary.total} (ready=${mailboxesSummary.ready}, needs-check=${mailboxesSummary.needsCheck}), sandboxOpens=0`,
+      `[capability-parity] ${label}=${items.length} (ready=${ready}, needs-check=${needsCheck}`
+      + `${pinnedDigests ? `, pinned-main=${pinnedMatched}/${Object.keys(pinnedDigests).length}` : ''}), sandboxOpens=0`,
     );
+  };
+
+  it('matches pinned main output digests and runs all real SMB lockers with zero capability invocation or receipt drift', async () => {
+    const lockers = await readSetRasters(join(SMB_ROOT!, 'lockers'),
+      await readSmbLockerPhotoNames(SMB_ROOT!), join(SMB_ROOT!, 'lockers-1000'));
+    expect(lockers.length).toBeGreaterThan(0);
+    await summarizeSet('lockers', lockers, vi.fn(), EXPECTED_MAIN_LOCKER_DIGESTS);
+  }, 180_000);
+
+  it('runs all real SMB mailboxes with zero capability invocation or receipt drift', async () => {
+    const mailboxes = await readSetRasters(join(SMB_ROOT!, 'mailboxes'), smbMailboxPhotoNames);
+    expect(mailboxes.length).toBeGreaterThan(0);
+    await summarizeSet('mailboxes', mailboxes, vi.fn());
   }, 180_000);
 });

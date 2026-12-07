@@ -15,17 +15,19 @@ export function assertClassified(files: string[]): void;
 export function excludedUnitTests(selected: string[], files: string[]): string[];
 export function importedFiles(seeds: string[], root?: string): Set<string>;
 export function isInfrastructure(path: string): boolean;
-export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean };
+export function parseOptions(argv: string[]): { full: boolean; only?: string; allowConcurrent: boolean; plan: boolean; failFast: boolean; checkJobs: boolean; stopOnRed: boolean };
+export function stopsOnRed(options: { full?: boolean; only?: string; stopOnRed?: boolean }, env?: Record<string, string | undefined>): boolean;
 export function needsHostedCheck(changed: string[] | null, root?: string): boolean;
 export function changedFiles(root?: string, baseRef?: string): string[] | null;
 export function planGroups(options: { full?: boolean; only?: string }, changed: string[] | null, dependencies?: Map<string, Set<string>>, manifest?: string | null): (TestGroup & { selected: boolean; selectionReason: string })[];
 export function competingJobs(output: string, pid: number): { pid: number; ppid: number; command: string }[];
 export function unitGroups(value?: string): string[];
 
-export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; narrowed?: string; }
-export function staticSteps(options?: { full: boolean; hosted?: boolean; parallel?: boolean }): GateStep[];
+export interface GateStep { name: string; command: string; args: string[]; env: Record<string, string>; needsBuild?: boolean; overlapGroup?: string; after?: string[]; serialGroup?: string; unitFiles?: string[]; unitReport?: string; browser?: boolean; narrowed?: string; deterministic?: boolean; unitChunks?: string[][]; }
+export function staticSteps(options?: { full: boolean; hosted?: boolean; parallel?: boolean }, scripts?: Record<string, string>): GateStep[];
+export function retriesAfterFailure(step: GateStep, code: number, output: string): boolean;
 export function failureReasons(output: string, code: number): string[];
-export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep) => Promise<{code: number; output: string; cpuSeconds?: number; idleCores?: number}>, narrow?: (step: GateStep, output: string) => GateStep): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
+export function runSteps(steps: GateStep[], failFast: boolean, execute?: (step: GateStep, signal?: AbortSignal) => Promise<{code: number; output: string; cpuSeconds?: number; idleCores?: number}>, narrow?: (step: GateStep, output: string) => GateStep, options?: { stopOnRed?: boolean; extend?: { group: string; steps: Promise<{ steps: GateStep[]; stop?: string }> } }): Promise<{ results: {name: string; code: number; reasons: string[]; seconds: number}[]; skipped: string[] }>;
 export function main(argv?: string[]): Promise<void>;
 
 export const UNIT_GUARDS: string[][];
@@ -40,12 +42,19 @@ export function packageManifestChange(root?: string, baseRef?: string): string |
 export function failedUnitFiles(report: string, expected: string[], root?: string): string[] | null;
 export function narrowRetry(step: GateStep, output: string, root?: string): GateStep;
 export function selectUnitFiles(related: string[], all: string[]): string[];
+export function scriptGroupSelection(selectedGroups: string[], files: string[], changed: string[] | null, wholeGroups: string | null, root?: string): { selected: Set<string>; lines: string[] };
 export function discoverUnitFiles(groups: string[], base?: string): string[];
 export function scopeLine(scope: string, units: {related: boolean; selected: number; total: number; proven?: boolean}, ran: string[]): string;
 
 export function relatedCoversCorpus(selected: number, total: number): boolean;
 
 export function discoverUnitInventory(groups: string[], base?: string): {file: string; projectName?: string}[];
+export function discoverUnitInventoryAsync(groups: string[], base?: string): Promise<{file: string; projectName?: string}[]>;
+export const REAL_CATALOGUE_TESTS: string[];
+export function unitTimeoutArgs(env?: Record<string, string | undefined>): string[];
+export function unitTimeoutEnv(env?: Record<string, string | undefined>): Record<string, string>;
+export function layoutLines(options: { failFast?: boolean; only?: string }, capacity: { source: number; process: number; parallel: boolean; configuredProcess?: number; load1?: number }, env?: Record<string, string | undefined>): string[];
+export function landerCapacity(capacity: { source: number; process: number; parallel: boolean }, cores: number, load1: number, env?: Record<string, string | undefined>): { source: number; process: number; parallel: boolean; configuredProcess?: number; load1?: number };
 export function qualifiedNodeVersion(root?: string): string;
 export function findInstalledNode(version: string, options?: { home?: string; probe?: (binary: string) => string | null }): string | null;
 export function resolveQualifiedNodeAction(options: {

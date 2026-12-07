@@ -386,15 +386,20 @@ describe('Photoshop PSD import', () => {
     expect(Array.from(parsed.layerAssets[nestedTop!.id]!.data)).toEqual(blue);
   });
 
-  it('rejects PSB, unsupported color modes, oversized dimensions, malformed headers, and small memory limits', () => {
+  it('admits PSB, rejects unsupported color modes, oversized dimensions, malformed headers, and small memory limits', () => {
     const source = sourcePsd();
     const psb = source.slice();
     new DataView(psb.buffer).setUint16(4, 2, false);
-    expect(() => readPhotoshopHeader(psb)).toThrow('PSB Large Document files are not supported');
+    expect(readPhotoshopHeader(psb).version).toBe(2);
 
-    const cmyk = source.slice();
-    new DataView(cmyk.buffer).setUint16(24, 4, false);
-    expect(() => readPhotoshopHeader(cmyk)).toThrow(/CMYK/);
+    const cmyk16 = source.slice();
+    new DataView(cmyk16.buffer).setUint16(24, 4, false);
+    new DataView(cmyk16.buffer).setUint16(22, 16, false);
+    expect(() => readPhotoshopHeader(cmyk16)).toThrow(/CMYK.*8 bits/);
+
+    const indexed = source.slice();
+    new DataView(indexed.buffer).setUint16(24, 2, false);
+    expect(() => readPhotoshopHeader(indexed)).toThrow(/Indexed/);
 
     const oversized = source.slice();
     new DataView(oversized.buffer).setUint32(18, 20_000, false);
@@ -1433,9 +1438,10 @@ describe('Photoshop adapter discovery and capability contract', () => {
 
   it('publishes the same immutable, honest capability report from the function and constant', () => {
     expect(photoshopCapabilityReport()).toBe(PHOTOSHOP_CAPABILITY_REPORT);
-    expect(PHOTOSHOP_CAPABILITY_REPORT).toMatchObject({ format: 'PSD', library: 'ag-psd', psb: false });
+    expect(PHOTOSHOP_CAPABILITY_REPORT).toMatchObject({ format: 'PSD', library: 'ag-psd', psb: true });
     expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'Text')).toMatchObject({ import: 'partial', export: 'partial' });
-    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'PSB and unsupported color modes')).toMatchObject({ import: 'none', export: 'none' });
+    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'PSB (Large Document Format)')).toMatchObject({ import: 'partial', export: 'none' });
+    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'CMYK and unsupported color modes')).toMatchObject({ import: 'partial', export: 'none' });
     expect(photoshopWarningSummary([])).toBeNull();
   });
 
@@ -1571,5 +1577,92 @@ describe('embedded Smart Object source retention', () => {
     expect(Object.keys(parsed.document.originalEmbeddedSources)).toHaveLength(1);
     expect([...new Uint8Array(await parsed.document.originalEmbeddedSources[ids[0]!]!.arrayBuffer())]).toEqual([9, 8, 7]);
     expect(Object.values(parsed.layerAssets)).toHaveLength(2);
+  });
+});
+
+/** Flat, uncompressed PSD/PSB with planar channels; mirrors the compat corpus writer. */
+function flatPsd(width: number, height: number, mode: number, planes: number[][], psb: boolean): Uint8Array {
+  const plane = width * height;
+  const headerBytes = 26 + 4 + 4 + (psb ? 8 : 4) + 2;
+  const out = new Uint8Array(headerBytes + plane * planes.length);
+  const view = new DataView(out.buffer);
+  out.set([0x38, 0x42, 0x50, 0x53], 0);
+  view.setUint16(4, psb ? 2 : 1, false);
+  view.setUint16(12, planes.length, false);
+  view.setUint32(14, height, false);
+  view.setUint32(18, width, false);
+  view.setUint16(22, 8, false);
+  view.setUint16(24, mode, false);
+  planes.forEach((values, channel) => out.set(values, headerBytes + channel * plane));
+  return out;
+}
+
+describe('CMYK and PSB import (compat corpus classes)', () => {
+  it('imports a raw 8-bit CMYK composite with the naive conversion', () => {
+    // Stored inverted: 255 = no ink. Pixels: paper white, solid K, cyan 100%, half K.
+    const stored = [
+      [255, 255, 0, 255],
+      [255, 255, 255, 255],
+      [255, 255, 255, 255],
+      [255, 0, 255, 128],
+    ];
+    const parsed = parsePhotoshopBuffer(flatPsd(4, 1, 4, stored, false));
+    expect(parsed.header).toMatchObject({ colorMode: 4, width: 4, height: 1 });
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster');
+    const data = parsed.layerAssets[layer!.id]!.data;
+    // R = (255-C)(255-K)/255 = s_c * s_k / 255 on the stored (inverted) planes.
+    expect(Array.from(data)).toEqual([255, 255, 255, 255, 0, 0, 0, 255, 0, 255, 255, 255, 128, 128, 128, 255]);
+    expect(warningCodes(parsed.warnings)).toContain('color-mode-converted');
+  });
+
+  it('imports a PackBits-compressed CMYK PSB composite and reports it as composite-only', () => {
+    // 3x2 image. Row 0 of each plane is a repeat run (control -2 = 3 copies), row 1 a literal run.
+    const width = 3;
+    const height = 2;
+    const channelRows = [
+      [[255], [10, 20, 30]],
+      [[255], [255, 255, 255]],
+      [[255], [255, 255, 255]],
+      [[255], [255, 0, 51]],
+    ];
+    const rows: number[][] = [];
+    channelRows.forEach(([repeat, literal]) => {
+      rows.push([254, repeat![0]!]);
+      rows.push([2, ...literal!]);
+    });
+    const header = 26 + 4 + 4 + 8 + 2;
+    const table = rows.length * 4;
+    const total = header + table + rows.reduce((sum, row) => sum + row.length, 0);
+    const out = new Uint8Array(total);
+    const view = new DataView(out.buffer);
+    out.set([0x38, 0x42, 0x50, 0x53], 0);
+    view.setUint16(4, 2, false);
+    view.setUint16(12, 4, false);
+    view.setUint32(14, height, false);
+    view.setUint32(18, width, false);
+    view.setUint16(22, 8, false);
+    view.setUint16(24, 4, false);
+    view.setUint16(header - 2, 1, false);
+    rows.forEach((row, index) => view.setUint32(header + index * 4, row.length, false));
+    let at = header + table;
+    rows.forEach((row) => { out.set(row, at); at += row.length; });
+
+    const parsed = parsePhotoshopBuffer(out);
+    expect(parsed.document).toMatchObject({ width, height });
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster');
+    const data = Array.from(parsed.layerAssets[layer!.id]!.data);
+    expect(data.slice(0, 12)).toEqual([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]);
+    // Row 1: K stored 255, 0, 51 -> R = C*K/255 = 10, 0, 6 ; G,B = 255*K/255.
+    expect(data.slice(12)).toEqual([10, 255, 255, 255, 0, 0, 0, 255, 6, 51, 51, 255]);
+    expect(warningCodes(parsed.warnings)).toContain('cmyk-composite-only');
+  });
+
+  it('imports a version 2 (PSB) file under the PSD guards', () => {
+    const parsed = parsePhotoshopBuffer(flatPsd(2, 1, 3, [[10, 20], [30, 40], [50, 60]], true), { sourceName: 'big.psb' });
+    expect(parsed.header.version).toBe(2);
+    expect(parsed.document.name).toBe('big');
+    const layer = parsed.document.layers.find((candidate) => candidate.type === 'raster');
+    expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([10, 30, 50, 255, 20, 40, 60, 255]);
+    expect(() => parsePhotoshopBuffer(flatPsd(2, 1, 3, [[1, 2], [3, 4], [5, 6]], true), { maxFileBytes: 20 })).toThrow(/import limit/);
   });
 });

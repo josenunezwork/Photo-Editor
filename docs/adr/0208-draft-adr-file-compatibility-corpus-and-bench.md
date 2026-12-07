@@ -1,4 +1,4 @@
-# Draft ADR: file compatibility corpus and bench
+# ADR 0208 — Draft ADR: file compatibility corpus and bench
 
 Status: draft (lane compatcorpus, 2026-12-06)
 

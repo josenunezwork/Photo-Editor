@@ -1,33 +1,34 @@
 {
  "version": 1,
- "commit": "4b89a9be774d62b40cbea29f922811fc9a88c520",
- "ranAt": "2026-12-06T20:25:43.035Z",
- "seconds": 5,
+ "commit": "7f41090bb01948aa7ba23354d24df9aae246333f",
+ "ranAt": "2026-12-06T22:03:10.948Z",
+ "seconds": 35,
  "corpus": "tests/fixtures/compat/manifest.json",
- "files": 41,
+ "files": 66,
  "headline": "handle",
  "surfaces": {
   "handle": {
    "label": "handle (Chromium folder pick in Project Detail: ingest keeps a file handle; the photo is decoded when opened and when exported)",
    "score": {
-    "total": 41,
-    "passed": 22,
-    "opened": 22,
+    "total": 66,
+    "passed": 56,
+    "opened": 52,
+    "failedSafely": 4,
     "byCategory": {
      "png": {
-      "total": 7,
-      "passed": 7,
-      "opened": 7
-     },
-     "jpeg": {
-      "total": 9,
+      "total": 10,
       "passed": 9,
       "opened": 9
      },
+     "jpeg": {
+      "total": 12,
+      "passed": 11,
+      "opened": 11
+     },
      "tiff": {
-      "total": 9,
-      "passed": 0,
-      "opened": 0
+      "total": 13,
+      "passed": 9,
+      "opened": 9
      },
      "heic": {
       "total": 2,
@@ -36,70 +37,94 @@
      },
      "avif": {
       "total": 1,
-      "passed": 0,
-      "opened": 0
+      "passed": 1,
+      "opened": 1
      },
      "webp": {
+      "total": 2,
+      "passed": 2,
+      "opened": 2
+     },
+     "gif": {
       "total": 1,
       "passed": 1,
       "opened": 1
      },
-     "gif": {
-      "total": 1,
-      "passed": 0,
-      "opened": 0
-     },
      "bmp": {
       "total": 1,
-      "passed": 0,
-      "opened": 0
+      "passed": 1,
+      "opened": 1
      },
      "psd": {
-      "total": 5,
-      "passed": 3,
-      "opened": 3
+      "total": 7,
+      "passed": 5,
+      "opened": 5
      },
      "ora": {
       "total": 1,
       "passed": 1,
       "opened": 1
      },
-     "name-variant": {
-      "total": 4,
+     "jxl": {
+      "total": 1,
       "passed": 1,
-      "opened": 1
+      "opened": 0
+     },
+     "dimension": {
+      "total": 3,
+      "passed": 3,
+      "opened": 3
+     },
+     "broken": {
+      "total": 3,
+      "passed": 3,
+      "opened": 0
+     },
+     "name-variant": {
+      "total": 9,
+      "passed": 9,
+      "opened": 9
      }
     },
     "failures": [
      {
-      "failure": "skipped-extension",
-      "count": 17,
+      "failure": "decode-error",
+      "count": 3,
       "files": [
-       "tiff-rgb8.tif",
-       "tiff-rgb8-lzw.tif",
-       "tiff-rgb8-deflate.tif",
-       "tiff-rgb16.tif",
-       "tiff-rgb16-lzw.tif",
-       "tiff-rgb16-deflate.tif",
-       "tiff-rgba8-lzw.tif",
-       "tiff-cmyk8.tif",
-       "tiff-multipage.tif",
-       "heic-8bit.heic",
-       "heic-10bit.heic",
-       "avif-alpha.avif",
-       "gif-palette.gif",
-       "bmp-rgb24.bmp",
-       "name-short.jpe",
-       "name-upper.TIF",
-       "name-long.tiff"
+       "psd-cmyk8.psd",
+       "psb-rgb8.psb",
+       "tiff-float32.tif"
       ]
      },
      {
-      "failure": "decode-error",
+      "failure": "wrong-colour",
+      "count": 3,
+      "files": [
+       "tiff-prophoto16.tif",
+       "tiff-adobergb8.tif",
+       "apng-animated.png"
+      ]
+     },
+     {
+      "failure": "skipped-extension",
       "count": 2,
       "files": [
-       "psd-cmyk8.psd",
-       "psb-rgb8.psb"
+       "heic-8bit.heic",
+       "heic-10bit.heic"
+      ]
+     },
+     {
+      "failure": "wrong-orientation",
+      "count": 1,
+      "files": [
+       "jpeg-xmp-orient6.jpg"
+      ]
+     },
+     {
+      "failure": "layers-lost",
+      "count": 1,
+      "files": [
+       "tiff-photoshop-layers.tif"
       ]
      }
     ]
@@ -110,6 +135,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -118,6 +144,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.41"
     },
@@ -126,6 +153,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.10"
     },
@@ -134,6 +162,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -142,6 +171,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -150,6 +180,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.26"
     },
@@ -158,6 +189,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.21"
     },
@@ -166,6 +198,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -174,6 +207,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -182,6 +216,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.14"
     },
@@ -190,6 +225,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -198,6 +234,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -206,6 +243,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.57"
     },
@@ -214,6 +252,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.96"
     },
@@ -222,6 +261,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.48"
     },
@@ -230,86 +270,97 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.57"
     },
     {
      "file": "tiff-rgb8.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-rgb8-lzw.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-rgb8-deflate.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-rgb16.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-rgb16-lzw.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-rgb16-deflate.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-rgba8-lzw.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-cmyk8.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-multipage.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "heic-8bit.heic",
      "category": "heic",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "skipped-extension",
      "detail": "isIngestableFileName refused the name"
     },
@@ -318,46 +369,52 @@
      "category": "heic",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "skipped-extension",
      "detail": "isIngestableFileName refused the name"
     },
     {
      "file": "avif-alpha.avif",
      "category": "avif",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.36"
     },
     {
      "file": "webp-lossy-alpha.webp",
      "category": "webp",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 2.54"
     },
     {
      "file": "gif-palette.gif",
      "category": "gif",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "bmp-rgb24.bmp",
      "category": "bmp",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "psd-layered-rgb8.psd",
      "category": "psd",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.34"
     },
@@ -366,6 +423,7 @@
      "category": "psd",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.08"
     },
@@ -374,6 +432,7 @@
      "category": "psd",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -382,6 +441,7 @@
      "category": "psd",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "decode-error",
      "detail": "PSD color mode CMYK is not supported by the browser interchange library."
     },
@@ -390,6 +450,7 @@
      "category": "psd",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "decode-error",
      "detail": "PSB Large Document files are not supported."
     },
@@ -398,64 +459,295 @@
      "category": "ora",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "jpeg-iccv4-p3.jpg",
+     "category": "jpeg",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.57"
+    },
+    {
+     "file": "png-cicp-p3.png",
+     "category": "png",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.26"
+    },
+    {
+     "file": "png-prophoto16.png",
+     "category": "png",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.58"
+    },
+    {
+     "file": "tiff-prophoto16.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-colour",
+     "detail": "max dE2000 14.05 (limit 2.00), max alpha delta 0.00; worst gradient0"
+    },
+    {
+     "file": "tiff-adobergb8.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-colour",
+     "detail": "max dE2000 7.79 (limit 2.00), max alpha delta 0.00; worst red"
+    },
+    {
+     "file": "tiff-float32.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "decode-error",
+     "detail": "Floating-point or signed TIFF samples are not supported."
+    },
+    {
+     "file": "psd-rgb32.psd",
+     "category": "psd",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 1.85"
+    },
+    {
+     "file": "jpeg-grey-gamma22.jpg",
+     "category": "jpeg",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.59"
+    },
+    {
+     "file": "jxl-lossless.jxl",
+     "category": "jxl",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: isIngestableFileName did not admit the name"
+    },
+    {
+     "file": "webp-animated.webp",
+     "category": "webp",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "apng-animated.png",
+     "category": "png",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-colour",
+     "detail": "max dE2000 39.93 (limit 1.50), max alpha delta 0.00; worst alpha64"
+    },
+    {
+     "file": "jpeg-xmp-orient6.jpg",
+     "category": "jpeg",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-orientation",
+     "detail": "project photo 160x240, expected 240x160"
+    },
+    {
+     "file": "psd-text-smart-adjust.psd",
+     "category": "psd",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.34"
+    },
+    {
+     "file": "tiff-photoshop-layers.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "layers-lost",
+     "detail": "1 layers, expected at least 2"
+    },
+    {
+     "file": "huge-12000x8000.jpg",
+     "category": "dimension",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.14"
+    },
+    {
+     "file": "tiny-1x1.png",
+     "category": "dimension",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "tiny-3x2.png",
+     "category": "dimension",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "broken-empty.jpg",
+     "category": "broken",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: Unable to decode image \"broken-empty.jpg\"."
+    },
+    {
+     "file": "broken-truncated.jpg",
+     "category": "broken",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: The source image could not be decoded."
+    },
+    {
+     "file": "broken-truncated.png",
+     "category": "broken",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: Truncated PNG chunk."
     },
     {
      "file": "name-upper.JPG",
      "category": "name-variant",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
     {
      "file": "name-short.jpe",
      "category": "name-variant",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "name-upper.TIF",
      "category": "name-variant",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "name-long.tiff",
      "category": "name-variant",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "name-png-as.jpg",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "name-jpeg-as.png",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
+    },
+    {
+     "file": "name-café-ünïcode.jpg",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
+    },
+    {
+     "file": "name-写真-カメラ.jpg",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
+    },
+    {
+     "file": "name-emoji-📷🌈.png",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     }
    ]
   },
   "snapshot": {
    "label": "snapshot (drop or picker without a file handle: ingest decodes and stores full pixels)",
    "score": {
-    "total": 41,
-    "passed": 22,
-    "opened": 22,
+    "total": 66,
+    "passed": 57,
+    "opened": 53,
+    "failedSafely": 4,
     "byCategory": {
      "png": {
-      "total": 7,
-      "passed": 7,
-      "opened": 7
+      "total": 10,
+      "passed": 10,
+      "opened": 10
      },
      "jpeg": {
-      "total": 9,
-      "passed": 9,
-      "opened": 9
+      "total": 12,
+      "passed": 11,
+      "opened": 11
      },
      "tiff": {
-      "total": 9,
-      "passed": 0,
-      "opened": 0
+      "total": 13,
+      "passed": 9,
+      "opened": 9
      },
      "heic": {
       "total": 2,
@@ -464,70 +756,93 @@
      },
      "avif": {
       "total": 1,
-      "passed": 0,
-      "opened": 0
+      "passed": 1,
+      "opened": 1
      },
      "webp": {
+      "total": 2,
+      "passed": 2,
+      "opened": 2
+     },
+     "gif": {
       "total": 1,
       "passed": 1,
       "opened": 1
      },
-     "gif": {
-      "total": 1,
-      "passed": 0,
-      "opened": 0
-     },
      "bmp": {
       "total": 1,
-      "passed": 0,
-      "opened": 0
+      "passed": 1,
+      "opened": 1
      },
      "psd": {
-      "total": 5,
-      "passed": 3,
-      "opened": 3
+      "total": 7,
+      "passed": 5,
+      "opened": 5
      },
      "ora": {
       "total": 1,
       "passed": 1,
       "opened": 1
      },
-     "name-variant": {
-      "total": 4,
+     "jxl": {
+      "total": 1,
       "passed": 1,
-      "opened": 1
+      "opened": 0
+     },
+     "dimension": {
+      "total": 3,
+      "passed": 3,
+      "opened": 3
+     },
+     "broken": {
+      "total": 3,
+      "passed": 3,
+      "opened": 0
+     },
+     "name-variant": {
+      "total": 9,
+      "passed": 9,
+      "opened": 9
      }
     },
     "failures": [
      {
-      "failure": "skipped-extension",
-      "count": 17,
+      "failure": "decode-error",
+      "count": 3,
       "files": [
-       "tiff-rgb8.tif",
-       "tiff-rgb8-lzw.tif",
-       "tiff-rgb8-deflate.tif",
-       "tiff-rgb16.tif",
-       "tiff-rgb16-lzw.tif",
-       "tiff-rgb16-deflate.tif",
-       "tiff-rgba8-lzw.tif",
-       "tiff-cmyk8.tif",
-       "tiff-multipage.tif",
-       "heic-8bit.heic",
-       "heic-10bit.heic",
-       "avif-alpha.avif",
-       "gif-palette.gif",
-       "bmp-rgb24.bmp",
-       "name-short.jpe",
-       "name-upper.TIF",
-       "name-long.tiff"
+       "psd-cmyk8.psd",
+       "psb-rgb8.psb",
+       "tiff-float32.tif"
       ]
      },
      {
-      "failure": "decode-error",
+      "failure": "skipped-extension",
       "count": 2,
       "files": [
-       "psd-cmyk8.psd",
-       "psb-rgb8.psb"
+       "heic-8bit.heic",
+       "heic-10bit.heic"
+      ]
+     },
+     {
+      "failure": "wrong-colour",
+      "count": 2,
+      "files": [
+       "tiff-prophoto16.tif",
+       "tiff-adobergb8.tif"
+      ]
+     },
+     {
+      "failure": "wrong-orientation",
+      "count": 1,
+      "files": [
+       "jpeg-xmp-orient6.jpg"
+      ]
+     },
+     {
+      "failure": "layers-lost",
+      "count": 1,
+      "files": [
+       "tiff-photoshop-layers.tif"
       ]
      }
     ]
@@ -538,6 +853,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -546,6 +862,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.41"
     },
@@ -554,6 +871,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.34"
     },
@@ -562,6 +880,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -570,6 +889,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -578,6 +898,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.26"
     },
@@ -586,6 +907,7 @@
      "category": "png",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.21"
     },
@@ -594,6 +916,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -602,6 +925,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -610,6 +934,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.14"
     },
@@ -618,6 +943,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -626,6 +952,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
@@ -634,6 +961,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.57"
     },
@@ -642,6 +970,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.96"
     },
@@ -650,6 +979,7 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.48"
     },
@@ -658,86 +988,97 @@
      "category": "jpeg",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.57"
     },
     {
      "file": "tiff-rgb8.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-rgb8-lzw.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-rgb8-deflate.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-rgb16.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-rgb16-lzw.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-rgb16-deflate.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-rgba8-lzw.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "tiff-cmyk8.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-multipage.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "heic-8bit.heic",
      "category": "heic",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "skipped-extension",
      "detail": "isIngestableFileName refused the name"
     },
@@ -746,46 +1087,52 @@
      "category": "heic",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "skipped-extension",
      "detail": "isIngestableFileName refused the name"
     },
     {
      "file": "avif-alpha.avif",
      "category": "avif",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.36"
     },
     {
      "file": "webp-lossy-alpha.webp",
      "category": "webp",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 2.54"
     },
     {
      "file": "gif-palette.gif",
      "category": "gif",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "bmp-rgb24.bmp",
      "category": "bmp",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "psd-layered-rgb8.psd",
      "category": "psd",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.34"
     },
@@ -794,6 +1141,7 @@
      "category": "psd",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.08"
     },
@@ -802,6 +1150,7 @@
      "category": "psd",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
     },
@@ -810,6 +1159,7 @@
      "category": "psd",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "decode-error",
      "detail": "PSD color mode CMYK is not supported by the browser interchange library."
     },
@@ -818,6 +1168,7 @@
      "category": "psd",
      "opens": false,
      "exports": false,
+     "failsSafely": false,
      "failure": "decode-error",
      "detail": "PSB Large Document files are not supported."
     },
@@ -826,40 +1177,270 @@
      "category": "ora",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "jpeg-iccv4-p3.jpg",
+     "category": "jpeg",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.57"
+    },
+    {
+     "file": "png-cicp-p3.png",
+     "category": "png",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.26"
+    },
+    {
+     "file": "png-prophoto16.png",
+     "category": "png",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.58"
+    },
+    {
+     "file": "tiff-prophoto16.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-colour",
+     "detail": "max dE2000 14.05 (limit 2.00), max alpha delta 0.00; worst gradient0"
+    },
+    {
+     "file": "tiff-adobergb8.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-colour",
+     "detail": "max dE2000 7.79 (limit 2.00), max alpha delta 0.00; worst red"
+    },
+    {
+     "file": "tiff-float32.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "decode-error",
+     "detail": "Floating-point or signed TIFF samples are not supported."
+    },
+    {
+     "file": "psd-rgb32.psd",
+     "category": "psd",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 1.85"
+    },
+    {
+     "file": "jpeg-grey-gamma22.jpg",
+     "category": "jpeg",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.59"
+    },
+    {
+     "file": "jxl-lossless.jxl",
+     "category": "jxl",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: isIngestableFileName did not admit the name"
+    },
+    {
+     "file": "webp-animated.webp",
+     "category": "webp",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "apng-animated.png",
+     "category": "png",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.34"
+    },
+    {
+     "file": "jpeg-xmp-orient6.jpg",
+     "category": "jpeg",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "wrong-orientation",
+     "detail": "project photo 160x240, expected 240x160"
+    },
+    {
+     "file": "psd-text-smart-adjust.psd",
+     "category": "psd",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.34"
+    },
+    {
+     "file": "tiff-photoshop-layers.tif",
+     "category": "tiff",
+     "opens": false,
+     "exports": false,
+     "failsSafely": false,
+     "failure": "layers-lost",
+     "detail": "1 layers, expected at least 2"
+    },
+    {
+     "file": "huge-12000x8000.jpg",
+     "category": "dimension",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.14"
+    },
+    {
+     "file": "tiny-1x1.png",
+     "category": "dimension",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "tiny-3x2.png",
+     "category": "dimension",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "broken-empty.jpg",
+     "category": "broken",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: Unable to decode image \"broken-empty.jpg\"."
+    },
+    {
+     "file": "broken-truncated.jpg",
+     "category": "broken",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: The source image could not be decoded."
+    },
+    {
+     "file": "broken-truncated.png",
+     "category": "broken",
+     "opens": false,
+     "exports": false,
+     "failsSafely": true,
+     "failure": null,
+     "detail": "refused: Truncated PNG chunk."
     },
     {
      "file": "name-upper.JPG",
      "category": "name-variant",
      "opens": true,
      "exports": true,
+     "failsSafely": false,
      "failure": null,
      "detail": "max dE2000 0.38"
     },
     {
      "file": "name-short.jpe",
      "category": "name-variant",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "name-upper.TIF",
      "category": "name-variant",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "name-long.tiff",
      "category": "name-variant",
-     "opens": false,
-     "exports": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "name-png-as.jpg",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
+    },
+    {
+     "file": "name-jpeg-as.png",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
+    },
+    {
+     "file": "name-café-ünïcode.jpg",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
+    },
+    {
+     "file": "name-写真-カメラ.jpg",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.38"
+    },
+    {
+     "file": "name-emoji-📷🌈.png",
+     "category": "name-variant",
+     "opens": true,
+     "exports": true,
+     "failsSafely": false,
+     "failure": null,
+     "detail": "max dE2000 0.00"
     }
    ]
   }

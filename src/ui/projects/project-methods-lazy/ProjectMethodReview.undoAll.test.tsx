@@ -20,7 +20,7 @@ const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn());
 const undo = vi.hoisted(() => vi.fn());
 const readItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
-const ports = vi.hoisted(() => ({ estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
+const ports = vi.hoisted(() => { const single = { estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: readItems,
   readMethodCandidate: async () => ({ candidate: {}, receipt: {} }),
@@ -59,7 +59,9 @@ const card = (title: string) => within(screen.getByRole('heading', { name: title
 
 async function openUndoAll(footer: ReturnType<typeof renderReview>, count: number) {
   const user = userEvent.setup();
-  await user.click(await footer.findByRole('button', { name: COPY.undoAllKept(count) }));
+  // Undo All Kept is an occasional action, so it lives in the footer's More menu.
+  await user.click(await footer.findByRole('button', { name: REVIEW_COPY.moreLabel }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.undoAllKept(count) }));
   const dialog = await screen.findByRole('alertdialog', { name: COPY.undoAllTitle });
   return { user, dialog: within(dialog) };
 }
@@ -84,7 +86,7 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(dialog.getByText(COPY.undoAllBody(4))).toBeTruthy();
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: COPY.undoAllKept(4) })));
+  await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: REVIEW_COPY.moreLabel })));
   expect(undo).not.toHaveBeenCalled();
 
   const again = await openUndoAll(footer, 4);
@@ -208,7 +210,8 @@ for (const how of ['Stop', 'closing the dialog'] as const) {
     for (const id of ['b', 'c', 'd']) expect(card(`Photo ${id}`).getByText(COPY.kept)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: COPY.undoAllShowThose }));
     expect(screen.queryByRole('heading', { name: 'Photo a' })).toBeNull();
-    expect(footer.getByRole('button', { name: COPY.undoAllKept(3) })).toBeTruthy();
+    await user.click(footer.getByRole('button', { name: REVIEW_COPY.moreLabel }));
+    expect(await screen.findByRole('menuitem', { name: COPY.undoAllKept(3) })).toBeTruthy();
   });
 }
 
@@ -220,8 +223,9 @@ it('keeps the sticky review bar flush against the dialog body and scrolls the Un
   try {
     const footer = renderReview();
     const nav = await screen.findByRole('navigation', { name: REVIEW_COPY.navigation });
-    expect(nav.className).toContain('-top-4');
-    expect(nav.className).not.toContain('-mx-4');
+    const header = nav.closest<HTMLElement>('[data-project-method-review-header]')!;
+    expect(header.className).toContain('-top-4');
+    expect(header.className).not.toContain('-mx-4');
     expect(screen.getByRole('heading', { name: COPY.checksSection(1) }).className).toContain('scroll-mt-16');
 
     const { user, dialog } = await openUndoAll(footer, 4);

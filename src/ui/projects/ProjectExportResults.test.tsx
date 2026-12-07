@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,6 +10,8 @@ import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResul
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION_COPY } from './projectDetailCopy';
+import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
+import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import type { ProjectBatchExportView } from './useProjectBatchExportWorkflow';
 import type { ProjectDocumentBatchResult } from './projectDocumentBatch';
 
@@ -68,14 +70,16 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   expect(document.querySelector('[data-project-selection-count="true"]')?.textContent).toBe(SELECTION_COPY.selected(3, 0));
   expect(screen.getByRole('button', { name: SELECTION_COPY.ask })).toBeTruthy();
 
-  // Export Selected… is directly reachable on the selection bar without opening Selection Actions.
+  // Export Selected… is directly reachable on the selection bar without opening More.
   const exportAction = screen.getByRole('button', { name: SELECTION_COPY.export });
+  expect(exportAction.textContent).toBe(SELECTION_COPY.exportShort);
   expect(exportAction.getAttribute('data-project-selection-export')).toBe('true');
   await user.click(exportAction);
   expect(onExport).toHaveBeenCalledOnce();
 
-  // Secondary actions live in the grouped Selection Actions dropdown menu with Flag & Rating submenus.
-  const actionsButton = screen.getByRole('button', { name: SELECTION_COPY.actions });
+  // Secondary actions live in the More dropdown menu with Flag & Rating submenus.
+  const actionsButton = screen.getByRole('button', { name: SELECTION_COPY.moreLabel });
+  expect(actionsButton.textContent).toBe(SELECTION_COPY.more);
   await user.click(actionsButton);
   expect(screen.queryByRole('menuitem', { name: SELECTION_COPY.export })).toBeNull();
   const flagSub = await screen.findByRole('menuitem', { name: SELECTION_COPY.flagSubmenu });
@@ -94,6 +98,80 @@ it('promotes Export Selected onto the selection bar and groups secondary actions
   await user.click(actionsButton);
   await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.remove }));
   expect(onRemove).toHaveBeenCalledOnce();
+});
+
+it('lays the selection bar out as one floating tool: close, count, hairline, Review, Ask, Export…, More', async () => {
+  const user = userEvent.setup();
+  const onSelectShown = vi.fn();
+  const onMakeConsistent = vi.fn();
+  const onReveal = vi.fn();
+  const props = {
+    busy: false, canExport: true, enabled: true, inspecting: false, inspectionId: 'inspect',
+    inspectionTriggerRef: createRef<HTMLButtonElement>(), isCurrentView: () => true,
+    onAddToProject: vi.fn(), onAskSet: vi.fn(), onClear: vi.fn(), onCreateProject: vi.fn(), onCull: vi.fn(),
+    onExport: vi.fn(), onFlag: vi.fn(), onInspect: vi.fn(), onMakeConsistent, onOpenSelected: vi.fn(),
+    onRating: vi.fn(), onRemove: vi.fn(), onRename: vi.fn(), onReveal, onSelectShown,
+    shown: 5, triggerRef: createRef<HTMLButtonElement>(),
+  };
+  const { rerender } = render(<ProjectDocumentSelectionToolbar {...props} hidden={1} total={2} />);
+  const floating = document.querySelector('[data-project-selection-floating]')!;
+  expect(floating.classList).toContain('animate-slide-up-fade');
+  const bar = floating.querySelector('[data-project-selection-bar]')!;
+  expect(bar.classList).toContain('min-h-10');
+  expect(bar.classList).toContain('rounded-floating');
+  // One row, in reading order, with no nested groups.
+  const order = [...bar.children].map(child => child.getAttribute('aria-label') ?? child.getAttribute('data-project-selection-hairline') ?? child.textContent);
+  expect(order).toEqual([
+    SELECTION_COPY.clearSelection, SELECTION_COPY.selected(2, 1), 'true', PROJECT_SELECTION_INSPECTOR_COPY.title,
+    SELECTION_COPY.ask, SELECTION_COPY.export, SELECTION_COPY.moreLabel,
+  ]);
+  expect(screen.getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).textContent).toBe(SELECTION_COPY.review);
+  // Ask is the only coral control; nothing else on the bar sits on the dark field inset.
+  expect(bar.querySelectorAll('.bg-ask-muted')).toHaveLength(1);
+  expect(bar.querySelectorAll('.bg-input, .border-control')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: SELECTION_COPY.selectShown })).toBeNull();
+  expect(screen.queryByRole('button', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
+
+  const more = screen.getByRole('button', { name: SELECTION_COPY.moreLabel });
+  await user.click(more);
+  const menu = await screen.findByRole('menu', { name: SELECTION_COPY.moreLabel });
+  const items = within(menu).getAllByRole('menuitem').map(item => item.textContent);
+  expect(items.slice(0, 3)).toEqual([SELECTION_COPY.selectShown, SELECTION_COPY.reveal, PROJECT_METHODS_LAUNCH + SELECTION_COPY.consistencySelectionMinimum]);
+  // Below three photos the reason stays visible and is announced with the item.
+  const methods = within(menu).getByRole('menuitem', { name: PROJECT_METHODS_LAUNCH });
+  expect(methods.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(methods.getAttribute('aria-describedby')!)?.textContent).toBe(SELECTION_COPY.consistencySelectionMinimum);
+  await user.click(methods);
+  expect(onMakeConsistent).not.toHaveBeenCalled();
+  await user.click(within(menu).getByRole('menuitem', { name: SELECTION_COPY.reveal }));
+  expect(onReveal).toHaveBeenCalledOnce();
+  await user.click(more);
+  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.selectShown }));
+  expect(onSelectShown).toHaveBeenCalledOnce();
+
+  rerender(<ProjectDocumentSelectionToolbar {...props} hidden={0} total={3} />);
+  await user.click(more);
+  const ready = await screen.findByRole('menuitem', { name: PROJECT_METHODS_LAUNCH });
+  expect(ready.getAttribute('aria-disabled')).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: SELECTION_COPY.reveal })).toBeNull();
+  await user.click(ready);
+  expect(onMakeConsistent).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(more);
+});
+
+it('keeps Select Shown reachable from More while selecting with nothing selected yet', async () => {
+  const user = userEvent.setup();
+  const onSelectShown = vi.fn();
+  render(<ProjectDocumentSelectionToolbar
+    busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
+    inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
+    onAddToProject={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
+    onExport={vi.fn()} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
+    onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
+    onSelectShown={onSelectShown} shown={5} total={0} triggerRef={createRef<HTMLButtonElement>()} />);
+  await user.click(screen.getByRole('button', { name: SELECTION_COPY.moreLabel }));
+  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.selectShown }));
+  expect(onSelectShown).toHaveBeenCalledOnce();
 });
 
 it('keeps export failures visible and exposes their per-photo reasons without a disclosure', () => {

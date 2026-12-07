@@ -265,7 +265,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
       "row": "4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d",
-      "accepted": "5aa49c95439baff210dd2c54cc1eb9a4974680706f725be137c40dbdb35a81bd"
+      "accepted": "a9258c36596cbadc2d1b71bc257157814c76a154ee7baa7a677a3a4759906e95"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",
@@ -275,7 +275,7 @@
     {
       "file": "src/lib/automation/project/jobs/types.ts",
       "row": "99251318dad312de056766066139df8a3d947eab888aef46843aac7db6e10a69",
-      "accepted": "eabdf7d3f6a91568202311023e57767007c4607049d22b7815ab10c40b43a370"
+      "accepted": "763be6ec26c6619821216901160b86ca354e1f45e3d09348dd0b76c6936d49e8"
     },
     {
       "file": "src/lib/library/captureMetadata.ts",
@@ -380,7 +380,7 @@
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
       "row": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385",
-      "accepted": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385"
+      "accepted": "06de553e2264baecc6b264407b0d381fe6467d500db93cc509f456da65cd313c"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",

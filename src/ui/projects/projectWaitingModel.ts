@@ -7,7 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_RUN_STATUS_COPY } from './projectRunStatusCopy';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
-import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from './projectMethodReviewModel';
+import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewResumable, projectMethodReviewStopped } from './projectMethodReviewModel';
 import type { OpenProjectMethodsFlow, ProjectMethodReviewSection } from './projectMethodsRequest';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
@@ -21,6 +21,8 @@ export interface ProjectWaiting {
   readonly label: string;
   readonly compactLabel?: string;
   readonly leftToProcess?: number;
+  /** Review offers Resume for this run, so the strip's action says so. */
+  readonly resumable?: true;
   readonly destination: ProjectWaitingDestination;
   readonly reviewBatches?: readonly ProjectWaitingReviewBatch[];
 }
@@ -321,12 +323,28 @@ function readWaitingRun(
     label, destination: { kind: 'review', jobId: job.id, section },
   });
   if (live) return result(review('progress', COPY.preparing(done, targets.length)));
+  // The run summary will carry why a run stopped (for example 'storage-full'); read it structurally until the field is typed.
+  const recordedHold = (job.batchSummary as { readonly holdReason?: unknown } | undefined)?.holdReason;
+  const holdReason = typeof recordedHold === 'string' ? recordedHold : undefined;
   const stopped = !blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length);
   const paused = projectMethodReviewPaused(job);
   const pendingNote = (stopped || paused) && unfinished > 0 ? { leftToProcess: unfinished } : {};
+  // A run Review can resume is shown as stopped or paused even when photos are ready; the ready count rides in the label.
+  if (!blockedByStaleLook && (paused || stopped) && projectMethodReviewResumable(job) && (ready > 0 || held > 0)) {
+    const reason = paused ? undefined : COPY.holdReasons[holdReason ?? ''];
+    const label = paused ? COPY.pausedAt(done, targets.length, ready) : COPY.stoppedAt(done, targets.length, ready, reason);
+    return result({ ...review('stopped', label), compactLabel: paused ? COPY.pausedCompact : COPY.stoppedCompact, resumable: true, ...pendingNote });
+  }
   if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
   if (held) return result({ ...review('ready', COPY.held(held)), ...pendingNote });
-  if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
+  // Resume lives in Review; the strip's own action stays Review, so the label only says a resume is offered there.
+  if (stopped) {
+    const hold = COPY.holdReasons[holdReason ?? ''];
+    const label = projectMethodReviewResumable(job)
+      ? (hold ? `${COPY.stoppedAt(done, targets.length, 0, hold)} · can resume` : COPY.stoppedResumable(done, targets.length))
+      : COPY.stopped(done, targets.length);
+    return result({ ...review('stopped', label), ...(projectMethodReviewResumable(job) ? { compactLabel: COPY.stoppedCompact, resumable: true as const } : {}), ...pendingNote });
+  }
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
   if (paused) return result({ ...review('progress', PROJECT_RUN_STATUS_COPY.paused), ...pendingNote });

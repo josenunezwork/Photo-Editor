@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
+import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
@@ -98,6 +100,19 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const unavailable = new Set<string>();
     const sourceChecks = new Map<string, Promise<void>>();
     let workCurrent: (() => boolean) | null = reservation.current;
+    // Counts seen by the export itself, kept even after this view stops presenting progress.
+    let settledCounts = { requested: 0, failed: 0 };
+    let receiptRecorded = false;
+    const receiptId = newProjectExportReceiptId();
+    // Head witnesses as the export started; settlement records only the photos it delivered.
+    const deliveryHeads = captureDeliveryHeads(documents);
+    // One local receipt per attempt, written at settlement and before any departure return.
+    const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
+      if (receiptRecorded) return;
+      receiptRecorded = true;
+      recordProjectExportReceipt({ id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
+        delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts });
+    };
     let reportProgress = onProgress;
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
@@ -171,12 +186,18 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         pendingSourceCheck: ref => sourceChecks.get(ref.id),
         sourceChangedReason: COPY.sourceChanged,
         progress: progress => {
+          settledCounts = { requested: progress.requested, failed: progress.failed };
           if (!attempt.current()) return;
           attempt.view = { ...attempt.view, ...progress, phase: attempt.stopped ? 'stopping' : 'running' };
           setView(attempt.view);
           reportProgress?.(progress.processed);
         },
       });
+      recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
+      const delivered = deliveredPhotoIds(documents, result);
+      if (delivered.length > 0) {
+        recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
+      }
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
@@ -185,6 +206,9 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       setView(attempt.view);
       return { ...result, current: attempt.current };
     } catch {
+      // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
+      const { requested, failed } = settledCounts;
+      recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
       if (attempt.current()) {
         attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null,
           firstFailure: COPY.unconfirmedDetail };

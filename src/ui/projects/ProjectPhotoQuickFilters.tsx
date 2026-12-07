@@ -15,7 +15,7 @@ export function ProjectPhotoQuickFilters({ query, onChange }: Readonly<{
   ] satisfies { label: string; pressed: boolean; patch: Partial<ProjectPhotoQuery> }[];
   return <div aria-label={COPY.quickFilters} className="flex flex-wrap items-center gap-1.5" role="group">
     {chips.map(chip => <button aria-pressed={chip.pressed}
-      className="focus-ring h-8 whitespace-nowrap rounded-full border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:text-primary"
+      className="focus-ring h-6 whitespace-nowrap rounded-full border border-transparent bg-transparent px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
       key={chip.label} onClick={() => onChange(chip.patch)} type="button">{chip.label}</button>)}
   </div>;
 }

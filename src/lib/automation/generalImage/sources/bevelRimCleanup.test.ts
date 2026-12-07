@@ -21,6 +21,10 @@ import { inpaintSourcePlugin } from './inpaintSource';
 import { SourceUnavailableError } from './types';
 import { renderLayerSource } from './layerSourceComposite';
 
+// Pure CPU work: a wall-clock timeout only guards a hang. A timed-out test keeps running and bleeds into the next one
+// through `reach`, so the 30 s default turned one slow test into several failures under load.
+vi.setConfig({ testTimeout: 120_000 });
+
 const reach: Record<string, number> = {};
 beforeEach(() => {
   for (const key of Object.keys(reach)) delete reach[key];
@@ -337,9 +341,8 @@ it('admits the detected local rim through competition and native Keep without cr
     expect(result!.candidates[0]!.raster.data).toEqual(baseline.data);
     console.log(JSON.stringify({ path: 'control', control, identical: true }));
   }
-
-
-});
+// About 5 s of CPU on a quiet machine (competition, native Keep, three control competitions): needs headroom under load.
+}, 120_000);
 
 
 it('preserves a caller person mask when executing a cached removal competition winner', async () => {
@@ -373,7 +376,12 @@ it('preserves a caller person mask when executing a cached removal competition w
 });
 
 
-it('preserves the caller person on native Keep, cold native, native replay and defensive native-window exclusions', async () => {
+function groundMarkAtlas(atlas: PartAtlas): PartAtlas {
+  return { ...atlas, getPartMeta: ref => 'part' in ref && ref.part === 'mark'
+    ? { id: 'mark', kind: 'mark', nativeMarkGrounded: true, label: 'Mark', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.5, dominantRgb: [171, 171, 171], reliable: true } : null };
+}
+
+function makeNativePersonFixture() {
   const { crop, matte, excluded, atlas, layer, program, nativeSize, solver } = makeBevelWriteFixture();
   const detected = detectOpenBevelRim(crop, matte.alpha, matte.band)!;
   const personMask = detected.map((value, i) => value && !matte.alpha[i] && !excluded[i] ? 255 : 0);
@@ -398,6 +406,12 @@ it('preserves the caller person on native Keep, cold native, native replay and d
     console.log(JSON.stringify({ path, protectedPixels: nativePerson.filter(Boolean).length, changed }));
     expect.soft(changed).toBe(0);
   };
+  return { crop, matte, atlas, layer, program, solver, detected, native, nativePerson, resolve, exclusion, check };
+}
+
+// Split in two so each half has its own 30 s budget: the second half runs the real device inpaint donor.
+it('preserves the caller person on native Keep, cold native, native replay and donor-window fallback', async () => {
+  const { crop, atlas, program, solver, native, nativePerson, resolve, exclusion, check } = makeNativePersonFixture();
   const cold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
     nativeSource: native, cache: createLayerRenderCache(), runSource: solver, resolveMatte: resolve, bevelRimExclusion: exclusion });
   check(cold.raster, 'cold native person');
@@ -410,19 +424,27 @@ it('preserves the caller person on native Keep, cold native, native replay and d
     check(kept, `native person cache ${cached}`);
     for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(kept.data[i * 4]).toBe(cold.raster.data[i * 4]);
   }
-  const groundedAtlas: PartAtlas = { ...atlas, getPartMeta: ref => 'part' in ref && ref.part === 'mark'
-    ? { id: 'mark', kind: 'mark', nativeMarkGrounded: true, label: 'Mark', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.5, dominantRgb: [171, 171, 171], reliable: true } : null };
+  const groundedAtlas = groundMarkAtlas(atlas);
   const window = await executeLayerProgram({ program, atlas: groundedAtlas, target: 'preview', workingSource: crop,
     nativeSource: native, cache: createLayerRenderCache(), runSource: solver, resolveMatte: resolve, bevelRimExclusion: exclusion });
   const keptWindow = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(window).programSteps!).after;
   check(keptWindow, 'donor preview with native source falls back to retained patch');
+  for (const path of ['runLayerList', 'nativeBevelExclusions']) {
+    expect(reach[path], path).toBeGreaterThan(0);
+  }
+  expect(reach.resolveNativeMatte ?? 0).toBe(0);
+});
+
+it('preserves the caller person on production device-donor native Keep and defensive native-window exclusions', async () => {
+  const { crop, matte, atlas, layer, program, detected, native, nativePerson, resolve, exclusion, check } = makeNativePersonFixture();
+  const groundedAtlas = groundMarkAtlas(atlas);
   const deviceSource: RunSourceFn = (source, image, alpha, ring, stage) =>
     inpaintSourcePlugin.execute(source, image, alpha, ring, { fullPhoto: stage?.raster });
   const devicePreview = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
     cache: createLayerRenderCache(), runSource: deviceSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
   expect(devicePreview.retainedPatches[0]?.nativeReplay?.kind).toBe('device-donor');
   const deviceKeep = await renderNativeLayerProgramPublication(native,
-    buildLayerProgramOperationRaster(devicePreview).programSteps!, AbortSignal.timeout(30_000));
+    buildLayerProgramOperationRaster(devicePreview).programSteps!, new AbortController().signal);
   const deviceCold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
     nativeSource: native, cache: createLayerRenderCache(), runSource: deviceSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
   check(deviceKeep.after, 'production device donor native Keep');
@@ -436,11 +458,12 @@ it('preserves the caller person on native Keep, cold native, native replay and d
     resolve, undefined, undefined, undefined, { rim: detected, roi: matte.roi, workingSize: crop }, exclusion)!;
   expect(windowMatte).not.toBeNull();
   for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(windowMatte.alpha[i]).toBe(0);
-  for (const path of ['runLayerList', 'resolveNativeLayerRoi', 'nativeBevelExclusions']) {
-    expect(reach[path], path).toBeGreaterThan(0);
-  }
+  expect(reach.resolveNativeLayerRoi, 'resolveNativeLayerRoi').toBeGreaterThan(0);
   expect(reach.resolveNativeMatte ?? 0).toBe(0);
-});
+// Measured: the native device-donor replay alone is ~16 s CPU (two native solves, Keep and cold, ~32 s total), so the
+// default 30 s wall budget cannot hold under load; the publish call also no longer carries a 30 s wall-clock abort.
+}, 240_000);
+
 
 it.each(['no-context', 'fill', 'post', 'post-prefix', 'device-donor'] as const)('keeps main write limits and bytes for %s', async control => {
   const { crop, matte, atlas, layer, program, limit, narrowed, solver: workerSolver } = makeBevelWriteFixture();

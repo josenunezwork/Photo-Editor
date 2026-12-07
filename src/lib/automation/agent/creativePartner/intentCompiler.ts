@@ -334,7 +334,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   increase: Object.freeze('more|increase|raise|boost|add|up|higher|stronger|extra'.split('|')),
   decrease: Object.freeze('less|decrease|reduce|lower|down|weaker|fewer'.split('|')),
   /** Words that make the step the small one. "less" does too: it corrects rather than reverses. */
-  small: Object.freeze('bit|little|slightly|touch|tad|less|subtle|subtly|gently'.split('|')),
+  small: Object.freeze('bit|little|slightly|touch|tad|less|subtle|subtly|gently|soft|gentle|slight|mild'.split('|')),
   /** With a number, these make it a change from the current value instead of a value to set. */
   relative: Object.freeze('by|increase|decrease|reduce|raise|lower|add|boost'.split('|')),
   filler: Object.freeze("please|make|it|its|it's|is|the|this|that|photo|image|picture|area|region|selection|selected|whole|entire|globally|overall|a|an|some|much|to|set|again|further|even|just|give|look|looks|feel|style|tone|tones|turn|bring|get|convert|change|switch|room|scene|shot|space|detail|details|fur|can|you|could|would|ev|stop|stops|px|pixels|way|lot|lots|very|really|bit|of|more".split('|')),
@@ -1283,6 +1283,13 @@ function planPhotoAwareValues(
 
 // ── 7. Clause Parsing ────────────────────────────────────────────────────────
 
+const LOOK_DECORATION: ReadonlyMap<CreativeAssignmentPropertyV1, readonly (readonly [CreativeAssignmentPropertyV1, Implied])[]> = new Map([
+  ['goldenHour', [['temperature', 1], ['glow', 1]]],
+  ['winter', [['temperature', -1]]],
+  ['autumn', [['temperature', 1]]],
+  ['night', [['exposure', -1]]],
+]);
+
 function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
   const properties = new Map<CreativeAssignmentPropertyV1, Implied>();
@@ -1291,7 +1298,7 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
   for (const token of tokens) {
     if (token === 'overly') { complaint = true; continue; }
     if (token === 'way') large = true;
-    if (token === 'strong') { strong = true; continue; }
+    if (token === 'strong' || token === 'heavy' || token === 'intense' || token === 'deep') { strong = true; continue; }
     // "Black and white film": the film look is in Looks; the words still ask for black and white.
     if (token === 'film') { film = true; continue; }
     if (hasMarkedTarget && (CREATIVE_ASSIGNMENT_PART_TOKEN_RE_V1.test(token) || CREATIVE_ASSIGNMENT_PART_MODIFIER_RE_V1.test(token))) continue;
@@ -1315,6 +1322,12 @@ function scanTokens(tokens: readonly string[], hasMarkedTarget = false) {
     if (vocabulary.small.includes(token)) { small = true; continue; }
     if (vocabulary.filler.includes(token)) continue;
     unknown = true;
+  }
+  // "A warm golden hour glow": a look's own words, said again as modifiers, are decoration. Only the
+  // companions that point the way the look already does are dropped; a different property still asks.
+  for (const [head, companions] of LOOK_DECORATION) {
+    if (!properties.has(head)) continue;
+    for (const [property, direction] of companions) if (properties.get(property) === direction) properties.delete(property);
   }
   if (film && properties.size === 0 && looks.size === 0 && !unknown) {
     properties.set('film', 1);
