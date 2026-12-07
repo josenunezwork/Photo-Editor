@@ -54,6 +54,7 @@ import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
+import { HubFirstRunHint } from './HubFirstRunHint';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
   ProjectStatusProbes,
@@ -1218,6 +1219,8 @@ export function ProjectsSection() {
       ) : !selectedProject && lifecycleView !== 'active' ? (
         <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
       ) : selectedProject ? (
+        <>
+        <HubFirstRunHint photoCount={selectedProject.documents.length} projectId={selectedProject.id} />
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
@@ -1233,12 +1236,14 @@ export function ProjectsSection() {
             onLooksChanged={refreshLooks}
           />
         </Suspense>
+        </>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
           {!hasNothing ? (
-            <p className="pb-3 text-[11px] text-secondary" data-hub-drop-hint="true">
+            <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
+              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
               {PROJECTS_SECTION_COPY.dropHint}
             </p>
           ) : null}
