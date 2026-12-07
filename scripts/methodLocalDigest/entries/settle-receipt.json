@@ -1,15 +1,14 @@
 {
-  "base": "785184c24802c085416a26749c9ff1e29885c17d10110cfcac6825c19b242d47",
-  "accepted": "5ed1d19d7ba9eb06883fcb56b786b4ecce922a16d53c607291d06256f4a563a7",
+  "base": "5ed1d19d7ba9eb06883fcb56b786b4ecce922a16d53c607291d06256f4a563a7",
+  "accepted": "06b7d5dee8da9c68c07c09022c9be1ba6e402469bc7e462be338d93efb696370",
   "declarations": [
     {
-      "lane": "f-subjectfill",
+      "lane": "w1-facehand",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts",
-        "src/lib/selection/groundedContactShadow.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Refactor only. buildRebuiltShadowField moves unchanged from subjectBackgroundFill.ts into groundedContactShadow.ts (re-exported from its old home). The two kept-sweep-shadow loops share one per-pixel ratio helper with the same operations in the same order; byte-to-coverage and half-mask conversions become plain loops with the same arithmetic; the per-pixel background triple reuses one Float64Array. The six-real-photo sha256 test in subjectBackgroundFill.test.ts (replace and frame, rgba and shadow footprint) and the rebuilt-shadow tests pass unchanged."
+      "kind": "identity-change",
+      "reason": "Subject admission now ignores person/animal detections below the 0.65 protection score or smaller than a speck, so a saved Look can pass a photo it previously held as person-or-animal."
     }
   ],
   "legacyIdentity": []

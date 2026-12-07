@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d6de8d320ff6f1a970919d32ea66ecd7e58bb4bf",
-  "editorRevision": "d6de8d320ff6f1a970919d32ea66ecd7e58bb4bf",
+  "qualifiedBase": "b7c351fe0e22c5947fc8b0e1ef4104975be839b8",
+  "editorRevision": "b7c351fe0e22c5947fc8b0e1ef4104975be839b8",
   "files": [
     {
       "path": "index.html",
@@ -1466,8 +1466,8 @@
     },
     {
       "path": "scripts/generalImageWorker/deliveryGate.ts",
-      "sha256": "29b2df8775304102db5bf45cbbf5251c66c530df1209202f131a6a988e9e2ac3",
-      "bytes": 19130
+      "sha256": "4bbfa326116cc694a57dddad518066b3dc7b2ce227dd0d5aff2f7984c04c72b8",
+      "bytes": 20434
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
@@ -1791,13 +1791,13 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Native.py",
-      "sha256": "26ac9c9c611a19a6f00a56c8580116215725b5a7522aa50357ddb1eb287e7056",
-      "bytes": 20273
+      "sha256": "6eface0ab207b66a607819ff0b923b36a24aee128507bcfd1f532b4162c88f92",
+      "bytes": 20382
     },
     {
       "path": "scripts/generalImageWorker/sam31Native_scores_test.py",
-      "sha256": "bddef734b35beec12aefd1834894cdc4dd2063dee2aa12aa5bf282a300054549",
-      "bytes": 10955
+      "sha256": "f33f4c631a0e8f69bc99e92d7045515c949bb4707b1870af391bf3ab4adc6f55",
+      "bytes": 11564
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
@@ -5366,8 +5366,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/deliveryGateTypes.ts",
-      "sha256": "9d78cdc7016ebe690ceea9b282420e2f8cad16b3764343d0c04b8b865a26b337",
-      "bytes": 3710
+      "sha256": "160526aa01cdf9cd4a73f1cbbfff0051ae7189deb353f3fdbcaaafc0f32513de",
+      "bytes": 3722
     },
     {
       "path": "src/lib/automation/generalImage/detailRetention.ts",
@@ -5761,7 +5761,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "23b637b6d02881f4c04f28b600e0933dcaa5147f097d1ccf08adc8444a877dae",
+      "sha256": "b9a8281372c10c84e0f1906ba9444927e6a821d6cc110269d3d88d8defceead2",
       "bytes": 14613
     },
     {
@@ -5806,8 +5806,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "6a2e4e1682bbca2f7d5fd9ae81807e97aace5142d9d5a8c52bbea86d262cb7b3",
-      "bytes": 25129
+      "sha256": "4d74a8bd4d32bdaf270440e9a3b41bd847b3e39ff9c3d68709e53f6fded7f456",
+      "bytes": 26019
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
