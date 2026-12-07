@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0e3c20fc7468c6bb3da298a88cbd5d70d82f2afa",
-  "editorRevision": "0e3c20fc7468c6bb3da298a88cbd5d70d82f2afa",
+  "qualifiedBase": "82d0e9cb069ba0cd3ba67925462a80a416283373",
+  "editorRevision": "82d0e9cb069ba0cd3ba67925462a80a416283373",
   "files": [
     {
       "path": "index.html",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "4aea796190b8b63db6a98586b05686af68367d3e62df66205bca1857770a65cc",
-      "bytes": 59898
+      "sha256": "9d19828b64f146b8d77c64d33ae0a09180a0fdbe4e10553c9af554d660e78f8f",
+      "bytes": 69491
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -5773,6 +5773,11 @@
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",
       "sha256": "c4bff94cbee919362a0e9a8e945df574390fa90435603d4490a2c65c019d9145",
       "bytes": 24732
+    },
+    {
+      "path": "src/lib/automation/generalImage/methodLocalMarginTextCatalogue.ts",
+      "sha256": "0e5c62c5ea884373426cdc88c62090cfbcaf87ca182d186e252696e6dd75df25",
+      "bytes": 9199
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextTestFixtures.ts",
