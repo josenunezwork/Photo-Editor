@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
+import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { catalogueBandShown, catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+
+const base: CatalogueStageInputs = {
+  photoCount: 14,
+  importing: null,
+  importResult: null,
+  exportRun: null,
+  waiting: null,
+  secondaryWaiting: null,
+  cullWaiting: null,
+  withLook: 0,
+  delivery: null,
+  canChooseLook: true,
+};
+
+const live: ProjectWaiting = { label: 'Preparing 3 of 11…', destination: { kind: 'review', jobId: 'run', section: 'progress' } };
+const ready: ProjectWaiting = { label: '8 ready to keep', destination: { kind: 'review', jobId: 'run', section: 'ready' } };
+const stopped: ProjectWaiting = { label: 'Stopped at 4 of 11 · 2 ready', resumable: true, leftToProcess: 7,
+  destination: { kind: 'review', jobId: 'run', section: 'stopped' } };
+const checks: ProjectWaiting = { label: '3 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } };
+const fresh: ProjectWaiting = { label: '3 photos waiting to try “White”',
+  destination: { kind: 'new-photos', methodId: 'look', photoIds: ['a', 'b', 'c'], signature: 's', arrivals: false } };
+const stale: ProjectWaiting = { label: '“White” was made with an earlier version of the editor',
+  destination: { kind: 'stale-look', methodId: 'look' } };
+const rejects: ProjectWaiting = { label: '2 rejects to review', destination: { kind: 'cull', flag: 'reject' } };
+const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+
+describe('catalogueStage: one stage, one primary', () => {
+  const table: [string, Partial<CatalogueStageInputs>, string, string | undefined, string][] = [
+    ['no photos', { photoCount: 0 }, 'empty', undefined, ''],
+    ['importing', { photoCount: 3, importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding' } }, 'importing', 'stop-import', 'Adding 3 of 14…'],
+    ['a hub drop importing', { photoCount: 3, importing: { label: 'Adding 3 of 14 to “Walk”…', stopping: false } }, 'importing', undefined, 'Adding 3 of 14 to “Walk”…'],
+    ['photos and no look', {}, 'no-look', 'choose-look', COPY.noLook(14)],
+    ['live run', { waiting: live }, 'running', 'waiting', live.label],
+    ['ready unkept', { waiting: ready }, 'ready', 'waiting', ready.label],
+    ['needs a check', { waiting: checks, withLook: 8 }, 'checking', 'waiting', checks.label],
+    ['all settled and not exported', { withLook: 11 }, 'settled', 'export', COPY.settled(14)],
+    ['exported with changes since', { withLook: 11, delivery: { ...current, changed: 3 } }, 'changed-since-export', 'export-changed', COPY.changedSince(3)],
+    ['exported and current', { withLook: 11, delivery: current }, 'delivered', 'export', COPY.lastExport('Just now', current.summary)],
+    ['exporting', { withLook: 11, exportRun: { pending: true, stopping: false, label: '3 of 8 photos processed', problem: false } }, 'exporting', 'stop-export', '3 of 8 photos processed'],
+    ['export failed', { withLook: 11, exportRun: { pending: false, stopping: false, label: '1 photo to check', problem: true } }, 'export-problem', 'export', COPY.exportProblem],
+    ['new photos', { waiting: fresh }, 'new-photos', 'waiting', fresh.label],
+    ['stale look', { waiting: stale }, 'stale-look', 'waiting', stale.label],
+    ['rejects to sort', { cullWaiting: rejects }, 'sorting', 'waiting', rejects.label],
+  ];
+  it.each(table)('%s', (_name, patch, stage, primary, headline) => {
+    const model = catalogueStage({ ...base, ...patch });
+    expect(model.stage).toBe(stage);
+    expect(model.primary?.kind).toBe(primary);
+    expect(model.headline).toBe(headline);
+  });
+
+  it('names the primary with the old strips’ labels', () => {
+    expect(catalogueStage({ ...base, waiting: ready }).primary?.label).toBe(PROJECT_CARD_COPY.reviewWaiting);
+    expect(catalogueStage({ ...base, waiting: live }).primary?.label).toBe(PROJECT_CARD_COPY.viewWaiting);
+    expect(catalogueStage({ ...base, waiting: stopped }).primary?.label).toBe(PROJECT_CARD_COPY.resumeOrReview);
+    expect(catalogueStage({ ...base, waiting: fresh }).primary?.label).toBe(PROJECT_CARD_COPY.applyToPhotos(3));
+    expect(catalogueStage({ ...base, waiting: stale }).primary?.label).toBe(PROJECT_CARD_COPY.retryStaleLook);
+    const changed = catalogueStage({ ...base, delivery: { ...current, changed: 3 } }).primary;
+    expect(changed?.label).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChanged(3));
+    expect(changed?.kind === 'export-changed' && changed.ariaLabel).toBe(PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(3));
+  });
+
+  it('offers no look action when a look cannot start yet', () => {
+    expect(catalogueStage({ ...base, photoCount: 2, canChooseLook: false }).primary).toBeUndefined();
+  });
+
+  it('hides the band only for an empty project with nothing to report', () => {
+    expect(catalogueBandShown(catalogueStage({ ...base, photoCount: 0 }))).toBe(false);
+    const refused = catalogueStage({ ...base, photoCount: 0, importResult: { needsLook: true } });
+    expect(catalogueBandShown(refused)).toBe(true);
+    expect(refused.headline).toBe(COPY.importNeedsLook);
+    expect(refused.details).toEqual(['import']);
+  });
+});
+
+describe('catalogueStage: priority', () => {
+  it('an import in progress outranks everything, and an export outranks look work', () => {
+    const all = { ...base, waiting: ready, delivery: { ...current, changed: 2 }, exportRun: { pending: true, stopping: false, label: 'x', problem: false } };
+    expect(catalogueStage({ ...all, importing: { label: 'Adding…', stopping: true, stopTitle: 't' } })).toMatchObject({
+      stage: 'importing', primary: { kind: 'stop-import', disabled: true } });
+    expect(catalogueStage(all).stage).toBe('exporting');
+  });
+
+  it('look work outranks a finished export’s problems, sorting and the delivery ledger', () => {
+    const model = catalogueStage({ ...base, waiting: checks, cullWaiting: rejects, withLook: 8,
+      exportRun: { pending: false, stopping: false, label: 'x', problem: true }, delivery: { ...current, changed: 3 } });
+    expect(model.stage).toBe('checking');
+    expect(model.secondary).toBe(COPY.changedSince(3));
+    expect(model.details).toEqual(['export-run', 'delivery']);
+  });
+
+  it('keeps the second waiting signal as the secondary line and in Details', () => {
+    const model = catalogueStage({ ...base, waiting: fresh, secondaryWaiting: checks });
+    expect(model.secondary).toBe(checks.label);
+    expect(model.details).toEqual(['secondary-waiting']);
+  });
+
+  it('keeps import refusals and the export receipt reachable from Details', () => {
+    const model = catalogueStage({ ...base, withLook: 8, importResult: { needsLook: true },
+      exportRun: { pending: false, stopping: false, label: 'ok', problem: false }, delivery: current });
+    expect(model.stage).toBe('delivered');
+    expect(model.secondary).toBe(COPY.importNeedsLook);
+    expect(model.details).toEqual(['import', 'export-run', 'delivery']);
+  });
+
+  it('says how many photos are left when a stopped run can resume', () => {
+    expect(catalogueStage({ ...base, waiting: stopped }).secondary).toBe(PROJECT_CARD_COPY.leftToProcess(7));
+  });
+
+  // The waiting model's own priority rules (projectWaitingModel.test.ts) decide which signal leads; the band follows them.
+  it.each([
+    ['a live run occupies the band alone', { reviewWaiting: live, secondaryReviewWaiting: checks, staleWaiting: stale, visibleNewWaiting: fresh }, 'running', undefined],
+    ['replaced originals lead a finished ready review', { reviewWaiting: ready, staleWaiting: null, visibleNewWaiting: fresh, replacedOnlyMode: true }, 'new-photos', ready.label],
+    ['unkept ready leads new photos', { reviewWaiting: ready, staleWaiting: null, visibleNewWaiting: fresh }, 'ready', undefined],
+    ['a stale look prompts retry before new photos', { reviewWaiting: null, staleWaiting: stale, visibleNewWaiting: fresh }, 'stale-look', undefined],
+    ['new photos lead lingering checks, with checks beside them', { reviewWaiting: checks, staleWaiting: null, visibleNewWaiting: fresh }, 'new-photos', checks.label],
+  ] as const)('%s', (_name, pairInputs, stage, secondary) => {
+    const pair = resolveProjectWaitingPair(pairInputs);
+    const model = catalogueStage({ ...base, waiting: pair.waiting, secondaryWaiting: pair.secondaryWaiting });
+    expect(model.stage).toBe(stage);
+    expect(model.secondary).toBe(secondary);
+    expect(model.primary?.kind).toBe('waiting');
+  });
+});

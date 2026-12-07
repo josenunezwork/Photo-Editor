@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+
+afterEach(cleanup);
+
+const base: CatalogueStageInputs = {
+  photoCount: 14, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
+  cullWaiting: null, withLook: 0, delivery: null, canChooseLook: true,
+};
+const ready: ProjectWaiting = { label: '8 ready to keep', destination: { kind: 'review', jobId: 'run', section: 'ready' } };
+const live: ProjectWaiting = { label: 'Preparing 3 of 11…', destination: { kind: 'review', jobId: 'run', section: 'progress' } };
+const checks: ProjectWaiting = { label: '3 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } };
+const fresh: ProjectWaiting = { label: '3 photos waiting to try “White”',
+  destination: { kind: 'new-photos', methodId: 'look', photoIds: ['a', 'b', 'c'], signature: 's', arrivals: false } };
+const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+
+function handlers(): { [K in keyof CatalogueBandHandlers]: ReturnType<typeof vi.fn> } {
+  return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
+    onExportChanged: vi.fn(), onChooseLook: vi.fn(), onDismissNewPhotos: vi.fn() };
+}
+
+describe('CatalogueBand: one band, one primary, the old strips’ handlers', () => {
+  const cases: [string, Partial<CatalogueStageInputs>, keyof CatalogueBandHandlers][] = [
+    ['importing', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding files' } }, 'onStopImport'],
+    ['photos and no look', {}, 'onChooseLook'],
+    ['live run', { waiting: live }, 'onOpenWaiting'],
+    ['ready unkept', { waiting: ready }, 'onOpenWaiting'],
+    ['needs a check', { waiting: checks, withLook: 8 }, 'onOpenWaiting'],
+    ['new photos', { waiting: fresh }, 'onOpenWaiting'],
+    ['all settled and not exported', { withLook: 11 }, 'onExport'],
+    ['exported with changes since', { withLook: 11, delivery: { ...current, changed: 3 } }, 'onExportChanged'],
+    ['exported and current', { withLook: 11, delivery: current }, 'onExport'],
+    ['exporting', { exportRun: { pending: true, stopping: false, label: '3 of 8 photos processed', problem: false } }, 'onStopExport'],
+  ];
+  it.each(cases)('%s', (_name, patch, handler) => {
+    const spy = handlers();
+    const model = catalogueStage({ ...base, ...patch });
+    render(<CatalogueBand model={model} details={{}} handlers={spy} />);
+    expect(document.querySelectorAll('[data-catalogue-band]')).toHaveLength(1);
+    const primaries = document.querySelectorAll('[data-catalogue-band-primary]');
+    expect(primaries).toHaveLength(1);
+    fireEvent.click(primaries[0]!);
+    expect(spy[handler]).toHaveBeenCalledTimes(1);
+    for (const [name, fn] of Object.entries(spy)) if (name !== handler) expect(fn).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: COPY.region }).textContent).toContain(model.headline);
+  });
+
+  it('opens the waiting destination the old strip opened', () => {
+    const spy = handlers();
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: ready })} details={{}} handlers={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(spy.onOpenWaiting.mock.calls[0]![0]).toEqual(ready.destination);
+  });
+
+  it('renders nothing for an empty project with nothing to report', () => {
+    render(<CatalogueBand model={catalogueStage({ ...base, photoCount: 0 })} details={{}} handlers={handlers()} />);
+    expect(document.querySelector('[data-catalogue-band]')).toBeNull();
+  });
+
+  it('blocks export actions while the page is busy, but never Stop', () => {
+    const { rerender } = render(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} primaryDisabled handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: COPY.exportPhotos }).hasAttribute('disabled')).toBe(true);
+    rerender(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: true, stopping: false, label: 'x', problem: false } })}
+      details={{}} primaryDisabled handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: COPY.stopExport }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps import refusals and the export receipt in Details', async () => {
+    const model = catalogueStage({ ...base, withLook: 8, delivery: current, importResult: { needsLook: true },
+      exportRun: { pending: false, stopping: false, label: 'ok', problem: false } });
+    render(<CatalogueBand model={model} handlers={handlers()} details={{
+      import: <p>2 files were skipped</p>, 'export-run': <p>Saved 8 photos</p>, delivery: <p>Last export receipt</p>,
+    }} />);
+    expect(screen.queryByText('2 files were skipped')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
+    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
+    expect(within(panel).getByText('2 files were skipped')).toBeTruthy();
+    expect(within(panel).getByText('Saved 8 photos')).toBeTruthy();
+    expect(within(panel).getByText('Last export receipt')).toBeTruthy();
+  });
+
+  it('shows no Details button when there is nothing behind it', () => {
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
+    expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
+  });
+
+  it('keeps the new-photos dismiss beside the primary', () => {
+    const spy = handlers();
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: fresh })} details={{}} handlers={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss photos to try reminder' }));
+    expect(spy.onDismissNewPhotos).toHaveBeenCalledTimes(1);
+  });
+});
