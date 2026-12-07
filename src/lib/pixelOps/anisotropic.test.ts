@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { anisotropicDiffusion, type AnisotropicImage } from './anisotropic';
+import { anisotropicDiffusion } from './anisotropic';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): AnisotropicImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -41,7 +42,7 @@ describe('anisotropicDiffusion', () => {
       const noise = () => Math.round((rnd() - 0.5) * 70);
       return [base + noise(), base + noise(), base + noise(), 255];
     });
-    const variance = (im: AnisotropicImage) => {
+    const variance = (im: RgbaImage) => {
       let acc = 0;
       for (let p = 0; p < im.width * im.height; p += 1) acc += (im.data[p * 4] - base) ** 2;
       return acc / (im.width * im.height);

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { stipple, type StippleImage } from './stipple';
+import { stipple } from './stipple';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): StippleImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -21,7 +22,7 @@ function makeImage(
   return { width, height, data };
 }
 
-function countInk(img: StippleImage, x0: number, x1: number): number {
+function countInk(img: RgbaImage, x0: number, x1: number): number {
   let n = 0;
   for (let y = 0; y < img.height; y += 1) {
     for (let x = x0; x < x1; x += 1) {

@@ -10,11 +10,7 @@
  * Pure, deterministic, no GPU. Alpha preserved.
  */
 
-export interface MedianImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface MedianOptions {
   /** Window radius (window is (2r+1)²). Clamped >= 1. Default 1 (3×3). */
@@ -45,9 +41,9 @@ function rankMedian(coarse: Int32Array, fine: Int32Array, target: number): numbe
  * Apply a median filter. Returns a new image; the input is not mutated and alpha is
  * preserved.
  */
-export function medianFilter(img: MedianImage, options: MedianOptions = {}): MedianImage {
+export function medianFilter(img: RgbaImage, options: MedianOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: MedianImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const r = Math.max(1, Math.floor(options.radius ?? 1));
