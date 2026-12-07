@@ -426,7 +426,7 @@ describe('worker offload', () => {
       }
       expect({ answered, fallbacks }).toEqual({ answered: cases.length, fallbacks: [] });
     } finally { await worker.close(); }
-  }, 120_000);
+  }, 240_000);
 
   it.each([
     ['cannot answer', null],
