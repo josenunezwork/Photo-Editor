@@ -175,7 +175,7 @@ it('(f) the paid regional step comes only after one free rung left the same find
   expect(attempts.slice(0, paidAt).some(rung => rung.startsWith('host:') || rung.startsWith('model:'))).toBe(true);
 });
 
-it('(g) with default settings (image service not allowed) a persistent finding makes zero paid calls', async () => {
+it('(g) with image-service consent off a persistent finding makes zero paid calls', async () => {
   const { input, dispatches } = setup({ imageServicesAllowed: false, review: async () => ({ state: 'partial', doubts: [finding] }) });
   await runLayerProgramFlow(input);
   expect(dispatches).toHaveLength(0);

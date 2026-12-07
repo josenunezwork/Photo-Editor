@@ -125,3 +125,55 @@ describe('late refusals and stale provider failures', () => {
     expect(classifyGeneralImageFollowupFailure(owner, 'Make the shelf look older', stale, null)).toBe('provider-error');
   });
 });
+
+describe('product defaults and session-wide spend', () => {
+  // The Ask panel starts a task with paid images allowed whenever the worker offers a service and no choice is
+  // remembered, at DEFAULT_IMAGE_ALLOWANCE_MICROS. Read it from the panel so a default change shows up here.
+  const panelDefaultAllowance = async () => {
+    const { readFileSync } = await import('node:fs');
+    const panel = readFileSync('src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx', 'utf8');
+    const match = /const DEFAULT_IMAGE_ALLOWANCE_MICROS = ([\d_]+);/u.exec(panel);
+    expect(match, 'panel default allowance constant').not.toBeNull();
+    return Number(match![1]!.replaceAll('_', ''));
+  };
+
+  it('with the product default allowance the regional route is open and the follow-up is admitted', async () => {
+    const allowance = await panelDefaultAllowance();
+    expect(allowance).toBe(2_000_000);
+    const run = flowModule.runLayerProgramFlow;
+    const seen: (string | null | undefined)[] = [];
+    const spy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => {
+      if (input.steerDirection) seen.push(input.regionalRepairInstruction);
+      return run(input);
+    });
+    onTestFinished(() => spy.mockRestore());
+    const f = fixture(gemini);
+    await f.start(allowance);
+    expect(f.session().snapshot().imageRouteAvailable).toBe(true);
+    await f.session().send('Preserve surrounding texture');
+    expect(seen).toEqual(['Preserve surrounding texture']);
+  });
+
+  it('three follow-up taps share one spent set: one paid call, then two refusals as spent', async () => {
+    const run = flowModule.runLayerProgramFlow;
+    const sets = new Set<Set<string>>();
+    const outcomes: string[] = [];
+    const spy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => {
+      if (input.regionalRepairInstruction) {
+        // The flow's own rule (one call per photo and removal layer), applied to the set the task hands in.
+        const spent = input.spentPaidRemovals!;
+        sets.add(spent);
+        const key = `${input.sourceSha256}\u0000l-1`;
+        outcomes.push(spent.has(key) ? 'spent' : 'call');
+        spent.add(key);
+      }
+      return run(input);
+    });
+    onTestFinished(() => spy.mockRestore());
+    const f = fixture(gemini);
+    await f.start(2_000_000);
+    for (let tap = 0; tap < 3; tap++) await f.session().send('Preserve surrounding texture');
+    expect(outcomes).toEqual(['call', 'spent', 'spent']);
+    expect(sets.size).toBe(1);
+  });
+});
