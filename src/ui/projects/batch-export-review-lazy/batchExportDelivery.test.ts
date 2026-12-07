@@ -559,7 +559,7 @@ describe('configured export audit', () => {
     }));
     expect(builder.mock.calls[0]?.[0].universe).toHaveLength(301);
     expect(strFromU8(auditBytes!).trimEnd().split('\r\n')).toHaveLength(302);
-    expect(strFromU8(auditBytes!).match(/,"written"\r\n/gu)).toHaveLength(3);
+    expect(strFromU8(auditBytes!).match(/,"written","none"\r\n/gu)).toHaveLength(3);
 
     files.clear();
     resetSessionDownloadedNamesForTests();
@@ -572,10 +572,10 @@ describe('configured export audit', () => {
     convert.mockImplementationOnce(async () => { throw new Error('Conversion failed'); });
     const outcome = await run(true);
     expect(outcome?.summary).toMatchObject({ succeeded: 2, failed: [{ id: 'first' }] });
-    expect(await files.get(auditName)?.text()).toContain('"first","","true","none","","selected-not-written"\r\n');
+    expect(await files.get(auditName)?.text()).toContain('"first","","true","none","","selected-not-written","none"\r\n');
     await run(true);
     expect(await files.get('export-audit (2).csv')?.text())
-      .toContain('"unreadable","","true","none","unreadable (2).jpg","written"\r\n');
+      .toContain('"unreadable","","true","none","unreadable (2).jpg","written","none"\r\n');
     expect(builder).toHaveBeenCalledTimes(2);
   });
 

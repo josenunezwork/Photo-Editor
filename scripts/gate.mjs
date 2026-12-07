@@ -5,6 +5,7 @@ import { availableParallelism, totalmem, cpus } from 'node:os';
 import { shardCapacity, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
+import { relatedScriptTests } from './gate/relatedTests.mjs';
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -215,7 +216,7 @@ export function isInfrastructure(path) {
 
 /** @param {string[]} argv */
 export function parseOptions(argv) {
-  let full = false, allowConcurrent = false, plan = false, failFast = false, checkJobs = false;
+  let full = false, allowConcurrent = false, plan = false, failFast = false, checkJobs = false, stopOnRed = false;
   /** @type {string | undefined} */
   let only;
   for (let index = 0; index < argv.length; index++) {
@@ -223,6 +224,7 @@ export function parseOptions(argv) {
     if (arg === '--full') full = true;
     else if (arg === '--check-jobs') checkJobs = true;
     else if (arg === '--fail-fast') failFast = true;
+    else if (arg === '--stop-on-red') stopOnRed = true;
     else if (arg === '--allow-concurrent') allowConcurrent = true;
     else if (arg === '--plan') plan = true;
     else if (arg === '--only' && argv[index + 1]) only = argv[++index];
@@ -230,7 +232,15 @@ export function parseOptions(argv) {
   }
   if (only && !TEST_GROUPS.some(group => group.id === only)) throw new Error(`Unknown gate group: ${only}`);
   if (full && only) throw new Error('--full and --only are mutually exclusive.');
-  return { full, only, allowConcurrent, plan, failFast, checkJobs };
+  return { full, only, allowConcurrent, plan, failFast, checkJobs, stopOnRed };
+}
+
+/** A landing stops at its first red step: `--stop-on-red`, or the lander's scoped run (`GIMPSHOP_LANDER=1`).
+ * `--fail-fast` keeps its serial meaning; this keeps the overlapped schedule and cancels what is still running.
+ * @param {{ full?: boolean, only?: string, stopOnRed?: boolean }} options @param {Record<string, string | undefined>} [env]
+ */
+export function stopsOnRed(options, env = process.env) {
+  return Boolean(options.stopOnRed || (env.GIMPSHOP_LANDER === '1' && !options.full && !options.only));
 }
 
 /**
@@ -470,6 +480,30 @@ export function selectUnitFiles(related, all) {
   return [...new Set([...related, ...UNIT_GUARDS.map(([file]) => file)])].sort();
 }
 
+/**
+ * Script-group tests (engine worker, offline pipelines) a scoped landing runs. With a whole-corpus reason every test in
+ * a selected group runs; otherwise only the tests whose references reach a change (see gate/relatedTests.mjs).
+ * @param {string[]} selectedGroups @param {string[]} files repository files under scripts/
+ * @param {string[] | null} changed @param {string | null} wholeGroups a reason to run each selected group whole
+ * @param {string} [root]
+ */
+export function scriptGroupSelection(selectedGroups, files, changed, wholeGroups, root = ROOT) {
+  const groups = TEST_GROUPS.filter(group => !group.always && selectedGroups.includes(group.id));
+  const isUnit = (/** @type {string} */ file) => /\.test\.tsx?$/.test(file);
+  const candidates = files.filter(file => isUnit(file) && groups.some(group => classifyUnitTest(file) === group.id));
+  if (wholeGroups || changed === null) {
+    return { selected: new Set(candidates), lines: groups.map(group => `PLAN_UNITS ${group.id}: all ${candidates.filter(file => classifyUnitTest(file) === group.id).length} tests (${wholeGroups ?? 'no comparison base'})`) };
+  }
+  const sources = files.filter(file => !/\.(?:test|spec)\./.test(file) && /\.[cm]?[jt]sx?$/.test(file)
+    && groups.some(group => group.sourcePaths.some(path => path.startsWith('scripts/') && matches(file, path))));
+  const { selected } = relatedScriptTests({ tests: candidates, changed, sources, root });
+  const chosen = new Set(selected);
+  return { selected: chosen, lines: groups.map(group => {
+    const all = candidates.filter(file => classifyUnitTest(file) === group.id);
+    return `PLAN_UNITS ${group.id}: related ${all.filter(file => chosen.has(file)).length}/${all.length} tests (references to the change, process tests beside it, folder fallback)`;
+  }) };
+}
+
 /** Vitest owns dependency discovery, including dynamic imports and uncommitted/untracked sources.
  * @param {string[]} groups @param {string | undefined} [base]
  */
@@ -513,15 +547,32 @@ export function bundleBudgetArgs(env = process.env) {
  * Other source checks retain their order while the independent build releases its readers.
  * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
  */
-export function staticSteps(options = { full: true }) {
-  const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
-  return scripts.verify.split(' && ').map((/** @type {string} */ command) => {
+export function staticSteps(options = { full: true }, scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts) {
+  const names = scripts.verify.split(' && ').map((/** @type {string} */ command) => {
     const match = /^npm run ([\w:-]+)$/.exec(command);
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
-    return { name: match[1], command: NPM, args: ['run', match[1], ...(match[1] === 'docs:check' && !options.full ? ['--', '--landing'] : [])],
-      env: match[1] === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {},
-      ...(options.parallel && match[1] === 'build' ? { after: ['typecheck'] } : { serialGroup: 'static' }) };
-  }).filter(step => step.name !== 'hosted:check' || options.full || options.hosted);
+    return match[1];
+  });
+  // The package build is `tsc -b && vite build`; tsconfig.json covers src (typecheck) and vite.config.ts
+  // (typecheck:scripts), so when both run first the gate builds with Vite alone (about 42 s less per landing).
+  const viteOnly = scripts.build === 'tsc -b && vite build' && ['typecheck', 'typecheck:scripts'].every(name => names.indexOf(name) >= 0 && names.indexOf(name) < names.indexOf('build'));
+  return names.map((/** @type {string} */ name) => ({ name,
+    ...(name === 'build' && viteOnly ? { command: process.execPath, args: ['scripts/gate/build.mjs'] }
+      : { command: NPM, args: ['run', name, ...(name === 'docs:check' && !options.full ? ['--', '--landing'] : [])] }),
+    env: name === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {},
+    // Source checks give the same verdict on a rerun; only the build (memory, workers) can fail transiently.
+    ...(name === 'build' ? {} : { deterministic: true }),
+    // `tsc -b` shared an incremental cache with typecheck; the Vite-only build writes none and starts at once.
+    ...(options.parallel && name === 'build' ? { after: viteOnly ? [] : ['typecheck'] } : { serialGroup: 'static' }) }))
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted);
+}
+
+/** A deterministic check reruns only when it crashed (signal, out of memory) rather than reporting a verdict.
+ * @param {import('./gate.mjs').GateStep} step @param {number} code @param {string} output
+ */
+export function retriesAfterFailure(step, code, output) {
+  if (!step.deterministic) return true;
+  return code >= 128 || /JavaScript heap out of memory|ENOMEM|Killed: 9|SIGKILL|SIGSEGV/.test(output);
 }
 
 /** @param {string} output @param {number} code */
@@ -553,8 +604,26 @@ export function failureReasons(output, code) {
   return [diagnostic ? `exit ${code}: ${diagnostic}` : `exit ${code}`];
 }
 
-/** @param {import('./gate.mjs').GateStep} step @returns {Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} */
-function executeStep(step) {
+/** Every descendant of a process, deepest first, from one `ps` table. @param {number} pid */
+function descendants(pid) {
+  const table = spawnSync('ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8' }).stdout ?? '';
+  /** @type {Map<number, number[]>} */
+  const children = new Map();
+  for (const line of table.trim().split('\n')) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number);
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent)?.push(child);
+  }
+  /** @type {number[]} */
+  const found = [];
+  const visit = (/** @type {number} */ id) => { for (const child of children.get(id) ?? []) { visit(child); found.push(child); } };
+  visit(pid);
+  return found;
+}
+
+/** @param {import('./gate.mjs').GateStep} step @param {AbortSignal} [signal] cancels the step and its process tree
+ * @returns {Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} */
+function executeStep(step, signal) {
   return new Promise(resolveResult => {
     let output = '';
     const before = cpus();
@@ -567,6 +636,11 @@ function executeStep(step) {
       stream.write(chunk);
       output += chunk.toString();
     };
+    const cancel = () => {
+      for (const pid of [...descendants(child.pid ?? -1), child.pid ?? -1]) { try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ } }
+    };
+    if (signal?.aborted) cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
     child.stdout.on('data', chunk => record(chunk, process.stdout));
     child.stderr.on('data', chunk => record(chunk, process.stderr));
     child.on('error', error => { output += error.message; });
@@ -615,30 +689,34 @@ export function narrowRetry(step, _output, root = ROOT) {
 }
 
 /** @param {import('./gate.mjs').GateStep[]} steps @param {boolean} failFast
- * @param {(step: import('./gate.mjs').GateStep) => Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} [execute]
+ * @param {(step: import('./gate.mjs').GateStep, signal?: AbortSignal) => Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} [execute]
  * @param {(step: import('./gate.mjs').GateStep, output: string) => import('./gate.mjs').GateStep} [narrow]
+ * @param {{ stopOnRed?: boolean }} [options] stopOnRed: keep the overlapped schedule but cancel the batch at the first
+ * deterministic red verdict, and stop after the first red batch (unit shards still get their isolated rerun)
  */
-export async function runSteps(steps, failFast, execute = executeStep, narrow = narrowRetry) {
+export async function runSteps(steps, failFast, execute = executeStep, narrow = narrowRetry, options = {}) {
   /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
   const results = [];
   /** @type {string[]} */
   const skipped = [];
+  /** @type {string[]} */
+  const cancelled = [];
   const seen = new Set();
   for (const step of steps) {
     if (seen.has(step.name)) throw new Error(`Duplicate gate step: ${step.name}`);
     for (const dependency of step.after ?? []) if (!seen.has(dependency)) throw new Error(`Gate dependency must precede ${step.name}: ${dependency}`);
     seen.add(step.name);
   }
-  const run = async (/** @type {import('./gate.mjs').GateStep} */ step, alone = false) => {
+  const run = async (/** @type {import('./gate.mjs').GateStep} */ step, alone = false, /** @type {AbortSignal | undefined} */ signal = undefined) => {
     console.log(`\n=== ${step.name}: ${step.command} ${step.args.join(' ')}${alone ? ` (alone${step.narrowed ? `, ${step.narrowed}` : ''})` : ''} ===`);
     const start = Date.now();
     let outcome;
-    try { outcome = await execute(step); }
+    try { outcome = await execute(step, signal); }
     catch (error) { outcome = { code: 1, output: `Error: ${error instanceof Error ? error.message : String(error)}` }; }
     const { code, output, cpuSeconds, idleCores } = outcome;
     const seconds = (Date.now() - start) / 1000;
     const metrics = `${cpuSeconds === undefined ? '' : ` cpu=${cpuSeconds.toFixed(2)}s avgCores=${(cpuSeconds / Math.max(seconds, 0.001)).toFixed(2)}`}${idleCores === undefined ? '' : ` hostIdleCores=${idleCores.toFixed(2)}`}`;
-    console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s${metrics}${alone ? ' (alone)' : ''} ===`);
+    console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s${metrics}${alone ? ' (alone)' : ''}${signal?.aborted ? ' (cancelled)' : ''} ===`);
     return { name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds, output };
   };
   /** @type {Map<string, string>} */
@@ -648,6 +726,9 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   for (let index = 0; index < steps.length; index++) {
     const batch = [steps[index]];
     while (!failFast && batch[0].overlapGroup && steps[index + 1]?.overlapGroup === batch[0].overlapGroup) batch.push(steps[++index]);
+    const controller = new AbortController();
+    /** @type {string | null} */
+    let stoppedBy = null;
     /** @type {Map<string, Promise<void>>} */
     const pending = new Map();
     /** @type {Map<string, string>} */
@@ -659,34 +740,54 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
       if (member.serialGroup) lanes.set(member.serialGroup, member.name);
       const job = (async () => {
         await Promise.all(dependencies.map(name => pending.get(name ?? '')));
+        if (controller.signal.aborted) {
+          cancelled.push(member.name);
+          return;
+        }
         if (member.needsBuild && buildFailed([...results, ...completed.values()])) {
           console.log(`SKIP ${member.name}: build failed`);
           skipped.push(member.name);
           return;
         }
-        completed.set(member.name, settle(await run(member)));
+        const outcome = await run(member, false, options.stopOnRed ? controller.signal : undefined);
+        if (controller.signal.aborted && stoppedBy !== member.name) {
+          cancelled.push(member.name);
+          return;
+        }
+        completed.set(member.name, settle(outcome));
+        if (options.stopOnRed && outcome.code && !retriesAfterFailure(member, outcome.code, outcome.output) && !controller.signal.aborted) {
+          stoppedBy = member.name;
+          console.log(`\n=== STOP ${member.name} is red; cancelling the rest of the landing ===`);
+          controller.abort();
+        }
       })();
       pending.set(member.name, job);
     }
     await Promise.all(pending.values());
     // All peers settle before a failed step runs again; dependent readers cannot race a rebuilt dist.
-    if (batch.length > 1) for (const member of batch) {
+    // A deterministic check that reported a verdict is not rerun: the same source gives the same answer.
+    if (batch.length > 1 && !stoppedBy) for (const member of batch) {
       const prior = completed.get(member.name);
       if (!prior?.code) continue;
+      if (!retriesAfterFailure(member, prior.code, outputs.get(member.name) ?? '')) continue;
       console.log(`\n=== ${member.name}: failed while overlapped; running its failures alone ===`);
       const retry = settle(await run(narrow(member, outputs.get(member.name) ?? ''), true));
       completed.set(member.name, { ...retry, seconds: prior.seconds + retry.seconds });
     }
     // A build recovered in isolation releases its previously skipped consumers, also in isolation.
-    if (!buildFailed([...results, ...completed.values()])) for (const member of batch) {
+    if (!stoppedBy && !buildFailed([...results, ...completed.values()])) for (const member of batch) {
       if (!skipped.includes(member.name)) continue;
       skipped.splice(skipped.indexOf(member.name), 1);
       completed.set(member.name, settle(await run(member, true)));
     }
     results.push(...batch.flatMap(member => completed.has(member.name) ? [completed.get(member.name)] : []).filter(row => row !== undefined));
-    if (failFast && results.some(result => result.code)) break;
+    if ((failFast || options.stopOnRed) && results.some(result => result.code)) {
+      for (const member of steps.slice(index + 1)) cancelled.push(member.name);
+      break;
+    }
   }
-  return { results, skipped };
+  if (cancelled.length) console.log(`CANCELLED after the first red step: ${cancelled.join(', ')}`);
+  return { results, skipped: [...skipped, ...(options.stopOnRed ? cancelled : [])] };
 }
 
 export { findInstalledNode, resolveQualifiedNodeAction };
@@ -733,13 +834,17 @@ export async function main(argv = process.argv.slice(2)) {
   const skipped = plan.filter(group => !group.selected).map(group => group.id);
   const scope = options.only ? `only:${options.only}` : options.full ? 'full' : 'scoped';
   for (const group of plan) console.log(`${group.selected ? 'SELECT' : 'SKIP'} ${group.id}: ${group.selectionReason}. ${group.reason}`);
+  const scriptPlan = scriptGroupSelection(selected, files, changed, unitFallback(options, changed, manifest) ?? (options.only ? `--only ${options.only}` : null));
+  for (const line of scriptPlan.lines) console.log(line);
+  const stopOnRed = stopsOnRed(options);
+  if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   console.log('Run the complete proof: npm run gate:full');
   if (options.plan) return;
   const started = Date.now();
   const pinResult = options.only ? { results: [], skipped: [] } : await runSteps([
     { name: 'pins', command: NPM, args: pinCheckArgs(), env: {} },
   ], options.failFast);
-  if (options.failFast && pinResult.results.some(result => result.code)) {
+  if ((options.failFast || stopOnRed) && pinResult.results.some(result => result.code)) {
     for (const id of selected) console.log(`NOT RUN ${id}`);
     for (const result of pinResult.results) for (const reason of result.reasons) console.log(`FAIL ${result.name}: ${reason}`);
     console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
@@ -771,7 +876,8 @@ export async function main(argv = process.argv.slice(2)) {
         && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles([REAL_CATALOGUE_TEST])))) {
         relatedEditor.push(REAL_CATALOGUE_TEST);
       }
-      const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit');
+      // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
+      const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
       selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits);
     }
   } catch (error) {
@@ -787,7 +893,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s ===`);
   const units = { related, selected: selectedUnits.length, total: allUnits.length };
-  console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection plus mandatory guards'}`);
+  console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
   const artifactRoot = resolve(ROOT, '.artifacts/gate');
   mkdirSync(artifactRoot, { recursive: true });
   const reportRoot = mkdtempSync(resolve(artifactRoot, 'run-'));
@@ -832,7 +938,8 @@ export async function main(argv = process.argv.slice(2)) {
     ...unitSteps.filter(step => step.browser),
   ].map(step => ({ ...step, overlapGroup: 'landing' }));
   // The catalogue gets a standalone step after the entire overlap group, including any isolated retries.
-  const rest = options.failFast && discoveryFailures.length ? { results: [], skipped: [] } : await runSteps([...steps, ...catalogueSteps], options.failFast);
+  const rest = (options.failFast || stopOnRed) && discoveryFailures.length ? { results: [], skipped: [] }
+    : await runSteps([...steps, ...catalogueSteps], options.failFast, executeStep, narrowRetry, { stopOnRed });
   const allUnitSteps = [...unitSteps, ...catalogueSteps];
   const shardResults = rest.results.filter(result => allUnitSteps.some(step => step.name === result.name));
   if (allUnitSteps.length && shardResults.length) {

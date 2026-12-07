@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, LayoutGrid } from 'lucide-react';
+import { ChevronDown, Keyboard, LayoutGrid } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
-const BUTTON = 'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded border border-border bg-input text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
-const ACTIVE_BUTTON = 'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded border border-accent bg-accent-surface text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
-
+/** The grid's view controls: the View popover (size, square) and the By Product toggle. */
 export function ProjectGridViewControls({
   size,
   square,
@@ -22,30 +21,15 @@ export function ProjectGridViewControls({
   onSquareChange: (square: boolean) => void;
   onGroupByProductChange?: (groupByProduct: boolean) => void;
 }) {
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   return <>
-    {onGroupByProductChange ? (
-      <Tooltip content={COPY.groupByProduct} side="bottom">
-        <button
-          aria-pressed={groupByProduct}
-          className={(groupByProduct ? ACTIVE_BUTTON : BUTTON) + ' gap-1.5 px-2.5'}
-          data-project-group-toggle="true"
-          onClick={() => onGroupByProductChange(!groupByProduct)}
-          type="button"
-        >
-          <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-          {COPY.byProduct}
-        </button>
-      </Tooltip>
-    ) : null}
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button className={BUTTON + ' gap-1.5 px-2.5'} type="button">
-          {COPY.view}<ChevronDown aria-hidden="true" className="h-3 w-3" />
+        <button className={PROJECT_TOOLBAR_GHOST} type="button">
+          {COPY.view}<ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" aria-label={COPY.view} sideOffset={6}
+        <Popover.Content align="start" aria-label={COPY.view} sideOffset={6}
           className="z-40 space-y-2 rounded border border-border bg-panel-raised p-3 text-[12px] text-secondary shadow-xl">
           <label className="flex items-center gap-2">{COPY.size}
             <input aria-label={COPY.size} className="focus-ring w-20 accent-accent" type="range" min={0} max={2} step={1}
@@ -63,16 +47,37 @@ export function ProjectGridViewControls({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    {onGroupByProductChange ? (
+      <Tooltip content={COPY.groupByProduct} side="bottom">
+        <button
+          aria-pressed={groupByProduct}
+          className={PROJECT_TOOLBAR_GHOST}
+          data-project-group-toggle="true"
+          onClick={() => onGroupByProductChange(!groupByProduct)}
+          type="button"
+        >
+          <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
+          {COPY.byProduct}
+        </button>
+      </Tooltip>
+    ) : null}
+  </>;
+}
+
+/** The grid's keyboard hints, opened by activating the button as well as by hovering or focusing it. */
+export function ProjectGridShortcutsButton() {
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  return (
     <Tooltip content={<span className="block max-w-64 leading-5">{COPY.keyboard}</span>} side="bottom"
       open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-      <button aria-label={COPY.shortcuts} className={BUTTON + ' w-8 text-sm font-semibold [@media(pointer:coarse)]:min-w-11'}
+      <button aria-label={COPY.shortcuts} className={PROJECT_HEADER_GHOST_ICON}
         type="button" onClick={event => {
           // Activating the help button opens the hints, overriding the tooltip's usual click-to-dismiss behavior.
           event.preventDefault();
           setShortcutsOpen(true);
         }}>
-        <span aria-hidden="true">?</span>
+        <Keyboard aria-hidden="true" className="h-4 w-4" />
       </button>
     </Tooltip>
-  </>;
+  );
 }

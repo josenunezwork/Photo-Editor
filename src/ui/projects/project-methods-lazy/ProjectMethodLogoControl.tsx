@@ -25,9 +25,11 @@ import {
 } from './projectMethodBrandMarkUi';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
+import { FormRow } from './ProjectMethodFormRows';
+import { Select } from '@/ui/primitives/Select';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 
-const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const CORNERS: readonly GeneralImageMethodLogoCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
 
 function roundPercent(fraction: number): number {
@@ -274,54 +276,37 @@ export function ProjectMethodLogoControl({
   const insetPixels = Math.round(Math.min(targetSize.width, targetSize.height) * (insets?.insetX ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction));
   const widthPercent = activeMark ? roundPercent(activeMark.size) : roundPercent(GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultSizeFraction);
 
+  const policyItems = [
+    { value: 'keep', label: COPY.logoKeep },
+    { value: 'remove', label: COPY.logoRemove, describedBy: tooFewPhotos ? tooFewNoteId : undefined },
+    { value: 'replace', label: COPY.logoReplace, describedBy: tooFewPhotos ? tooFewNoteId : undefined },
+  ];
+  const titleId = useId();
+  const cornerOptions = [
+    { value: 'surface-quad', label: COPY.logoMatchOriginal },
+    ...CORNERS.map(corner => ({ value: corner, label: COPY.logoCorners[corner] })),
+  ];
+
   return (
-    <fieldset className="grid gap-2 rounded border border-border bg-panel-raised p-2.5 text-[12px] text-primary" data-project-method-logo-control="true">
-      <legend className="px-1 font-medium text-primary">{COPY.logoSectionTitle}</legend>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        <label className="flex items-center gap-1.5">
-          <input
-            checked={effectivePolicy === 'keep'}
-            className="focus-ring accent-accent"
-            disabled={disabled}
-            name="project-method-logos"
-            onChange={() => selectPolicy('keep')}
-            type="radio"
-          />
-          {COPY.logoKeep}
-        </label>
-        <label className="flex items-center gap-1.5">
-          <input
-            aria-describedby={tooFewPhotos ? tooFewNoteId : undefined}
-            checked={effectivePolicy === 'remove'}
-            className="focus-ring accent-accent"
-            disabled={disabled}
-            name="project-method-logos"
-            onChange={() => selectPolicy('remove')}
-            type="radio"
-          />
-          {COPY.logoRemove}
-        </label>
-        <label className="flex items-center gap-1.5">
-          <input
-            aria-describedby={tooFewPhotos ? tooFewNoteId : undefined}
-            checked={effectivePolicy === 'replace'}
-            className="focus-ring accent-accent"
-            disabled={disabled}
-            name="project-method-logos"
-            onChange={() => selectPolicy('replace')}
-            onClick={event => {
-              if (event.detail > 0 && !activeMark && !savedMark) openFilePicker();
+    <div aria-labelledby={titleId} className="grid gap-3 text-[12px] text-primary" data-project-method-logo-control="true" role="group">
+      <h4 className="text-[13px] font-semibold text-primary" id={titleId}>{COPY.logoSectionTitle}</h4>
+      <FormRow label={COPY.logoExistingLabel}>
+        <div className={disabled ? 'w-fit opacity-50' : 'w-fit'}>
+          <ToggleGroup
+            items={policyItems}
+            label={COPY.logoExistingLabel}
+            onValueChange={value => {
+              if (value === 'keep' || value === 'remove' || value === 'replace') selectPolicy(value, true);
             }}
-            type="radio"
+            value={effectivePolicy}
           />
-          {COPY.logoReplace}
-        </label>
-      </div>
-      {tooFewPhotos ? (
-        <p className="text-[11px] text-secondary" data-project-method-logo-too-few="true" id={tooFewNoteId}>
-          {COPY.reviewNoSharedLogoLearned}
-        </p>
-      ) : null}
+        </div>
+        {tooFewPhotos ? (
+          <p className="text-[11px] text-secondary" data-project-method-logo-too-few="true" id={tooFewNoteId}>
+            {COPY.reviewNoSharedLogoLearned}
+          </p>
+        ) : null}
+      </FormRow>
 
       <input
         accept="image/png,image/jpeg,image/webp"
@@ -335,18 +320,20 @@ export function ProjectMethodLogoControl({
       />
 
       {effectivePolicy === 'replace' ? (
-        <div className="grid gap-2.5 border-t border-border pt-2.5" data-project-method-logo-replace="true">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button className={BUTTON} disabled={disabled} onClick={openFilePicker} type="button">
-              {activeMark ? COPY.logoChangeFile : COPY.logoChooseFile}
-            </button>
-            {activeMark ? (
-              <span className="text-[11px] text-secondary tabular-nums">
-                {fileName ? `${fileName} · ` : ''}{dimensionText(activeMark.width, activeMark.height)}
-              </span>
-            ) : null}
-            <span className="text-[11px] text-secondary">{COPY.logoSavedWithLook}</span>
-          </div>
+        <div className="grid gap-3" data-project-method-logo-replace="true">
+          <FormRow label={COPY.logoFileLabel}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button className={BUTTON} disabled={disabled} onClick={openFilePicker} type="button">
+                {activeMark ? COPY.logoChangeFile : COPY.logoChooseFile}
+              </button>
+              {activeMark ? (
+                <span className="text-[11px] text-secondary tabular-nums">
+                  {fileName ? `${fileName} · ` : ''}{dimensionText(activeMark.width, activeMark.height)}
+                </span>
+              ) : null}
+              <span className="text-[11px] text-secondary">{COPY.logoSavedWithLook}</span>
+            </div>
+          </FormRow>
 
           {fileError ? (
             <p className="text-[11px] text-primary" data-project-method-logo-error="true" id={errorId} role="status">
@@ -355,118 +342,113 @@ export function ProjectMethodLogoControl({
           ) : null}
 
           {activeMark ? (
-            <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-              <div className="grid content-start gap-2.5">
-                {logoPixels ? (
+            <>
+              {logoPixels ? (
+                <FormRow label={COPY.logoSwatchesLabel}>
                   <div className="flex flex-wrap items-center gap-2" data-project-method-logo-swatches="true">
                     <figure className="grid gap-0.5">
-                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded border border-border bg-white p-1.5">
+                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded-lg bg-white p-1.5">
                         <RgbaView className="max-h-8 max-w-[136px] object-contain" label={COPY.logoSwatchAlt('white')} pixels={logoPixels} />
                       </span>
-                      <figcaption className="text-[10px] text-secondary">{COPY.logoWhiteSwatch}</figcaption>
+                      <figcaption className="text-[11px] text-secondary">{COPY.logoWhiteSwatch}</figcaption>
                     </figure>
                     <figure className="grid gap-0.5">
-                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded border border-border bg-black/90 p-1.5">
+                      <span className="flex h-11 min-w-[112px] items-center justify-center rounded-lg bg-black/90 p-1.5">
                         <RgbaView className="max-h-8 max-w-[136px] object-contain" label={COPY.logoSwatchAlt('dark')} pixels={logoPixels} />
                       </span>
-                      <figcaption className="text-[10px] text-secondary">{COPY.logoDarkSwatch}</figcaption>
+                      <figcaption className="text-[11px] text-secondary">{COPY.logoDarkSwatch}</figcaption>
                     </figure>
                   </div>
-                ) : null}
+                </FormRow>
+              ) : null}
 
-                <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
-                  <label className="grid gap-1 text-[12px] text-primary">
-                    {COPY.logoCornerLabel}
-                    <select
-                      className={INPUT}
-                      disabled={disabled}
-                      onChange={event => {
-                        const choice = event.currentTarget.value;
-                        const mark = choice === 'surface-quad'
-                          ? { ...activeMark, placement: 'surface-quad' as const }
-                          : { ...activeMark, corner: choice as GeneralImageMethodLogoCorner,
-                            ...(matchOriginal ? { placement: 'canvas-anchor' as const } : {}) };
-                        onChange({ policy: 'replace', mark });
-                      }}
-                      value={matchOriginal ? 'surface-quad' : activeMark.corner}
-                    >
-                      <option value="surface-quad">{COPY.logoMatchOriginal}</option>
-                      {CORNERS.map(corner => (
-                        <option key={corner} value={corner}>{COPY.logoCorners[corner]}</option>
-                      ))}
-                    </select>
-                  </label>
+              <FormRow label={COPY.logoCornerLabel}>
+                <Select
+                  className="w-56"
+                  disabled={disabled}
+                  label={COPY.logoCornerLabel}
+                  onChange={choice => {
+                    const mark = choice === 'surface-quad'
+                      ? { ...activeMark, placement: 'surface-quad' as const }
+                      : { ...activeMark, corner: choice as GeneralImageMethodLogoCorner,
+                        ...(matchOriginal ? { placement: 'canvas-anchor' as const } : {}) };
+                    onChange({ policy: 'replace', mark });
+                  }}
+                  options={cornerOptions}
+                  value={matchOriginal ? 'surface-quad' : activeMark.corner}
+                />
+              </FormRow>
 
-                  <label className="grid w-44 gap-1 text-[12px] text-primary">
-                    <span>
-                      {COPY.logoWidthLabel}{' '}
-                      <span aria-hidden="true" className="tabular-nums text-secondary">{widthPercent}%</span>
-                    </span>
-                    <input
-                      aria-valuetext={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
-                      className="focus-ring accent-accent"
-                      disabled={disabled || matchOriginal}
-                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
-                      min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
-                      onChange={event => onChange({
-                        policy: 'replace',
-                        mark: { ...activeMark, size: Math.round(Number(event.currentTarget.value) * 10) / 1000 },
-                      })}
-                      step={1}
-                      type="range"
-                      value={widthPercent}
-                    />
-                  </label>
-
-                  <label className="grid w-52 gap-1 text-[12px] text-primary">
-                    <span className="whitespace-nowrap">
-                      {COPY.logoInsetLabel}{' '}
-                      <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>
-                    </span>
-                    <input
-                      aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
-                      className="focus-ring accent-accent"
-                      disabled={disabled || matchOriginal}
-                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
-                      min={0}
-                      onChange={event => onChange({
-                        policy: 'replace',
-                        mark: withReplacementMarkInset(activeMark, Number(event.currentTarget.value) / 100),
-                      })}
-                      step={0.5}
-                      type="range"
-                      value={insetPercent}
-                    />
-                  </label>
+              <FormRow label={COPY.logoWidthLabel}>
+                <div className="flex items-center gap-3">
+                  <input
+                    aria-label={COPY.logoWidthLabel}
+                    aria-valuetext={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
+                    className="focus-ring w-56 accent-accent"
+                    disabled={disabled || matchOriginal}
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
+                    min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
+                    onChange={event => onChange({
+                      policy: 'replace',
+                      mark: { ...activeMark, size: Math.round(Number(event.currentTarget.value) * 10) / 1000 },
+                    })}
+                    step={1}
+                    type="range"
+                    value={widthPercent}
+                  />
+                  <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{widthPercent}%</span>
                 </div>
+              </FormRow>
 
-                {placementError ? (
-                  <p className="text-[11px] text-primary" id={!fileError ? errorId : undefined} role="status">
-                    {placementError}
-                  </p>
-                ) : null}
-                {sampleLogoAspectMismatch ? (
-                  <p className="text-[11px] text-primary" role="status">{COPY.logoAspectMismatch}</p>
-                ) : null}
-              </div>
+              <FormRow label={COPY.logoInsetLabel}>
+                <div className="flex items-center gap-3">
+                  <input
+                    aria-label={COPY.logoInsetLabel}
+                    aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
+                    className="focus-ring w-56 accent-accent"
+                    disabled={disabled || matchOriginal}
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
+                    min={0}
+                    onChange={event => onChange({
+                      policy: 'replace',
+                      mark: withReplacementMarkInset(activeMark, Number(event.currentTarget.value) / 100),
+                    })}
+                    step={0.5}
+                    type="range"
+                    value={insetPercent}
+                  />
+                  <span aria-hidden="true" className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>
+                </div>
+              </FormRow>
+
+              {placementError ? (
+                <p className="text-[11px] text-primary" id={!fileError ? errorId : undefined} role="status">
+                  {placementError}
+                </p>
+              ) : null}
+              {sampleLogoAspectMismatch ? (
+                <p className="text-[11px] text-primary" role="status">{COPY.logoAspectMismatch}</p>
+              ) : null}
 
               {framePreview ? (
-                <figure className="grid content-start justify-items-start gap-1" data-project-method-logo-preview="true">
-                  <div className="flex h-[222px] w-[222px] items-center justify-center overflow-hidden rounded border border-border bg-input">
-                    <RgbaView
-                      actual
-                      className="block"
-                      label={matchOriginal ? COPY.logoSurfacePreviewAlt(previewCaption)
-                        : COPY.logoPreviewAlt(previewCaption, COPY.logoCornersLower[activeMark.corner])}
-                      pixels={framePreview}
-                    />
-                  </div>
-                  <figcaption className="max-w-[222px] truncate text-[11px] text-secondary" title={previewCaption}>
-                    {previewCaption}
-                  </figcaption>
-                </figure>
+                <FormRow label={COPY.logoPreviewLabel}>
+                  <figure className="grid content-start justify-items-start gap-1" data-project-method-logo-preview="true">
+                    <div className="flex h-[222px] w-[222px] items-center justify-center overflow-hidden rounded-lg bg-input">
+                      <RgbaView
+                        actual
+                        className="block"
+                        label={matchOriginal ? COPY.logoSurfacePreviewAlt(previewCaption)
+                          : COPY.logoPreviewAlt(previewCaption, COPY.logoCornersLower[activeMark.corner])}
+                        pixels={framePreview}
+                      />
+                    </div>
+                    <figcaption className="max-w-[222px] truncate text-[11px] text-secondary" title={previewCaption}>
+                      {previewCaption}
+                    </figcaption>
+                  </figure>
+                </FormRow>
               ) : null}
-            </div>
+            </>
           ) : !fileError ? (
             <p className="text-[11px] text-secondary" id={errorId} role="status">{COPY.logoMissingError}</p>
           ) : null}
@@ -479,6 +461,6 @@ export function ProjectMethodLogoControl({
           scopeLabel={markScopeLabel}
         />
       ) : null}
-    </fieldset>
+    </div>
   );
 }

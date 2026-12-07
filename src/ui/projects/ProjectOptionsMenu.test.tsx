@@ -45,6 +45,20 @@ describe('ProjectOptionsMenu', () => {
     expect(visited).toEqual(['Add files…', 'Export project unavailable: Add a document', 'Rename Project', 'Color Label', 'Delete project']);
   });
 
+  it('keeps every enabled item in primary text on one line, with Delete in the danger colour', async () => {
+    setup();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const rename = await screen.findByRole('menuitem', { name: 'Rename Project' });
+    expect(rename.className).toContain('text-primary');
+    expect(rename.className).not.toContain('text-secondary');
+    expect(screen.getByRole('menuitem', { name: 'Add files…' }).className).toContain('text-primary');
+    expect(screen.getByRole('menuitem', { name: 'Delete project' }).className).toContain('text-danger');
+    // The description is read by assistive technology but shown only as a tooltip, so no row has a second line.
+    const description = document.getElementById(screen.getByRole('menuitem', { name: 'Add files…' }).getAttribute('aria-describedby') ?? '');
+    expect(description?.className).toContain('sr-only');
+  });
+
   it('runs an action, and leaves a refused one doing nothing with the menu still open', async () => {
     const { run, refusedRun } = setup();
     const user = userEvent.setup();

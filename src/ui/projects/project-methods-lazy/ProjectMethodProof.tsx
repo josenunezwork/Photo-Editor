@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { describeMethodResultNotes } from '@/lib/automation/generalImage/methodBrandMarks';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -9,8 +9,9 @@ import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
-import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
+import { BUTTON, GHOST_TOGGLE, TINTED, TOGGLE } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
+import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
 
 export interface ProjectMethodSampleMaskInspector {
   readonly toggleLabel: string;
@@ -62,6 +63,13 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const original = trial.witness ?? ref;
   const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
   const smaller = original && targetSize && !larger && isMuchSmallerProjectMethodResult(original, targetSize);
+  // Inspect is offered only for a passing sample whose full-size result is already in memory. The open view is
+  // tied to that exact candidate, so a retry or replacement closes it before paint.
+  const inspectable = passed && hasNativeSamplePixels(candidate) ? candidate : null;
+  const [inspecting, setInspecting] = useState<typeof candidate | null>(null);
+  if (inspecting && inspecting !== inspectable) setInspecting(null);
+  const inspectOpener = useRef<HTMLButtonElement | null>(null);
+  const openInspector = inspectable ? (opener: HTMLButtonElement) => { inspectOpener.current = opener; setInspecting(inspectable); } : undefined;
   const replaceButton = onReplace ? <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{replaceLabel}</button> : null;
 
   const openMaskView = () => {
@@ -117,8 +125,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
         ) : null}
       </figure>
     ) : (
-      <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
+      <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} onInspect={openInspector} thumbnail={ref?.thumbnail} title={title} />
     )}
+    {inspecting && inspecting === inspectable ? <ProjectMethodSampleInspector candidate={inspecting} onClose={() => setInspecting(null)}
+      returnFocus={() => inspectOpener.current?.isConnected ? inspectOpener.current : null} title={title} /> : null}
     {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
     {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}
       {candidate ? ` ${COPY.largerCanvasPadding}` : ''}</p> : null}
@@ -139,15 +149,15 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
     </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
     {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
-      <button aria-pressed={accepted} className={accepted ? TOGGLE : PRIMARY} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
-      <button aria-pressed={rejected} className={TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
+      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:border-accent`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">{accepted ? COPY.accepted : COPY.accept}</button>
+      <button aria-pressed={rejected} className={GHOST_TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? replaceButton : null}
     </div> : <>
       {substitute && !substitute.retry ? <p className="text-[11px] text-secondary" role="status">{substitute.label}</p> : null}
       {fix?.help ? <p className="text-[11px] text-secondary" id={fixHelpId}>{fix.help}</p> : null}
       {substitute?.retry || fix || replaceButton ? <div className="flex flex-wrap gap-2">
-        {substitute?.retry ? <button className={`${PRIMARY} min-w-0 max-w-full whitespace-normal break-words`} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
-        {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? BUTTON : PRIMARY} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
+        {substitute?.retry ? <button className={`${TINTED} min-w-0 max-w-full whitespace-normal break-words`} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
+        {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? BUTTON : TINTED} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
         {replaceButton}
       </div> : null}
     </>}

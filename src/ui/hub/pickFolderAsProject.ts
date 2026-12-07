@@ -3,6 +3,8 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { projectImportFeedback } from '@/ui/projects/projectImportResultModel';
 import { requestDropProject } from './hubDropProject';
+import { HUB_FOLDER_MATCH_COPY } from './hubFolderMatchCopy';
+import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
 type FolderProjectPickerDeps = Pick<CanvasActions, 'showToast' | 'openFileList'> & {
@@ -45,6 +47,10 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
       folderName: directory.name,
       folderScan: { limitReached },
       openInTabs: () => { void deps.openFileList(files, {}, handles); },
+      onAlreadyInProject: (match) => {
+        const open = () => useLibraryStore.getState().selectHubProject(match.projectId);
+        projectImportFeedback(() => deps.showToast(HUB_FOLDER_MATCH_COPY.alreadyInProject(match.name), 'info', { label: HUB_FOLDER_MATCH_COPY.open, run: open }));
+      },
     });
     return 'requested';
   } catch {

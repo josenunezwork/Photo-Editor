@@ -7,6 +7,7 @@ import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } 
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
 import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { SCENE_STAGING_COPY, readSceneStagingRequest } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 import { generalImageUpscaleDimensions, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -77,6 +78,8 @@ export async function planLocalGeometry(
   source: GeneralImageAsset,
   signal: AbortSignal,
 ): Promise<LocalGeometryPlan | null> {
+  // Scene staging is shelved: refuse at admission, before any worker status, planner or model call.
+  if (readSceneStagingRequest(input.goal)) return { kind: 'perspective-refused', summary: SCENE_STAGING_COPY.unsupported };
   const perspective = readPerspectiveStraightenRequest(input.goal);
   if (perspective) {
     const hasArea = input.areaEdit || input.canonicalRegionKey || input.canonicalRegion;

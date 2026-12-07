@@ -1,15 +1,20 @@
 import type { ProjectColorTag } from '@/lib/library/types';
 import type { ProjectSortOrder } from '@/ui/projects/browserModel';
+import type { HubProjectRollupKind } from './projectsSectionCopy';
 
 /**
  * Where the person was in the Projects list, kept for this tab's module lifetime only so a visit
- * to another hub section returns to the same sort, colours and place. Nothing here is written to
- * browser storage: a reload starts again at Updated, every colour, the top (see
+ * to another hub section or project detail returns to the same sort, colours, status chips and
+ * place. Nothing here is written to browser storage: a reload starts again at the default sort,
+ * every colour, every status and the top (see
  * `docs/adr/0194-session-only-continuity-for-the-projects-list.md`).
  */
 export interface ProjectHubBrowseState {
   readonly sortOrder: ProjectSortOrder;
+  /** True once the person picks a sort in this tab, so the waiting default does not overwrite it. */
+  readonly sortOrderChosen: boolean;
   readonly colorTags: readonly ProjectColorTag[];
+  readonly statusKinds: readonly HubProjectRollupKind[];
   /** The first card showing in the list, and how far its top sat from the list's top edge. */
   readonly anchor: ProjectHubAnchor | null;
   /** Used when the anchor's project is no longer in the list. */
@@ -23,7 +28,14 @@ export interface ProjectHubAnchor {
   readonly offset: number;
 }
 
-const DEFAULT_STATE: ProjectHubBrowseState = { sortOrder: 'updated', colorTags: [], anchor: null, scrollTop: 0 };
+const DEFAULT_STATE: ProjectHubBrowseState = {
+  sortOrder: 'updated',
+  sortOrderChosen: false,
+  colorTags: [],
+  statusKinds: [],
+  anchor: null,
+  scrollTop: 0,
+};
 
 let state: ProjectHubBrowseState = DEFAULT_STATE;
 
@@ -32,7 +44,12 @@ export function readProjectHubBrowseState(): ProjectHubBrowseState {
 }
 
 export function rememberProjectHubBrowseState(patch: Partial<ProjectHubBrowseState>): void {
-  state = { ...state, ...patch, ...(patch.colorTags ? { colorTags: [...patch.colorTags] } : {}) };
+  state = {
+    ...state,
+    ...patch,
+    ...(patch.colorTags ? { colorTags: [...patch.colorTags] } : {}),
+    ...(patch.statusKinds ? { statusKinds: [...patch.statusKinds] } : {}),
+  };
 }
 
 export function resetProjectHubBrowseState(): void {

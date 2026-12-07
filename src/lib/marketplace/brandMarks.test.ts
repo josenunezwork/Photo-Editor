@@ -3,8 +3,9 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
+
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import {
@@ -27,6 +28,16 @@ import {
   verifyBrandMarkTemplateOnSource,
   type BrandMarkRaster,
 } from './brandMarks';
+
+// Every test here is pure CPU work on synthetic or real pixels; a wall-clock timeout only guards a hang. The heaviest
+// ones measure 4-22 s of CPU on a quiet machine (the D1 review-construction test alone is ~22 s) and run 5-10x slower
+// when the landing gate shares the machine, so the 30 s default flaked. Individual tests below raise it further.
+vi.setConfig({ testTimeout: 120_000 });
+
+const SMB_ROOT = [
+  resolve(process.cwd(), 'tests/fixtures/photos/smb'),
+  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 function canvas(width: number, height: number, rgb: readonly [number, number, number] = [255, 255, 255], alpha = 255): BrandMarkRaster {
   const rgba = new Uint8Array(width * height * 4);
@@ -356,7 +367,8 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(candidate).toEqual(reference);
       expect(baseSet.map(img => findBrandMark(img, candidate))).toEqual(referenceFindings);
     }
-  });
+  // Measured ~7.8 s CPU (six learn passes plus 60 detections): needs headroom under machine load.
+  }, 120_000);
 
   it('refuses to mask a synthetic screw inside the logo box or a product leg entering the logo box', () => {
     // Wordmark has a shorter bottom tagline or whitespace gap so a small screw or leg tip can sit inside `templateBox`.
@@ -1208,49 +1220,61 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(hit).not.toBeNull();
       expect(hit!.onPlainBackground).toBe(true);
     }
+  // Measured ~4.2 s CPU on a quiet machine.
+  }, 120_000);
 
-    // Real catalogue check (when fixtures are present): photos 92-99 must match with the same confidence as in a
-    // 1000px-only set, no previously matched locker stops matching, and mailboxes still learns its one logo on 41.
-    const smbCandidates = [
-      resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
-    ];
-    const smbRoot = smbCandidates.find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
-    if (smbRoot) {
-      const loadRaster = async (filePath: string): Promise<BrandMarkRaster> => {
-        const bytes = new Uint8Array(await readFile(filePath));
-        if (filePath.toLowerCase().endsWith('.png')) {
-          const dec = await decodePngPixels(bytes);
-          return { width: dec.width, height: dec.height, rgba: dec.data };
-        }
-        const dec = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
-        return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
-      };
-      const lockerDir = join(smbRoot, 'lockers');
-      const lockerFiles = await readSmbLockerPhotoNames(smbRoot);
-      const lockers = await Promise.all(lockerFiles.map(async name => ({ name, raster: await loadRaster(join(lockerDir, name)) })));
+  // Real-photo half of the high-resolution quality claim, split from the synthetic half. Measured: decoding, learning
+  // and scanning every real locker photo is ~46 s of CPU, so the shared setup runs once in beforeAll with its own long
+  // budget and the three claims below each read it (they were one 45 s test, and no 45 s test can hold that under load).
+  describe.skipIf(!SMB_ROOT)('real catalogue photos (when fixtures are present)', () => {
+    type Named = { readonly name: string; readonly raster: BrandMarkRaster };
+    let lockers = [] as Named[];
+    let allSet = null as ReturnType<typeof learnBrandMarks> | null;
+    let bigSet = null as ReturnType<typeof learnBrandMarks> | null;
+    let hitsAll = new Map<string, ReturnType<typeof findBrandMark>>();
+
+    const loadRaster = async (filePath: string): Promise<BrandMarkRaster> => {
+      const bytes = new Uint8Array(await readFile(filePath));
+      if (filePath.toLowerCase().endsWith('.png')) {
+        const dec = await decodePngPixels(bytes);
+        return { width: dec.width, height: dec.height, rgba: dec.data };
+      }
+      const dec = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+      return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
+    };
+
+    beforeAll(async () => {
+      const lockerDir = join(SMB_ROOT!, 'lockers');
+      const lockerFiles = await readSmbLockerPhotoNames(SMB_ROOT!);
+      lockers = await Promise.all(lockerFiles.map(async name => ({ name, raster: await loadRaster(join(lockerDir, name)) })));
       const allLearner = createBrandMarkLearner();
       for (const l of lockers) allLearner.add(l.raster);
-      const allSet = allLearner.finish();
+      allSet = allLearner.finish();
 
       const bigLearner = createBrandMarkLearner();
       for (const l of lockers.filter(x => Math.max(x.raster.width, x.raster.height) >= 1000)) bigLearner.add(l.raster);
-      const bigSet = bigLearner.finish();
+      bigSet = bigLearner.finish();
 
+      hitsAll = new Map(lockers.map(l => [l.name, findBrandMark(l.raster, allSet!)] as const));
+    }, 1_200_000);
+
+    it('matches photos 92-99 with the same confidence as in a 1000px-only set', () => {
       for (const l of lockers.filter(x => /^9[2-9]-/.test(x.name))) {
-        const hitAll = findBrandMark(l.raster, allSet);
-        const hitBig = findBrandMark(l.raster, bigSet);
+        const hitAll = hitsAll.get(l.name) ?? null;
+        const hitBig = findBrandMark(l.raster, bigSet!);
         expect(hitBig).not.toBeNull();
         expect(hitAll).not.toBeNull();
         expect(hitAll!.onPlainBackground).toBe(true);
         expect(hitAll!.hasUnexplainedInk).toBe(false);
         expect(hitAll!.confidence).toBeGreaterThanOrEqual(hitBig!.confidence - 0.02);
       }
+    }, 120_000);
 
+    it('stops no previously matched locker from matching', () => {
       let totalMatched = 0;
       let totalPlain = 0;
       for (const l of lockers) {
-        const hit = findBrandMark(l.raster, allSet);
+        const hit = hitsAll.get(l.name);
         if (hit) {
           totalMatched++;
           if (hit.onPlainBackground) totalPlain++;
@@ -1258,17 +1282,25 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       }
       expect(totalMatched).toBeGreaterThanOrEqual(86);
       expect(totalPlain).toBeGreaterThanOrEqual(82);
+    });
 
-      const mbDir = join(smbRoot, 'mailboxes');
+    it('still learns exactly one mailbox logo, on 41 photos', async () => {
+      const mbDir = join(SMB_ROOT!, 'mailboxes');
       const mbLearner = createBrandMarkLearner();
       for (const name of smbMailboxPhotoNames) mbLearner.add(await loadRaster(join(mbDir, name)));
       const mbSet = mbLearner.finish();
       expect(mbSet.templates).toHaveLength(1);
       expect(mbSet.templates[0]!.members).toBe(41);
-    }
-  }, 45_000);
+    }, 480_000);
+  });
 
-  it('recognises the look’s own placed replacement logo at every width 5%..35% across 800, 1000, 1200, and 1600 px outputs', async () => {
+  // One test per logo and output width (plus one for the recolour/alter variants) so each has its own budget. Measured:
+  // the whole sweep is ~28 s CPU for the synthetic logo alone (124 resample+match passes), far past any single wall budget.
+  it.each(
+    ['synthetic-padded-243x59', 'lockers-logo-2026-crop.png', 'lockers-logo-2026-transparent.png'].flatMap(
+      logo => ([800, 1000, 1200, 1600, 'variants'] as const).map(testCase => [logo, testCase] as const),
+    ),
+  )('recognises the look’s own placed replacement logo at every width 5%..35% (%s, %s)', async (logoName, testCase) => {
     const resamplePlaced = (src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array => {
       if (sw === dw && sh === dh) return src.slice();
       const out = new Uint8Array(dw * dh * 4);
@@ -1355,22 +1387,21 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     fillSynth(8, 36, synthW - 16, 4, [34, 56, 86]);
     for (let k = 0; k < 16; k++) fillSynth(8 + k * 14, 44, 10, 9, [145, 148, 152]);
 
-    const logos: Array<{ name: string; width: number; height: number; rgba: Uint8Array }> = [
-      { name: 'synthetic-padded-243x59', width: synthW, height: synthH, rgba: synthRgba },
-    ];
+    const logos: Array<{ name: string; width: number; height: number; rgba: Uint8Array }> = [];
+    if (logoName === 'synthetic-padded-243x59') logos.push({ name: logoName, width: synthW, height: synthH, rgba: synthRgba });
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
       `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
     ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')) && existsSync(join(dir, 'lockers-logo-2026-transparent.png')));
     if (refDir) {
-      for (const file of ['lockers-logo-2026-crop.png', 'lockers-logo-2026-transparent.png']) {
+      for (const file of [logoName].filter(n => n.endsWith('.png'))) {
         const dec = await decodePngPixels(new Uint8Array(await readFile(join(refDir, file))));
         logos.push({ name: file, width: dec.width, height: dec.height, rgba: dec.data });
       }
     }
 
     for (const logo of logos) {
-      for (const dim of [800, 1000, 1200, 1600]) {
+      for (const dim of testCase === 'variants' ? [] : [testCase]) {
         const misses: string[] = [];
         for (let pct = 5; pct <= 35; pct++) {
           const size = pct / 100;
@@ -1390,6 +1421,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
         }
         expect(misses, `${logo.name} at ${dim}px`).toEqual([]);
       }
+      if (testCase !== 'variants') continue;
 
       // At default 22% / 1000px, recoloured and altered-lettering variants must still be refused as 'differs'.
       const { photo: at22, ox, oy, placedW, placedH } = placeLogo(logo, 1000, 0.22);
@@ -1418,7 +1450,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
         corner: 'bottom-right', size: 0.22, insetX: 0.03, insetY: 0.03,
       })?.status, `${logo.name} altered`).toBe('differs');
     }
-  }, 60_000);
+  }, 480_000);
 });
 
 /** Paints thin-stroke block letters (E/H/L/I-like 2 px stems) in a horizontal line on a plain margin. */
@@ -1893,19 +1925,21 @@ describe('D1 human-approved detached margin marks (proposer, template grouping, 
     expect(arrowAttempt.cleanedRgba).toBeNull();
   });
 
-  it('holds every review construction with zero pixels changed when unticked, groups identical captions across photos, and enforces the 24-mark cap', () => {
-    const makeBase = () => {
-      const img = canvas(600, 600, [255, 255, 255]);
-      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
-      return img;
-    };
+  // Shared by the three D1 review-construction tests below (they were one test of ~22 s CPU, long enough to starve the
+  // worker's RPC heartbeat when the machine is busy, which vitest reports as an unhandled error and a failed run).
+  const makeMarginReviewBase = () => {
+    const img = canvas(600, 600, [255, 255, 255]);
+    paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+    return img;
+  };
 
+  const buildReviewConstructions = () => {
     // 1. Mixed 6-part thin hardware row
-    const mixedHardware = makeBase();
+    const mixedHardware = makeMarginReviewBase();
     paintMixedThinHardwareRow(mixedHardware, 36, 240, 6);
 
     // 2. Five wire hooks
-    const hooks = makeBase();
+    const hooks = makeMarginReviewBase();
     for (let i = 0; i < 5; i++) {
       paintRect(hooks, 36 + i * 24, 240, 2, 14, [75, 75, 75]);
       paintRect(hooks, 36 + i * 24, 254, 8, 2, [75, 75, 75]);
@@ -1913,54 +1947,55 @@ describe('D1 human-approved detached margin marks (proposer, template grouping, 
     }
 
     // 3. Thin handle beside caption
-    const handleBeside = makeBase();
+    const handleBeside = makeMarginReviewBase();
     paintThinVariedGlyphs(handleBeside, 36, 220, 7);
     paintRect(handleBeside, 162, 220, 2, 18, [80, 80, 80]);
     paintRect(handleBeside, 162, 220, 8, 2, [80, 80, 80]);
     paintRect(handleBeside, 162, 236, 8, 2, [80, 80, 80]);
 
     // 4. Digits 1-6 on near-white tags (RGB 250, 250, 250)
-    const nearWhiteTags = makeBase();
+    const nearWhiteTags = makeMarginReviewBase();
     paintRect(nearWhiteTags, 28, 210, 150, 36, [250, 250, 250]);
     paintThinVariedGlyphs(nearWhiteTags, 36, 220, 6);
 
     // 5. Open-stencil digits 1-6
-    const stencilDigits = makeBase();
+    const stencilDigits = makeMarginReviewBase();
     paintThinVariedGlyphs(stencilDigits, 36, 220, 6);
 
     // 6. Two side-by-side distinct caption columns
-    const twoCols = makeBase();
+    const twoCols = makeMarginReviewBase();
     paintThinVariedGlyphs(twoCols, 24, 160, 6);
     paintThinVariedGlyphs(twoCols, 170, 160, 7);
 
     // 7. Short arrow at end of caption
-    const shortArrow = makeBase();
+    const shortArrow = makeMarginReviewBase();
     paintThinVariedGlyphs(shortArrow, 36, 220, 7);
     paintRect(shortArrow, 160, 228, 12, 2, [80, 80, 80]);
     paintRect(shortArrow, 168, 225, 2, 8, [80, 80, 80]);
+    return { mixedHardware, hooks, handleBeside, nearWhiteTags, stencilDigits, twoCols, shortArrow };
+  };
 
-    for (const [name, img] of [
-      ['mixedHardware', mixedHardware],
-      ['hooks', hooks],
-      ['handleBeside', handleBeside],
-      ['nearWhiteTags', nearWhiteTags],
-      ['stencilDigits', stencilDigits],
-      ['twoCols', twoCols],
-      ['shortArrow', shortArrow],
-    ] as const) {
-      const before = img.rgba.slice();
-      const res = cleanApprovedDetachedMarginMarks(img, []);
-      expect(res.cleaned, `${name} must stay held with nothing approved`).toBe(false);
-      expect(res.cleanedRgba, `${name} must not produce cleaned pixels`).toBeNull();
-      expect(img.rgba, `${name} source bytes must stay untouched`).toEqual(before);
-    }
+  it.each([
+    'mixedHardware', 'hooks', 'handleBeside', 'nearWhiteTags', 'stencilDigits', 'twoCols', 'shortArrow',
+  ] as const)('holds the %s review construction with zero pixels changed when nothing is approved', name => {
+    const img = buildReviewConstructions()[name];
+    const before = img.rgba.slice();
+    const res = cleanApprovedDetachedMarginMarks(img, []);
+    expect(res.cleaned, `${name} must stay held with nothing approved`).toBe(false);
+    expect(res.cleanedRgba, `${name} must not produce cleaned pixels`).toBeNull();
+    expect(img.rgba, `${name} source bytes must stay untouched`).toEqual(before);
+  });
 
+  it('keeps a two-column photo held when only one column is approved', () => {
+    const { twoCols } = buildReviewConstructions();
     // Two side-by-side caption columns produce two separate crops; approving only column 1 keeps the photo held.
     const twoColProp = proposeDetachedMarginMarks(twoCols);
     expect(twoColProp.found).toBe(true);
     expect(twoColProp.marks.length).toBe(2);
     expect(cleanApprovedDetachedMarginMarks(twoCols, [twoColProp.marks[0]!.crop]).cleaned).toBe(false);
+  });
 
+  it('groups identical captions across photos into one group and rejects a colour-shifted mark', () => {
     // Grouping identical captions across 3 photos produces 1 group (on 3 photos), not 3.
     const sharedPhotos = [0, 1, 2].map(i => {
       const p = canvas(600, 600, [255, 255, 255]);
@@ -1973,10 +2008,19 @@ describe('D1 human-approved detached margin marks (proposer, template grouping, 
     expect(grouped.groups).toHaveLength(1);
     expect(grouped.groups[0]!.photoIds).toEqual(['p-0', 'p-1', 'p-2']);
 
+    // Direct matchApprovedMarginMark rejects a colour-shifted mark.
+    const tinted = makeMarginReviewBase();
+    paintThinVariedGlyphs(tinted, 36, 200, 7, [180, 30, 30]);
+    const tintedProp = proposeDetachedMarginMarks(tinted);
+    expect(tintedProp.found).toBe(true);
+    expect(matchApprovedMarginMark(tinted, tintedProp.marks[0]!, grouped.groups[0]!.crop)).toBeNull();
+  });
+
+  it('reports overflow when the distinct-mark cap is exceeded', () => {
     // Exceeding the distinct-mark cap returns overflow: true.
     expect(APPROVED_MARGIN_MARK_RULES.maxReviewableMarks).toBe(24);
     const overflowPhotos = [0, 1, 2].map(i => {
-      const p = makeBase();
+      const p = makeMarginReviewBase();
       paintThinVariedGlyphs(p, 36, 180, 6 + i);
       return { photoId: `o-${i}`, image: p };
     });
@@ -1984,12 +2028,6 @@ describe('D1 human-approved detached margin marks (proposer, template grouping, 
     expect(overflowed.overflow).toBe(true);
     expect(overflowed.groups).toHaveLength(0);
 
-    // Direct matchApprovedMarginMark rejects a colour-shifted mark.
-    const tinted = makeBase();
-    paintThinVariedGlyphs(tinted, 36, 200, 7, [180, 30, 30]);
-    const tintedProp = proposeDetachedMarginMarks(tinted);
-    expect(tintedProp.found).toBe(true);
-    expect(matchApprovedMarginMark(tinted, tintedProp.marks[0]!, grouped.groups[0]!.crop)).toBeNull();
   });
 
   it('erases only the approved crop visible ink support plus a <= 2 px adjacent anti-alias fringe and holds when a light fitting sits between caption lines', () => {

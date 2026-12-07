@@ -185,7 +185,7 @@ describe('importing a folder from Projects', () => {
     vi.stubGlobal('showDirectoryPicker', picker);
     renderProjects();
 
-    const importButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolder });
+    const importButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary });
     await act(async () => { fireEvent.click(importButton); });
     expect(picker).toHaveBeenCalledTimes(1);
     expect(showToast).not.toHaveBeenCalled();
@@ -220,7 +220,7 @@ describe('importing a folder from Projects', () => {
 
     await waitFor(() => expect(created).toHaveLength(1));
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
-    expect(screen.getByRole('heading', { name: PROJECT_LIFECYCLE_COPY.archived })).toBeTruthy();
+    expect(screen.getByRole('region', { name: PROJECT_LIFECYCLE_COPY.archived })).toBeTruthy();
     expect(showToast).toHaveBeenCalledWith(
       START_SECTION_COPY.dropProjectAdded(1, created[0]!.name), 'success', expect.any(Object),
     );

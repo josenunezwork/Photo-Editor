@@ -3,14 +3,17 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, r
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import ts from 'typescript';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
+  retriesAfterFailure, scriptGroupSelection, stopsOnRed,
 } from './gate.mjs';
+import type { GateStep } from './gate.mjs';
+import { relatedScriptTests } from './gate/relatedTests.mjs';
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -18,7 +21,15 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 // A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
-beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; delete process.env.GATE_NODE_REEXECED; });
+// The lander runs this file with GIMPSHOP_LANDER=1, GATE_SCOPE=scoped and GATE_PINS_ONLY=generated; no case may inherit
+// those switches, so every child process starts from `gateFreeEnv()` and sets only what the case wants.
+const GATE_CONTROL = /^(?:GATE_\w+|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|UPDATE_EDITOR_STORE_SURFACE|VITE_NODE_DEBUG_DUMP)$/;
+function gateFreeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !GATE_CONTROL.test(key))), ...extra };
+}
+const inheritedControl = Object.fromEntries(Object.entries(process.env).filter(([key]) => GATE_CONTROL.test(key)));
+beforeEach(() => { for (const key of Object.keys(process.env)) if (GATE_CONTROL.test(key)) delete process.env[key]; });
+afterAll(() => { Object.assign(process.env, inheritedControl); });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const unitIds = TEST_GROUPS.map(group => group.id);
@@ -219,7 +230,7 @@ const realCatalogue = 'src/lib/automation/generalImage/methodLocalMarginText.cat
 function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
     const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
@@ -265,7 +276,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   return spawnSync(options.nodePath ?? process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
     cwd: root, encoding: 'utf8',
     env: {
-      ...process.env,
+      ...gateFreeEnv(),
       GATE_NODE_REEXECED: '',
       ...options.env,
       ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
@@ -359,7 +370,7 @@ it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual p
   const discover = () => execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json',
-  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GATE_UNIT_GROUPS: value } });
+  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: gateFreeEnv({ GATE_UNIT_GROUPS: value }) });
   // Unsupported platforms retain the runner's refusal instead of widening its admission.
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
@@ -486,7 +497,7 @@ it('the actual parallel config preserves exact file selection across source and 
   const discover = () => execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json',
-  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_FILES: JSON.stringify(exact) } });
+  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_FILES: JSON.stringify(exact) }) });
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
     expect(discover).toThrow('requires a qualified runtime');
@@ -530,7 +541,7 @@ it('uses the installed Vitest changed-file CLI through the qualified config', ()
   const output = execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json', '--changed', 'HEAD',
-  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) } });
+  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) }) });
   const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
   expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
 });
@@ -671,9 +682,23 @@ it('collects thrown execution errors and rejects ambiguous or forward dependenci
   expect(calls).toBe(0);
 });
 
-it('releases the single production build after typecheck while source checks retain their order', () => {
+it('builds with Vite alone after the type checks cover tsc -b, and keeps the package build otherwise', () => {
   const parallel = staticSteps({ full: true, parallel: true });
-  expect(parallel.find(step => step.name === 'build')).toMatchObject({ after: ['typecheck'] });
+  // tsconfig.json (src + vite.config.ts) is covered by typecheck and typecheck:scripts, which verify runs first.
+  expect(parallel.find(step => step.name === 'build')).toMatchObject({ command: process.execPath, args: ['scripts/gate/build.mjs'], after: [] });
+  expect(parallel.find(step => step.name === 'build')?.deterministic).toBeUndefined();
+  expect(parallel.filter(step => step.name !== 'build').every(step => step.deterministic === true)).toBe(true);
+  const scripts = { verify: 'npm run typecheck && npm run typecheck:scripts && npm run build', typecheck: 'tsc -b tsconfig.app.json', 'typecheck:scripts': 'tsc -p tsconfig.scripts.json' };
+  expect(staticSteps({ full: true }, { ...scripts, build: 'tsc -b && vite build' }).find(step => step.name === 'build')?.args).toEqual(['scripts/gate/build.mjs']);
+  // A build script that does more, or a verify without the script typecheck first, keeps `npm run build` and its order.
+  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
+    const build = staticSteps({ full: true, parallel: true }, variant).find(step => step.name === 'build');
+    expect(build).toMatchObject({ args: ['run', 'build'], after: ['typecheck'] });
+  }
+});
+
+it('releases the production build while source checks retain their order', () => {
+  const parallel = staticSteps({ full: true, parallel: true });
   expect(parallel.find(step => step.name === 'build')?.serialGroup).toBeUndefined();
   expect(parallel.filter(step => step.name !== 'build').every(step => step.serialGroup === 'static')).toBe(true);
   expect(staticSteps({ full: true }).every(step => step.serialGroup === 'static')).toBe(true);
@@ -898,5 +923,157 @@ describe('gate runtime preflight (Node and isolated Python)', () => {
     expect(result.stdout).toContain(`re-executing under`);
     expect(result.stdout).toContain('child-node=v24.20.0');
     expect(result.stdout).toContain('GATE_RESULT=GREEN');
+  });
+});
+
+describe('path-scoped script groups', () => {
+  // A small pipeline: a unit test per module, a process test that starts the CLI by path, a Python helper only the
+  // CLI names, and an unrelated pipeline beside it.
+  function pipelineRoot() {
+    const root = temporaryRoot();
+    const files: Record<string, string> = {
+      'scripts/catalogue/a.ts': 'export const a = 1;',
+      'scripts/catalogue/b.ts': 'export const b = 2;',
+      'scripts/catalogue/cli.ts': "import { a } from './a'; spawnSync('python3', [resolve(here, 'helper.py')]); console.log(a);",
+      'scripts/catalogue/helper.py': 'print(1)',
+      'scripts/catalogue/a.test.ts': "import { a } from './a';",
+      'scripts/catalogue/b.test.ts': "import { b } from './b';",
+      'scripts/catalogue/cli.process.test.ts': "const cli = resolve(here, 'cli.ts'); spawnSync(process.execPath, [cli]);",
+      'scripts/webDelivery/w.ts': 'export const w = 3;',
+      'scripts/webDelivery/w.test.ts': "import { w } from './w';",
+      'scripts/generalImageWorker/worker.ts': "import { a } from '../catalogue/a';",
+      'scripts/generalImageWorker/worker.test.ts': "import './worker';",
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(resolve(root, path, '..'), { recursive: true });
+      writeFileSync(resolve(root, path), text);
+    }
+    return { root, files: Object.keys(files).sort() };
+  }
+  const both = ['editor-unit', 'engine-worker', 'offline-pipelines'];
+
+  it('selects only the tests a scripts/catalogue change reaches, plus the process tests beside it', () => {
+    const { root, files } = pipelineRoot();
+    const pick = (changed: string[]) => [...scriptGroupSelection(both, files, changed, null, root).selected].sort();
+    // a.ts: its unit test, the CLI's process test (by the quoted path), and the worker test importing it across folders.
+    expect(pick(['scripts/catalogue/a.ts'])).toEqual(['scripts/catalogue/a.test.ts', 'scripts/catalogue/cli.process.test.ts', 'scripts/generalImageWorker/worker.test.ts']);
+    // b.ts: its unit test and the folder's process test; nothing in other pipelines.
+    expect(pick(['scripts/catalogue/b.ts'])).toEqual(['scripts/catalogue/b.test.ts', 'scripts/catalogue/cli.process.test.ts']);
+    expect(pick(['scripts/webDelivery/w.ts'])).toEqual(['scripts/webDelivery/w.test.ts']);
+    // A file no test names (a Python helper, a fixture read from a directory) runs its whole pipeline folder.
+    expect(pick(['scripts/catalogue/helper.py'])).toEqual(['scripts/catalogue/a.test.ts', 'scripts/catalogue/b.test.ts', 'scripts/catalogue/cli.process.test.ts']);
+    // A deleted module still selects the test that imported it.
+    rmSync(resolve(root, 'scripts/catalogue/b.ts'));
+    expect(pick(['scripts/catalogue/b.ts'])).toContain('scripts/catalogue/b.test.ts');
+    // The landing adds every mandatory guard to the related tests.
+    const all = [...files.filter(file => file.endsWith('.test.ts')), ...UNIT_GUARDS.map(([file]) => file)];
+    const landing = selectUnitFiles(pick(['scripts/catalogue/a.ts']), all);
+    for (const [guard] of UNIT_GUARDS) expect(landing).toContain(guard);
+    expect(landing).not.toContain('scripts/catalogue/b.test.ts');
+    expect(landing).not.toContain('scripts/webDelivery/w.test.ts');
+  });
+
+  it('runs every test of a selected group for shared infrastructure, a full run or an unknown base', () => {
+    const { root, files } = pipelineRoot();
+    const tests = files.filter(file => file.endsWith('.test.ts'));
+    const reason = unitFallback({}, ['scripts/catalogue/a.ts', 'scripts/gate.mjs']);
+    expect(reason).toContain('shared test infrastructure');
+    expect([...scriptGroupSelection(both, files, ['scripts/catalogue/a.ts', 'scripts/gate.mjs'], reason, root).selected].sort()).toEqual(tests);
+    expect([...scriptGroupSelection(both, files, null, null, root).selected].sort()).toEqual(tests);
+    expect(scriptGroupSelection(both, files, ['vitest.config.ts'], unitFallback({}, ['vitest.config.ts']), root).lines.join('\n')).toMatch(/PLAN_UNITS offline-pipelines: all 4 tests/);
+    // An unselected group contributes nothing.
+    expect([...scriptGroupSelection(['editor-unit', 'offline-pipelines'], files, ['scripts/catalogue/a.ts'], null, root).selected]).not.toContain('scripts/generalImageWorker/worker.test.ts');
+  });
+
+  it('follows only literal imports in ordinary sources, so a path inventory is not a dependency', () => {
+    const root = temporaryRoot();
+    for (const [path, text] of Object.entries({
+      'scripts/catalogue/inventory.ts': "export const FILES = ['scripts/catalogue/x.ts'];",
+      'scripts/catalogue/x.ts': 'export {};',
+      'scripts/catalogue/inventory.test.ts': "import './inventory';",
+    })) { mkdirSync(resolve(root, path, '..'), { recursive: true }); writeFileSync(resolve(root, path), text); }
+    const result = relatedScriptTests({ tests: ['scripts/catalogue/inventory.test.ts'], changed: ['scripts/catalogue/x.ts'], root });
+    // Not reached through the inventory string; the folder fallback still runs the folder's tests.
+    expect(result.reasons.get('scripts/catalogue/inventory.test.ts')).toContain('its folder runs');
+  });
+
+  it('narrows a real catalogue CLI change well below the whole offline corpus', () => {
+    const files = listFiles();
+    const result = scriptGroupSelection(['editor-unit', 'offline-pipelines'], files, ['scripts/catalogue/cli.ts'], null);
+    const corpus = files.filter(file => /\.test\.tsx?$/.test(file) && classifyUnitTest(file) === 'offline-pipelines');
+    expect(result.selected.size).toBeGreaterThan(0);
+    expect(result.selected.size).toBeLessThan(corpus.length / 4);
+    for (const file of result.selected) expect(classifyUnitTest(file)).toBe('offline-pipelines');
+  });
+});
+
+describe('landing stops and deterministic reruns', () => {
+  const fixture = (name: string, extra: Partial<GateStep> = {}): GateStep => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'landing', ...extra });
+
+  it('does not rerun a deterministic check that reported a verdict, but reruns one that crashed', async () => {
+    const lint = fixture('lint', { deterministic: true });
+    expect(retriesAfterFailure(lint, 1, 'src/a.ts:1 error  Strings must use singlequote')).toBe(false);
+    expect(retriesAfterFailure(lint, 134, '')).toBe(true);
+    expect(retriesAfterFailure(lint, 1, 'FATAL ERROR: Reached heap limit - JavaScript heap out of memory')).toBe(true);
+    expect(retriesAfterFailure(fixture('unit:source-1'), 1, 'FAIL x')).toBe(true);
+    const calls: string[] = [];
+    const result = await runSteps([lint, fixture('peer')], false, async step => { calls.push(step.name); return { code: step.name === 'lint' ? 1 : 0, output: 'error  rule' }; });
+    expect(calls).toEqual(['lint', 'peer']);
+    expect(result.results.map(row => [row.name, row.code])).toEqual([['lint', 1], ['peer', 0]]);
+  });
+
+  it('cancels running and waiting steps at the first deterministic red verdict while keeping the overlap', async () => {
+    const events: string[] = [];
+    const steps = [fixture('typecheck', { deterministic: true, serialGroup: 'static' }), fixture('lint', { deterministic: true, serialGroup: 'static' }),
+      fixture('unit:process-1'), fixture('bundle', { after: ['unit:process-1'] }), fixture('unit:real-catalogue', { overlapGroup: undefined })];
+    const result = await runSteps(steps, false, (step, signal) => new Promise(done => {
+      events.push(`start:${step.name}`);
+      if (step.name === 'typecheck') { setImmediate(() => done({ code: 2, output: 'error TS2322: fixture' })); return; }
+      // A long unit shard ends only when the gate cancels it.
+      signal?.addEventListener('abort', () => { events.push(`cancel:${step.name}`); done({ code: 143, output: '' }); });
+    }), narrowRetry, { stopOnRed: true });
+    expect(events).toEqual(['start:typecheck', 'start:unit:process-1', 'cancel:unit:process-1']);
+    expect(result.results.map(row => [row.name, row.code])).toEqual([['typecheck', 2]]);
+    expect(result.skipped.sort()).toEqual(['bundle', 'lint', 'unit:process-1', 'unit:real-catalogue']);
+  });
+
+  it('still gives a failed unit shard its isolated rerun before stopping, and stops after a red batch', async () => {
+    const attempts = new Map<string, number>();
+    const steps = [fixture('unit:source-1'), fixture('typecheck', { deterministic: true }), fixture('unit:real-catalogue', { overlapGroup: undefined })];
+    const run = (secondPasses: boolean) => runSteps(steps, false, async step => {
+      const attempt = (attempts.get(step.name) ?? 0) + 1; attempts.set(step.name, attempt);
+      return { code: step.name === 'unit:source-1' && (attempt === 1 || !secondPasses) ? 1 : 0, output: 'FAIL fixture' };
+    }, step => step, { stopOnRed: true });
+    const recovered = await run(true);
+    expect(recovered.results.map(row => row.code)).toEqual([0, 0, 0]);
+    attempts.clear();
+    const red = await run(false);
+    expect(attempts.get('unit:source-1')).toBe(2);
+    expect(red.results.map(row => row.name)).toEqual(['unit:source-1', 'typecheck']);
+    expect(red.skipped).toEqual(['unit:real-catalogue']);
+  });
+
+  it('stops on red for the lander scoped run or on request, never for a full or diagnostic run', () => {
+    expect(parseOptions(['--stop-on-red']).stopOnRed).toBe(true);
+    expect(parseOptions([]).stopOnRed).toBe(false);
+    expect(stopsOnRed({}, { GIMPSHOP_LANDER: '1' })).toBe(true);
+    expect(stopsOnRed({}, {})).toBe(false);
+    expect(stopsOnRed({ full: true }, { GIMPSHOP_LANDER: '1' })).toBe(false);
+    expect(stopsOnRed({ only: 'editor-unit' }, { GIMPSHOP_LANDER: '1' })).toBe(false);
+    expect(stopsOnRed({ stopOnRed: true }, {})).toBe(true);
+  });
+
+  it('the lander gate stops at a red typecheck without running the catalogue step', () => {
+    const npmBody = 'if [ "$2" = typecheck ]; then echo "error TS2322: fixture"; exit 2; fi; echo ok';
+    const result = gateCli([], 'exit 0', npmBody, undefined, { env: { GIMPSHOP_LANDER: '1' } });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('STOP_ON_RED');
+    expect(result.stdout).toContain('=== STOP typecheck is red');
+    expect(result.stdout).toContain('FAIL typecheck: error TS2322: fixture');
+    expect(result.stdout).not.toContain('=== unit:real-catalogue: ');
+    expect(result.stdout).not.toContain('typecheck: failed while overlapped');
+    const plain = gateCli([], 'exit 0', npmBody);
+    expect(plain.stdout).not.toContain('=== STOP ');
+    expect(plain.stdout).toContain('=== unit:real-catalogue: ');
   });
 });

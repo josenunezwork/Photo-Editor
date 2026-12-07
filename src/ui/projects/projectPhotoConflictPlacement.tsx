@@ -10,6 +10,7 @@ import type { ProjectPhotoConflictNoticeProps } from './ProjectPhotoConflictNoti
 import { getProjectDocumentLink, projectPhotoConflictOrigin, projectPhotoIsStale, useProjectDocumentLinkStore } from './projectDocumentLinkState';
 import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { getProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
+import { SECONDARY } from './projectButtonStyles';
 
 export const RELOAD_BUTTON_ID = 'project-photo-conflict-reload';
 export const ProjectPhotoConflictCanvasContext = createContext(false);
@@ -38,7 +39,6 @@ const EditorConflictRecovery = lazy(async () => ({
 const ConflictRecovery = lazy(async () => ({
   default: (await import('./ProjectPhotoConflictNotice')).ProjectPhotoConflictNotice,
 }));
-const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-50';
 
 function ConflictNoticeFallback({ project, photo, document, editor }: Pick<ProjectPhotoConflictNoticeProps, 'project' | 'photo' | 'document' | 'editor'>) {
   return <div role="alert" data-project-photo-conflict="true"
@@ -56,7 +56,7 @@ export function ProjectPhotoConflictNotice(props: ProjectPhotoConflictNoticeProp
   </LazySurfaceBoundary>;
 }
 
-export function ProjectPhotoConflictLink({ className = BUTTON }: { className?: string }) {
+export function ProjectPhotoConflictLink({ className = SECONDARY }: { className?: string }) {
   const busy = useSyncExternalStore(subscribeProjectVersionWorkLease, getProjectVersionWorkLease) !== null;
   return <button type="button" className={className} disabled={busy}
     onClick={() => canvasConflictTarget?.focus()}>{COPY.reviewSaveConflict}</button>;

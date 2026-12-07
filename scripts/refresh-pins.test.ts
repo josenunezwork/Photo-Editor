@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { BUILD_STAMP, buildEnvironment, buildInputDigest, distReuseRefusal, writeBuildStamp } from './gate/buildStamp.mjs';
 import {
   formatBundleBaselineDiff,
   isSourceFile,
@@ -158,10 +159,14 @@ describe('mechanical source pin planning', () => {
   });
 
   it('selects pin groups so a landing can regenerate the cheap generated files before its tests', () => {
-    expect(parsePinsArgs([])).toEqual({ check: false, groups: ['generated', 'heavy'] });
-    expect(parsePinsArgs(['--check'])).toEqual({ check: true, groups: ['generated', 'heavy'] });
-    expect(parsePinsArgs(['--only', 'generated'])).toEqual({ check: false, groups: ['generated'] });
-    expect(parsePinsArgs(['--only=heavy', '--check'])).toEqual({ check: true, groups: ['heavy'] });
+    expect(parsePinsArgs([])).toEqual({ check: false, groups: ['generated', 'heavy'], reuseDist: null });
+    expect(parsePinsArgs(['--check'])).toEqual({ check: true, groups: ['generated', 'heavy'], reuseDist: null });
+    expect(parsePinsArgs(['--only', 'generated'])).toEqual({ check: false, groups: ['generated'], reuseDist: null });
+    expect(parsePinsArgs(['--only=heavy', '--check'])).toEqual({ check: true, groups: ['heavy'], reuseDist: null });
+    expect(parsePinsArgs(['--reuse-dist', 'dist'])).toEqual({ check: false, groups: ['generated', 'heavy'], reuseDist: 'dist' });
+    expect(parsePinsArgs(['--reuse-dist=dist', '--only', 'heavy']).reuseDist).toBe('dist');
+    expect(() => parsePinsArgs(['--reuse-dist'])).toThrow('Usage');
+    expect(() => parsePinsArgs(['--reuse-dist', '--check'])).toThrow('Usage');
     expect(() => parsePinsArgs(['--only'])).toThrow('Usage');
     expect(() => parsePinsArgs(['--only', 'cheap'])).toThrow('Usage');
     expect(() => parsePinsArgs(['--force'])).toThrow('Usage');
@@ -180,4 +185,36 @@ describe('mechanical source pin planning', () => {
     ]);
   });
 
+});
+
+describe('reusing the gate build for the bundle baseline', () => {
+  it('reuses only a stamped dist of the same inputs, environment and bytes', () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'pins-reuse-'));
+    try {
+      for (const [path, text] of [['src/main.ts', 'export {};'], ['index.html', '<html></html>'], ['scripts/config-helper.ts', 'export const a = 1;'], ['dist/index.html', 'built'], ['dist/assets/a.js', 'js']]) {
+        mkdirSync(resolve(root, path, '..'), { recursive: true });
+        writeFileSync(resolve(root, path), text);
+      }
+      const standalone = standaloneBuildEnvironment({ PATH: '/bin', VITE_AGENTIC_BUILD: 'true' });
+      const configScripts = ['scripts/config-helper.ts'];
+      expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('no gate build stamp');
+      // The gate builds with an unset output folder and no agentic flag: the same build as the standalone refresh.
+      const gateEnv = buildEnvironment({ PATH: '/bin', GIMPSHOP_LANDER: '1' });
+      writeBuildStamp(root, { inputs: buildInputDigest(root, configScripts), dist: 'dist', env: gateEnv });
+      expect(existsSync(resolve(root, BUILD_STAMP))).toBe(true);
+      expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBeNull();
+      expect(distReuseRefusal(root, 'other', standalone, configScripts)).toContain('not other');
+      expect(distReuseRefusal(root, 'dist', { ...standalone, VITE_HOSTED_ACCESS_ENABLED: 'true' }, configScripts)).toBe('build environment differs');
+      writeFileSync(resolve(root, 'scripts/config-helper.ts'), 'export const a = 2;');
+      expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('build inputs changed since the gate build');
+      writeFileSync(resolve(root, 'scripts/config-helper.ts'), 'export const a = 1;');
+      writeFileSync(resolve(root, 'dist/assets/a.js'), 'rewritten');
+      expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('dist changed since the gate build');
+      writeFileSync(resolve(root, 'dist/assets/a.js'), 'js');
+      writeFileSync(resolve(root, 'src/new.ts'), 'export {};');
+      expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('build inputs changed since the gate build');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
