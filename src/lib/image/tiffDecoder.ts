@@ -455,16 +455,31 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   // bytes: otherwise one strip (or one zlib bomb) could be named thousands of times.
   const expansion = MAX_EXPANSION[compression];
   if (expansion === undefined) throw new TiffDecodeError('unsupported', `TIFF compression ${compression} is not supported.`);
+  // A compressed chunk with no byte count spans to the next chunk's start (or the end of the file), and
+  // decode reads exactly that span: nested zlib streams a few bytes apart can then never share one tail.
+  const starts = [...new Set(offsets.slice(0, chunkCount))].sort((left, right) => left - right);
+  const nextStart = (offset: number) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (starts[mid]! <= offset) low = mid + 1;
+      else high = mid;
+    }
+    return low < starts.length ? starts[low]! : bytes.length;
+  };
+  const chunkBytes = (chunk: number, expected: number) => {
+    const offset = offsets[chunk]!;
+    return counts[chunk] ?? (compression === 1 ? expected : nextStart(offset) - offset);
+  };
   const ranges: [start: number, end: number][] = [];
   for (let chunk = 0; chunk < chunkCount; chunk += 1) {
     const expected = chunkRows(chunk) * rowBytes;
     const offset = offsets[chunk]!;
-    const declared = counts[chunk];
-    const count = declared ?? (compression === 1 ? expected : bytes.length - offset);
+    const count = chunkBytes(chunk, expected);
     reader.need(offset, count, 'image data');
     if (count * expansion + 64 < expected) throw new TiffDecodeError('truncated', 'The TIFF image data ends early.');
-    // A compressed chunk with no byte count runs to the end of the file; only its start must be its own.
-    ranges.push([offset, declared === undefined && compression !== 1 ? offset + 1 : offset + count]);
+    ranges.push([offset, offset + Math.max(count, 1)]);
   }
   ranges.sort((left, right) => left[0] - right[0]);
   for (let index = 1; index < ranges.length; index += 1) {
@@ -486,7 +501,7 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
     const rows = chunkRows(chunk);
     const expected = rows * rowBytes;
     const offset = offsets[chunk]!;
-    const count = counts[chunk] ?? (compression === 1 ? expected : bytes.length - offset);
+    const count = chunkBytes(chunk, expected);
     const decoded = decompress(compression, bytes.subarray(offset, offset + count), expected);
     if (decoded.length < expected) throw new TiffDecodeError('truncated', 'The TIFF image data ends early.');
     const columns = Math.min(chunkWidth, width - x0);
