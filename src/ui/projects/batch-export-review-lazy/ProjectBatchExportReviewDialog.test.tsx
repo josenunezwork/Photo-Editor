@@ -301,7 +301,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     };
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
     expect(scopeSelect().textContent).toContain(COPY.scopeOption(scopes.all, 2));
-    expect(screen.getByText(COPY.scopeAppearance(0, 0))).toBeTruthy();
+    expect(screen.queryByText(COPY.scopeAppearance(0, 0))).toBeNull();
     fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
     if (choseAll) {
       await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes['edited-kept'], 1));

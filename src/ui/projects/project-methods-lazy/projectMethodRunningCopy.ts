@@ -16,4 +16,5 @@ export const PROJECT_METHOD_RUNNING_COPY = {
   walkAway: 'Safe to switch tabs or run in the background. Keep this browser tab open until the run finishes.',
   recentHeading: 'Just prepared',
   runInBackground: 'Run in Background',
+  watchHere: 'Watch Here',
 } as const;

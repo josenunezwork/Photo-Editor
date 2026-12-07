@@ -2342,6 +2342,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 const hasOtherPrimaryAction = canKeepGeneralImageSelection({ selected, view })
                   || (presented === 'failed' && (Boolean(retryDisclosure) || Boolean(failureHelp)));
                 const startAgainClass = hasOtherPrimaryAction ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
+                // ASKTOUR2: the failure card below offers Try Again (the same request again) with its own hold and reason.
+                const retryInFailureCard = presented === 'failed' && attention && failureHelp?.action === 'try-again';
                 const handleStartAgain = () => {
                   if (canContinueStopped) {
                     void continueAssignment(false);
@@ -2365,8 +2367,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         </div>
                       </div>
                     ) : null}
-                    {startAgainReason ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
-                    {view.notice?.kind !== 'image-provider-refused' ? <div className="flex flex-wrap items-center gap-2">
+                    {startAgainReason && !retryInFailureCard ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
+                    {view.notice?.kind !== 'image-provider-refused' && !retryInFailureCard ? <div className="flex flex-wrap items-center gap-2">
                       <button type="button" data-general-image-start-again="true" className={`${startAgainClass} min-h-11 w-fit`} disabled={startAgainDisabled} onClick={handleStartAgain}>{COPY.startAgain}</button>
                       <GeneralImagePaidHoldDisclosure entry="start-again" summary={startAgainHoldSummary} inline />
                     </div> : null}

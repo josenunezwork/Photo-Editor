@@ -1,6 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
-import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
+import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
+import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
+import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
@@ -55,6 +57,33 @@ export interface SubjectAdmissionRecord {
 const PRODUCT_NOUNS = ['product', 'footwear', 'bottle', 'container', 'bag', 'item'] as const;
 const EXCLUDED_NOUNS = ['person', 'animal'] as const;
 const GENERIC_NOUNS = new Set(['product', 'object', 'item']);
+
+/**
+ * Finder refusals that, on a photo measured as a room-like scene, are caused by the background: the busy-scene
+ * segmenter or a model could not isolate one product from the room. They are reported as the busy-background
+ * refusal so the photo is not described as "several products" or "no product". A person, an incomplete pair or a
+ * frame crop keeps its own reason.
+ */
+const BUSY_SCENE_FINDER_REASONS = new Set([
+  'more-than-one-product', 'no-subject', 'not-separated', 'subject-prompt-not-found', 'model-unsure', 'edge-disagreement',
+  'local-segmenter-unavailable', 'local-object-model-unavailable',
+]);
+
+/** Busy-scene evidence for a refused photo whose classical result came from a cache without it. */
+function measureBusyScene(working: { width: number; height: number; data: Uint8Array }): BusySubjectSceneEvidence | null {
+  let scene = null as BusySubjectSceneEvidence | null;
+  isBusySceneOrMultiObject(working, contrastSubjectCutout(working), measured => { scene = measured; });
+  return scene;
+}
+
+/**
+ * The busy flag also covers several products on a plain backdrop, which stay "more than one product". Only a measured
+ * room-like backdrop counts: no studio border, and either a varied backdrop or a candidate running into the frame
+ * (the same evidence the catalogue uses for lifestyle photos, without the person signal).
+ */
+function roomLikeBackdrop(scene: BusySubjectSceneEvidence | null): boolean {
+  return !!scene && !scene.studioBorder && (scene.variedBackdrop || (scene.contrastFrameContact ?? 0) > METHOD_CLIPPED_CONTACT);
+}
 
 /** A speck below this many pixels (or this fraction of the frame, whichever is smaller) is detector noise, not a person or animal. */
 const EXCLUDED_MIN_PIXELS = 32, EXCLUDED_MIN_FRACTION = 5e-4;
@@ -278,9 +307,15 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       },
     };
   };
-  const refuse = (route: string, reason: string) => outcome(route, {
-    refusalReason: classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason,
-  });
+  const refuse = (route: string, reason: string) => {
+    const refusalReason = classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason;
+    // The same photo, refused for the same cause, is named by its background; no route or admission changes here.
+    if (classical.busy && refusalReason.split('; ').every(token => BUSY_SCENE_FINDER_REASONS.has(token))
+      && roomLikeBackdrop(busyScene ?? measureBusyScene(working))) {
+      return outcome('busy-scene', { refusalReason: 'not-separated' });
+    }
+    return outcome(route, { refusalReason });
+  };
   const postSubjectCap = artifact.capabilities?.find(
     cap => isMethodCapabilityBindingEnabled(cap) && cap.stage === 'post-subject' && cap.outputKind === 'subject-mask',
   );

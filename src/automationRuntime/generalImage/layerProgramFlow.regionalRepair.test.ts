@@ -77,7 +77,10 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   const [call] = dispatches;
   expect(call!.scope, 'the paid source must be registered with the layer matte').toBeDefined();
   expect(call!.source).toMatchObject({ generative: { kind: 'remove' } });
-  expect(('generative' in call!.source) && call!.source.generative.prompt).toContain(FINDING);
+  // The brief is built from the target's name, not the critic's sentence, so its words do not change run to run.
+  const prompt = ('generative' in call!.source) ? call!.source.generative.prompt : '';
+  expect(prompt).not.toContain(FINDING);
+  expect(prompt).toBe('the surface continuing unbroken where the cable was');
   // The registered alpha is the removal zone around the matte (halo and relight band), not the frame.
   const { roi, alpha } = call!.scope!;
   expect(alpha.filter(Boolean).length).toBeLessThan(size.width * size.height);
@@ -452,7 +455,7 @@ it('the regional removal prompt names the grounded target instead of the critic 
   expect(ctx.dispatches).toHaveLength(1);
   const source = ctx.dispatches[0]!.source;
   const prompt = 'generative' in source ? source.generative.prompt : '';
-  expect(prompt).toContain('no trace of the white charging cable and plug');
+  expect(prompt).toBe('the surface continuing unbroken where the white charging cable and plug was');
   expect(prompt).not.toMatch(/\b(?:remain|visible|ghosts?)\b/iu);
 });
 

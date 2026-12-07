@@ -36,6 +36,35 @@ export function askSubjectStartersEligible(document: Document | null): boolean {
   return rest.every(layer => layer.type === 'adjustment');
 }
 
+/**
+ * The starting points in the order the photo ranks them (or one of each kind, then catalogue order), and the further
+ * moods that wait behind "More starting points". A look that cannot preview on this photo is left out.
+ */
+export function askRankedStarters({ area, measuredEnhance = null, ranked, looks }: Readonly<{ area: boolean;
+  measuredEnhance?: CreativeAssignmentGraphV1 | null; ranked?: readonly string[]; looks?: Readonly<Record<string, string | null>> }>):
+  { leadingTiles: AskStarter[]; moreMoods: AskStarter[] } {
+  const usable = (starter: AskStarter) => (!area || askStarterAvailableInArea(starter, measuredEnhance)) && looks?.[starter.text] !== null;
+  if (ranked) {
+    const allTileStarters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
+    return {
+      leadingTiles: ranked.flatMap(text => {
+        const starter = allTileStarters.find(item => item.text === text);
+        return starter && usable(starter) ? [starter] : [];
+      }),
+      moreMoods: ASK_MORE_MOODS.filter(starter => !ranked.includes(starter.text) && usable(starter)),
+    };
+  }
+  const ordered = ASK_STARTERS.filter(usable);
+  const leading = (['fixes', 'moods', 'finishing'] as const).flatMap(group => {
+    const match = ordered.find(starter => starter.group === group);
+    return match ? [match] : [];
+  });
+  return { leadingTiles: [...leading, ...ordered.filter(starter => !leading.includes(starter))], moreMoods: ASK_MORE_MOODS.filter(usable) };
+}
+
+/** ASKTOUR2: after "Ask can't make this change", the photo's best few starting points, as chips under that line. */
+export const ASK_REFUSAL_STARTER_COUNT = 3;
+
 /** Photo tiles shown before "More starting points": two rows of three at every desktop size. */
 export const ASK_STARTER_TILES_VISIBLE = 6;
 
@@ -93,31 +122,10 @@ export function AskStartingPoints({
   const gridId = useId();
   const noSubject = subjectStatus === 'no-subject';
   const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
-  // A look that cannot preview on this photo is left out rather than shown as a blank tile.
-  const usable = (starter: AskStarter) => available(starter) && looks?.[starter.text] !== null;
   const wholePhoto = ASK_STARTERS.filter(available);
   // Nothing on the canvas for a look to change: every whole-photo look came back unavailable.
   const blank = looks !== undefined && wholePhoto.length > 0 && wholePhoto.every(starter => looks[starter.text] === null);
-  const allTileStarters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
-  // The grid opens on the photo's ranking (or one of each kind, then catalogue order); further moods, whose
-  // looks render only once asked for, always wait behind "More starting points".
-  let leadingTiles: AskStarter[];
-  let moreMoods: AskStarter[];
-  if (ranked) {
-    leadingTiles = ranked.flatMap(text => {
-      const starter = allTileStarters.find(item => item.text === text);
-      return starter && usable(starter) ? [starter] : [];
-    });
-    moreMoods = ASK_MORE_MOODS.filter(starter => !ranked.includes(starter.text) && usable(starter));
-  } else {
-    const ordered = ASK_STARTERS.filter(usable);
-    const leading = (['fixes', 'moods', 'finishing'] as const).flatMap(group => {
-      const match = ordered.find(starter => starter.group === group);
-      return match ? [match] : [];
-    });
-    leadingTiles = [...leading, ...ordered.filter(starter => !leading.includes(starter))];
-    moreMoods = ASK_MORE_MOODS.filter(usable);
-  }
+  const { leadingTiles, moreMoods } = askRankedStarters({ area, measuredEnhance, ranked, looks });
   const shown = leadingTiles.slice(0, ASK_STARTER_TILES_VISIBLE);
   const extra = [...leadingTiles.slice(ASK_STARTER_TILES_VISIBLE), ...moreMoods];
   const toggleMore = () => {

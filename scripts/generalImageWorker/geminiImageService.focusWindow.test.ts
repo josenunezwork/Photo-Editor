@@ -563,3 +563,28 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     });
   });
 });
+
+describe('Gemini regional removal at the photo frame', () => {
+  const sentBrief = async (y0: number) => {
+    const mask = new Uint8Array(rgba.length);
+    for (let y = y0; y < y0 + 110; y++) for (let x = 245; x < 355; x++) mask[(y * width + x) * 4 + 3] = 255;
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return output(Buffer.from(jpeg.encode({ width: 1024, height: 1024, data: new Uint8Array(1024 * 1024 * 4).fill(128) }, 90).data));
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(signal());
+    await adapter.imageEdit({ ...base, prompt: 'the surface under the cable', patchKind: 'remove', mask: asset('mask', mask),
+      imageService, cropOnly: true, quality: 'low', maxCostMicros: 250_000 }, signal()).catch(() => null);
+    expect(sent).toHaveLength(1);
+    const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
+    return body.input.filter(part => part.type === 'text').map(part => part.text!).join('\n');
+  };
+  it('names the frame side a zone runs into, and only then', async () => {
+    expect(await sentBrief(0)).toContain('the surface under the cable. Match');
+    expect(await sentBrief(0)).toMatch(/identical\. Leave anything cut off by the top edge as it is\.$/mu);
+    expect(await sentBrief(245)).not.toContain('cut off by');
+  });
+});

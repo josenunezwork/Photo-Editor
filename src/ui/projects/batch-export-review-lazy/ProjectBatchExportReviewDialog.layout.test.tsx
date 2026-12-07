@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
+
+const photos: LibraryDocumentRef[] = Array.from({ length: 30 }, (_, index) => ({
+  id: `photo-${index}`, title: `photo-${index}.png`, width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 1,
+  source: { kind: 'snapshot', tileDocumentId: `snap-${index}`, fidelity: 'editable' },
+}));
+
+function show(lookStates: Map<string, 'kept' | 'needs-check' | 'ready'> = new Map()) {
+  return render(
+    <ProjectBatchExportReviewDialog
+      documents={photos}
+      scope="All photos"
+      lookStates={lookStates}
+      lookStatus="ready"
+      hasLookReview={false}
+      onCancel={vi.fn()}
+      onConfirm={vi.fn()}
+      open
+      projectName="Catalogue"
+      scopeOptions={[{ id: 'all', documents: photos }]}
+    />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('project export dialog layout', () => {
+  it('summarises the collapsed Also write options and updates as they are switched on', async () => {
+    show();
+    const disclosure = document.querySelector('[data-batch-export-also-write]')!;
+    const toggle = disclosure.querySelector('button')!;
+    const summary = () => disclosure.querySelector('[data-batch-export-also-write-summary]')!.textContent;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.className).toContain('hidden');
+    expect(summary()).toBe('Nothing extra');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('checkbox', { name: name => name.startsWith(COPY.includeExportListLabel) }));
+    expect(summary()).toBe('List (CSV)');
+    await user.click(screen.getByRole('checkbox', { name: COPY.includeExportAuditLabel }));
+    expect(summary()).toBe('List (CSV) and audit (CSV)');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.className).not.toContain('hidden');
+  });
+
+  it('puts the folder-conflict choice in the collapsed options and names it in the summary', () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    show();
+    const disclosure = document.querySelector('[data-batch-export-also-write]')!;
+    expect(disclosure.querySelector('[data-batch-export-conflict]')).not.toBeNull();
+    expect(disclosure.querySelector('[data-batch-export-also-write-summary]')!.textContent).toBe('Keep both · Nothing extra');
+    expect(disclosure.querySelector('button')!.textContent).toContain(COPY.groups.moreOptions);
+  });
+
+  it('shows the kept-look line only when a count is non-zero', () => {
+    const { unmount } = show();
+    expect(document.querySelector('[data-batch-export-appearance]')!.textContent).not.toContain('kept look');
+    unmount();
+    show(new Map(photos.map(photo => [photo.id, 'kept'] as const)));
+    expect(document.querySelector('[data-batch-export-appearance]')!.textContent).toContain('30 photos with a kept look');
+  });
+
+  it('wears the primary class on the ZIP action and the secondary class on the folder action', () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    show();
+    const zip = screen.getByRole('button', { name: COPY.zip(30) });
+    const folder = screen.getByRole('button', { name: COPY.saveToFolder(30) });
+    expect(zip.className).toContain('bg-action');
+    expect(folder.className).not.toContain('bg-action');
+    expect(folder.className).toContain('bg-input');
+  });
+
+  it('hints at the clipped scroll edge', () => {
+    show();
+    expect(document.querySelector('[data-dialog-scroll-hint="true"]')?.className).toContain('dialog-scroll-hint');
+  });
+});
