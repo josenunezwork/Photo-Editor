@@ -577,8 +577,17 @@ export async function createHonestMockGeminiSurgicalContext(
     if (images.length < 2) {
       return new Response(JSON.stringify({ error: { code: 'invalid_argument', message: 'Expected source and mask PNGs.' } }), { status: 400 });
     }
-    const sourcePng = await decodePngPixels(new Uint8Array(Buffer.from(images[0]!.data!, 'base64')));
-    const maskPng = await decodePngPixels(new Uint8Array(Buffer.from(images[1]!.data!, 'base64')));
+    // Regional sources are sent as opaque JPEG; masks stay PNG.
+    const decodeImagePart = async (part: { mime_type?: string; data?: string }) => {
+      const bytes = new Uint8Array(Buffer.from(part.data!, 'base64'));
+      if (part.mime_type === 'image/jpeg') {
+        const decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+        return { width: decoded.width, height: decoded.height, data: new Uint8Array(decoded.data) };
+      }
+      return decodePngPixels(bytes);
+    };
+    const sourcePng = await decodeImagePart(images[0]!);
+    const maskPng = await decodeImagePart(images[1]!);
     const synthesized = synthesizeHonestSurgicalCarrier(sourcePng, maskPng);
     const jpegBytes = jpeg.encode({ width: synthesized.width, height: synthesized.height, data: synthesized.data }, 92).data;
     return new Response(JSON.stringify({

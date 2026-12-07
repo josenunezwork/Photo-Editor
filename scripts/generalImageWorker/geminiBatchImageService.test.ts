@@ -176,7 +176,7 @@ it('writes the job name to the ledger the moment it exists, even when the run th
     const out = await batch.dispatch();
     expect(out.get(ids(1)[0]!)).toMatchObject({ fallback: 'clean-plate-batch-unknown', micros: 75_000, jobName: 'batches/early' });
     const rows = await ledgerOf(dir);
-    expect(rows.map(row => row.event)).toEqual(['reserved', 'job', 'settled']);
+    expect(rows.map(row => row.event)).toEqual(['reserved', 'job', 'pending']);
     expect(rows[1]).toMatchObject({ jobName: 'batches/early' });
     expect(batch.snapshot()).toMatchObject({ settledMicros: 75_000, stopped: true });
   } finally {
@@ -370,6 +370,16 @@ it('records the raw job name when create returns 200 with a name the strict patt
   await expect(runGeminiBatchJob({ ...base, onCreated: name => { named.push(name); } },
     { fetch: wrapped as never, sleep: async () => {}, now: clock() })).rejects.toThrow('not created');
   expect(named).toEqual(['batches/Odd Name!']);
+});
+
+it.each([{}, { name: 42 }, { name: '' }])('fails with an explicit error and records no ledger name when create returns 200 without a usable name (%j)', async body => {
+  const named: string[] = [];
+  const fetchStub = jobFetch([], () => running());
+  const wrapped = vi.fn(async (url: string, init: never) => url.endsWith(':batchGenerateContent')
+    ? Response.json(body) : (fetchStub as unknown as (u: string, i: never) => Promise<Response>)(url, init));
+  await expect(runGeminiBatchJob({ ...base, onCreated: name => { named.push(name); } },
+    { fetch: wrapped as never, sleep: async () => {}, now: clock() })).rejects.toThrow('Batch job was not created');
+  expect(named).toEqual([]);
 });
 
 it('polls an existing job once without uploading or creating, and returns a timeout when it is unfinished', async () => {

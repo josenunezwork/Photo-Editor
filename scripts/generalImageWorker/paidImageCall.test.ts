@@ -254,7 +254,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
       expect(resIds.every(id => ledger.get(id)?.usageStatus === 'no-charge-reported')).toBe(true);
     }
 
-    // 5. Gemini HTTP 500 with negative usage -> settles at Gemini quote ($0.795456) and flags invalidUsageFlag.
+    // 5. Gemini HTTP 500 with negative usage -> settles at Gemini quote ($0.598848) and flags invalidUsageFlag.
     {
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-gem-neg', 2_000_000);
@@ -281,7 +281,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
         dispatch: sig => gemini.imageEdit({ ...req, maxCostMicros: 1_500_000 }, sig),
       });
       expect(outcome.kind).toBe('failed-settled');
-      expect(ledger.assignmentSnapshot('asg-gem-neg').settledMicros).toBe(795_456);
+      expect(ledger.assignmentSnapshot('asg-gem-neg').settledMicros).toBe(598_848);
       expect(ledger.get(resId)?.invalidUsageFlag).toBe(true);
       expect(ledger.get(resId)?.estimated).toBe(true);
     }

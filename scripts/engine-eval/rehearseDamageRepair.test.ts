@@ -499,8 +499,8 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   it('aborts subsequent calls when a single call settles above $0.50', async () => {
     const item = makeRailCase();
     const request = makeGenerativeRequest(item);
-    // 100,000 input + 12,000 output? Wait: max output is 4096, thought up to 32768.
-    // 100,000 * 1.5 (150,000) + 4,000 * 30 (120,000) + 32,000 * 7.5 (240,000) = 510,000 micros (> $0.50).
+    // 100,000 input tokens exceed the admitted Nano Banana 2.1 input limit (65,536), so the reply cannot be priced from usage
+    // and settles at the reserved upper bound (598,848 micros at 1K, > $0.50).
     const heavyUsage = {
       total_input_tokens: 100_000,
       total_output_tokens: 4_000,
@@ -530,7 +530,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
 
     await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
     expect(postCount).toBe(1);
-    expect(ledger.settledMicros).toBe(510_000);
+    expect(ledger.settledMicros).toBe(598_848);
     expect(ledger.aborted).toBe(true);
     expect(ledger.abortReason).toBe('single-call-overage');
 
