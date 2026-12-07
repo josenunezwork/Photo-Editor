@@ -151,6 +151,19 @@ describe('estimateDocumentMemoryBytes', () => {
     expect(estimateDocumentMemoryBytes(makeDoc([layer]), fakeHistory(1234))).toBe(docBytes + 1234);
   });
 
+  it('charges a live selection mask once when history also retains it', () => {
+    // The command that produced the selection keeps the same mask as its Redo endpoint, and
+    // history bills it in `estimatedMemoryBytes`; the status-bar total must not bill it twice.
+    const selection = fakeSelection(8, 8);
+    const doc = { ...makeDoc([]), selection };
+    const mask = selection.data.byteLength;
+    const history: HistoryState = {
+      ...fakeHistory(mask + 100),
+      undoStack: [{ label: 'Select', retainedSelectionBuffers: [{ buffer: selection.data.buffer, byteLength: mask }] } as unknown as HistoryState['undoStack'][number]],
+    };
+    expect(estimateDocumentMemoryBytes(doc, history)).toBe(mask + 100);
+  });
+
   it('treats an omitted history as zero extra bytes', () => {
     const layer = makeRasterLayer({ name: 'L', width: 3, height: 3 });
     const withHistory = estimateDocumentMemoryBytes(makeDoc([layer]), fakeHistory(0));

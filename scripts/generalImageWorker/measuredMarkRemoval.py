@@ -148,6 +148,52 @@ def _removal_clean_backdrop_colors(bg):
     return np.unique(trimmed, axis=0)
 
 
+def _removal_band_transmission(rgb_f, inner, outer):
+    # Pair each inner-band pixel with its nearest outer-band pixel across the mark edge and fit one shared
+    # slope g over the mean-centred RGB: translucent ink gives I = g * B + (1 - g) * ink with g = 1 - alpha.
+    if int(inner.sum()) < 48 or int(outer.sum()) < 48:
+        return None
+    _, (iy, ix) = ndimage.distance_transform_edt(~outer, return_indices=True)
+    ys, xs = np.nonzero(inner)
+    inside = rgb_f[ys, xs]
+    beside = rgb_f[iy[ys, xs], ix[ys, xs]]
+    luma = beside @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    if float(luma.std()) < 6.0:
+        return None
+    # Ink shifts the mean colour; the substrate itself seen through a loose mask does not.
+    if float(np.max(np.abs(inside.mean(axis=0) - beside.mean(axis=0)))) < 12.0:
+        return 1.0, 1.0
+    b = (beside - beside.mean(axis=0)).ravel()
+    i = (inside - inside.mean(axis=0)).ravel()
+    bb = float(b @ b)
+    ii = float(i @ i)
+    if bb <= 0 or ii <= 0:
+        return 0.0, 0.0
+    return float(b @ i) / bb, float(b @ i) / np.sqrt(bb * ii)
+
+
+def _removal_substrate_transmits(rgb, mask, distance):
+    """True when substrate structure crossing the mark edge continues inside it at one attenuated contrast.
+
+    An opaque sticker hides the substrate (slope near 0, no correlation); a mask drawn loose around a sticker
+    shows the substrate itself (slope near 1) at one depth and the sticker at another. Only ink through which
+    the same edges are seen at the same 0.12..0.88 transmission at two depths counts as translucent.
+    """
+    rgb_f = rgb.astype(np.float32)
+    depth = ndimage.distance_transform_edt(mask)
+    outer = (distance >= 1.5) & (distance <= 3.5)
+    slopes = []
+    for lo, hi in ((1.5, 2.5), (3.5, 4.5)):
+        fit = _removal_band_transmission(rgb_f, (depth >= lo) & (depth <= hi), outer)
+        if fit is None:
+            return False
+        slope, correlation = fit
+        if not (0.12 <= slope <= 0.88 and correlation >= 0.85):
+            return False
+        slopes.append(slope)
+    return abs(slopes[0] - slopes[1]) <= 0.15
+
+
 def _removal_has_occluder(rgb, mask, backdrop, *, allow_multicolor=False, distance=None):
     # Flat colour that occupies a connected interior and has no close analogue in the surround
     # is evidence of a covering mark. An isolated outlier or a textured glyph is insufficient.
@@ -787,6 +833,12 @@ def edit(images, context):
             return finish("The mark boundary crosses a different surface.")
 
     opaque = _removal_has_occluder(rgb, mask, samples, distance=distance)
+    if opaque and _removal_substrate_transmits(rgb, mask, distance):
+        # Dense translucent ink is flat enough to pass the occluder test, but the substrate's edges show
+        # through it. Unmix first; if no fit is established, the multicolour re-check below restores the
+        # occluder route unchanged.
+        opaque = False
+        measurements["translucentInkEvidence"] = 1
     if not opaque:
         evidence = {}
         unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,

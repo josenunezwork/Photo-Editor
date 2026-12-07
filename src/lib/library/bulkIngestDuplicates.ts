@@ -1,0 +1,352 @@
+/**
+ * Proof that a dropped file is already in the destination project, so bulk ingest can skip it instead
+ * of storing a second copy. A file is skipped only when a stored photo is proven, now, to be the same
+ * unedited bytes; every doubt resolves toward importing (see {@link ./bulkIngest}).
+ */
+
+import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
+import type { PixelBuffer } from '@/lib/export/encode';
+import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import type { Layer } from '@/model/Layer';
+
+import { baseName, readHandleMeta, type HandleMeta, type IngestKind, type SnapshotDecode } from './bulkIngestRead';
+import { loadProjectDocumentSnapshot, type LoadedProjectDocumentSnapshot } from './projectDocuments';
+import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
+import type { LibraryDocumentRef } from './types';
+
+/** Maximum stored candidates (handles and untouched snapshots combined) read per dropped file before importing. */
+export const MAX_DUPLICATE_CANDIDATE_READS = 8;
+
+/** A lowercase hex SHA-256, the only shape a stored source or composite hash may take. */
+export const SOURCE_BYTE_HASH_PATTERN = /^[0-9a-f]{64}$/u;
+
+type ExistingPhotoCandidate =
+  | {
+      readonly kind: 'handle';
+      readonly docId: string;
+      readonly width: number;
+      readonly height: number;
+      readonly revisionAtAdd: number | null;
+      readonly hintHash: string;
+      readonly handle: FileSystemFileHandle;
+      readonly addedAt: number;
+      readonly order: number;
+    }
+  | {
+      readonly kind: 'snapshot';
+      readonly docId: string;
+      readonly width: number;
+      readonly height: number;
+      readonly sourceByteHash: string;
+      readonly tileDocumentId: string;
+      readonly revision: number;
+      readonly byteLength: number;
+      readonly compositeHash: string;
+      readonly addedAt: number;
+      readonly order: number;
+    };
+
+export type ExistingPhotoCandidateIndex = ReadonlyMap<string, readonly ExistingPhotoCandidate[]>;
+
+export function normalizeExactFileName(name: string): string {
+  return baseName(name).normalize('NFKC').trim().toLowerCase();
+}
+
+function compareCandidateRecency(left: ExistingPhotoCandidate, right: ExistingPhotoCandidate): number {
+  return (right.addedAt - left.addedAt) || (right.order - left.order);
+}
+
+export function buildExistingPhotoCandidateIndex(
+  documents: readonly LibraryDocumentRef[] | undefined,
+): ExistingPhotoCandidateIndex | null {
+  if (!documents || documents.length === 0) return null;
+  const index = new Map<string, ExistingPhotoCandidate[]>();
+  const record = (name: string, candidate: ExistingPhotoCandidate) => {
+    const key = normalizeExactFileName(name);
+    let list = index.get(key);
+    if (!list) {
+      list = [];
+      index.set(key, list);
+    }
+    const existingIndex = list.findIndex((entry) => entry.docId === candidate.docId);
+    if (existingIndex === -1) {
+      list.push(candidate);
+    } else if (compareCandidateRecency(candidate, list[existingIndex]!) < 0) {
+      list[existingIndex] = candidate;
+    }
+  };
+  for (let order = 0; order < documents.length; order += 1) {
+    const doc = documents[order]!;
+    // Unedited linked original files prove against live bytes read from the handle now.
+    if (
+      doc.source.kind === 'handle'
+      && typeof doc.sourceByteHash === 'string'
+      && SOURCE_BYTE_HASH_PATTERN.test(doc.sourceByteHash)
+      && doc.replacedSource === undefined
+      && (doc.versions === undefined || doc.versions.length === 0)
+    ) {
+      const candidate: ExistingPhotoCandidate = {
+        kind: 'handle',
+        docId: doc.id,
+        width: doc.width,
+        height: doc.height,
+        revisionAtAdd: doc.revisionAtAdd ?? null,
+        hintHash: doc.sourceByteHash,
+        handle: doc.source.handle,
+        addedAt: doc.addedAt,
+        order,
+      };
+      const names = new Set<string>([doc.title, doc.source.handle.name]);
+      for (const name of names) record(name, candidate);
+      continue;
+    }
+    // A stored snapshot is eligible only when its current head is provably the untouched
+    // import snapshot itself: the single bound `importedSnapshot` record carries the source
+    // hash, length, composite hash, and snapshot identity matching the current head, no
+    // versions or replacement lineage exist, and the snapshot loads untouched now.
+    // Separate `sourceByteHash` and archived earlier versions are never consulted here.
+    if (
+      doc.source.kind === 'snapshot'
+      && isValidImportedSnapshotProvenance(doc.importedSnapshot)
+      && doc.source.tileDocumentId === doc.importedSnapshot.tileDocumentId
+      && doc.revisionAtAdd === doc.importedSnapshot.revision
+      && (doc.versions === undefined || doc.versions.length === 0)
+      && doc.replacedSource === undefined
+      && doc.originalHandle === undefined
+      && doc.layerCount === 1
+    ) {
+      const candidate: ExistingPhotoCandidate = {
+        kind: 'snapshot',
+        docId: doc.id,
+        width: doc.width,
+        height: doc.height,
+        sourceByteHash: doc.importedSnapshot.sourceByteHash,
+        tileDocumentId: doc.importedSnapshot.tileDocumentId,
+        revision: doc.importedSnapshot.revision,
+        byteLength: doc.importedSnapshot.byteLength,
+        compositeHash: doc.importedSnapshot.compositeHash,
+        addedAt: doc.addedAt,
+        order,
+      };
+      record(doc.title, candidate);
+    }
+  }
+  for (const list of index.values()) {
+    list.sort(compareCandidateRecency);
+  }
+  return index.size > 0 ? index : null;
+}
+
+export async function computeSourceByteHash(file: File): Promise<string | undefined> {
+  try {
+    return await sha256Blob(file);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function computeCompositeHash(composite: PixelBuffer): Promise<string | undefined> {
+  try {
+    return await sha256Bytes(composite.data);
+  } catch {
+    return undefined;
+  }
+}
+
+function pixelBuffersEqual(left: PixelBuffer, right: PixelBuffer): boolean {
+  if (left.width !== right.width || left.height !== right.height) return false;
+  if (left.data.byteLength !== right.data.byteLength) return false;
+  if (left.data === right.data) return true;
+  for (let index = 0; index < left.data.length; index += 1) {
+    if (left.data[index] !== right.data[index]) return false;
+  }
+  return true;
+}
+
+function isUntouchedSingleRasterLayer(layer: Layer, width: number, height: number): boolean {
+  if (layer.type !== 'raster') return false;
+  if (layer.hasMask) return false;
+  if (layer.visible === false) return false;
+  if (layer.opacity !== undefined && layer.opacity !== 1) return false;
+  if (layer.blendMode !== undefined && layer.blendMode !== 'normal') return false;
+  if (layer.offset !== undefined && (layer.offset.x !== 0 || layer.offset.y !== 0)) return false;
+  if (layer.rotation !== undefined && layer.rotation !== 0) return false;
+  if (layer.size !== undefined && (layer.size.w !== width || layer.size.h !== height)) return false;
+  if (layer.sourceSize !== undefined && (layer.sourceSize.w !== width || layer.sourceSize.h !== height)) return false;
+  if (layer.effects && layer.effects.length > 0) return false;
+  if (layer.styles && layer.styles.length > 0) return false;
+  if (layer.quad || layer.blendIf || layer.text || layer.vector || layer.smartObject) return false;
+  if (layer.parentId !== undefined && layer.parentId !== null) return false;
+  if (layer.clipToBelow) return false;
+  return true;
+}
+
+export function isUntouchedImportSnapshot(snap: SnapshotDecode): boolean {
+  const { document: doc, composite, readLayerPixels, readMaskPixels } = snap;
+  if (!composite) return false;
+  if (doc.selection) return false;
+  if (doc.annotations && doc.annotations.length > 0) return false;
+  if (doc.layoutFrames && doc.layoutFrames.length > 0) return false;
+  if (!Array.isArray(doc.layers) || doc.layers.length !== 1) return false;
+  const layer = doc.layers[0]!;
+  if (!isUntouchedSingleRasterLayer(layer, doc.width, doc.height)) return false;
+  if (readMaskPixels(layer) !== null) return false;
+  const solePixels = readLayerPixels(layer);
+  return solePixels !== null && pixelBuffersEqual(solePixels, composite);
+}
+
+async function isUntouchedImportedSnapshotNow(
+  loaded: LoadedProjectDocumentSnapshot,
+  candidate: Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>,
+): Promise<boolean> {
+  const { document: doc, composite, layerPixels, maskPixels } = loaded;
+  if (!doc || !composite) return false;
+  if (doc.width !== candidate.width || doc.height !== candidate.height) return false;
+  if (composite.width !== candidate.width || composite.height !== candidate.height) return false;
+  if (doc.revision !== candidate.revision) return false;
+  if (maskPixels.size !== 0) return false;
+  if (doc.selection) return false;
+  if (doc.annotations && doc.annotations.length > 0) return false;
+  if (doc.layoutFrames && doc.layoutFrames.length > 0) return false;
+  if (!Array.isArray(doc.layers) || doc.layers.length !== 1) return false;
+  const layer = doc.layers[0]!;
+  if (!isUntouchedSingleRasterLayer(layer, candidate.width, candidate.height)) return false;
+  const solePixels = layerPixels.get(layer.id);
+  if (!solePixels || !pixelBuffersEqual(solePixels, composite)) return false;
+  const loadedCompositeHash = await computeCompositeHash(composite);
+  return loadedCompositeHash !== undefined && loadedCompositeHash === candidate.compositeHash;
+}
+
+async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<File | null> {
+  if (typeof handle.queryPermission === 'function') {
+    const permission = await handle.queryPermission({ mode: 'read' });
+    if (permission !== 'granted') return null;
+  }
+  if (typeof handle.getFile !== 'function') return null;
+  return await handle.getFile();
+}
+
+async function sameCandidateHandle(
+  current: FileSystemFileHandle,
+  candidate: FileSystemFileHandle,
+): Promise<boolean> {
+  if (current === candidate) return true;
+  if (typeof current.isSameEntry === 'function') {
+    try {
+      return await current.isSameEntry(candidate);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Confirms against the freshly read persisted project row that the proving
+ * photo is still in this project with the exact same head and provenance. A
+ * photo removed, edited, replaced, or renamed in another tab during the file
+ * read fails confirmation so the dropped file is imported instead of skipped.
+ */
+async function isProvingCandidateStillCurrent(
+  currentDocuments: readonly LibraryDocumentRef[] | null,
+  candidate: ExistingPhotoCandidate,
+  incomingFileName: string,
+): Promise<boolean> {
+  if (!currentDocuments) return false;
+  const currentDoc = currentDocuments.find((doc) => doc.id === candidate.docId);
+  if (!currentDoc) return false;
+  const normalizedIncomingName = normalizeExactFileName(incomingFileName);
+
+  if (candidate.kind === 'handle') {
+    if (currentDoc.source.kind !== 'handle') return false;
+    if (currentDoc.width !== candidate.width || currentDoc.height !== candidate.height) return false;
+    if ((currentDoc.revisionAtAdd ?? null) !== candidate.revisionAtAdd) return false;
+    if (currentDoc.sourceByteHash !== candidate.hintHash) return false;
+    if (currentDoc.replacedSource !== undefined) return false;
+    if (currentDoc.versions !== undefined && currentDoc.versions.length > 0) return false;
+    const matchesName = normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+      || normalizeExactFileName(currentDoc.source.handle.name) === normalizedIncomingName;
+    if (!matchesName) return false;
+    return sameCandidateHandle(currentDoc.source.handle, candidate.handle);
+  }
+
+  return (
+    currentDoc.source.kind === 'snapshot'
+    && isValidImportedSnapshotProvenance(currentDoc.importedSnapshot)
+    && currentDoc.source.tileDocumentId === candidate.tileDocumentId
+    && currentDoc.revisionAtAdd === candidate.revision
+    && currentDoc.importedSnapshot.tileDocumentId === candidate.tileDocumentId
+    && currentDoc.importedSnapshot.revision === candidate.revision
+    && currentDoc.importedSnapshot.sourceByteHash === candidate.sourceByteHash
+    && currentDoc.importedSnapshot.byteLength === candidate.byteLength
+    && currentDoc.importedSnapshot.compositeHash === candidate.compositeHash
+    && currentDoc.width === candidate.width
+    && currentDoc.height === candidate.height
+    && currentDoc.layerCount === 1
+    && (currentDoc.versions === undefined || currentDoc.versions.length === 0)
+    && currentDoc.replacedSource === undefined
+    && currentDoc.originalHandle === undefined
+    && normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+  );
+}
+
+export async function proveDuplicateStoredCopy(
+  source: { readonly file: File },
+  kind: IngestKind,
+  incomingHash: string,
+  candidates: readonly ExistingPhotoCandidate[],
+  readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
+  decodeWorker: ImageWorkerDecoder,
+): Promise<{
+  readonly duplicate: boolean;
+  readonly decodedMeta?: HandleMeta;
+}> {
+  let decodedMeta: HandleMeta | undefined;
+  let readsAttempted = 0;
+
+  for (const candidate of candidates) {
+    const expectedHash = candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash;
+    if (expectedHash !== incomingHash) continue;
+    if (candidate.kind === 'snapshot' && candidate.byteLength !== source.file.size) continue;
+    if (readsAttempted >= MAX_DUPLICATE_CANDIDATE_READS) break;
+    readsAttempted += 1;
+    try {
+      if (candidate.kind === 'handle') {
+        const storedFile = await readReadableHandleFile(candidate.handle);
+        if (!storedFile) continue;
+        // Compare byte length first, then compute SHA-256 over the stored bytes now.
+        if (storedFile.size !== source.file.size) continue;
+        const storedHash = await sha256Blob(storedFile);
+        if (storedHash !== incomingHash) continue;
+        decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker);
+        if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
+          const currentDocuments = await readCurrentDocuments();
+          if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
+            return { duplicate: true };
+          }
+        }
+        continue;
+      }
+
+      // Snapshot proof loads the stored snapshot now so missing, corrupt, masked,
+      // adjusted, or byte-altered snapshots always fall back to importing.
+      const loaded = await loadProjectDocumentSnapshot(candidate.tileDocumentId);
+      if (!loaded) continue;
+      if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
+      decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker);
+      if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
+        const currentDocuments = await readCurrentDocuments();
+        if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
+          return { duplicate: true };
+        }
+      }
+    } catch {
+      // Any unreadable handle, missing/corrupt snapshot, or decode failure resolves toward importing.
+    }
+  }
+
+  return {
+    duplicate: false,
+    ...(decodedMeta ? { decodedMeta } : {}),
+  };
+}
