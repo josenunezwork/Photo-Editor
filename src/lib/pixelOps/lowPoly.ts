@@ -11,11 +11,7 @@
  * triangulation and the render are fully unit-testable without a GPU.
  */
 
-export interface LowPolyImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface LowPolyOptions {
   /** Grid cell size in px (smaller = more triangles). Default 48. */
@@ -231,7 +227,7 @@ export function delaunay(points: Point[]): Triangle[] {
 }
 
 /** Build the seed points: a jittered grid + image corners + edge-weighted points. */
-function buildPoints(img: LowPolyImage, cellSize: number, jitter: number, edgePoints: number, seed: number): Point[] {
+function buildPoints(img: RgbaImage, cellSize: number, jitter: number, edgePoints: number, seed: number): Point[] {
   const { width, height, data } = img;
   const rand = mulberry32(seed);
   const pts: Point[] = [];
@@ -291,7 +287,7 @@ function triangleColor(data: Uint8ClampedArray, width: number, height: number, a
 }
 
 /** Rasterise a filled triangle into `out` (RGB only; alpha untouched). */
-function fillTriangle(out: LowPolyImage, a: Point, b: Point, c: Point, r: number, g: number, bl: number): void {
+function fillTriangle(out: RgbaImage, a: Point, b: Point, c: Point, r: number, g: number, bl: number): void {
   const { width, height, data } = out;
   const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x)));
   const maxX = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
@@ -321,9 +317,9 @@ function fillTriangle(out: LowPolyImage, a: Point, b: Point, c: Point, r: number
  * Render an image as low-poly faceted art. Returns a new image; the input is not
  * mutated. Alpha is preserved.
  */
-export function lowPoly(img: LowPolyImage, options: LowPolyOptions = {}): LowPolyImage {
+export function lowPoly(img: RgbaImage, options: LowPolyOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: LowPolyImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const cellSize = Math.max(6, Math.floor(options.cellSize ?? 48));

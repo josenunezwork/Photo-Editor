@@ -20,7 +20,7 @@ import {
   laplacian3x3,
   lumaPlane,
 } from './imagePyramid';
-import type { CarveImage } from '@/lib/seamCarving';
+import type { RgbaImage } from './rgbaImage';
 
 /**
  * Guards the weight product against a single zero measure annihilating a pixel that the
@@ -36,7 +36,7 @@ export const FUSION_WELL_EXPOSED_SIGMA = 0.2;
  * (GIMP_ALGORITHMS.md §8.1). Alpha is folded in here per §8.4, so a transparent pixel
  * contributes nothing.
  */
-export function exposureFusionWeights(image: CarveImage): Float32Array {
+export function exposureFusionWeights(image: RgbaImage): Float32Array {
   const { width, height, data } = image;
   const pixelCount = width * height;
   const contrast = laplacian3x3(lumaPlane(image)).data;
@@ -75,7 +75,7 @@ export function exposureFusionWeights(image: CarveImage): Float32Array {
  * Inputs are assumed already aligned; this does not register, warp, or de-ghost them
  * (GIMP_ALGORITHMS.md §8.5). Throws `MergeInputError` on a bad input set.
  */
-export function fuseExposures(images: readonly CarveImage[]): CarveImage {
+export function fuseExposures(images: readonly RgbaImage[]): RgbaImage {
   assertMergeInputs(images);
   return blendImagesByWeightMaps(images, images.map((image) => exposureFusionWeights(image)));
 }

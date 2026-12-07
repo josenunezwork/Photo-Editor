@@ -1,9 +1,6 @@
 import { FIRST_RUN_EMPTY_COPY as COPY } from './firstRunEmptyCopy';
 import type { Layer } from '@/model/Layer';
 
-const RAD_TO_DEG = 180 / Math.PI;
-const DEG_TO_RAD = Math.PI / 180;
-
 export type PropertiesPanelEmptyStateKind = 'open-document' | 'create-selection-target';
 export type LayerPositionTarget = 'canvas' | 'selection';
 type PixelLayerBoundsAction = 'fit' | 'fill' | 'crop';
@@ -131,16 +128,4 @@ export function rasterizeVectorLayerDisabledReason(layer: VectorLayerGateTarget 
 
 export function vectorPathToSelectionDisabledReason(layer: VectorLayerGateTarget | null): string | null {
   return layer?.vector ? null : 'Select a shape or path layer first';
-}
-
-export function layerRotationDegrees(rotation: number): number {
-  if (!Number.isFinite(rotation)) {
-    return 0;
-  }
-
-  return Math.round(rotation * RAD_TO_DEG * 10) / 10;
-}
-
-export function layerRotationRadians(degrees: number): number {
-  return degrees * DEG_TO_RAD;
 }

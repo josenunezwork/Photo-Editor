@@ -107,14 +107,14 @@ export function layerStackStatusMeta(layers: readonly Layer[]): LayerStackStatus
 
   const visibleValue = stats.visibleCount.toString() + '/' + totalCount.toString();
   const tooltipParts = [
-    layerCountText(totalCount, 'layer'),
-    layerCountText(stats.visibleCount, 'visible layer'),
-    layerCountText(stats.hiddenCount, 'hidden layer'),
-    layerCountText(stats.lockedCount, 'locked layer'),
-    layerCountText(stats.groupCount, 'group'),
-    layerCountText(stats.collapsedGroupCount, 'collapsed group'),
-    layerCountText(stats.textCount, 'text layer'),
-    layerCountText(stats.adjustmentCount, 'adjustment layer'),
+    countNoun(totalCount, 'layer'),
+    countNoun(stats.visibleCount, 'visible layer'),
+    countNoun(stats.hiddenCount, 'hidden layer'),
+    countNoun(stats.lockedCount, 'locked layer'),
+    countNoun(stats.groupCount, 'group'),
+    countNoun(stats.collapsedGroupCount, 'collapsed group'),
+    countNoun(stats.textCount, 'text layer'),
+    countNoun(stats.adjustmentCount, 'adjustment layer'),
   ];
 
   return {
@@ -126,25 +126,25 @@ export function layerStackStatusMeta(layers: readonly Layer[]): LayerStackStatus
       {
         id: 'visible',
         label: 'Visible',
-        tooltip: layerCountText(stats.visibleCount, 'visible layer') + ' out of ' + layerCountText(totalCount, 'layer') + '.',
+        tooltip: countNoun(stats.visibleCount, 'visible layer') + ' out of ' + countNoun(totalCount, 'layer') + '.',
         value: visibleValue,
       },
       {
         id: 'hidden',
         label: 'Hidden',
-        tooltip: layerCountText(stats.hiddenCount, 'hidden layer') + '.',
+        tooltip: countNoun(stats.hiddenCount, 'hidden layer') + '.',
         value: stats.hiddenCount.toString(),
       },
       {
         id: 'groups',
         label: 'Groups',
-        tooltip: layerCountText(stats.groupCount, 'group') + ', ' + layerCountText(stats.collapsedGroupCount, 'collapsed group') + '.',
+        tooltip: countNoun(stats.groupCount, 'group') + ', ' + countNoun(stats.collapsedGroupCount, 'collapsed group') + '.',
         value: stats.groupCount.toString(),
       },
       {
         id: 'text',
         label: 'Text',
-        tooltip: layerCountText(stats.textCount, 'text layer') + '.',
+        tooltip: countNoun(stats.textCount, 'text layer') + '.',
         value: stats.textCount.toString(),
       },
     ],
@@ -209,14 +209,10 @@ function layerStackStats(layers: readonly Layer[]): {
   return { adjustmentCount, collapsedGroupCount, groupCount, hiddenCount, lockedCount, textCount, visibleCount };
 }
 
-function layerCountText(count: number, singular: string): string {
-  return countNoun(count, singular);
-}
-
 function layerStackSummarySuccessMessage(layerCount: number, scopedRowCount?: number): string {
   if (typeof scopedRowCount === 'number') {
-    return 'Copied filtered layer stack summary (' + scopedRowCount.toString() + ' ' + (scopedRowCount === 1 ? 'row' : 'rows') + ').';
+    return 'Copied filtered layer stack summary (' + countNoun(scopedRowCount, 'row') + ').';
   }
 
-  return 'Copied layer stack summary (' + layerCount.toString() + ' ' + (layerCount === 1 ? 'layer' : 'layers') + ').';
+  return 'Copied layer stack summary (' + countNoun(layerCount, 'layer') + ').';
 }

@@ -1,9 +1,11 @@
+import { countNoun } from './copyFormat';
 import type { ExperienceMode } from './experienceMode';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
   PANEL_DOCK_DEFAULT_WIDTH,
+  PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_LABELS,
   type EssentialPanelDockPanelId,
   visiblePanelDockPanelIds,
@@ -48,8 +50,6 @@ export interface WorkspaceResetSummary {
   title: string;
 }
 
-const PANEL_ORDER = Object.keys(PANEL_DOCK_PANEL_LABELS) as WorkspacePanelId[];
-
 function formatList(items: string[]): string {
   if (items.length === 0) {
     return '';
@@ -66,25 +66,17 @@ function formatList(items: string[]): string {
   return items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
 }
 
-function panelCountLabel(count: number): string {
-  return count.toString() + ' ' + (count === 1 ? 'panel' : 'panels');
-}
-
 export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceResetSummary | null {
   const isEssentials = state.experienceMode === 'essentials';
-  const visiblePanels = new Set(
-    state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_ORDER,
-  );
+  const visiblePanels = state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_DOCK_PANEL_IDS;
   const collapsedPanelLabels = isEssentials
     ? []
-    : PANEL_ORDER
-      .filter((panel) => visiblePanels.has(panel))
+    : visiblePanels
       .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
       .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const expandedPanelLabels = isEssentials
     ? []
-    : PANEL_ORDER
-      .filter((panel) => visiblePanels.has(panel))
+    : visiblePanels
       .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
       .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;
@@ -119,8 +111,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
   const resetActions = [
     restoresPanelDock ? 'show the panel dock' : null,
     restoresPanelWidth ? 'restore panel width to ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px' : null,
-    collapsedPanelLabels.length > 0 ? 'expand ' + panelCountLabel(collapsedPanelLabels.length) + ' (' + formatList(collapsedPanelLabels) + ')' : null,
-    expandedPanelLabels.length > 0 ? 'collapse ' + panelCountLabel(expandedPanelLabels.length) + ' (' + formatList(expandedPanelLabels) + ')' : null,
+    collapsedPanelLabels.length > 0 ? 'expand ' + countNoun(collapsedPanelLabels.length, 'panel') + ' (' + formatList(collapsedPanelLabels) + ')' : null,
+    expandedPanelLabels.length > 0 ? 'collapse ' + countNoun(expandedPanelLabels.length, 'panel') + ' (' + formatList(expandedPanelLabels) + ')' : null,
     restoresEssentialPanel ? 'open Layers in the Essentials dock' : null,
     restoresRulers ? 'show rulers' : null,
     restoresGuides ? 'show guides' : null,

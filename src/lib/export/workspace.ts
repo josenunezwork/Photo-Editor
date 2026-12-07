@@ -3,7 +3,6 @@ import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
 import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';
-import { isRecord } from '@/lib/guards';
 import { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE } from './resolution';
 
 export type ExportPreviewBackdrop = 'transparent' | 'white' | 'black';
@@ -113,21 +112,6 @@ export function withExportSizeScale(target: ExportSizeTarget, scale: number, inc
   return target.scale === safeScale && target.suffix === suffix ? target : { scale: safeScale, suffix };
 }
 
-export function addExportSizeTarget(targets: ExportSizeTarget[], scale: number): ExportSizeTarget[] {
-  const safeTargets = normalizeExportSizes(targets);
-  const safeScale = clampExportScale(scale);
-
-  if (safeTargets.some((target) => Math.abs(target.scale - safeScale) < 0.0001) || safeTargets.length >= MAX_EXPORT_QUEUE_ITEMS) {
-    return safeTargets;
-  }
-
-  const withRequiredSuffixes = safeTargets.map((target) => (
-    target.suffix.trim().length > 0 ? target : { ...target, suffix: suggestedExportSuffix(target.scale) }
-  ));
-
-  return [...withRequiredSuffixes, { scale: safeScale, suffix: suggestedExportSuffix(safeScale) }];
-}
-
 /**
  * The responsive ladder a queue is normally built from, smallest first.
  *
@@ -140,8 +124,8 @@ export function addExportSizeTarget(targets: ExportSizeTarget[], scale: number):
 const EXPORT_SCALE_LADDER = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4] as const;
 
 function exportScaleIsQueued(targets: readonly ExportSizeTarget[], scale: number): boolean {
-  // The same 0.0001 tolerance `addExportSizeTarget` refuses duplicates with, so
-  // this never proposes a scale the queue would silently drop.
+  // The same 0.0001 tolerance the export queue and `normalizeExportSizes` refuse
+  // duplicates with, so this never proposes a scale the queue would drop.
   return targets.some((target) => Math.abs(target.scale - scale) < 0.0001);
 }
 
@@ -165,18 +149,6 @@ export function nextFreeExportScale(targets: readonly ExportSizeTarget[]): numbe
   }
 
   return candidate;
-}
-
-export function removeExportSizeTarget(targets: ExportSizeTarget[], index: number): ExportSizeTarget[] {
-  const safeTargets = normalizeExportSizes(targets);
-
-  if (safeTargets.length <= 1 || index < 0 || index >= safeTargets.length) {
-    return safeTargets;
-  }
-
-  const next = safeTargets.filter((_, targetIndex) => targetIndex !== index);
-
-  return next.length === 1 ? [{ ...next[0], suffix: '' }] : next;
 }
 
 export function exportTargetValidationError(
@@ -236,26 +208,6 @@ export function formatExportBytes(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 2 : 1) + ' MB';
 }
 
-export function buildExportDownloadTargets(
-  fileName: string,
-  format: ExportFormat,
-  sizes: ExportSizeTarget[],
-  sourceWidth: number,
-  sourceHeight: number,
-): ExportDownloadTarget[] {
-  const safeSizes = normalizeExportSizes(sizes);
-  return safeSizes.map((target) => {
-    const dimensions = exportTargetDimensions(sourceWidth, sourceHeight, target.scale);
-
-    return {
-      ...target,
-      fileName: exportTargetFileName(fileName, format, target, safeSizes.length),
-      height: dimensions.height ?? 1,
-      width: dimensions.width ?? 1,
-    };
-  });
-}
-
 /** Resolves one name without normalizing away an editable queue row. */
 export function exportTargetFileName(
   fileName: string,
@@ -300,71 +252,6 @@ export function createExportWorkspacePreset(
   };
 }
 
-export function upsertExportWorkspacePreset(
-  presets: ExportWorkspacePreset[],
-  preset: ExportWorkspacePreset,
-): ExportWorkspacePreset[] {
-  const normalizedName = preset.name.toLocaleLowerCase();
-  const others = presets.filter((candidate) => candidate.name.toLocaleLowerCase() !== normalizedName);
-
-  return [preset, ...others].slice(0, MAX_EXPORT_PRESETS);
-}
-
-export function removeExportWorkspacePreset(
-  presets: ExportWorkspacePreset[],
-  name: string,
-): ExportWorkspacePreset[] {
-  const normalizedName = name.trim().toLocaleLowerCase();
-
-  return presets.filter((preset) => preset.name.toLocaleLowerCase() !== normalizedName);
-}
-
-export function parseExportWorkspacePresets(raw: string | null): ExportWorkspacePreset[] {
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    const value: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(value)) {
-      return [];
-    }
-
-    return value
-      .map(parseExportWorkspacePreset)
-      .filter((preset): preset is ExportWorkspacePreset => preset !== null)
-      .slice(0, MAX_EXPORT_PRESETS);
-  } catch {
-    return [];
-  }
-}
-
-export function loadExportWorkspacePresets(): ExportWorkspacePreset[] {
-  try {
-    const raw = typeof localStorage !== 'undefined'
-      ? localStorage.getItem(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY)
-      : null;
-
-    return parseExportWorkspacePresets(raw);
-  } catch {
-    return [];
-  }
-}
-
-export function persistExportWorkspacePresets(presets: ExportWorkspacePreset[]): boolean {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, JSON.stringify(presets.slice(0, MAX_EXPORT_PRESETS)));
-      return true;
-    }
-  } catch {
-    // Ignore storage availability and quota failures; export remains usable without saved presets.
-  }
-
-  return false;
-}
-
 function normalizeExportSizes(value: unknown): ExportSizeTarget[] {
   if (!Array.isArray(value)) {
     return [{ scale: 1, suffix: '' }];
@@ -385,7 +272,7 @@ function normalizeExportSizes(value: unknown): ExportSizeTarget[] {
 
     const scale = clampExportScale(record.scale);
 
-    if (sizes.some((size) => Math.abs(size.scale - scale) < 0.0001)) {
+    if (exportScaleIsQueued(sizes, scale)) {
       continue;
     }
 
@@ -400,60 +287,6 @@ function normalizeExportSizes(value: unknown): ExportSizeTarget[] {
   }
 
   return sizes.length > 0 ? sizes : [{ scale: 1, suffix: '' }];
-}
-
-function parseExportWorkspacePreset(value: unknown): ExportWorkspacePreset | null {
-  if (!value || typeof value !== 'object') {
-    return null;
-  }
-
-  const record = value as Record<string, unknown>;
-  const format = record.format === 'jpeg' || record.format === 'webp' || record.format === 'avif' || record.format === 'tiff' || record.format === 'bmp' || record.format === 'pdf'
-    ? record.format
-    : record.format === 'png'
-      ? 'png'
-      : null;
-  const background = record.background === 'white' || record.background === 'black'
-    ? record.background
-    : record.background === 'transparent'
-      ? 'transparent'
-      : null;
-  const previewBackdrop = record.previewBackdrop === 'white' || record.previewBackdrop === 'black'
-    ? record.previewBackdrop
-    : record.previewBackdrop === 'transparent'
-      ? 'transparent'
-      : null;
-
-  if (typeof record.name !== 'string' || !record.name.trim() || !format || !background || !previewBackdrop) {
-    return null;
-  }
-
-  if (Object.prototype.hasOwnProperty.call(record, 'delivery')) {
-    const sizes = record.sizes;
-    if (Object.keys(record).some((key) => !['name', 'format', 'background', 'previewBackdrop', 'quality', 'sizes', 'scope', 'delivery'].includes(key))
-      || (record.scope !== undefined && record.scope !== 'document' && record.scope !== 'selection' && record.scope !== 'active-layer')
-      || typeof record.quality !== 'number' || !Array.isArray(sizes)
-      || sizes.some((size) => !isRecord(size) || Object.keys(size).some((key) => key !== 'scale' && key !== 'suffix')
-        || typeof size.scale !== 'number' || typeof size.suffix !== 'string')) return null;
-    const delivery = parseExportDeliveryPreset(record.delivery, format, sizes.length);
-    if (!delivery) return null;
-    const preset = createExportWorkspacePreset(record.name, {
-      background, format, previewBackdrop, quality: record.quality,
-      sizes: sizes as ExportSizeTarget[], delivery,
-    });
-    if (!preset || preset.name !== record.name || preset.quality !== record.quality || preset.background !== background
-      || preset.sizes.some((size, index) => size.scale !== (sizes[index] as ExportSizeTarget).scale
-        || size.suffix !== (sizes[index] as ExportSizeTarget).suffix)) return null;
-    return { ...preset, ...(record.scope !== undefined ? { scope: record.scope } : {}) };
-  }
-
-  return createExportWorkspacePreset(record.name, {
-    background,
-    format,
-    previewBackdrop,
-    quality: typeof record.quality === 'number' ? record.quality : 0.92,
-    sizes: normalizeExportSizes(record.sizes),
-  });
 }
 
 function safeQuality(quality: number): number {

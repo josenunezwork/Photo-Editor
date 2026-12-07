@@ -86,14 +86,6 @@ export function askStarterThumbnailScale(
   return Math.min(1, Math.max(1 / shortest, safeEdge / longest), maxTextureSize / longest);
 }
 
-export function scaleAdjustmentEffectsForPreview(
-  effects: readonly AdjustmentNode[],
-  scale: number,
-  croppedFullSize: { readonly width: number; readonly height: number } | null = null,
-): AdjustmentNode[] {
-  return scaleAdjustmentEffects(effects, scale, croppedFullSize);
-}
-
 /**
  * True when screen-resolution preview does strictly less pixel work than a full-document render
  * (either fit/zoomed-out downscaling or a cropped visible viewport window at high zoom).
@@ -112,10 +104,10 @@ export function shouldPreviewAtViewport(
   return resolveAskDraftPreviewWindow(document, scale, viewport, canvas, previous).cropped;
 }
 
-function scaleAdjustmentEffects(
+export function scaleAdjustmentEffectsForPreview(
   effects: readonly AdjustmentNode[],
   scale: number,
-  croppedFullSize: { readonly width: number; readonly height: number } | null,
+  croppedFullSize: { readonly width: number; readonly height: number } | null = null,
 ): AdjustmentNode[] {
   return effects.map(effect => {
     const params = { ...effect.params };
@@ -195,7 +187,7 @@ function documentWindowSpatialPadPx(
     for (const effect of layer.effects) {
       if (effect.enabled && NON_WINDOWABLE_UV_OPS.has(effect.type)) return null;
     }
-    const scaledEffects = scaleAdjustmentEffects(layer.effects, scale, { width: fullWidth, height: fullHeight });
+    const scaledEffects = scaleAdjustmentEffectsForPreview(layer.effects, scale, { width: fullWidth, height: fullHeight });
     for (const scaledEffect of scaledEffects) {
       const pad = previewEffectPadPx(scaledEffect, fullSize);
       if (pad === null) return null;
@@ -367,7 +359,7 @@ export function windowAskDraftDocument(
           },
       size: cropped ? { w: width, h: height } : { w: layer.size.w * scale, h: layer.size.h * scale },
       ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
-      effects: scaleAdjustmentEffects(layer.effects, scale, croppedFullSize),
+      effects: scaleAdjustmentEffectsForPreview(layer.effects, scale, croppedFullSize),
       styles: layer.styles.map(style => {
         const params = { ...style.params };
         for (const key of ['size', 'distance', 'width']) if (typeof params[key] === 'number') params[key] *= scale;

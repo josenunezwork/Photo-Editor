@@ -53,9 +53,37 @@ interface FileStrip extends Omit<RawTextureTileSnapshot, 'data'> {
   readonly byteLength: number;
 }
 
+type PageCapture = Parameters<typeof writeDocumentResourcePage>[2];
+
 function pixelBytes(storage: RawTextureTileStorage): number {
   return storage === 'rgba16f-float32' ? 16 : storage === 'rgba16f-half' ? 8
     : storage === 'rgba8' ? 4 : storage === 'r16f-half' ? 2 : 1;
+}
+
+/** Rebuilds the typed view a stored strip was captured as; the stored bytes carry no type of their own. */
+function stripData(storage: RawTextureTileStorage, buffer: ArrayBuffer): RawTextureTileSnapshot['data'] {
+  return storage === 'rgba16f-float32' ? new Float32Array(buffer)
+    : storage === 'rgba16f-half' || storage === 'r16f-half' ? new Uint16Array(buffer) : new Uint8Array(buffer);
+}
+
+/**
+ * Captures the source and then the mask in full-width strips of at most RESOURCE_PAGE_STRIP_BYTES,
+ * handing each strip to `store` before capturing the next, so at most one strip is held at a time.
+ */
+async function capturePageStrips(source: ResourcePageTexture, mask: ResourcePageTexture | null, capture: PageCapture,
+  store: (kind: ResourcePageKind, tile: RawTextureTileSnapshot, y: number) => Promise<void>): Promise<void> {
+  for (const kind of ['layer', 'mask'] as const) {
+    const texture = kind === 'layer' ? source : mask;
+    if (!texture) continue;
+    let rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(texture.storage))));
+    for (let y = 0; y < texture.height;) {
+      const tile = await capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
+      if (tile.data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
+      await store(kind, tile, y);
+      y += tile.height;
+      rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(tile.storage))));
+    }
+  }
 }
 
 function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFileHandle, name: string,
@@ -67,9 +95,7 @@ function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFil
       for (const strip of strips) {
         const buffer = await image.slice(strip.offset, strip.offset + strip.byteLength).arrayBuffer();
         if (buffer.byteLength !== strip.byteLength) throw new Error('The local photo page is incomplete.');
-        const data = strip.storage === 'rgba16f-float32' ? new Float32Array(buffer)
-          : strip.storage === 'rgba16f-half' || strip.storage === 'r16f-half' ? new Uint16Array(buffer) : new Uint8Array(buffer);
-        write(strip.kind, { ...strip, data });
+        write(strip.kind, { ...strip, data: stripData(strip.storage, buffer) });
       }
     },
     remove: async () => { await directory.removeEntry(name); localFiles.delete(name); },
@@ -77,7 +103,7 @@ function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFil
 }
 
 async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: ResourcePageTexture, mask: ResourcePageTexture | null,
-  capture: Parameters<typeof writeDocumentResourcePage>[2]): Promise<DocumentResourcePage | null> {
+  capture: PageCapture): Promise<DocumentResourcePage | null> {
   const name = `${crypto.randomUUID()}.bin`;
   const file = await directory.getFileHandle(name, { create: true });
   localFiles.add(name);
@@ -90,21 +116,11 @@ async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: 
   const strips: FileStrip[] = [];
   let offset = 0;
   try {
-    for (const kind of ['layer', 'mask'] as const) {
-      const texture = kind === 'layer' ? source : mask;
-      if (!texture) continue;
-      let rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(texture.storage))));
-      for (let y = 0; y < texture.height;) {
-        const tile = await capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
-        const { data, ...metadata } = tile;
-        if (data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
-        await writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength));
-        strips.push({ ...metadata, kind, offset, byteLength: data.byteLength });
-        offset += data.byteLength;
-        y += tile.height;
-        rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(tile.storage))));
-      }
-    }
+    await capturePageStrips(source, mask, capture, async (kind, { data, ...metadata }) => {
+      await writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength));
+      strips.push({ ...metadata, kind, offset, byteLength: data.byteLength });
+      offset += data.byteLength;
+    });
     await writable.close();
   } catch (error) {
     await Promise.resolve(writable.abort?.()).catch(() => {});
@@ -137,9 +153,7 @@ function pageHandle(db: IDBDatabase, source: ResourcePageTexture, mask: Resource
             const stored: StoredTile | undefined = request.result;
             if (!stored) throw new Error('The local photo page is unavailable.');
             if (!(stored.data instanceof ArrayBuffer) || stored.data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is invalid.');
-            const data = stored.storage === 'rgba16f-float32' ? new Float32Array(stored.data)
-              : (stored.storage === 'r16f-half' || stored.storage === 'rgba16f-half') ? new Uint16Array(stored.data) : new Uint8Array(stored.data);
-            write(strip.kind, { ...stored, data });
+            write(strip.kind, { ...stored, data: stripData(stored.storage, stored.data) });
             next();
           } catch (error) { failure = error; transaction.abort(); }
         };
@@ -177,28 +191,18 @@ export async function writeDocumentResourcePage(
   const strips: Strip[] = [];
   const handle = pageHandle(db, source, mask, strips);
   try {
-    for (const kind of ['layer', 'mask'] as const) {
-      const texture = kind === 'layer' ? source : mask;
-      if (!texture) continue;
-      let rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(texture.storage))));
-      for (let y = 0; y < texture.height;) {
-        const tile = await capture(kind, { x: 0, y, width: texture.width, height: Math.min(rows, texture.height - y) });
-        const { data, ...metadata } = tile;
-        if (data.byteLength > RESOURCE_PAGE_STRIP_BYTES) throw new Error('The local photo strip is too large.');
-        const strip = { key: `${prefix}:${kind}:${y}`, kind };
-        const stored: StoredTile = { ...metadata, data: data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer
-          ? data.buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer };
-        await new Promise<void>((resolve, reject) => {
-          const transaction = db.transaction('pages', 'readwrite');
-          transaction.objectStore('pages').put(stored, strip.key);
-          transaction.oncomplete = () => { transaction.oncomplete = null; transaction.onabort = null; resolve(); };
-          transaction.onabort = () => { const error = transaction.error; transaction.oncomplete = null; transaction.onabort = null; reject(error); };
-        });
-        strips.push(strip);
-        y += tile.height;
-        rows = Math.max(1, Math.floor(RESOURCE_PAGE_STRIP_BYTES / (texture.width * pixelBytes(tile.storage))));
-      }
-    }
+    await capturePageStrips(source, mask, capture, async (kind, { data, ...metadata }, y) => {
+      const strip = { key: `${prefix}:${kind}:${y}`, kind };
+      const stored: StoredTile = { ...metadata, data: data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer
+        ? data.buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer };
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction('pages', 'readwrite');
+        transaction.objectStore('pages').put(stored, strip.key);
+        transaction.oncomplete = () => { transaction.oncomplete = null; transaction.onabort = null; resolve(); };
+        transaction.onabort = () => { const error = transaction.error; transaction.oncomplete = null; transaction.onabort = null; reject(error); };
+      });
+      strips.push(strip);
+    });
   } catch (error) { await handle.remove().catch(() => {}); throw error; }
   return handle;
 }

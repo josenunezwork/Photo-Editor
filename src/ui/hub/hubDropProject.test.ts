@@ -37,6 +37,7 @@ describe('hub drop routing', () => {
   it('reads photos by extension regardless of case', () => {
     expect(isDropProjectPhotoName('IMG_0001.JPG')).toBe(true);
     expect(isDropProjectPhotoName('scan.Webp')).toBe(true);
+    expect(isDropProjectPhotoName('IMG_0002.HEIC')).toBe(true);
     expect(isDropProjectPhotoName('notes.txt')).toBe(false);
     expect(isDropProjectPhotoName('jpg')).toBe(false);
   });

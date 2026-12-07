@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { totalVariationDenoise, type TVImage } from './totalVariation';
+import { totalVariationDenoise } from './totalVariation';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): TVImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -24,7 +25,7 @@ function makeImage(
 }
 
 // Total variation of channel 0 (forward differences).
-function tv(img: TVImage): number {
+function tv(img: RgbaImage): number {
   let acc = 0;
   for (let y = 0; y < img.height; y += 1) {
     for (let x = 0; x < img.width; x += 1) {

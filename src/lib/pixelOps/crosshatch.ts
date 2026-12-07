@@ -11,11 +11,7 @@
  * Pure, deterministic, no GPU. Alpha preserved.
  */
 
-export interface CrosshatchImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface CrosshatchOptions {
   /** Line spacing in px. Clamped >= 2. Default 5. */
@@ -40,9 +36,9 @@ const ANGLES = [
  * Apply crosshatch hatching. Returns a new black-on-white image; the input is not
  * mutated and fully-transparent pixels keep their original RGB.
  */
-export function crosshatch(img: CrosshatchImage, options: CrosshatchOptions = {}): CrosshatchImage {
+export function crosshatch(img: RgbaImage, options: CrosshatchOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: CrosshatchImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const spacing = Math.max(2, options.spacing ?? 5);

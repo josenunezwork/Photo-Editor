@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { anisotropicKuwahara, type KuwaharaImage } from './kuwahara';
+import { anisotropicKuwahara } from './kuwahara';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): KuwaharaImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -23,7 +24,7 @@ function makeImage(
   return { width, height, data };
 }
 
-function channelVariance(img: KuwaharaImage, channel: number): number {
+function channelVariance(img: RgbaImage, channel: number): number {
   let sum = 0;
   let sum2 = 0;
   const n = img.width * img.height;

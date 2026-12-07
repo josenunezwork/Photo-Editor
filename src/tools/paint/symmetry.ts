@@ -132,30 +132,6 @@ export function mirrorPoints(
   }
 }
 
-/** Maximum image count for a generic off-axis point, excluding the original. */
-export function mirrorImageCount(
-  mode: SymmetryMode,
-  radial: RadialSymmetryOptions = DEFAULT_RADIAL_OPTIONS,
-): number {
-  switch (mode) {
-    case 'off':
-      return 0;
-    case 'vertical':
-    case 'horizontal':
-      return 1;
-    case 'both':
-      return 3;
-    case 'radial': {
-      const segments = normalizeRadialSymmetrySegments(radial.segments);
-      return segments <= 1 ? 0 : segments - 1 + (radial.mirror ? segments : 0);
-    }
-    default: {
-      const exhaustive: never = mode;
-      return exhaustive;
-    }
-  }
-}
-
 /**
  * Mirror a source/layer-space brush sample about the document centre, returning the
  * mirrored samples in source space (EXCLUDING the original). The sample is lifted to

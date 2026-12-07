@@ -35,6 +35,7 @@ import type {
   AgentDocumentGeometryResourcePlanEntry,
 } from './agentDocumentGeometryResources';
 import type { AgentDocumentGeometryResourceCodec } from './agentDocumentGeometryResourceCodec';
+import type { DocumentResourcePage } from './documentResourcePage';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Resource Types and Paging — Texture ownership, exact History identity, and local resource pages.
@@ -122,11 +123,11 @@ export class ResourceManager {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
   private resources = new Map<string, LayerResources>();
-  private pagedResources = new Map<string, import('./documentResourcePage').DocumentResourcePage>();
+  private pagedResources = new Map<string, DocumentResourcePage>();
   private residentContent = new WeakMap<LayerResources, ResidentContentIdentity>();
-  private pagedContent = new WeakMap<import('./documentResourcePage').DocumentResourcePage, object>();
+  private pagedContent = new WeakMap<DocumentResourcePage, object>();
   private backingPages = new Map<string, {
-    page: import('./documentResourcePage').DocumentResourcePage;
+    page: DocumentResourcePage;
     resource: LayerResources;
     sourceGeneration: number;
     sourceRevision: number;
@@ -180,7 +181,7 @@ export class ResourceManager {
     return page !== undefined && this.pagedContent.get(page) === token;
   }
 
-  private publishResourcePage(id: string, resource: LayerResources, page: import('./documentResourcePage').DocumentResourcePage) {
+  private publishResourcePage(id: string, resource: LayerResources, page: DocumentResourcePage) {
     const identity = this.currentContent(id, resource);
     if (identity) this.pagedContent.set(page, identity.token);
     else this.pagedContent.delete(page);

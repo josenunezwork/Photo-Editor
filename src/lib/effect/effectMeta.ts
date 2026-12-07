@@ -173,22 +173,6 @@ export function effectPresetSaveMeta(
   };
 }
 
-export function effectPresetSaveDescription(supportedCount: number, excludedCount: number): string {
-  if (supportedCount === 0) {
-    return excludedCount === 0
-      ? 'Add an effect before saving a reusable look preset.'
-      : 'No effects on this layer can be saved as a reusable look preset. 3D LUTs and unsupported effects cannot be included.';
-  }
-
-  const saved = countNoun(supportedCount, 'non-destructive adjustment node');
-  const description = 'Saves ' + saved + ' as a reusable preset.';
-  if (excludedCount === 0) return description;
-
-  return description + ' ' + effectCountLabel(excludedCount)
-    + (excludedCount === 1 ? ' is' : ' are')
-    + ' excluded because 3D LUTs and unsupported effects cannot be included in a look preset.';
-}
-
 export function filterEffectPresets<TPreset extends EffectPresetSearchPreset>(
   presets: readonly TPreset[],
   query: string,

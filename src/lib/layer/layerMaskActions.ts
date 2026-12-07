@@ -64,33 +64,23 @@ export function layerMaskCreateOptions(
   layer: Pick<Layer, 'hasMask'> | null,
   hasSelection: boolean,
 ): LayerMaskCreateOption[] {
-  const canCreate = canCreateLayerMask(layer);
   const baseDisabledReason = !layer
     ? 'Select a layer first'
     : layer.hasMask
       ? 'Active layer already has a mask'
       : undefined;
-  const baseOption = (fill: MaskFill, label: string): LayerMaskCreateOption => ({
+  const option = (fill: MaskFill, label: string, disabledReason: string | undefined): LayerMaskCreateOption => ({
     fill,
     label,
-    disabled: !canCreate,
-    ...(baseDisabledReason ? { disabledReason: baseDisabledReason } : {}),
+    disabled: disabledReason !== undefined,
+    ...(disabledReason ? { disabledReason } : {}),
   });
+  const selectionDisabledReason = baseDisabledReason ?? (hasSelection ? undefined : 'Make a selection first');
 
   return [
-    baseOption('white', 'Reveal All'),
-    baseOption('black', 'Hide All'),
-    {
-      fill: 'selection',
-      label: 'Reveal Selection',
-      disabled: !canCreate || !hasSelection,
-      ...(baseDisabledReason
-        ? { disabledReason: baseDisabledReason }
-        : !hasSelection
-          ? { disabledReason: 'Make a selection first' }
-          : {}),
-    },
-    { fill: 'selection-inverted', label: 'Hide Selection', disabled: !canCreate || !hasSelection,
-      ...((baseDisabledReason || !hasSelection) ? { disabledReason: baseDisabledReason ?? 'Make a selection first' } : {}) },
+    option('white', 'Reveal All', baseDisabledReason),
+    option('black', 'Hide All', baseDisabledReason),
+    option('selection', 'Reveal Selection', selectionDisabledReason),
+    option('selection-inverted', 'Hide Selection', selectionDisabledReason),
   ];
 }

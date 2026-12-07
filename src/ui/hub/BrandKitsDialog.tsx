@@ -236,7 +236,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
 
   return <>
     <Dialog description={COPY.description} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
-      <div className="mt-3 grid gap-3" data-brand-kits-dialog="true">
+      <div className="grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
         {error ? <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[12px] text-primary" role="alert">{error}</p> : null}

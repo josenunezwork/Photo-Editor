@@ -26,7 +26,6 @@ export interface MarqueeGestureState {
 export interface LassoGestureState {
   readonly pointerId: number | null;
   readonly latchedMode: SelectionCombineMode;
-  readonly hadInitialModifiers: boolean;
 }
 
 export function isSelectionTool(tool: string): tool is SelectionToolId {
@@ -86,7 +85,6 @@ export function beginLassoSelectionGesture(
   return {
     pointerId,
     latchedMode: resolveModifierCombineMode({ shiftKey, altKey }, defaultMode),
-    hadInitialModifiers: shiftKey || altKey,
   };
 }
 
@@ -118,9 +116,6 @@ export function effectiveLassoCombineMode(
 ): SelectionCombineMode {
   if (liveKeys.shiftKey || liveKeys.altKey) {
     return resolveModifierCombineMode(liveKeys, fallback);
-  }
-  if (gesture?.hadInitialModifiers) {
-    return gesture.latchedMode;
   }
   return gesture?.latchedMode ?? fallback;
 }

@@ -32,8 +32,6 @@ export interface WorkspaceSummaryPayload {
   text: string;
 }
 
-const PANEL_ORDER = Object.keys(PANEL_DOCK_PANEL_LABELS) as PanelDockPanelId[];
-
 function visibilityLabel(visible: boolean): string {
   return visible ? 'Shown' : 'Hidden';
 }
@@ -95,13 +93,11 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
 }
 
 export function workspaceSummaryPayload(input: WorkspaceSummaryInput): WorkspaceSummaryPayload {
-  const visiblePanels = new Set(visiblePanelDockPanelIds(input.experienceMode));
-  const expandedPanels = PANEL_ORDER
-    .filter((panel) => visiblePanels.has(panel))
+  const visiblePanels = visiblePanelDockPanelIds(input.experienceMode);
+  const expandedPanels = visiblePanels
     .filter((panel) => !input.collapsedPanels[panel])
     .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
-  const collapsedPanels = PANEL_ORDER
-    .filter((panel) => visiblePanels.has(panel))
+  const collapsedPanels = visiblePanels
     .filter((panel) => input.collapsedPanels[panel])
     .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const focusedPanel = input.showPanels && expandedPanels.length === 1 ? expandedPanels[0] : null;

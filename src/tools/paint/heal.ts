@@ -28,13 +28,6 @@
 import { solveLaplaceFill, type PoissonImage } from '@/lib/poisson';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
-export interface HealRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
 export interface HealOptions {
   /** Solve signed tone corrections and feather in linear light without byte clipping. */
   linearLight?: boolean;
@@ -44,40 +37,6 @@ export interface HealOptions {
    * upsampled. Default 0 = solve at full resolution.
    */
   cap?: number;
-}
-
-/**
- * Build a per-pixel hole mask from brush-stroke coverage over `rect`. Row-major
- * over the rect (width `rect.w`); a pixel is a hole (value 1) when its coverage
- * exceeds `threshold`. Coverage is indexed in the full stroke buffer of width
- * `strokeWidth`; pixels outside the stroke buffer count as empty.
- */
-export function buildHoleMaskFromCoverage(
-  coverage: ArrayLike<number>,
-  strokeWidth: number,
-  rect: HealRect,
-  threshold = 0,
-): Uint8Array {
-  const mask = new Uint8Array(Math.max(0, rect.w) * Math.max(0, rect.h));
-  if (rect.w <= 0 || rect.h <= 0 || strokeWidth <= 0) {
-    return mask;
-  }
-
-  for (let y = 0; y < rect.h; y += 1) {
-    const sy = rect.y + y;
-    for (let x = 0; x < rect.w; x += 1) {
-      const sx = rect.x + x;
-      if (sx < 0 || sy < 0 || sx >= strokeWidth) {
-        continue;
-      }
-      const value = coverage[sy * strokeWidth + sx] ?? 0;
-      if (value > threshold) {
-        mask[y * rect.w + x] = 1;
-      }
-    }
-  }
-
-  return mask;
 }
 
 /** Solve the harmonic correction membrane (dest − source) over the hole. */

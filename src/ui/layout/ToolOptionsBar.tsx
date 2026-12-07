@@ -1,4 +1,4 @@
-import { subjectSelectionMode } from '@/lib/selection/subjectSelectionMode';
+import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
@@ -371,7 +371,7 @@ export function ToolOptionsBar() {
           />
           {(['subject', 'background'] as const).map(target => (
             <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-              <button className={GHOST_OPTION_BUTTON_CLASS} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
+              <button className={GHOST_OPTION_BUTTON_CLASS} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
                 {SUBJECT_SELECTION_COPY[target]}
               </button>
             </Tooltip>
