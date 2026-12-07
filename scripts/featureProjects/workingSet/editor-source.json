@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2891beb1b7511ad812438425ce663bcd860704bc",
-  "editorRevision": "2891beb1b7511ad812438425ce663bcd860704bc",
+  "qualifiedBase": "302dedd96749065ec24fe9035a83c46738cf133d",
+  "editorRevision": "302dedd96749065ec24fe9035a83c46738cf133d",
   "files": [
     {
       "path": "index.html",
@@ -7956,8 +7956,8 @@
     },
     {
       "path": "src/lib/command/commandPalette.ts",
-      "sha256": "427dc4f0dde32add3e1aa7c4437ef6e7f19f6f7c0cf5af93a28570f5517be139",
-      "bytes": 29662
+      "sha256": "b754036efccbf059ba63c503c8a58b25cc20f8bfb89cfe1ac6a23d49214d6c3c",
+      "bytes": 29663
     },
     {
       "path": "src/lib/command/commandPaletteCopy.ts",
