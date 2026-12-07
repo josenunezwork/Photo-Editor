@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
-import { shardCapacity, loadAwareProcessShards, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -1062,8 +1062,9 @@ export async function main(argv = process.argv.slice(2)) {
       env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
       unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
       // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
-      // unsharded command keeps the serial route: after the checks and the artifact checks.
-      after: options.only ? [] : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : [],
+      // unsharded command keeps the serial route: after the checks and the artifact checks. A late process
+      // controller waits for the source shard it replaces (planProcessShards).
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
     }));
     return sharded;
