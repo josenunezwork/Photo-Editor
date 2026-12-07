@@ -1,4 +1,4 @@
-# Draft: lint and contract enforcement of four layering rules
+# ADR 0209 — Draft: lint and contract enforcement of four layering rules
 
 Status: draft (lane enf-lint).
 

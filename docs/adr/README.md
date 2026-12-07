@@ -214,3 +214,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0205 | [Local receipts of project exports in Recents](0205-local-receipts-of-project-exports-in-recents.md) |
 | 0206 | [Draft ADR: eslint-disable directives are mechanically protected](0206-draft-adr-eslint-disable-directives-are-mechanically.md) |
 | 0207 | [A wall-clock speed bench drives the real app headlessly, outside every gate](0207-a-wall-clock-speed-bench-drives-the-real-app-headlessly.md) |
+| 0208 | [Draft ADR: file compatibility corpus and bench](0208-draft-adr-file-compatibility-corpus-and-bench.md) |
+| 0209 | [Draft: lint and contract enforcement of four layering rules](0209-draft-lint-and-contract-enforcement-of-four-layering-rules.md) |
