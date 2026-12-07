@@ -3006,7 +3006,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         spendReceipt = settledReceipt ?? null;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
-          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
+          // Free-text detail beside the fixed reason, so receipts show which post-dispatch check refused and its values.
+          const detail = failure.dispatch !== 'notSent' && failure.message ? failure.message.slice(0, 300) : undefined;
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(failure.reason ? { reason: failure.reason } : {}), ...(detail ? { detail } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
         } else if (callOutcome.kind === 'failed-settled' && !failure.receipt && failure.diagnostic) {
           // A cancelled task with a late diagnostic refusal and no explicit provider receipt stays settled in the ledger and suppresses the refusal body.
           sendImageOutcome(409, { code: 'task-cancelled' });
