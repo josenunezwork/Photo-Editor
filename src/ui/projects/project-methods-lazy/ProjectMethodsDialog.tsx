@@ -48,8 +48,6 @@ import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUr
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { listProjectRoleMethods } from '@/lib/automation/generalImage/projectRoleMethodLibrary';
-import { listRememberedProjectEdits } from '@/lib/automation/generalImage/projectRoleMethodMemory';
 import { documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
 import {
   removeApprovedMarginMarkFromLook,
@@ -406,15 +404,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [marginEdited, setMarginEdited] = useState(false);
   const [logosEdited, setLogosEdited] = useState(false);
   // The saved-edit store is only worth a button once this project has remembered or saved something to repeat.
+  // Both stores are read through the role runner, which shares the image task's code; it loads on demand so
+  // the Project Methods closure stays free of it. Re-read when the step changes: remembered edits live outside React.
   const [hasSavedRoleMethods, setHasSavedRoleMethods] = useState(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the step changes; remembered edits live outside React.
-  const hasRememberedEdits = useMemo(() => listRememberedProjectEdits({ id: project.id, createdAt: project.createdAt }).length > 0, [project.id, project.createdAt, view]);
+  const [hasRememberedEdits, setHasRememberedEdits] = useState(false);
   const hasRoleEdits = hasSavedRoleMethods || hasRememberedEdits;
   useEffect(() => {
-    if (typeof indexedDB === 'undefined') return;
     let active = true;
-    void listProjectRoleMethods({ id: project.id, createdAt: project.createdAt })
-      .then(stored => { if (active) setHasSavedRoleMethods((stored?.methods.length ?? 0) > 0); }).catch(() => undefined);
+    const scope = { id: project.id, createdAt: project.createdAt };
+    void import('@/lib/automation/generalImage/projectRoleMethodMemory').then(({ listRememberedProjectEdits }) => {
+      if (active) setHasRememberedEdits(listRememberedProjectEdits(scope).length > 0);
+    }).catch(() => undefined);
+    if (typeof indexedDB !== 'undefined') {
+      void import('@/lib/automation/generalImage/projectRoleMethodLibrary')
+        .then(({ listProjectRoleMethods }) => listProjectRoleMethods(scope))
+        .then(stored => { if (active) setHasSavedRoleMethods((stored?.methods.length ?? 0) > 0); }).catch(() => undefined);
+    }
     return () => { active = false; };
   }, [project.id, project.createdAt, view]);
   const anchorClipped = settingsDraft.anchorClipped === true;

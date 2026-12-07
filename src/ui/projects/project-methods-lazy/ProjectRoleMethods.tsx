@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
-import { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } from '@/lib/automation/generalImage/projectRoleMethodLibrary';
-import { listRememberedProjectEdits } from '@/lib/automation/generalImage/projectRoleMethodMemory';
-import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow, type ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
-import { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod, type ProjectRoleMethod, type ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
+import type * as RoleMethodLibrary from '@/lib/automation/generalImage/projectRoleMethodLibrary';
+import type * as RoleMethodMemory from '@/lib/automation/generalImage/projectRoleMethodMemory';
+import type * as RoleBatch from '@/lib/automation/generalImage/projectRoleBatch';
+import type * as RoleSynthesis from '@/lib/automation/generalImage/projectMethodSynthesis';
+import type { ProjectRoleBatchRow, ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
+import type { ProjectRoleMethod, ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -24,6 +26,25 @@ interface Sample {
 
 const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+interface RoleRuntime {
+  readonly library: typeof RoleMethodLibrary;
+  readonly memory: typeof RoleMethodMemory;
+  readonly batch: typeof RoleBatch;
+  readonly synthesis: typeof RoleSynthesis;
+}
+
+// The role runner shares the image task's code, so Project Methods fetches it when this panel opens
+// instead of carrying it in the Project Methods closure.
+async function loadRoleRuntime(): Promise<RoleRuntime> {
+  const [library, memory, batch, synthesis] = await Promise.all([
+    import('@/lib/automation/generalImage/projectRoleMethodLibrary'),
+    import('@/lib/automation/generalImage/projectRoleMethodMemory'),
+    import('@/lib/automation/generalImage/projectRoleBatch'),
+    import('@/lib/automation/generalImage/projectMethodSynthesis'),
+  ]);
+  return { library, memory, batch, synthesis };
+}
+
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
 
 export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSource, onOpenInAsk }: {
@@ -33,7 +54,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   readonly readSource: ProjectMethodSourceReader;
   readonly onOpenInAsk?: (photoId: string) => void;
 }) {
-  const [stored, setStored] = useState<Awaited<ReturnType<typeof listProjectRoleMethods>>>(null);
+  const [runtime, setRuntime] = useState<RoleRuntime | null>(null);
+  const [stored, setStored] = useState<Awaited<ReturnType<typeof RoleMethodLibrary.listProjectRoleMethods>>>(null);
   const [method, setMethod] = useState<ProjectRoleMethod | null>(null);
   const [program, setProgram] = useState<RoleProgram | null>(null);
   const [sampleIds, setSampleIds] = useState<readonly string[]>([]);
@@ -54,17 +76,20 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
   }, [project.documents]);
   const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
-  const remembered = useMemo(() => listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
-    || normalized(entry.roleProgram.description) === normalized(repeatGoal)), [projectId, createdAt, repeatGoal]);
+  const remembered = useMemo(() => runtime?.memory.listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
+    || normalized(entry.roleProgram.description) === normalized(repeatGoal)) ?? [], [runtime, projectId, createdAt, repeatGoal]);
   const savedMethods = stored?.methods.filter(item => !repeatGoal
     || normalized(item.program.description) === normalized(repeatGoal)) ?? [];
 
   useEffect(() => {
     let active = true;
-    if (typeof indexedDB !== 'undefined') {
-      void listProjectRoleMethods({ id: projectId, createdAt }).then(value => { if (active) setStored(value); })
-        .catch(() => { if (active) setMessage(COPY.loadFailed); });
-    }
+    void loadRoleRuntime().then(async loaded => {
+      if (!active) return;
+      setRuntime(loaded);
+      if (typeof indexedDB === 'undefined') return;
+      const value = await loaded.library.listProjectRoleMethods({ id: projectId, createdAt });
+      if (active) setStored(value);
+    }).catch(() => { if (active) setMessage(COPY.loadFailed); });
     return () => { active = false; activity.current?.abort(); activity.current = null; };
   }, [projectId, createdAt]);
 
@@ -121,6 +146,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
   const ready = rows.filter(row => row.output !== null);
   const held = rows.filter(row => row.output === null);
+
+  if (!runtime) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-busy={!message} aria-label={COPY.heading}>
+    <p role="status" className="text-xs text-secondary">{message || COPY.loading}</p>
+  </section>;
+  const { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } = runtime.library;
+  const { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch } = runtime.batch;
+  const { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod } = runtime.synthesis;
 
   return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     {!remembered.length && !savedMethods.length
