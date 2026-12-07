@@ -223,3 +223,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0214 | [Local record of which photo heads each project delivered](0214-local-record-of-which-photo-heads-each-project-delivered.md) |
 | 0215 | [Buttons on panels lift; fields stay inset](0215-buttons-on-panels-lift-fields-stay-inset.md) |
 | 0216 | [Draft ADR: post-encode qualification runs in a child per parallel Prepare slot](0216-draft-adr-post-encode-qualification-runs-in-a-child-per.md) |
+| 0217 | [Draft ADR: compatibility corpus round 2, refusals as an outcome](0217-draft-adr-compatibility-corpus-round-2-refusals-as-an.md) |

@@ -1,8 +1,0 @@
-{
-  "lane": "stage-canonical",
-  "files": [
-    "src/lib/automation/project/jobs/projectMethodStorage.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "stageMethodCandidate compares the live job plan with the plan it validated using sameCanonicalValue, which returns exactly canonicalJson(a) === canonicalJson(b) (null-like leaves, array holes, stable localeCompare key order with insertion-order ties, enumerable own keys; refuses or throws where canonicalJson throws), instead of building both strings. Proved by a differential test on edge cases and 1800 generated pairs. Same accept/refuse decisions, stored bytes, digests and pixels. The plan is never mutated by production code, so comparing against the live checkedPlan equals comparing against a snapshot."
-}
