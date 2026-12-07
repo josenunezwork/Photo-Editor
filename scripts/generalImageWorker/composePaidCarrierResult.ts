@@ -89,6 +89,12 @@ export interface PaidCarrierComposition {
   readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'> | null;
   /** Called after the detail guard, before the native paste (abort and binding checks). */
   readonly checkpoint?: () => void;
+  /**
+   * Optional soft zone on the target grid: `target.mask` is then the whole authorised zone, `core` is always taken,
+   * zone minus core keeps source bytes unless the generated pixel differs by more than 3 sigma of ring noise, and
+   * protected pixels are never written. Omitted (or null) leaves the composition byte-identical to before.
+   */
+  readonly softZone?: GenerativeSoftZone | null;
 }
 /** Crops native person masks (1 byte/px or 4 bytes/px RGBA) to the active focus window so drift correction never touches people. */
 function cropPersonMasksForWindow(people: readonly Uint8Array[], sourceWidth: number, sourceHeight: number, focus: GeminiFocusWindow | null): readonly Uint8Array[] {
@@ -132,7 +138,13 @@ function rgbStepAt(data: Uint8Array, first: number, second: number): number {
  * Used to avoid re-blending a mismatched `target.source` border over an already-integrated Poisson seam.
  */
 function smoothBoundaryStepMean(data: Uint8Array, mask: Uint8Array, width: number, height: number): number {
+  return smoothBoundarySteps(data, mask, width, height).mean;
+}
+
+/** Mean and 95th percentile of the RGB seam jumps `smoothBoundaryStepMean` averages. */
+function smoothBoundarySteps(data: Uint8Array, mask: Uint8Array, width: number, height: number): { mean: number; p95: number; samples: number } {
   let sum = 0, count = 0;
+  const histogram = new Uint32Array(256);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const pixel = y * width + x;
     if (!mask[pixel] || data[4 * pixel + 3] !== 255) continue;
@@ -151,12 +163,176 @@ function smoothBoundaryStepMean(data: Uint8Array, mask: Uint8Array, width: numbe
         extGrad = Math.max(extGrad, rgbStepAt(data, 4 * q, 4 * (ay * width + ax)));
       }
       if (extGrad <= 4) {
-        sum += rgbStepAt(data, p, 4 * q);
+        const step = rgbStepAt(data, p, 4 * q);
+        sum += step;
+        histogram[step]!++;
         count++;
       }
     }
   }
-  return count > 0 ? sum / count : 0;
+  let p95 = 0;
+  for (let seen = histogram[0]!; seen < Math.ceil(0.95 * count);) seen += histogram[++p95]!;
+  return { mean: count > 0 ? sum / count : 0, p95, samples: count };
+}
+
+/** Edit-zone split for soft-zone weighting: one byte per target pixel, nonzero = inside. */
+export interface GenerativeSoftZone {
+  /** The tight core (the matte the model was asked to change); always taken from the generated pixels. */
+  readonly core: Uint8Array;
+  /** Pixels no write may touch (eroded product, on-product text, person marks), subtracted from zone and core. */
+  readonly protectedPixels?: Uint8Array | null;
+}
+
+const SOFT_ZONE_RING_PX = 6;
+const SOFT_ZONE_SIGMA_FLOOR = 1;
+const SOFT_ZONE_NOISE_MULTIPLE = 3;
+/** Below this many clean ring samples the noise estimate is not trusted and no soft-zone pixel is taken. */
+const SOFT_ZONE_MIN_RING_SAMPLES = 64;
+
+function maxChannelStep(a: Uint8Array, b: Uint8Array, pixel: number): number {
+  const p = pixel * 4;
+  return Math.max(Math.abs(a[p]! - b[p]!), Math.abs(a[p + 1]! - b[p + 1]!), Math.abs(a[p + 2]! - b[p + 2]!));
+}
+
+/**
+ * Soft-zone weighting. Inside zone minus core, a generated pixel is taken only where it differs from the source by
+ * more than 3 sigma of the ring noise (the generated-vs-source residual on the clean ring just outside the zone), so a
+ * cast shadow or halo the core matte missed is removed while quiet surface keeps its source bytes. The core is always
+ * taken; protected pixels are never in the result. Pass the generated pixels after drift correction. With fewer than
+ * 64 clean ring samples no soft-zone pixel is taken. Returns the write scope (one byte per pixel) for the later stages.
+ */
+export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, softZone: GenerativeSoftZone, width: number, height: number): { write: Uint8Array; measurements: Record<string, number> } {
+  const pixels = width * height, { core, protectedPixels } = softZone;
+  if (zone.length !== pixels || core.length !== pixels || protectedPixels && protectedPixels.length !== pixels
+    || source.length !== pixels * 4 || generated.length !== pixels * 4) throw new Error('Soft-zone masks must use the target grid.');
+  const inZone = Uint8Array.from(zone, (value, i) => value && !protectedPixels?.[i] && source[i * 4 + 3] ? 1 : 0);
+  const ring = dilateSquare(inZone, width, height, SOFT_ZONE_RING_PX);
+  const residuals: number[] = [];
+  for (let i = 0; i < pixels; i++) {
+    if (ring[i] && !zone[i] && !protectedPixels?.[i] && source[i * 4 + 3]) residuals.push(maxChannelStep(source, generated, i));
+  }
+  const trusted = residuals.length >= SOFT_ZONE_MIN_RING_SAMPLES;
+  residuals.sort((a, b) => a - b);
+  const median = residuals.length ? residuals[residuals.length >> 1]! : 0;
+  const sigma = Math.max(SOFT_ZONE_SIGMA_FLOOR, 1.4826 * median);
+  const threshold = SOFT_ZONE_NOISE_MULTIPLE * sigma;
+  const taken = new Uint8Array(pixels);
+  for (let i = 0; i < pixels; i++) {
+    if (trusted && inZone[i] && !core[i] && maxChannelStep(source, generated, i) > threshold) taken[i] = 1;
+  }
+  // One pixel of growth inside the soft zone closes speckle at a halo's soft edge before the seam blend.
+  const grown = dilateSquare(taken, width, height, 1);
+  const write = new Uint8Array(pixels);
+  let kept = 0, takenCount = 0, coreCount = 0;
+  for (let i = 0; i < pixels; i++) {
+    if (!inZone[i]) continue;
+    if (core[i]) { write[i] = 255; coreCount++; } else if (grown[i]) { write[i] = 255; takenCount++; } else kept++;
+  }
+  return { write, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneSigma: Math.round(sigma * 100) / 100, softZoneRingSamples: residuals.length } };
+}
+
+function alphaMask(plane: Uint8Array): Uint8Array {
+  const rgba = new Uint8Array(plane.length * 4);
+  for (let i = 0; i < plane.length; i++) if (plane[i]) rgba[i * 4 + 3] = 255;
+  return rgba;
+}
+
+export interface GenerativeZoneComposition {
+  /** Target-grid source (RGBA). */
+  readonly source: Uint8Array;
+  /** The registered generated candidate on the same grid (RGBA); never mutated. */
+  readonly candidate: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  /** Authorised write zone, one byte per pixel (nonzero = inside). */
+  readonly zone: Uint8Array;
+  /** Tight core; when given, zone minus core is weighted by `weightGenerativeSoftZone`. Without it the whole zone is core. */
+  readonly core?: Uint8Array | null;
+  readonly protectedPixels?: Uint8Array | null;
+  /** Flat-area noise sigma for the seam solver and grain; computed from the source when omitted. */
+  readonly sigmaFlat?: number | null;
+  /** Drift reference when the model saw a transported surround rather than `source` (defaults to `source`). */
+  readonly driftReference?: Uint8Array | null;
+  /** Caller's drift acceptance on (uncorrected, corrected) candidates; defaults to the inner seam mean/p95 check. */
+  readonly acceptDrift?: (raw: Uint8Array, corrected: Uint8Array) => boolean;
+  /** Caller's seam-blend acceptance on (unblended, blended) composites; defaults to the inner seam mean/p95 check. */
+  readonly acceptBlend?: (unblended: Uint8Array, blended: Uint8Array) => boolean;
+}
+
+/**
+ * The one composition every paid return shares after registration: ring-only drift correction, soft-zone weighting,
+ * B13 screened-Poisson seam blend, ring grain (inward feather 0), the hallucination measure, and the pixel lock that
+ * restores every byte outside the write scope (outsideWrites is counted, and is 0 by construction).
+ */
+export function composeGenerativeZone(input: GenerativeZoneComposition): { pixels: Uint8Array; write: Uint8Array; measurements: Record<string, number> } {
+  const { source, candidate, width, height, zone, protectedPixels } = input;
+  const pixels = width * height;
+  if (source.length !== pixels * 4 || candidate.length !== pixels * 4 || zone.length !== pixels
+    || protectedPixels && protectedPixels.length !== pixels || input.core && input.core.length !== pixels) {
+    throw new Error('Generative zone composition inputs must share the target grid.');
+  }
+  const editable = Uint8Array.from(zone, (value, i) => value && !protectedPixels?.[i] && source[i * 4 + 3] ? 255 : 0);
+  const measurements: Record<string, number> = {};
+  const drift = correctGenerativeDrift(input.driftReference ?? source, candidate, alphaMask(editable), width, height, {
+    apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS,
+  });
+  // The ring fit cannot tell a whole-carrier shift from an exterior-only one; keep the correction only where it
+  // lowers the inner seam against the source (an exterior-only shift would otherwise move a correct interior).
+  let driftApplied = drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.applied || drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.localShift;
+  if (driftApplied && input.acceptDrift) {
+    driftApplied = input.acceptDrift(candidate, drift.pixels);
+  } else if (driftApplied) {
+    const seamOf = (pixelsIn: Uint8Array) => {
+      const trial = source.slice();
+      for (let i = 0; i < pixels; i++) if (editable[i]) trial.set(pixelsIn.subarray(i * 4, i * 4 + 3), i * 4);
+      return smoothBoundarySteps(trial, editable, width, height);
+    };
+    const before = seamOf(candidate), after = seamOf(drift.pixels);
+    measurements.driftSeamBefore = Math.round(before.mean * 100) / 100;
+    measurements.driftSeamAfter = Math.round(after.mean * 100) / 100;
+    // Both the typical and the worst seam steps must not grow (a mean-only win can hide a panel moved off tone).
+    driftApplied = before.samples >= 32 && after.mean < before.mean && after.p95 <= before.p95;
+  }
+  Object.assign(measurements, drift.measurements, { driftApplied: driftApplied ? 1 : 0 });
+  const generated = driftApplied ? drift.pixels : (drift.pixels.fill(0), candidate.slice());
+  let write: Uint8Array = editable;
+  if (input.core) {
+    const weighted = weightGenerativeSoftZone(source, generated, editable, { core: input.core, protectedPixels }, width, height);
+    write = weighted.write;
+    Object.assign(measurements, weighted.measurements);
+  }
+  const composite = source.slice();
+  for (let i = 0; i < pixels; i++) if (write[i]) composite.set(generated.subarray(i * 4, i * 4 + 3), i * 4);
+  generated.fill(0);
+  const sigmaFlat = input.sigmaFlat ?? computePhotoPhysicsProfile({ width, height, data: source }).sigmaFlat;
+  const poisson = screenedPoissonBlend({ width, height, data: composite }, write, sigmaFlat !== null ? { sigmaFlat } : undefined);
+  measurements.seamBlendBoundarySamples = poisson.boundarySamples;
+  measurements.seamBlendDrivenSamples = poisson.drivenSamples;
+  // Keep the blend only where it measurably improves the seam (an ink fringe outside the zone must not pull the plate).
+  let blendApplied = poisson.raster.data !== composite;
+  if (blendApplied) {
+    if (input.acceptBlend) blendApplied = input.acceptBlend(composite, poisson.raster.data);
+    else {
+      const before = smoothBoundarySteps(composite, write, width, height), after = smoothBoundarySteps(poisson.raster.data, write, width, height);
+      blendApplied = before.samples >= 32 && after.mean < before.mean && after.p95 <= before.p95;
+    }
+  }
+  measurements.seamBlendApplied = blendApplied ? 1 : 0;
+  const blended = blendApplied ? poisson.raster.data.slice() : composite;
+  const writeRgba = alphaMask(write);
+  const grain = applyGenerativeRingGrain(source, blended, writeRgba, width, height, sigmaFlat !== null ? { physics: { sigmaFlat } } : undefined);
+  if (grain.addedSigma > 0) measurements.grainAppliedSigma = Math.round(grain.addedSigma * 1e6) / 1e6;
+  const hallucination = measureGenerativeHallucination({ width, height, data: source }, { width, height, data: blended }, writeRgba);
+  measurements.hallucinationChecksRun = 1;
+  measurements.isolatedEdgeComponents = hallucination.isolatedEdgeComponents;
+  measurements.hallucinationFlagged = hallucination.hallucinationFlagged ? 1 : 0;
+  // Pixel lock: only the write scope's RGB may differ from the source; alpha is always the source's.
+  const output = source.slice();
+  let outsideWrites = 0;
+  for (let i = 0; i < pixels; i++) if (write[i]) output.set(blended.subarray(i * 4, i * 4 + 3), i * 4);
+  for (let i = 0; i < pixels; i++) if (!write[i] && maxChannelStep(source, output, i) !== 0) outsideWrites++;
+  measurements.outsideWrites = outsideWrites;
+  return { pixels: output, write, measurements };
 }
 
 /**
@@ -208,7 +384,9 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       }
     }
     // Apply low-frequency exposure/white-balance carrier drift measured strictly on the boundary ring, never inside people.
-    const personMasks = regions?.people.length ? cropPersonMasksForWindow(regions.people, width, height, focus) : undefined;
+    const softZone = input.softZone && target.mask !== null ? input.softZone : null;
+    const croppedPeople = regions?.people.length ? cropPersonMasksForWindow(regions.people, width, height, focus) : [];
+    const personMasks = softZone?.protectedPixels ? [...croppedPeople, softZone.protectedPixels] : croppedPeople.length ? croppedPeople : undefined;
     drift = correctGenerativeDrift(target.source, candidateForDrift, target.mask, target.width, target.height, {
       apply: input.driftMode !== 'measure',
       ringOnly: true,
@@ -256,8 +434,16 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
     }
+    // Soft zone: narrow the write scope to core plus the soft-zone pixels the carrier really changed, minus protected.
+    let lockMask = target.mask;
+    if (softZone && target.mask !== null) {
+      const zonePlane = Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!);
+      const weighted = weightGenerativeSoftZone(target.source, registration.pixels, zonePlane, softZone, target.width, target.height);
+      lockMask = alphaMask(weighted.write);
+      Object.assign(lockMeasurements, weighted.measurements);
+    }
     // Integrate seams in linear light and restore detail/grain before the single inward lock.
-    const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, 0);
+    const pasted = pasteGeminiFullFrame(registration.pixels, target.source, lockMask, target.width, target.height, 0);
     const prompt = input.prompt ?? '';
     const isRelight = input.patchKind === 'composite-relight' || input.patchKind === 'paste-harmonize';
     const isRemovalPatch = input.patchKind === 'remove' || input.patchKind === 'clean-plate';
@@ -280,10 +466,10 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     let poissonApplied = false;
     // Skip boundary-level matching on recolor/uniform-fill/tone where the step across the mask is the requested colour change.
     const runSeamPoisson = intent !== 'recolor' && intent !== 'uniform-fill' && intent !== 'tone';
-    if (target.mask !== null) {
+    if (lockMask !== null) {
       authorizedMask = new Uint8Array(target.width * target.height);
       for (let i = 0; i < authorizedMask.length; i++) {
-        if (target.mask[i * 4 + 3]! > 0) authorizedMask[i] = 255;
+        if (lockMask[i * 4 + 3]! > 0) authorizedMask[i] = 255;
       }
       physics = input.physics ?? computePhotoPhysicsProfile({ width: target.width, height: target.height, data: target.source });
       if (runSeamPoisson) {
@@ -308,16 +494,16 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     restored = restoreGenerativeDetail(
       target.source,
       seamBlended,
-      target.mask,
+      lockMask,
       target.width,
       target.height,
       preservationMode,
-      { prompt, ...(input.patchKind !== undefined ? { intent } : {}), ...(physics ? { physics } : {}), skipGrain: target.mask !== null },
+      { prompt, ...(input.patchKind !== undefined ? { intent } : {}), ...(physics ? { physics } : {}), skipGrain: lockMask !== null },
     );
-    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, ...(input.patchKind !== undefined ? { intent } : {}), mask: target.mask });
+    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, ...(input.patchKind !== undefined ? { intent } : {}), mask: lockMask });
     input.checkpoint?.();
     output = guarded.pixels;
-    if (target.mask !== null) {
+    if (lockMask !== null) {
       // Skip re-blending `target.source` across the inner 2 px for `remove` and `clean-plate` patches (where
       // `target.source` carries the erased mark right to the mask edge and feathering re-stamps a rim whether or not
       // Poisson ran) or when `target.source` itself carried a larger seam discontinuity than the Poisson-blended
@@ -327,8 +513,8 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         && smoothBoundaryStepMean(target.source, authorizedMask, target.width, target.height)
           > smoothBoundaryStepMean(seamBlended, authorizedMask, target.width, target.height) + 1;
       const inwardFeatherPx = isRemovalPatch || sourceHasBoundaryStep ? 0 : GEMINI_PASTE_FEATHER_PIXELS;
-      const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, target.mask, target.width, target.height, inwardFeatherPx);
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
+      const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, lockMask, target.width, target.height, inwardFeatherPx);
+      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, lockMask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
@@ -336,7 +522,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       // Run exterior-ring spectral grain after the single inward feather with `inwardFeatherPx: 0` so feathering
       // neither re-blends erased pigment nor variance-damps boundary grain along thin masks.
       if (restored.grainEligible) {
-        const grain = applyGenerativeRingGrain(target.source, locked.pixels, target.mask, target.width, target.height, {
+        const grain = applyGenerativeRingGrain(target.source, locked.pixels, lockMask, target.width, target.height, {
           generatedWeight: restored.generatedWeight,
           physics: physics ?? undefined,
           exposureShift: intent === 'relight' || restored.generatedWeight !== undefined,
@@ -350,7 +536,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         const report = measureGenerativeHallucination(
           { width, height, data: target.source },
           { width, height, data: locked.pixels },
-          target.mask,
+          lockMask,
         );
         lockMeasurements.hallucinationChecksRun = 1;
         lockMeasurements.isolatedEdgeComponents = report.isolatedEdgeComponents;
