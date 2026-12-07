@@ -22,13 +22,12 @@ const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', change
 
 function handlers(): { [K in keyof CatalogueBandHandlers]: ReturnType<typeof vi.fn> } {
   return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
-    onExportChanged: vi.fn(), onChooseLook: vi.fn(), onDismissNewPhotos: vi.fn() };
+    onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn() };
 }
 
 describe('CatalogueBand: one band, one primary, the old strips’ handlers', () => {
   const cases: [string, Partial<CatalogueStageInputs>, keyof CatalogueBandHandlers][] = [
     ['importing', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding files' } }, 'onStopImport'],
-    ['photos and no look', {}, 'onChooseLook'],
     ['live run', { waiting: live }, 'onOpenWaiting'],
     ['ready unkept', { waiting: ready }, 'onOpenWaiting'],
     ['needs a check', { waiting: checks, withLook: 8 }, 'onOpenWaiting'],
@@ -91,6 +90,31 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
   it('shows no Details button when there is nothing behind it', () => {
     render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
     expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
+  });
+
+  it('has no band button in the no-look stage; the headline names the header button', () => {
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
+    expect(document.querySelector('[data-catalogue-band-primary]')).toBeNull();
+    expect(screen.getByRole('region', { name: new RegExp(`^${COPY.region}: `) }).textContent).toContain('Make These Consistent');
+    expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
+  });
+
+  it('shows no Details button when every section the stage names is empty', () => {
+    const model = catalogueStage({ ...base, withLook: 8, delivery: current, importResult: { needsLook: true } });
+    expect(model.details.length).toBeGreaterThan(0);
+    render(<CatalogueBand model={model} details={{ import: null, delivery: null }} handlers={handlers()} />);
+    expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
+  });
+
+  it('lays Details out as one list of equal rows, each with its own body', async () => {
+    const model = catalogueStage({ ...base, withLook: 8, delivery: current, importResult: { needsLook: true } });
+    render(<CatalogueBand model={model} handlers={handlers()} details={{ import: <p>a</p>, delivery: <p>b</p> }} />);
+    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
+    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
+    expect(panel.className).toContain('w-[min(460px');
+    const rows = panel.querySelectorAll('[data-catalogue-band-detail]');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) { expect(row.className).toContain('px-3 py-2'); expect(row.querySelector('[data-detail-body]')).not.toBeNull(); }
   });
 
   it('keeps the new-photos dismiss beside the primary', () => {

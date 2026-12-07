@@ -57,6 +57,9 @@ export function useCatalogueDelivery(
   return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed } : null, [changed, receipt]);
 }
 
+/** One small status dot per Details row; the waiting row carries its own dot. */
+const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
+
 const TONE: Record<CatalogueTone, string> = { quiet: 'bg-muted', active: 'bg-accent', attention: 'bg-warn' };
 
 export interface CatalogueBandHandlers {
@@ -65,7 +68,6 @@ export interface CatalogueBandHandlers {
   readonly onStopExport: () => void;
   readonly onExport: () => void;
   readonly onExportChanged: () => void;
-  readonly onChooseLook: () => void;
   readonly onDismissNewPhotos: () => void;
 }
 
@@ -106,7 +108,6 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
         case 'stop-export': handlers.onStopExport(); return;
         case 'export': handlers.onExport(); return;
         case 'export-changed': handlers.onExportChanged(); return;
-        case 'choose-look': handlers.onChooseLook(); return;
       }
     }}>{primary.label}</button> : null;
 
@@ -134,9 +135,12 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={4} collisionPadding={12}
               aria-label={COPY.detailsLabel}
-              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(560px,calc(100vw-24px))] space-y-3 overflow-auto rounded border border-border bg-panel-raised p-3 text-[12px] text-primary shadow-xl"
+              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] overflow-auto rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl"
               data-catalogue-band-details-panel="true">
-              {sections.map(key => <div key={key} data-catalogue-band-detail={key}>{details[key]}</div>)}
+              {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
+                {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
+                <div className="min-w-0 flex-1" data-detail-body>{details[key]}</div>
+              </div>)}
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root> : null}

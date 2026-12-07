@@ -1,5 +1,4 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import { FIRST_RUN_COPY } from '@/ui/hub/firstRunCopy';
 
 /** The one band above a project's photos: what stage the catalogue is in and its one next step. */
 export const CATALOGUE_BAND_COPY = {
@@ -13,10 +12,9 @@ export const CATALOGUE_BAND_COPY = {
   lastExportSection: 'Last export',
   alsoWaitingSection: 'Also waiting',
   noLook: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
-  chooseLook: 'Choose a Look…',
-  /** On a first project the no-look line carries the one first-run nudge instead of a separate hint row. */
-  firstRunNext: FIRST_RUN_COPY.nextStep,
-  firstRunDetail: FIRST_RUN_COPY.nextStepDetail,
+  /** The no-look line points at the header button by name; the band holds no button of its own for it. */
+  noLookNext: 'Next: Make These Consistent gives these photos one look.',
+  noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
   settled: (count: number) => `${countNoun(count, 'photo')} finished, not exported yet`,
   exportPhotos: 'Export Photos…',
   exportAgain: 'Export Again…',

@@ -128,7 +128,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
       </span>
       <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
         {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
-          <span aria-hidden="true" className={'h-1.5 w-1.5 rounded-full ' + (runState === 'working' ? 'bg-accent' : 'bg-muted')} />
+          <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState} />
           {PROJECT_GRID_COPY.runStates[runState]}
         </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}

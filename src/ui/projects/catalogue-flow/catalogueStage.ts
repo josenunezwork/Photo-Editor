@@ -29,8 +29,7 @@ export type CataloguePrimary =
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
-  | { readonly kind: 'export'; readonly label: string }
-  | { readonly kind: 'choose-look'; readonly label: string };
+  | { readonly kind: 'export'; readonly label: string };
 
 /** What Details holds, in this order. */
 export type CatalogueDetail = 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
@@ -157,9 +156,11 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
-    const firstRun = inputs.firstRun === true && inputs.canChooseLook;
-    return result('no-look', firstRun ? COPY.firstRunNext : COPY.noLook(photoCount), firstRun ? 'active' : 'quiet',
-      inputs.canChooseLook ? { kind: 'choose-look', label: COPY.chooseLook } : undefined, importNote ?? (firstRun ? COPY.firstRunDetail : undefined));
+    // The header's Make These Consistent is the one way in, so the band points at it instead of repeating it.
+    if (inputs.canChooseLook) {
+      return result('no-look', COPY.noLookNext, inputs.firstRun === true ? 'active' : 'quiet', undefined, importNote ?? COPY.noLookDetail);
+    }
+    return result('no-look', COPY.noLook(photoCount), 'quiet', undefined, importNote);
   }
   return result('empty', importNote ?? '', importNote ? 'attention' : 'quiet');
 }

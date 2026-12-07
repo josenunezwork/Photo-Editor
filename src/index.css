@@ -816,7 +816,35 @@
   to { background-position: 200% 0; }
 }
 
+/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a turning accent ring, Ready stays a solid dot. */
+.project-tile-run-dot {
+  box-sizing: border-box;
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--text-muted);
+}
+.project-tile-run-dot-working {
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: project-tile-dot-spin calc(var(--motion-slow) * 3) linear infinite;
+}
+@keyframes project-tile-dot-spin { to { transform: rotate(360deg); } }
+
+/* The band's Details popover reads as one quiet list: the same row padding, hairlines between rows, no inner cards. */
+[data-catalogue-band-details-panel] [data-catalogue-band-detail] + [data-catalogue-band-detail] { border-top: 1px solid var(--border); }
+[data-catalogue-band-details-panel] [data-detail-body] { font-size: 12px; line-height: 1.4; }
+[data-catalogue-band-details-panel] [data-detail-body] :is(section, [role="group"], [data-project-delivery-receipt]) {
+  margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px;
+}
+[data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
+
 @media (prefers-reduced-motion: reduce) {
+  .project-tile-run-dot-working { animation: none; border-color: var(--accent); }
   .project-tile-working-edge { animation: none; background-size: 100% 100%; }
   .engine-photo-sheen-band,
   .engine-result-reveal {
