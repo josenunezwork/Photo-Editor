@@ -51,6 +51,7 @@ export function relatedCoversCorpus(selected: number, total: number): boolean;
 export function discoverUnitInventory(groups: string[], base?: string): {file: string; projectName?: string}[];
 export function discoverUnitInventoryAsync(groups: string[], base?: string): Promise<{file: string; projectName?: string}[]>;
 export const REAL_CATALOGUE_TESTS: string[];
+export function realCatalogueTests(files: string[]): string[];
 export function unitTimeoutArgs(env?: Record<string, string | undefined>): string[];
 export function unitTimeoutEnv(env?: Record<string, string | undefined>): Record<string, string>;
 export function layoutLines(options: { failFast?: boolean; only?: string }, capacity: { source: number; process: number; parallel: boolean; configuredProcess?: number; load1?: number }, env?: Record<string, string | undefined>): string[];
