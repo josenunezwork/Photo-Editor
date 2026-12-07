@@ -1,0 +1,5 @@
+{
+  "files": ["src/lib/image/open.ts"],
+  "kind": "equivalent",
+  "reason": "Adds a lazy HEIC/TIFF decode branch before the existing open path; files the browser already decoded take the same path and produce the same pixels."
+}
