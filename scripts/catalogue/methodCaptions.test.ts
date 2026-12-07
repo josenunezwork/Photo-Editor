@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterAll, afterEach, expect, it } from 'vitest';
 import { buildLook, paintRect } from '@/lib/automation/generalImage/methodLocalMarginTextTestFixtures';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
@@ -14,6 +14,17 @@ import { executeMethodWork } from './methodWorker';
 
 const roots: string[] = [];
 afterEach(async () => { for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true }); });
+// One default margin run is shared by the tests that only read it (inputs and outputs are never mutated).
+let sharedDefault = null as Promise<{ options: Awaited<ReturnType<typeof setup>>; result: Awaited<ReturnType<typeof runMethodFiles>> }> | null;
+function defaultRun() {
+  sharedDefault ??= (async () => {
+    const options = await setup();
+    roots.splice(roots.indexOf(options.root), 1);
+    return { options, result: await runMethodFiles(options) };
+  })();
+  return sharedDefault;
+}
+afterAll(async () => { if (sharedDefault) await rm((await sharedDefault).options.root, { recursive: true, force: true }); });
 function photo(variant: number, kind = 'margin') {
   const rgba = new Uint8Array(600 * 600 * 4).fill(255);
   paintRect(rgba, 600, 290, 60, 240, 480, kind === 'margin' ? [68 + variant, 76, 88] : [185 + variant, 190, 198]);
@@ -33,8 +44,7 @@ async function setup(kind = 'margin', explicitCheck = false) {
     method: await buildLook({ width: 600, height: 600, margin: 0.05, maxEnlargement: 1.25, ...(explicitCheck ? { marginText: 'check' as const } : {}) }) };
 }
 it('removes recurring detached captions by default and records actual erasures', async () => {
-  const options = await setup();
-  const result = await runMethodFiles(options);
+  const { options, result } = await defaultRun();
   expect(result.written).toBe(3);
   for (const row of result.rows) expect(row.execution).toMatchObject({ derived: { marginTextLeftOut: true } });
   expect(JSON.parse(await readFile(join(options.out, 'run.json'), 'utf8'))).toHaveProperty('recurringCaptions');
@@ -93,10 +103,10 @@ it('the native eraser changes only caption pixels, including padded-neighbour re
   }
 }, 60_000);
 it('binds opt-out changes on resume and preserves unaffected output bytes', async () => {
+  const shared = await defaultRun();
+  await expect(runMethodFiles({ ...shared.options, resume: true, keepCaptions: true })).rejects.toThrow('settings or prepared inputs changed');
+  expect(shared.result.written).toBe(3);
   const options = await setup();
-  const defaultRun = await runMethodFiles(options);
-  await expect(runMethodFiles({ ...options, resume: true, keepCaptions: true })).rejects.toThrow('settings or prepared inputs changed');
-  expect(defaultRun.written).toBe(3);
   const clean = new Uint8Array(600 * 600 * 4).fill(255);
   paintRect(clean, 600, 290, 60, 240, 480, [68, 76, 88]);
   await writeFile(join(options.input, 'clean.png'), encodeRgba8Png({ width: 600, height: 600, data: clean }));
@@ -122,9 +132,12 @@ it('exposes default removal and --keep-captions through the shipped CLI', async 
   const args = ['node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', 'run', '--method', method,
     '--in', options.input, '--jobs', '1', '--brand-marks', 'off', '--json'];
   const env = { ...process.env, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' };
-  const passed = await promisify(execFile)(process.execPath, [...args, '--out', options.out], { env });
+  const run = promisify(execFile);
+  const [passed, held] = await Promise.all([
+    run(process.execPath, [...args, '--out', options.out], { env }),
+    run(process.execPath, [...args, '--out', join(options.root, 'kept'), '--keep-captions'], { env })
+      .catch((error: { code: number; stdout: string }) => error),
+  ]);
   expect(JSON.parse(passed.stdout)).toMatchObject({ count: 3, written: 3, needsCheck: 0, providerRequests: 0 });
-  const held = await promisify(execFile)(process.execPath, [...args, '--out', join(options.root, 'kept'), '--keep-captions'], { env })
-    .catch((error: { code: number; stdout: string }) => error);
   expect(JSON.parse(held.stdout)).toMatchObject({ count: 3, written: 0, needsCheck: 3, providerRequests: 0 });
 }, 60_000);
