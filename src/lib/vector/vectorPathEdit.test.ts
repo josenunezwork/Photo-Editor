@@ -192,6 +192,15 @@ describe('selection bookkeeping', () => {
     expect(vectorSelectionSummary(convertVectorAnchor(SQUARE, REF), REF)).toBe('Anchor 2 of 4 · smooth');
   });
 
+  it('words a stale ref like no selection, including the singular', () => {
+    const single = content(false, [{ x: 0, y: 0 }]);
+    const stale = { shapeIndex: 0, subpathIndex: 0, anchorIndex: 5 };
+
+    expect(vectorSelectionSummary(single, null)).toBe('1 anchor · none selected');
+    expect(vectorSelectionSummary(single, stale)).toBe('1 anchor · none selected');
+    expect(vectorSelectionSummary(SQUARE, stale)).toBe('4 anchors · none selected');
+  });
+
   it('uses one global ordinal across subpaths', () => {
     const content: VectorContent = {
       shapes: [{

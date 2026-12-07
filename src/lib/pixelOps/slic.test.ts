@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { slicMosaic, type SlicImage } from './slic';
+import { slicMosaic } from './slic';
+import type { RgbaImage } from './rgbaImage';
 
-function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): SlicImage {
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -17,7 +18,7 @@ function makeImage(width: number, height: number, fill: (x: number, y: number) =
   return { width, height, data };
 }
 
-function distinctColors(img: SlicImage): number {
+function distinctColors(img: RgbaImage): number {
   const set = new Set<number>();
   for (let i = 0; i < img.width * img.height; i += 1) {
     set.add((img.data[i * 4] << 16) | (img.data[i * 4 + 1] << 8) | img.data[i * 4 + 2]);

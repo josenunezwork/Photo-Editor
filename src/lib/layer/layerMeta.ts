@@ -92,18 +92,13 @@ function safeWholeCount(count: number): number {
   return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
 }
 
-function layerCountLabel(count: number): string {
-  const rounded = safeWholeCount(count);
-  return rounded.toString() + ' ' + (rounded === 1 ? 'layer' : 'layers');
-}
-
 export function layerColorFilterOptionMeta(
   colorLabel: LayerListColorFilter,
   count: number,
   active: boolean,
 ): LayerRowActionMeta {
   const action = active ? 'Showing' : 'Filter';
-  const countText = ', ' + layerCountLabel(count);
+  const countText = ', ' + countNoun(count, 'layer');
 
   if (colorLabel === 'all') {
     const label = active ? 'Showing all layer labels' : 'Show all layer labels';
@@ -141,13 +136,13 @@ export function layerFilterCountMeta(
   if (shown > matches) {
     return {
       label,
-      tooltip: 'Showing ' + layerCountLabel(shown) + ' with context for ' + layerCountLabel(matches) + ' matching out of ' + layerCountLabel(total) + ' total.',
+      tooltip: 'Showing ' + countNoun(shown, 'layer') + ' with context for ' + countNoun(matches, 'layer') + ' matching out of ' + countNoun(total, 'layer') + ' total.',
     };
   }
 
   return {
     label,
-    tooltip: 'Showing ' + layerCountLabel(matches) + ' matching out of ' + layerCountLabel(total) + ' total.',
+    tooltip: 'Showing ' + countNoun(matches, 'layer') + ' matching out of ' + countNoun(total, 'layer') + ' total.',
   };
 }
 
@@ -240,7 +235,7 @@ export function layerPanelFilterDisclosureMeta(
 
   const count = safeWholeCount(activeFilterCount);
   const activeSuffix = count > 0
-    ? ', ' + count.toString() + ' active ' + (count === 1 ? 'filter' : 'filters')
+    ? ', ' + countNoun(count, 'active filter')
     : '';
   const label = count > 0 ? 'Filters · ' + count.toString() + ' active' : 'Filters';
   const action = expanded ? 'Hide' : 'Show';
@@ -363,17 +358,12 @@ function stylesText(layer: Pick<LayerMeta, 'styles'>): string | null {
   return countNoun(enabledCount, 'style');
 }
 
-function groupChildCountText(count: number): string {
-  return count.toString() + ' ' + (count === 1 ? 'child' : 'children');
-}
-
 function groupChildCountTooltipPrefix(groupChildCount?: number): string {
   if (typeof groupChildCount !== 'number') {
     return '';
   }
 
-  const count = Math.max(0, Math.floor(groupChildCount));
-  return 'Contains ' + count.toString() + ' direct ' + (count === 1 ? 'child' : 'children') + '. ';
+  return 'Contains ' + countNoun(groupChildCount, 'direct child', 'direct children') + '. ';
 }
 
 export interface LayerRowMetaTextOptions {
@@ -420,7 +410,7 @@ export function layerRowMetaText(
     parts.push('Group');
 
     if (typeof groupChildCount === 'number') {
-      parts.push(groupChildCountText(Math.max(0, Math.floor(groupChildCount))));
+      parts.push(countNoun(groupChildCount, 'child', 'children'));
     }
 
     if (Math.round(layer.opacity * 100) !== 100) {

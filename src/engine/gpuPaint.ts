@@ -10,7 +10,7 @@ import { Program } from './gl/program';
 import type { FullscreenQuad } from './gl/quad';
 import { GPU_COVERAGE_BLEED_PX } from './gl/rawTextureTileSnapshot';
 import { Texture } from './gl/texture';
-import { paintBlendModeIndex } from './histogram';
+import { paintBlendModeIndex } from './blendModes';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 
 /**

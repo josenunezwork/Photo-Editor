@@ -1,4 +1,4 @@
-import type { VectorContent, VectorShape } from '@/model/VectorContent';
+import type { VectorContent } from '@/model/VectorContent';
 
 /**
  * UI-facing pure helpers for vector layers — the copy and gating rules shared by
@@ -64,11 +64,6 @@ export function vectorContentSummary(content: VectorContent): string {
     shapes.toString() + ' ' + (shapes === 1 ? 'shape' : 'shapes'),
     anchors.toString() + ' ' + (anchors === 1 ? 'anchor' : 'anchors'),
   ].join(' · ');
-}
-
-/** v1 edits shape 0's style; the panel says so rather than pretending to be per-shape. */
-export function primaryVectorShape(content: VectorContent): VectorShape | null {
-  return content.shapes[0] ?? null;
 }
 
 /**

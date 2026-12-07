@@ -54,9 +54,9 @@ export const LAYER_STYLE_LABELS: Record<LayerStyleType, string> = {
   'gradient-overlay': 'Gradient Overlay',
 };
 
-export const EMPTY_LAYER_STYLE_QUICK_START_TYPES = ['drop-shadow', 'stroke', 'outer-glow'] as const satisfies LayerStyleType[];
+const EMPTY_LAYER_STYLE_QUICK_START_TYPES = ['drop-shadow', 'stroke', 'outer-glow'] as const satisfies LayerStyleType[];
 
-export const LAYER_STYLE_ADD_OPTIONS: readonly LayerStyleAddOption[] = [
+const LAYER_STYLE_ADD_OPTIONS: readonly LayerStyleAddOption[] = [
   {
     category: 'Shadow',
     description: 'Cast depth behind the layer with distance, angle, blur, and opacity controls.',

@@ -1,7 +1,7 @@
 import { loadProjectDocumentFittedComposite } from './projectDocuments';
 import type { SharpGridThumbnailResult } from './projectGridThumbnails';
 import type { ProjectThumbnailRequest } from './projectThumbnailWorkerClient';
-import { fitsLibraryThumbnailBudget, isBoundedLocalLibraryThumbnail } from './thumbnailSizing';
+import { fitsLibraryThumbnailBudget, isBoundedLocalLibraryThumbnail, isLocalLibraryImageDataUrl } from './thumbnailSizing';
 
 async function dataUrl(canvas: OffscreenCanvas, quality: number): Promise<string> {
   const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
@@ -51,7 +51,7 @@ export async function renderProjectThumbnail(request: ProjectThumbnailRequest): 
   }
   const renderedEdge = Math.max(canvas.width, canvas.height);
   const displayUrl = await dataUrl(canvas, 0.9);
-  if (!/^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/iu.test(displayUrl)) return null;
+  if (!isLocalLibraryImageDataUrl(displayUrl)) return null;
   let durableUrl = isBoundedLocalLibraryThumbnail(displayUrl) ? displayUrl : await bounded(canvas, [0.8, 0.65, 0.45]);
   if (!durableUrl && renderedEdge > 320) {
     const scale = 320 / renderedEdge;

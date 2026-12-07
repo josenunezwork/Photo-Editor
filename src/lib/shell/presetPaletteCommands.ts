@@ -4,6 +4,8 @@ import { getOpDefinition } from '@/engine/ops/registry';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import { textStylePresetButtonMeta, type TextStylePreset } from '@/lib/text/textStylePresets';
 
+import { countNoun } from './copyFormat';
+
 export interface PresetPaletteCommandMeta {
   disabledReason?: string;
   enabled: boolean;
@@ -11,11 +13,6 @@ export interface PresetPaletteCommandMeta {
   id: string;
   keywords: string;
   title: string;
-}
-
-function compactCount(count: number, singular: string, plural = singular + 's'): string {
-  const safeCount = Math.max(0, Math.floor(count));
-  return safeCount.toString() + ' ' + (safeCount === 1 ? singular : plural);
 }
 
 function uniqueTerms(terms: readonly string[]): string {
@@ -46,7 +43,7 @@ export function lookPresetPaletteCommandMeta(preset: OpPreset, canApply: boolean
 
     return [node.type, definition.label, definition.category];
   });
-  const nodeCount = compactCount(preset.nodes.length, 'node');
+  const nodeCount = countNoun(preset.nodes.length, 'node');
 
   return {
     disabledReason: canApply ? undefined : 'Select a non-group layer first',
@@ -60,7 +57,7 @@ export function lookPresetPaletteCommandMeta(preset: OpPreset, canApply: boolean
 
 export function layerStylePresetPaletteCommandMeta(preset: LayerStylePreset, canApply: boolean): PresetPaletteCommandMeta {
   const styleTerms = preset.styles.flatMap((style) => [style.type, LAYER_STYLE_LABELS[style.type]]);
-  const styleCount = compactCount(preset.styles.length, 'layer effect');
+  const styleCount = countNoun(preset.styles.length, 'layer effect');
 
   return {
     disabledReason: canApply ? undefined : 'Select a non-group layer first',

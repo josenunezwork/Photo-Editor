@@ -168,6 +168,7 @@ import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import {
   getHandleFromDataTransferItem,
@@ -888,6 +889,7 @@ function isOpenableFileName(name: string): boolean {
     || lower.endsWith('.psb')
     // Single images: the shared list (openableImageFile.ts), also used by project import and the CLI.
     || isRasterImageFileName(lower)
+    || hasForeignImageExtension(lower)
   );
 }
 

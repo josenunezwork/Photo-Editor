@@ -129,6 +129,8 @@ export function textLayerCssSelector(layerName: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+  // A class selector may not start with a digit; `.2024-sale` would match nothing.
+  if (/^[0-9]/.test(slug)) return '.gimpshop-text-' + slug;
   return '.' + (slug || 'gimpshop-text');
 }
 

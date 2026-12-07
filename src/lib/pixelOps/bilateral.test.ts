@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { bilateral, type BilateralImage } from './bilateral';
+import { bilateral } from './bilateral';
+import type { RgbaImage } from './rgbaImage';
 
-function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): BilateralImage {
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -55,7 +56,7 @@ describe('bilateral', () => {
       const n = base + Math.round((rand() - 0.5) * 60);
       return [n, n, n, 255];
     });
-    const variance = (im: BilateralImage) => {
+    const variance = (im: RgbaImage) => {
       const n = im.width * im.height;
       let s = 0;
       for (let i = 0; i < n; i += 1) s += im.data[i * 4];

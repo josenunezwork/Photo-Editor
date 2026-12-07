@@ -55,6 +55,8 @@ export function createCreativePartnerCaptureRegistryV1(gl: WebGL2RenderingContex
       const storage = texture.internalFormat === gl.RGBA8 ? 'rgba8' : texture.internalFormat === gl.RGBA16F ? 'rgba16f-float32' : null;
       const bytes = texture.width * texture.height * (storage === 'rgba8' ? 4 : 8);
       try {
+        // Ownership and budget are checked again after `isCurrent()`: that caller callback may
+        // retain, release or dispose before returning. Do not drop the second pair as duplicates.
         if (!storage || ownedTextures.has(texture) || !canRetain(bytes, maxRetainedBytes, localPreview) || !isCurrent() || signal.aborted
           || ownedTextures.has(texture) || !canRetain(bytes, maxRetainedBytes, localPreview)) return null;
         const ticket = Object.freeze({ token: Object.freeze({}), width: texture.width, height: texture.height, storage, retainedBytes: bytes });

@@ -24,11 +24,7 @@
  * `workingEdge` cap at its call site — see `pixelOps/wholeLayerFilterRegistry.ts`.
  */
 
-export interface NlmImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface NlmOptions {
   /** Patch radius r (patch is (2r+1)²). Clamped >= 1. Default 2 (5×5). */
@@ -47,9 +43,9 @@ function clampInt(v: number, lo: number, hi: number): number {
  * Denoise an image with Non-Local Means. Returns a new image; the input is not
  * mutated and alpha is preserved.
  */
-export function nonLocalMeans(img: NlmImage, options: NlmOptions = {}): NlmImage {
+export function nonLocalMeans(img: RgbaImage, options: NlmOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: NlmImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const r = Math.max(1, Math.floor(options.patchRadius ?? 2));

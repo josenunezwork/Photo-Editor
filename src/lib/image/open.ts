@@ -15,6 +15,7 @@ import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurfac
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { toBrowserDecodableImageFile } from './foreignImageFormat';
+import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -177,29 +178,23 @@ async function openImageFileInternal(
     return {
       ...workerSurface, width: target.width, height: target.height,
       originalWidth: dimensions.width, originalHeight: dimensions.height,
-      name: file.name.replace(/\.[^.]+$/, '') || 'Imported image', resized: target.resized,
+      name: documentNameFromFile(file), resized: target.resized,
       colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
       dpi, sourceProvenance: await sourceProvenancePromise,
     };
   }
 
-  if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
-    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
-    if (canDecodePngWithoutColorConversion(sourceBytes)) {
-      const pixels = await decodePngPixels(sourceBytes);
-      // ImageData is a straight-alpha TexImageSource. Do not draw it into a
-      // canvas before either GPU upload or Library snapshot persistence.
-      const bitmap = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
-      return {
-        bitmap, pixels,
-        width: pixels.width, height: pixels.height,
-        originalWidth: dimensions.width, originalHeight: dimensions.height,
-        name: file.name.replace(/\.[^.]+$/, '') || 'Imported image',
-        resized: false,
-        colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
-        dpi, sourceProvenance: await sourceProvenancePromise,
-      };
-    }
+  const pixels = target.resized ? null : await decodeUntransformedPng(sourceBytes);
+  if (pixels) {
+    return {
+      bitmap: straightImageData(pixels), pixels,
+      width: pixels.width, height: pixels.height,
+      originalWidth: dimensions.width, originalHeight: dimensions.height,
+      name: documentNameFromFile(file),
+      resized: false,
+      colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
+      dpi, sourceProvenance: await sourceProvenancePromise,
+    };
   }
 
   if (typeof createImageBitmap === 'function') {
@@ -214,7 +209,7 @@ async function openImageFileInternal(
       height: target.height,
       originalWidth: dimensions.width,
       originalHeight: dimensions.height,
-      name: file.name.replace(/\.[^.]+$/, '') || 'Imported image',
+      name: documentNameFromFile(file),
       resized: target.resized,
       colorProfile: extractedProfile.summary,
       embeddedColorProfile: extractedProfile.data,
@@ -238,13 +233,8 @@ async function decodeFullResolutionBitmap(
   // back to decoding and normalizing on the main thread.
   const workerSurface = await (previewPaint ? workerDecode.finally(() => previewPaint) : workerDecode);
   if (workerSurface) return workerSurface.bitmap;
-  if (!target.resized && PNG_SIGNATURE.every((byte, index) => sourceBytes[index] === byte)) {
-    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
-    if (canDecodePngWithoutColorConversion(sourceBytes)) {
-      const pixels = await decodePngPixels(sourceBytes);
-      return new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
-    }
-  }
+  const pixels = target.resized ? null : await decodeUntransformedPng(sourceBytes);
+  if (pixels) return straightImageData(pixels);
   const decodedBitmap = await createImageBitmap(file, {
     colorSpaceConversion: 'default',
     imageOrientation: 'from-image',
@@ -298,17 +288,15 @@ export async function decodeBlobToSrgbBitmap(blob: Blob, content?: Uint8Array): 
 
   const bytes = content ?? new Uint8Array(await blob.arrayBuffer());
   // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.
-  if (PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    const { canDecodePngWithoutColorConversion, decodePngPixels, PngDecodeError } = await import('./pngDecoder');
-    if (canDecodePngWithoutColorConversion(bytes)) {
-      const pixels = await decodePngPixels(bytes).catch((error: unknown) => {
-        if (error instanceof PngDecodeError) throw new ImageDecodeError(error.message, { cause: error });
-        throw error;
-      });
-      return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' }), {
-        colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
-      });
-    }
+  const pixels = await decodeUntransformedPng(bytes).catch(async (error: unknown) => {
+    const { PngDecodeError } = await import('./pngDecoder');
+    if (error instanceof PngDecodeError) throw new ImageDecodeError(error.message, { cause: error });
+    throw error;
+  });
+  if (pixels) {
+    return createImageBitmap(straightImageData(pixels), {
+      colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
+    });
   }
 
   const decoded = await createImageBitmap(blob, {
@@ -436,7 +424,7 @@ export async function decodeToDocument(
       const extractedProfile = extractColorProfileFromBytes(sourceBytes);
       const dpi = extractImageDensityFromBytes(sourceBytes);
       const sourceProvenance = await createRasterSourceProvenance(file, 'open', content);
-      const name = file.name.replace(/\.[^.]+$/, '') || 'Imported image';
+      const name = documentNameFromFile(file);
       const layer = createRasterLayer({
         name,
         width: target.width,
@@ -581,6 +569,28 @@ function closeBitmap(source: TexImageSource): void {
   }
 }
 
+function documentNameFromFile(file: File): string {
+  return file.name.replace(/\.[^.]+$/, '') || 'Imported image';
+}
+
+/**
+ * Exact straight RGBA for a PNG that declares no colour transform, or null for any other file
+ * (which keeps the browser decode path). Callers skip it for a resized target: resampling is the browser's.
+ */
+async function decodeUntransformedPng(bytes: Uint8Array): Promise<Rgba8Pixels | null> {
+  if (!PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) return null;
+  const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
+  return canDecodePngWithoutColorConversion(bytes) ? decodePngPixels(bytes) : null;
+}
+
+/**
+ * ImageData is a straight-alpha TexImageSource. Do not draw it into a canvas before either GPU
+ * upload or Library snapshot persistence: that premultiplies and loses RGB beneath zero alpha.
+ */
+function straightImageData(pixels: Rgba8Pixels): ImageData {
+  return new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
+}
+
 async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
   const { decodeImageSurface } = await import('./decodeImageSurface');
   return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
@@ -592,6 +602,14 @@ async function probeImageDimensions(file: File): Promise<{ width: number; height
     const { readTiffDimensions } = await import('./tiffDecoder');
     return readTiffDimensions(new Uint8Array(await file.arrayBuffer()));
   }
+  return withLoadedImageElement(file, image => ({
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+  }));
+}
+
+/** Loads `file` through an `<img>` and hands it to `read` before the object URL is revoked. */
+async function withLoadedImageElement<T>(file: File, read: (image: HTMLImageElement) => T): Promise<T> {
   const url = URL.createObjectURL(file);
 
   try {
@@ -602,11 +620,7 @@ async function probeImageDimensions(file: File): Promise<{ width: number; height
       img.onerror = () => reject(new Error(`Unable to decode image "${file.name}".`));
       img.src = url;
     });
-
-    return {
-      width: image.naturalWidth,
-      height: image.naturalHeight,
-    };
+    return read(image);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -619,16 +633,7 @@ async function loadWithImageElement(
   dpi: number | null,
   sourceProvenance: RasterSourceProvenance,
 ): Promise<OpenedImage> {
-  const url = URL.createObjectURL(file);
-
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error(`Unable to decode image "${file.name}".`));
-      img.src = url;
-    });
+  return withLoadedImageElement(file, (image) => {
     const canvas = document.createElement('canvas');
     canvas.width = target.width;
     canvas.height = target.height;
@@ -646,16 +651,14 @@ async function loadWithImageElement(
       height: canvas.height,
       originalWidth: image.naturalWidth,
       originalHeight: image.naturalHeight,
-      name: file.name.replace(/\.[^.]+$/, '') || 'Imported image',
+      name: documentNameFromFile(file),
       resized: target.resized,
       colorProfile: extractedProfile.summary,
       embeddedColorProfile: extractedProfile.data,
       dpi,
       sourceProvenance,
     };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  });
 }
 
 /**
