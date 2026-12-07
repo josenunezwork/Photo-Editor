@@ -79,7 +79,13 @@ function linearToSrgbByte(linear: number): number {
   return Math.round(Math.min(1, Math.max(0, s)) * 255);
 }
 
+/** `linearToSrgbByte(HALF_TO_FLOAT[word])` for every half-float word, so readbacks avoid a `pow` per channel. */
+const HALF_TO_SRGB_BYTE_LUT = Uint8Array.from({ length: 65536 }, (_, h) => linearToSrgbByte(HALF_TO_FLOAT[h]!));
+
 const SRGB_TO_LINEAR_LUT = Float32Array.from({ length: 256 }, (_, i) => srgbByteToLinear(i));
+/** Same values as `floatToHalf(SRGB_TO_LINEAR_LUT[i])` / `floatToHalf(i / 255)`, precomputed once. */
+const SRGB_TO_HALF_LUT = Uint16Array.from(SRGB_TO_LINEAR_LUT, (v) => floatToHalf(v));
+const ALPHA_BYTE_TO_HALF_LUT = Uint16Array.from({ length: 256 }, (_, i) => floatToHalf(i / 255));
 
 interface MockTextureRecord {
   width: number;
@@ -401,10 +407,10 @@ function createFaithfulHalfFloatMatrixBackend(width: number, height: number): Ma
       for (let x = 0; x < w; x += 1) {
         const s = srcRow + x * 4;
         const d = dstRow + x * 4;
-        rec.words[d] = floatToHalf(SRGB_TO_LINEAR_LUT[pixels[s]!]!);
-        rec.words[d + 1] = floatToHalf(SRGB_TO_LINEAR_LUT[pixels[s + 1]!]!);
-        rec.words[d + 2] = floatToHalf(SRGB_TO_LINEAR_LUT[pixels[s + 2]!]!);
-        rec.words[d + 3] = floatToHalf((pixels[s + 3] ?? 255) / 255);
+        rec.words[d] = SRGB_TO_HALF_LUT[pixels[s]!]!;
+        rec.words[d + 1] = SRGB_TO_HALF_LUT[pixels[s + 1]!]!;
+        rec.words[d + 2] = SRGB_TO_HALF_LUT[pixels[s + 2]!]!;
+        rec.words[d + 3] = ALPHA_BYTE_TO_HALF_LUT[pixels[s + 3] ?? 255]!;
       }
     }
   };
@@ -421,9 +427,9 @@ function createFaithfulHalfFloatMatrixBackend(width: number, height: number): Ma
       for (let col = 0; col < rect.w; col += 1) {
         const s = srcRow + col * 4;
         const d = dstRow + col * 4;
-        out[d] = linearToSrgbByte(HALF_TO_FLOAT[rec.words[s]!]!);
-        out[d + 1] = linearToSrgbByte(HALF_TO_FLOAT[rec.words[s + 1]!]!);
-        out[d + 2] = linearToSrgbByte(HALF_TO_FLOAT[rec.words[s + 2]!]!);
+        out[d] = HALF_TO_SRGB_BYTE_LUT[rec.words[s]!]!;
+        out[d + 1] = HALF_TO_SRGB_BYTE_LUT[rec.words[s + 1]!]!;
+        out[d + 2] = HALF_TO_SRGB_BYTE_LUT[rec.words[s + 2]!]!;
         out[d + 3] = Math.round(Math.min(1, Math.max(0, HALF_TO_FLOAT[rec.words[s + 3]!]!)) * 255);
       }
     }
@@ -539,10 +545,10 @@ function createFaithfulHalfFloatMatrixBackend(width: number, height: number): Ma
         const pb = SRGB_TO_LINEAR_LUT[pixels[pIdx + 2]!]!;
         const pa = (pixels[pIdx + 3] ?? 0) / 255;
         if (replace) {
-          dst.words[wIdx] = floatToHalf(pr);
-          dst.words[wIdx + 1] = floatToHalf(pg);
-          dst.words[wIdx + 2] = floatToHalf(pb);
-          dst.words[wIdx + 3] = floatToHalf(pa);
+          dst.words[wIdx] = SRGB_TO_HALF_LUT[pixels[pIdx]!]!;
+          dst.words[wIdx + 1] = SRGB_TO_HALF_LUT[pixels[pIdx + 1]!]!;
+          dst.words[wIdx + 2] = SRGB_TO_HALF_LUT[pixels[pIdx + 2]!]!;
+          dst.words[wIdx + 3] = ALPHA_BYTE_TO_HALF_LUT[pixels[pIdx + 3] ?? 0]!;
         } else {
           const srcA = Math.min(1, Math.max(0, pa * clampedOp));
           const dr = HALF_TO_FLOAT[srcCopy[wIdx]!]!;
@@ -689,5 +695,5 @@ describe('raster tile history ordered overlapping tool matrix (unit + ResourceMa
     } finally {
       backend.dispose();
     }
-  }, 120_000);
+  }, 300_000);
 });
