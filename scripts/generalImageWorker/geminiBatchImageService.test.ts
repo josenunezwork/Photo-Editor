@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
 import { buildGeminiInteractionsRequestBody } from '../engine-eval/imggenCoreFlowPilot';
 import { GEMINI_SAME_PHOTO_REFERENCE_LABEL } from './geminiSelectedReferenceContext';
 import {
-  BATCH_RATE_UNCONFIRMED, GEMINI_BATCH_DISCOUNT, GEMINI_BATCH_WINDOW_MS, PaidBatch, batchSettlement, buildBatchGenerateContentRequest, buildBatchJsonl,
+  BATCH_RATE_UNCONFIRMED, GEMINI_BATCH_DISCOUNT, GEMINI_BATCH_DEFAULT_WAIT_MS, GEMINI_BATCH_WINDOW_MS, PaidBatch, collectBatchJob, parseWorkerLine, pendingBatchJobs, batchSettlement, buildBatchGenerateContentRequest, buildBatchJsonl,
   parseBatchResponse, runGeminiBatchJob, type BatchJobOutcome, type BatchJobRunner,
 } from './geminiBatchImageService';
 
@@ -325,4 +325,137 @@ it('cancels the job and reports aborted when the run is interrupted', async () =
     sleep: async () => { controller.abort(); }, now: clock() });
   expect(outcome).toMatchObject({ state: 'aborted', jobName: 'batches/job1' });
   expect(calls.some(call => call.url.endsWith('batches/job1:cancel'))).toBe(true);
+});
+
+it('waits 20 minutes by default, not the 48 hour expiry', async () => {
+  expect(GEMINI_BATCH_DEFAULT_WAIT_MS).toBe(20 * 60_000);
+  const dir = await folder();
+  try {
+    const runner = runnerOf(async () => ({ state: 'timeout', jobName: 'batches/slow', latencyMs: 9 }));
+    const batch = new PaidBatch({ capMicros: 300_000, directory: dir, runner });
+    batch.enqueue(ids(1)[0]!, payload(), 75_000);
+    await batch.dispatch();
+    expect(vi.mocked(runner.run).mock.calls[0]![0].maxWaitMs).toBe(20 * 60_000);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('records a timed-out job as a pending ledger row that pendingBatchJobs can collect', async () => {
+  const dir = await folder();
+  try {
+    const runner: BatchJobRunner = { run: vi.fn(async (_spec, hooks) => {
+      await hooks?.onJob('batches/slow');
+      return { state: 'timeout', jobName: 'batches/slow', latencyMs: 9 } as BatchJobOutcome;
+    }) };
+    const batch = new PaidBatch({ capMicros: 300_000, directory: dir, runner });
+    for (const id of ids(2)) batch.enqueue(id, payload(id), 75_000);
+    await batch.dispatch();
+    const rows = await ledgerOf(dir);
+    expect(rows.filter(row => row.event === 'pending')).toHaveLength(2);
+    expect(rows.some(row => row.event === 'settled')).toBe(false);
+    expect(batch.snapshot()).toMatchObject({ settledMicros: 150_000, stopped: true });
+    expect(await pendingBatchJobs(dir)).toEqual([{ jobName: 'batches/slow', round: 1,
+      items: ids(2).map(id => ({ id, quote: 75_000 })) }]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('records the raw job name when create returns 200 with a name the strict pattern rejects, then fails', async () => {
+  const named: string[] = [];
+  const fetchStub = jobFetch([], () => running());
+  const wrapped = vi.fn(async (url: string, init: never) => url.endsWith(':batchGenerateContent')
+    ? Response.json({ name: 'batches/Odd Name!' }) : (fetchStub as unknown as (u: string, i: never) => Promise<Response>)(url, init));
+  await expect(runGeminiBatchJob({ ...base, onCreated: name => { named.push(name); } },
+    { fetch: wrapped as never, sleep: async () => {}, now: clock() })).rejects.toThrow('not created');
+  expect(named).toEqual(['batches/Odd Name!']);
+});
+
+it('polls an existing job once without uploading or creating, and returns a timeout when it is unfinished', async () => {
+  const calls: Call[] = [];
+  const outcome = await runGeminiBatchJob({ ...base, jsonl: '', existingJob: 'batches/job1', maxWaitMs: 0 },
+    { fetch: jobFetch(calls, () => running()) as never, sleep: async () => {}, now: clock() });
+  expect(outcome).toMatchObject({ state: 'timeout', jobName: 'batches/job1' });
+  expect(calls.map(call => call.method + ' ' + call.url.split('/v1beta/')[1])).toEqual(['GET batches/job1']);
+  const finished = await runGeminiBatchJob({ ...base, jsonl: '', existingJob: 'batches/job1', maxWaitMs: 0 },
+    { fetch: jobFetch([], () => done()) as never, sleep: async () => {}, now: clock() });
+  expect(finished.state).toBe('succeeded');
+});
+
+it('writes an interrupted row with the job name when the run is aborted, so the ledger always ends settled or pending', async () => {
+  const dir = await folder();
+  try {
+    const controller = new AbortController();
+    const runner: BatchJobRunner = { run: vi.fn(async (_spec, hooks) => {
+      await hooks?.onJob('batches/cut');
+      controller.abort();
+      return { state: 'aborted', jobName: 'batches/cut', latencyMs: 3 } as BatchJobOutcome;
+    }) };
+    const batch = new PaidBatch({ capMicros: 300_000, directory: dir, runner, signal: controller.signal });
+    batch.enqueue(ids(1)[0]!, payload(), 75_000);
+    const out = await batch.dispatch();
+    expect(out.get(ids(1)[0]!)).toMatchObject({ fallback: 'clean-plate-batch-aborted', micros: 75_000, jobName: 'batches/cut' });
+    expect((await ledgerOf(dir)).map(row => row.event)).toEqual(['reserved', 'job', 'interrupted']);
+    expect((await ledgerOf(dir)).at(-1)).toMatchObject({ jobName: 'batches/cut' });
+    expect((await pendingBatchJobs(dir))[0]).toMatchObject({ jobName: 'batches/cut' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('submits nothing and writes interrupted rows when the signal fires before the job is sent', async () => {
+  const dir = await folder();
+  try {
+    const controller = new AbortController();
+    const runner: BatchJobRunner = { run: vi.fn(async () => { throw new Error('must not run'); }) };
+    const batch = new PaidBatch({ capMicros: 300_000, directory: dir, runner, signal: controller.signal });
+    batch.enqueue(ids(1)[0]!, payload(), 75_000);
+    controller.abort();
+    const out = await batch.dispatch();
+    expect(runner.run).not.toHaveBeenCalled();
+    expect(out.get(ids(1)[0]!)).toMatchObject({ micros: 0, fallback: 'clean-plate-batch-aborted' });
+    expect((await ledgerOf(dir)).map(row => row.event)).toEqual(['reserved', 'interrupted']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('collects a finished pending job like the normal path and leaves an unfinished one pending', async () => {
+  const dir = await folder();
+  try {
+    const runner: BatchJobRunner = { run: vi.fn(async (_spec, hooks) => {
+      await hooks?.onJob('batches/slow');
+      return { state: 'timeout', jobName: 'batches/slow', latencyMs: 9 } as BatchJobOutcome;
+    }) };
+    const batch = new PaidBatch({ capMicros: 300_000, directory: dir, runner });
+    for (const id of ids(2)) batch.enqueue(id, payload(id), 75_000);
+    await batch.dispatch();
+    const [job] = await pendingBatchJobs(dir);
+    const payloadOf = async (id: string) => payload(id);
+    const unfinished = await collectBatchJob({ directory: dir, job: job!, payloadOf,
+      runner: runnerOf(async () => ({ state: 'timeout', jobName: 'batches/slow', latencyMs: 1 })) });
+    expect(unfinished.outcomes.size).toBe(0);
+    expect(await pendingBatchJobs(dir)).toHaveLength(1);
+    const finished = await collectBatchJob({ directory: dir, job: job!, payloadOf, runner: {
+      run: vi.fn(async spec => {
+        expect(spec).toMatchObject({ existingJobName: 'batches/slow', maxWaitMs: 0 });
+        return { state: 'succeeded', jobName: 'batches/slow', latencyMs: 1,
+          results: [{ key: ids(2)[0]!, response: imageResponse() }] } as BatchJobOutcome;
+      }) } });
+    expect(finished.outcomes.get(ids(2)[0]!)).toMatchObject({ micros: 42_908, status: BATCH_RATE_UNCONFIRMED });
+    // A missing result is held at its reservation, never a free pass.
+    expect(finished.outcomes.get(ids(2)[1]!)).toMatchObject({ micros: 75_000, fallback: 'clean-plate-batch-missing-result' });
+    expect(await pendingBatchJobs(dir)).toEqual([]);
+    expect((await ledgerOf(dir)).filter(row => row.event === 'settled')).toHaveLength(2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('ignores a malformed worker stdout line instead of throwing', () => {
+  expect(parseWorkerLine('{not json')).toBeUndefined();
+  expect(parseWorkerLine('hello')).toBeUndefined();
+  expect(parseWorkerLine('{"job":"batches/a"}')).toEqual({ job: 'batches/a' });
+  expect(parseWorkerLine('{"state":"timeout","latencyMs":1}')).toMatchObject({ state: 'timeout' });
 });

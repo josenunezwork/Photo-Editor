@@ -22,8 +22,10 @@ import { geminiImageActualCost, geminiNoImageActualCost } from './imagePrices';
  * its reported usage; the 50% figure is recorded beside it for information only.
  */
 export const GEMINI_BATCH_DISCOUNT = 0.5;
-/** Google: jobs target 24 h and expire after 48 h. A wait shorter than the expiry could abandon a job that later bills. */
+/** Google: jobs target 24 h and expire after 48 h. A wait shorter than the expiry leaves a job pending that may still bill. */
 export const GEMINI_BATCH_WINDOW_MS = 48 * 3_600_000;
+/** How long one CLI run waits before it leaves the job pending (reservation held) and exits; --collect-batch finishes it later. */
+export const GEMINI_BATCH_DEFAULT_WAIT_MS = 20 * 60_000;
 const API = 'https://generativelanguage.googleapis.com';
 
 type RequestPart = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -175,6 +177,8 @@ export interface BatchJobSpec {
   readonly displayName: string;
   readonly pollIntervalMs: number;
   readonly maxWaitMs: number;
+  /** Poll this already-created job instead of uploading and creating one (collect mode). */
+  readonly existingJobName?: string;
 }
 export interface BatchJobHooks { onJob(jobName: string): void | Promise<void>; readonly signal?: AbortSignal }
 export interface BatchJobRunner { run(spec: BatchJobSpec, hooks?: BatchJobHooks): Promise<BatchJobOutcome> }
@@ -211,41 +215,57 @@ const transientStatus = (status: number) => status === 429 || status >= 500;
  * an abort cancels the job best-effort. A wait timeout does NOT cancel: the job keeps running and may still bill.
  */
 export async function runGeminiBatchJob(input: { apiKey: string; model: string; jsonl: string; displayName: string;
-  pollIntervalMs: number; maxWaitMs: number; onCreated?: (jobName: string) => void | Promise<void>; signal?: AbortSignal },
+  pollIntervalMs: number; maxWaitMs: number; existingJob?: string; onCreated?: (jobName: string) => void | Promise<void>; signal?: AbortSignal },
 deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
   const key = { 'x-goog-api-key': input.apiKey };
   const started = deps.now();
-  const bytes = new TextEncoder().encode(input.jsonl);
-  const begin = await deps.fetch(`${API}/upload/v1beta/files`, { method: 'POST', body: JSON.stringify({ file: { display_name: input.displayName } }),
-    headers: { ...key, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
-      'X-Goog-Upload-Header-Content-Length': String(bytes.length), 'X-Goog-Upload-Header-Content-Type': 'application/jsonl',
-      'Content-Type': 'application/json' } });
-  const uploadUrl = begin.headers.get('x-goog-upload-url');
-  if (!begin.ok || !uploadUrl) throw new Error('Batch upload did not start: HTTP ' + String(begin.status));
-  const uploaded = await deps.fetch(uploadUrl, { method: 'POST', body: bytes,
-    headers: { 'Content-Length': String(bytes.length), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' } });
-  const file = await uploaded.json() as unknown;
-  const fileName = isRecord(file) && isRecord(file.file) && typeof file.file.name === 'string' ? file.file.name : '';
-  if (!uploaded.ok || !fileName) throw new Error('Batch upload did not finish: HTTP ' + String(uploaded.status));
-  const dropInput = () => deps.fetch(`${API}/v1beta/${fileName}`, { method: 'DELETE', headers: key }).then(() => undefined, () => undefined);
-  const created = await deps.fetch(`${API}/v1beta/models/${input.model}:batchGenerateContent`, { method: 'POST',
-    headers: { ...key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ batch: { display_name: input.displayName, input_config: { file_name: fileName } } }) });
-  const job = await created.json() as unknown;
-  const jobName = isRecord(job) && typeof job.name === 'string' && /^batches\/[\w-]+$/u.test(job.name) ? job.name : '';
-  if (!created.ok || !jobName) throw new Error('Batch job was not created: HTTP ' + String(created.status));
-  await input.onCreated?.(jobName);
+  let jobPath = '';
+  let dropInput = async (): Promise<void> => undefined;
+  if (input.existingJob !== undefined) {
+    // Collect mode: the name came from our own ledger. Accept what the provider returned even if it is odd, but never let
+    // it add path segments or a query.
+    if (!/^batches\/[^\s/?#\\]+$/u.test(input.existingJob)) throw new Error('Invalid batch job name.');
+    jobPath = 'batches/' + encodeURIComponent(input.existingJob.slice('batches/'.length));
+  } else {
+    const bytes = new TextEncoder().encode(input.jsonl);
+    const begin = await deps.fetch(`${API}/upload/v1beta/files`, { method: 'POST', body: JSON.stringify({ file: { display_name: input.displayName } }),
+      headers: { ...key, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+        'X-Goog-Upload-Header-Content-Length': String(bytes.length), 'X-Goog-Upload-Header-Content-Type': 'application/jsonl',
+        'Content-Type': 'application/json' } });
+    const uploadUrl = begin.headers.get('x-goog-upload-url');
+    if (!begin.ok || !uploadUrl) throw new Error('Batch upload did not start: HTTP ' + String(begin.status));
+    const uploaded = await deps.fetch(uploadUrl, { method: 'POST', body: bytes,
+      headers: { 'Content-Length': String(bytes.length), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' } });
+    const file = await uploaded.json() as unknown;
+    const fileName = isRecord(file) && isRecord(file.file) && typeof file.file.name === 'string' ? file.file.name : '';
+    if (!uploaded.ok || !fileName) throw new Error('Batch upload did not finish: HTTP ' + String(uploaded.status));
+    dropInput = () => deps.fetch(`${API}/v1beta/${fileName}`, { method: 'DELETE', headers: key }).then(() => undefined, () => undefined);
+    const created = await deps.fetch(`${API}/v1beta/models/${input.model}:batchGenerateContent`, { method: 'POST',
+      headers: { ...key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batch: { display_name: input.displayName, input_config: { file_name: fileName } } }) });
+    const job = await created.json() as unknown;
+    const rawName = isRecord(job) && typeof job.name === 'string' ? job.name : '';
+    const valid = /^batches\/[\w-]+$/u.test(rawName);
+    if (created.ok && rawName && !valid) {
+      // The job exists and may bill. Record the raw name so --collect-batch can find it, then stop: it is never polled here.
+      await input.onCreated?.(rawName.slice(0, 200));
+    }
+    if (!created.ok || !valid) throw new Error('Batch job was not created: HTTP ' + String(created.status));
+    jobPath = rawName;
+    await input.onCreated?.(jobPath);
+  }
+  const jobName = input.existingJob ?? jobPath;
   let failures = 0;
   for (;;) {
     if (input.signal?.aborted) {
-      await deps.fetch(`${API}/v1beta/${jobName}:cancel`, { method: 'POST', headers: key }).catch(() => undefined);
+      await deps.fetch(`${API}/v1beta/${jobPath}:cancel`, { method: 'POST', headers: key }).catch(() => undefined);
       return { state: 'aborted', jobName, latencyMs: deps.now() - started };
     }
     let body: unknown;
     let ok = false;
     let status = 0;
     try {
-      const polled = await deps.fetch(`${API}/v1beta/${jobName}`, { headers: key });
+      const polled = await deps.fetch(`${API}/v1beta/${jobPath}`, { headers: key });
       status = polled.status;
       ok = polled.ok;
       body = ok ? await polled.json() as unknown : undefined;
@@ -292,7 +312,7 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
 }
 
 // ── Reservation and settlement ─────────────────────────────────────────────────
-type LedgerEvent = { event: 'reserved' | 'job' | 'settled'; id?: string; micros?: number; status?: string; jobName?: string;
+type LedgerEvent = { event: 'reserved' | 'job' | 'settled' | 'pending' | 'interrupted'; id?: string; micros?: number; status?: string; jobName?: string;
   round?: number; batchRateMicros?: number; timestamp: string };
 type Queued = { readonly id: string; readonly payload: SingleCallPayload; readonly quote: number };
 export type PaidBatchOutcome = { readonly reply?: SingleCallReply; readonly micros: number; readonly status: string;
@@ -327,7 +347,7 @@ export class PaidBatch {
     this.#dir = options.directory;
     this.#runner = options.runner;
     this.#poll = options.pollIntervalMs ?? 30_000;
-    this.#wait = Math.max(options.maxWaitMs ?? GEMINI_BATCH_WINDOW_MS, 0);
+    this.#wait = Math.max(options.maxWaitMs ?? GEMINI_BATCH_DEFAULT_WAIT_MS, 0);
     this.#signal = options.signal;
   }
 
@@ -350,7 +370,7 @@ export class PaidBatch {
   }
 
   async #record(entry: Omit<LedgerEvent, 'timestamp'>) {
-    await appendFile(join(this.#dir, 'batch-ledger.jsonl'), JSON.stringify({ ...entry, timestamp: new Date().toISOString() }) + '\n', { mode: 0o600 });
+    await appendBatchLedger(this.#dir, entry);
   }
 
   async dispatch(): Promise<Map<string, PaidBatchOutcome>> {
@@ -363,16 +383,23 @@ export class PaidBatch {
     for (const item of queue) await this.#record({ event: 'reserved', id: item.id, micros: item.quote, round });
     const jsonlPath = join(this.#dir, round === 1 ? 'batch-requests.jsonl' : `batch-requests-${String(round)}.jsonl`);
     await writeFile(jsonlPath, buildBatchJsonl(queue.map(({ id, payload }) => ({ key: id, payload }))), { flag: 'wx', mode: 0o600 });
-    const settle = async (item: Queued, outcome: PaidBatchOutcome) => {
+    const settle = async (item: Queued, outcome: PaidBatchOutcome, event: 'settled' | 'pending' | 'interrupted' = 'settled') => {
       this.#open -= item.quote;
       this.#settled += outcome.micros;
       if (outcome.micros > item.quote || this.#settled > this.#cap) this.#stopped = true;
       out.set(item.id, outcome);
-      await this.#record({ event: 'settled', id: item.id, micros: outcome.micros, status: outcome.status, round,
+      await this.#record({ event, id: item.id, micros: outcome.micros, status: outcome.status, round,
+        ...(outcome.jobName ? { jobName: outcome.jobName } : {}),
         ...(outcome.batchRateMicros === undefined ? {} : { batchRateMicros: outcome.batchRateMicros }) });
     };
     let job: BatchJobOutcome | undefined;
     let named: string | undefined;
+    if (this.#signal?.aborted) {
+      // Interrupted before anything was sent: nothing can bill, so nothing is held.
+      this.#stopped = true;
+      for (const item of queue) await settle(item, { micros: 0, status: 'not-submitted', fallback: 'clean-plate-batch-aborted' }, 'interrupted');
+      return out;
+    }
     try {
       job = await this.#runner.run({ model: this.#model!, jsonlPath,
         resultsPath: join(this.#dir, round === 1 ? 'batch-results.jsonl' : `batch-results-${String(round)}.jsonl`),
@@ -388,8 +415,12 @@ export class PaidBatch {
       // stops paid work. Never a synchronous fallback.
       this.#stopped = true;
       const fallback = !job ? 'clean-plate-batch-unknown' : job.state === 'timeout' ? 'clean-plate-batch-pending' : `clean-plate-batch-${job.state}`;
+      // Not final: a timeout, an unknown outcome with a named job, or an interruption stays collectable (pending/interrupted
+      // row); only a provider-reported terminal state, or no job at all, is a settled hold.
+      const event = job?.state === 'aborted' || this.#signal?.aborted ? 'interrupted' as const
+        : jobName && (!job || job.state === 'timeout') ? 'pending' as const : 'settled' as const;
       for (const item of queue) await settle(item, { micros: item.quote, status: 'upper-bound', fallback, ...(jobName ? { jobName } : {}),
-        ...(job ? { latencyMs: job.latencyMs } : {}) });
+        ...(job ? { latencyMs: job.latencyMs } : {}) }, event);
       return out;
     }
     const byKey = new Map((job.results ?? []).map(result => [result.key, result]));
@@ -407,7 +438,100 @@ export class PaidBatch {
   }
 }
 
+// ── Ledger replay and collection ───────────────────────────────────────────────
+export async function appendBatchLedger(directory: string, entry: Omit<LedgerEvent, 'timestamp'>) {
+  await appendFile(join(directory, 'batch-ledger.jsonl'), JSON.stringify({ ...entry, timestamp: new Date().toISOString() }) + '\n', { mode: 0o600 });
+}
+
+export interface PendingBatchJob { readonly jobName: string; readonly round: number; readonly items: readonly { id: string; quote: number }[] }
+
+async function readBatchLedger(directory: string): Promise<LedgerEvent[]> {
+  const text = await readFile(join(directory, 'batch-ledger.jsonl'), 'utf8').catch(() => '');
+  return text.split('\n').filter(Boolean).flatMap(line => { try { return [JSON.parse(line) as LedgerEvent]; } catch { return []; } });
+}
+
+/** Jobs that have a name and reserved items with no final settled row: timed out, interrupted or of unknown outcome. */
+export async function pendingBatchJobs(directory: string): Promise<PendingBatchJob[]> {
+  const rows = await readBatchLedger(directory);
+  const jobs = new Map<number, string>();
+  const reserved = new Map<number, { id: string; quote: number }[]>();
+  const settled = new Set<string>();
+  for (const row of rows) {
+    const round = row.round ?? 1;
+    if (row.event === 'job' && row.jobName) jobs.set(round, row.jobName);
+    else if (row.event === 'reserved' && row.id) reserved.set(round, [...reserved.get(round) ?? [], { id: row.id, quote: row.micros ?? 0 }]);
+    else if (row.event === 'settled' && row.id) settled.add(`${String(round)}:${row.id}`);
+  }
+  return [...jobs].flatMap(([round, jobName]) => {
+    const items = (reserved.get(round) ?? []).filter(item => !settled.has(`${String(round)}:${item.id}`));
+    return items.length ? [{ jobName, round, items }] : [];
+  });
+}
+
+/** Spend as the ledger stands: settled rows count their cost, unresolved reservations count their full quote. */
+export async function batchLedgerSpend(directory: string): Promise<{ settledMicros: number; openReservedMicros: number }> {
+  const rows = await readBatchLedger(directory);
+  const settled = new Set<string>();
+  let settledMicros = 0;
+  for (const row of rows) if (row.event === 'settled' && row.id) {
+    settled.add(`${String(row.round ?? 1)}:${row.id}`);
+    settledMicros += row.micros ?? 0;
+  }
+  let open = 0;
+  for (const row of rows) if (row.event === 'reserved' && row.id && !settled.has(`${String(row.round ?? 1)}:${row.id}`)) open += row.micros ?? 0;
+  return { settledMicros, openReservedMicros: open };
+}
+
+/**
+ * Polls one pending job once. A finished job settles every item exactly as dispatch does; an unfinished or unreadable one
+ * writes nothing and stays pending. Returns only the items it settled.
+ */
+export async function collectBatchJob(input: { directory: string; job: PendingBatchJob; runner: BatchJobRunner;
+  payloadOf: (id: string) => Promise<SingleCallPayload | undefined> }): Promise<{ state: BatchJobState | 'unknown'; outcomes: Map<string, PaidBatchOutcome> }> {
+  const outcomes = new Map<string, PaidBatchOutcome>();
+  let job: BatchJobOutcome;
+  try {
+    job = await input.runner.run({ model: '', jsonlPath: '', displayName: 'catalogue-clean-plates-collect', pollIntervalMs: 30_000,
+      maxWaitMs: 0, existingJobName: input.job.jobName,
+      resultsPath: join(input.directory, `batch-results-collect-${String(Date.now())}-${String(input.job.round)}.jsonl`) });
+  } catch {
+    return { state: 'unknown', outcomes };
+  }
+  if (job.state === 'timeout' || job.state === 'aborted') return { state: job.state, outcomes };
+  const byKey = new Map((job.results ?? []).map(result => [result.key, result]));
+  for (const item of input.job.items) {
+    const jobName = input.job.jobName;
+    let outcome: PaidBatchOutcome;
+    const result = byKey.get(item.id);
+    const payload = job.state === 'succeeded' && result ? await input.payloadOf(item.id) : undefined;
+    if (job.state !== 'succeeded') {
+      outcome = { micros: item.quote, status: 'upper-bound', fallback: `clean-plate-batch-${job.state}`, jobName, latencyMs: job.latencyMs };
+    } else if (!result || !payload) {
+      outcome = { micros: item.quote, status: 'upper-bound', fallback: 'clean-plate-batch-missing-result', jobName };
+    } else {
+      const parsed = parseBatchResponse(payload, result, item.quote);
+      outcome = { reply: parsed.reply, micros: parsed.micros, status: parsed.micros > item.quote ? 'over-ceiling' : parsed.status,
+        ...(parsed.batchRateMicros === undefined ? {} : { batchRateMicros: parsed.batchRateMicros }), jobName, latencyMs: job.latencyMs };
+    }
+    outcomes.set(item.id, outcome);
+    await appendBatchLedger(input.directory, { event: 'settled', id: item.id, micros: outcome.micros, status: outcome.status, round: input.job.round,
+      jobName, ...(outcome.batchRateMicros === undefined ? {} : { batchRateMicros: outcome.batchRateMicros }) });
+  }
+  return { state: job.state, outcomes };
+}
+
 // ── Key-wrapped runner (the key lives only in the child) ───────────────────────
+/** One stdout line from the batch worker; anything that is not a JSON object is ignored, never thrown. */
+export function parseWorkerLine(line: string): ({ job?: string } & Partial<BatchJobOutcome>) | undefined {
+  if (!line.startsWith('{')) return undefined;
+  try {
+    const row = JSON.parse(line) as unknown;
+    return isRecord(row) ? row as { job?: string } & Partial<BatchJobOutcome> : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createAiKeysBatchRunner(): BatchJobRunner {
   return {
     run(spec, hooks) {
@@ -429,10 +553,16 @@ export function createAiKeysBatchRunner(): BatchJobRunner {
             const line = buffered.slice(0, newline).trim();
             buffered = buffered.slice(newline + 1);
             newline = buffered.indexOf('\n');
-            if (!line.startsWith('{')) continue;
-            const row = JSON.parse(line) as { job?: string } & Partial<BatchJobOutcome>;
-            if (typeof row.job === 'string') pending = pending.then(() => hooks?.onJob(row.job!));
-            else if (row.state) outcome = row as BatchJobOutcome;
+            const row = parseWorkerLine(line);
+            if (!row) {
+              if (line) process.stderr.write(`Ignored a malformed batch worker line (${String(line.length)} characters).\n`);
+              continue;
+            }
+            if (typeof row.job === 'string') {
+              const name = row.job;
+              pending = pending.then(() => hooks?.onJob(name));
+              pending.catch(() => undefined);
+            } else if (row.state) outcome = row as BatchJobOutcome;
           }
         });
         child.on('error', reject);
@@ -453,8 +583,10 @@ async function internalBatchJob(spec: BatchJobSpec) {
   if (!apiKey || process.env.IMGGEN_PILOT_AI_KEYS_WRAPPED !== '1') throw new Error('Batch job must run through the ai-keys wrapper.');
   const controller = new AbortController();
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => controller.abort());
-  const outcome = await runGeminiBatchJob({ apiKey, model: spec.model, jsonl: await readFile(spec.jsonlPath, 'utf8'),
+  const outcome = await runGeminiBatchJob({ apiKey, model: spec.model,
+    jsonl: spec.existingJobName ? '' : await readFile(spec.jsonlPath, 'utf8'),
     displayName: spec.displayName, pollIntervalMs: spec.pollIntervalMs, maxWaitMs: spec.maxWaitMs, signal: controller.signal,
+    ...(spec.existingJobName ? { existingJob: spec.existingJobName } : {}),
     onCreated: jobName => { process.stdout.write(JSON.stringify({ job: jobName }) + '\n'); } });
   if (outcome.results) {
     await writeFile(spec.resultsPath, outcome.results.map(row => JSON.stringify(row)).join('\n') + '\n', { flag: 'wx', mode: 0o600 });
