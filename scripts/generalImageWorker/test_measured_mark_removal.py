@@ -193,10 +193,63 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
             np.testing.assert_array_equal(mask, self.mask)
             return {"pixels": self.source, "measurements": {}}
 
-        self.assertEqual(self.run_edit(marked)["measurements"]["removalMethod"], 0)
         result = self.run_edit(marked, lama=inpaint)
         self.assertEqual(result["measurements"]["removalMethod"], 3)
         np.testing.assert_array_equal(result["pixels"], self.source)
+
+    def _noisy_texture_with_sticker(self):
+        rng = np.random.default_rng(7)
+        self.source[..., :3] = rng.integers(40, 200, size=self.source.shape[:2] + (1,)) + rng.integers(-20, 20, size=self.source.shape[:2] + (3,))
+        self.source[..., :3] = np.clip(self.source[..., :3], 0, 255)
+        marked = self.source.copy()
+        marked[69:110, 55:160, :3] = (210, 35, 40)
+        marked[85:88, 75:140, :3] = (42, 230, 165)
+        return marked
+
+    def test_unqualified_lama_and_unverified_donor_still_synthesises_texture_not_a_flat_fill(self):
+        marked = self._noisy_texture_with_sticker()
+        unverified = {"pixels": marked, "measurements": {"donorApplied": 0, "donorVerified": 0, "donorConfidence": 0.05}}
+        with patch.object(removal, "donor_inpaint", create=True, return_value=unverified):
+            result = self.run_edit(marked, lama=None)
+        self.assertNotEqual(result["measurements"]["removalMethod"], 0)
+        self.assertEqual(result["measurements"]["removalMethod"], 4)
+        inside = result["pixels"][self.mask, :3].astype(float)
+        near = ndimage.distance_transform_edt(~self.mask)
+        ring = self.source[(near > 0) & (near <= 12), :3].astype(float)
+        self.assertGreater(inside.std(axis=0).mean(), 0.6 * ring.std(axis=0).mean())
+        self.assertLess(inside.std(axis=0).mean(), 1.4 * ring.std(axis=0).mean())
+        self.assertLess(abs(inside.mean() - ring.mean()), 12.0)
+        # No trace of the red sticker.
+        self.assertLess(float(np.mean((inside[:, 0] - inside[:, 1]) > 80)), 0.01)
+
+    def test_mask_above_the_single_pass_limit_is_tiled_and_still_textured(self):
+        rng = np.random.default_rng(11)
+        h, w = 420, 520
+        source = np.full((h, w, 4), 255, dtype=np.uint8)
+        source[..., :3] = np.clip(rng.integers(40, 200, size=(h, w, 1)) + rng.integers(-20, 20, size=(h, w, 3)), 0, 255)
+        mask = np.zeros((h, w), dtype=bool)
+        mask[100:320, 80:440] = True  # 79,200 px
+        self.assertGreater(int(mask.sum()), removal._TEXTURE_MAX_MASK_PIXELS)
+        marked = source.copy()
+        marked[mask, :3] = (210, 35, 40)
+        permission = np.zeros_like(marked)
+        permission[mask, 3] = 255
+        with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
+                            refine_overlay_residue=refine_overlay_residue,
+                            recover_refused_overlay=recover_refused_overlay,
+                            inpaint_local_region=None, _MEASURED_REMOVAL_INPAINT_QUALIFIED=False,
+                            _MEASURED_REMOVAL_VENT_GUARD=False):
+            result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
+        self.assertEqual(result["measurements"]["removalMethod"], 4)
+        self.assertGreater(result["measurements"]["textureTiles"], 1)
+        np.testing.assert_array_equal(result["pixels"][~mask], marked[~mask])
+        inside = result["pixels"][mask, :3].astype(float)
+        self.assertGreater(inside.std(axis=0).mean(), 0.6 * source[~mask, :3].astype(float).std(axis=0).mean())
+        self.assertLess(float(np.mean((inside[:, 0] - inside[:, 1]) > 80)), 0.01)
+
+    def test_texture_synthesis_needs_an_opaque_mark_and_visible_context(self):
+        self.source[..., :3] = np.random.default_rng(3).integers(60, 180, size=(184, 220, 1))
+        self.assertEqual(self.run_edit(self.source)["measurements"]["removalMethod"], 0)
 
     def test_translucent_text_over_a_visible_join_recovers_a_measured_opacity(self):
         self.source[:, :114, :3] = 210
