@@ -2264,6 +2264,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 verdict={view.layerProgramVerdict}
                 hasDraft={selected !== null}
                 checking={view.phase === 'reviewing' || view.phase === 'experimenting'}
+                checkBudget={Math.max(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT - checkLines.length)}
                 focusedDoubtBox={focusedDoubt && focusedDoubt.candidateId === (selected?.id ?? null) ? focusedDoubt.box : null}
                 onFocusDoubtBox={(box, doubt) => setFocusedDoubt(prev => (
                   prev && prev.candidateId === (selected?.id ?? null) && prev.box.left === box.left && prev.box.top === box.top && prev.box.right === box.right && prev.box.bottom === box.bottom

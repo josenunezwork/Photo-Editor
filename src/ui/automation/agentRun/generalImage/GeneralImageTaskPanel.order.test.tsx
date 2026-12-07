@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { Doubt, LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
@@ -108,6 +109,32 @@ describe('the result panel reads what changed, then what to check, then the acti
     expect(within(actions).getAllByRole('button', { name: FAILURE_COPY.download })).toHaveLength(1);
     // The disclosure trails every recovery button.
     for (const button of actions.querySelectorAll('button')) if (!disclosure.contains(button)) expect(before(button, disclosure)).toBe(true);
+  });
+});
+
+describe('the layer plan spends the same two-item budget as the notes', () => {
+  const program: LayerProgram = { programId: 'prog-order', sourceSha256: 'a'.repeat(64), steerEpoch: 0, intent: [{ id: 'i-1', say: 'Remove the sticker.', layerId: 'l-1' }], queries: [],
+    pre: [{ id: 'l-1', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }], reframe: null, post: [], attempts: [] };
+  const doubts: Doubt[] = [1, 2, 3].map(n => ({ layerId: 'l-1', primitive: 'seam', about: 'what', box: null, from: 'review', gating: false, note: `Finding ${String(n)}.` }));
+  const outside = () => [...document.querySelectorAll('[data-general-image-doubt-item]')].filter(item => !item.closest('[data-general-image-more-checks]'));
+
+  it('shows a finding only in the room the notes leave, and the rest behind More', async () => {
+    const bare: GeneralImageCandidate = { ...reviewed, deliveryGateNotes: ['The door handle looks slightly softer.'], verificationNotes: [] };
+    await show({ ...idle, taskId: 'task', source, phase: 'ready', goal: 'Remove the sticker.', candidates: [bare], selectedCandidateId: bare.id, layerProgram: program, layerProgramVerdict: { state: 'look', doubts } });
+    const notes = part('check')!.querySelectorAll('[data-general-image-check-line="true"]').length;
+    expect(notes).toBeGreaterThan(0);
+    expect(notes + outside().length).toBe(CHECK_LIMIT);
+    const more = one('[data-general-image-more-checks="true"]') as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(more.querySelectorAll('[data-general-image-doubt-item]')).toHaveLength(doubts.length - outside().length);
+    expect(before(part('check')!, more)).toBe(true);
+  });
+
+  it('leaves every finding behind More when two notes are already shown', async () => {
+    await show({ ...idle, taskId: 'task', source, phase: 'ready', goal: 'Remove the sticker.', candidates: [reviewed], selectedCandidateId: reviewed.id, layerProgram: program, layerProgramVerdict: { state: 'look', doubts } });
+    expect(part('check')!.querySelectorAll('[data-general-image-check-line="true"]')).toHaveLength(CHECK_LIMIT);
+    expect(outside()).toHaveLength(0);
+    expect(one('[data-general-image-more-checks="true"]').querySelectorAll('[data-general-image-doubt-item]')).toHaveLength(doubts.length);
   });
 });
 

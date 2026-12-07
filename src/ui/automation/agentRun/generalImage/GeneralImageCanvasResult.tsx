@@ -1,5 +1,6 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
+import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
@@ -862,6 +863,14 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   // Both image elements retain their URLs until the incoming one decodes; only then is the old element removed.
   const pictures = shown ? (swapPending && canPrepare && failed !== requested ? [shown, requested] : [shown])
     : canPrepare && failed !== requested ? [requested] : [];
+  // What to check, most pressing first: why Keep is held, the engine's own warning, the checked draft, the review's
+  // advice, then the draft-resolution label. Only the first two are shown (the panel's budget).
+  const checks: { key: string; node: ReactNode }[] = [];
+  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
+  if (criticWarning) checks.push({ key: 'critic', node: <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> });
+  if (checkedAlternative) checks.push({ key: 'alternative', node: <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> });
+  if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
+  if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
@@ -895,7 +904,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     </div> : null}
     {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" data-general-image-result-grow={placement.grow}
       style={placement.grow === 'down' ? { left: placement.left, top: placement.top } : { left: placement.left, bottom: Math.max(0, bounds.height - placement.top - bounds.barHeight) }}
-      className={`pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl ${placement.grow === 'down' ? 'flex-col' : 'flex-col-reverse'}`}>
+      className={`pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl flex-col`}>
       {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
         <div
           data-general-image-draft-meta="true"
@@ -956,7 +965,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           ) : null}
         </div>
       ) : null}
-      <div ref={barRowRef} className="flex items-center gap-1">
+      {/* Read in order: at most two things to check, then the actions. The button row keeps the anchored edge of the bar
+          (generalImageResultPlacement), so a check coming or going cannot move it: pinned by its top the checks hang
+          under the row, pinned by its lower edge they sit over it. */}
+      {checks.length > 0 ? <div data-general-image-result-part="check" className="order-2 grid gap-1">
+        {checks.slice(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT).map(line => <div key={line.key} data-general-image-check-line="true" className="contents">{line.node}</div>)}
+      </div> : null}
+      <div ref={barRowRef} data-general-image-result-part="actions" className={`flex items-center gap-1 ${placement.grow === 'down' ? 'order-1' : 'order-3'}`}>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
@@ -972,24 +987,20 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
         /> : null}
-        {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
+        {options}
+        {/* The row reads from the ways out to the primary action, which is last. */}
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+          title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
+        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
           onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
           onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
           onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
           title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
-        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-          title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
-        {options}
+        {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
-      {checkedAlternative ? <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> : null}
-      {criticWarning ? <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> : null}
-      {viewport.zoom >= 1 && isDownscaledDraft ? <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> : null}
-      {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
-      {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
-      {choosingReason ? <div onKeyDown={event => {
+      {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {
         event.stopPropagation();
         if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         event.preventDefault();

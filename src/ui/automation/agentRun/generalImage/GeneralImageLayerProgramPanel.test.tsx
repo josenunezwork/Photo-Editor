@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
+import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY } from './generalImagePlainNotes';
 
 afterEach(cleanup);
 
@@ -217,6 +218,54 @@ describe('GeneralImageLayerProgramPanel', () => {
     rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft />);
     expect(container.querySelector('[data-general-image-verdict-badge="checking"]')?.textContent).toBe(COPY.verdictChecking);
     expect(screen.getAllByText(COPY.intentChecking)).toHaveLength(sampleProgram.intent.length);
+  });
+
+  describe('the two-item check budget shared with the result notes', () => {
+    const doubtAt = (n: number): Doubt => ({ layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'review', gating: false,
+      box: { left: n * 1000, top: 1000, right: n * 1000 + 500, bottom: 2000 }, note: `Finding ${String(n)}.` });
+    const doubts = [doubtAt(1), doubtAt(2), doubtAt(3), doubtAt(4)];
+    const shown = (container: HTMLElement) => [...container.querySelectorAll('[data-general-image-doubt-item]')]
+      .filter(item => !item.closest('[data-general-image-more-checks]')).map(item => item.querySelector('[data-general-image-doubt-note]')!.textContent);
+    const more = (container: HTMLElement) => container.querySelector<HTMLDetailsElement>('[data-general-image-more-checks="true"]');
+
+    it('shows two findings and puts the rest behind a closed More disclosure, numbered as before', () => {
+      const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts }} onFocusDoubtBox={vi.fn()} />);
+      expect(shown(container)).toEqual(['Finding 1.', 'Finding 2.']);
+      const disclosure = more(container)!;
+      expect(disclosure.open).toBe(false);
+      expect(disclosure.querySelector('summary')!.textContent).toBe(CHECK_COPY.moreToCheck(2));
+      expect([...disclosure.querySelectorAll('[data-general-image-doubt-note]')].map(note => note.textContent)).toEqual(['Finding 3.', 'Finding 4.']);
+      expect(disclosure.querySelector('[data-general-image-doubt-box-button]')!.textContent).toBe(COPY.doubtLocationCue(3));
+      const lastShown = [...container.querySelectorAll('[data-general-image-doubt-item]')][1]!;
+      expect(lastShown.compareDocumentPosition(disclosure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('has no disclosure when everything fits', () => {
+      const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts: doubts.slice(0, 2) }} />);
+      expect(shown(container)).toHaveLength(2);
+      expect(more(container)).toBeNull();
+    });
+
+    it('spends the budget on notes shown above it and on product concerns before findings', () => {
+      const one = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts }} checkBudget={1} />);
+      expect(shown(one.container)).toEqual(['Finding 1.']);
+      expect(more(one.container)!.querySelector('summary')!.textContent).toBe(CHECK_COPY.moreToCheck(3));
+      one.unmount();
+      const none = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts }} checkBudget={0} />);
+      expect(shown(none.container)).toEqual([]);
+      expect(more(none.container)!.querySelectorAll('[data-general-image-doubt-item]')).toHaveLength(4);
+      none.unmount();
+      const concerns = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts, productConcerns: ['Concern A.', 'Concern B.', 'Concern C.'] }} />);
+      const outside = [...concerns.container.querySelectorAll('[data-general-image-product-concern]')].filter(item => !item.closest('[data-general-image-more-checks]'));
+      expect(outside.map(item => item.textContent)).toEqual(['Concern A.', 'Concern B.']);
+      expect(shown(concerns.container)).toEqual([]);
+      expect(more(concerns.container)!.querySelector('summary')!.textContent).toBe(CHECK_COPY.moreToCheck(5));
+    });
+
+    it('opens the disclosure while the area in focus belongs to a finding inside it', () => {
+      const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts }} onFocusDoubtBox={vi.fn()} focusedDoubtBox={doubts[3]!.box} />);
+      expect(more(container)!.open).toBe(true);
+    });
   });
 
   it('renders nothing when no program is active', () => {
