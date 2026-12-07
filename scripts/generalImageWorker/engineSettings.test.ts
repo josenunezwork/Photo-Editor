@@ -671,3 +671,54 @@ describe('named helpers', () => {
     expect(await readdir(temporaryDirectory)).toEqual([]);
   });
 });
+
+describe('toolkit image at launch', () => {
+  const V1 = 'gimpshop/general-image-worker:experimental-toolkit-v1';
+  const LAMA = 'gimpshop/general-image-worker:experimental-toolkit-v3-lama';
+  /** A runtime holding V1 (no label) and LAMA (exact label), plus a foreign image carrying the label. */
+  const toolkitRuntime = () => ({
+    exists: async () => true,
+    command: async (_file: string, args: readonly string[]) => {
+      if (args.includes('ls')) return `${V1}\n${LAMA}\n`;
+      if (!args.includes('inspect')) return 'ok';
+      const reference = args.at(-1);
+      if (args.includes('{{.Id}}')) return reference === V1 || reference === LAMA ? `${IMAGE_ID}\n` : Promise.reject(new Error('absent'));
+      const created = args.some(arg => arg.startsWith('{{.Created}}')) ? '2026-11-28T10:00:00Z ' : '';
+      if (reference === V1) return `${created}${IMAGE_ID} \n`;
+      if (reference === LAMA || reference === 'other/worker:lama') return `${created}${IMAGE_ID} ${GENERAL_IMAGE_INPAINT_HELPER_REVISION}\n`;
+      throw new Error('absent');
+    },
+    environment: { OPENAI_API_KEY: 'present' },
+  });
+  const base = ['--image-provider', 'none', '--planner-provider', 'codex-cli'];
+
+  it('replaces a saved image without LaMa by the installed LaMa image, qualifies its helpers, and says so in the doctor', async () => {
+    const saved = [...base, '--docker-image', V1];
+    const prepared = await prepareEngineLaunch(saved, ports(toolkitRuntime()), base);
+    expect(prepared.args).toEqual([...base, '--docker-image', LAMA, '--qualified-python-tools', INSTALLED_PYTHON_TOOLS]);
+    const sandbox = prepared.checks.find(check => check.name === 'Sandbox image');
+    expect(sandbox).toMatchObject({ ok: true });
+    expect(sandbox?.detail).toContain(`Using ${LAMA}`);
+    expect(sandbox?.detail).toContain(V1);
+    expect(prepared.checks.filter(check => !check.ok)).toEqual([]);
+  });
+
+  it('keeps an explicit command-line image and warns that it lacks LaMa', async () => {
+    const cli = [...base, '--docker-image', V1];
+    const prepared = await prepareEngineLaunch(cli, ports(toolkitRuntime()), cli);
+    expect(prepared.args).toEqual(cli);
+    const sandbox = prepared.checks.find(check => check.name === 'Sandbox image');
+    expect(sandbox).toMatchObject({ ok: true });
+    expect(sandbox?.detail).toContain('Warning:');
+    expect(sandbox?.detail).toContain(LAMA);
+  });
+
+  it('keeps the configured image with a warning when only a foreign repository has a LaMa image', async () => {
+    const runtime = toolkitRuntime();
+    const foreignOnly = { ...runtime, command: async (file: string, args: readonly string[]) => args.includes('ls') ? `${V1}\nother/worker:lama\n` : runtime.command(file, args) };
+    const saved = [...base, '--docker-image', V1];
+    const prepared = await prepareEngineLaunch(saved, ports(foreignOnly), base);
+    expect(prepared.args).toEqual(saved);
+    expect(prepared.checks.find(check => check.name === 'Sandbox image')?.detail).toContain('no local LaMa inpainting');
+  });
+});
