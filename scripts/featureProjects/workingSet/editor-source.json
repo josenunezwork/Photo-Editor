@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a3622d908e2080bf8a8811ee0b30d9b007b8d14",
-  "editorRevision": "9a3622d908e2080bf8a8811ee0b30d9b007b8d14",
+  "qualifiedBase": "35a6d50ffbadc25768c00c046c559ac7951d4425",
+  "editorRevision": "35a6d50ffbadc25768c00c046c559ac7951d4425",
   "files": [
     {
       "path": "index.html",
@@ -10696,8 +10696,8 @@
     },
     {
       "path": "src/theme/tokens.css",
-      "sha256": "8595606ed02d2ab78f765c6f07d3f795274d31d1170c080430de1712749e3b51",
-      "bytes": 5003
+      "sha256": "a2a70887c55e60b63f7c9abc0ee1315c961f27774465815c651788eb5be24629",
+      "bytes": 5611
     },
     {
       "path": "src/tools/autoStraighten.ts",
@@ -11111,8 +11111,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "75d150e8261ec98788ba0126f948f66133055bdbfebe490825e0ec3e69a4645a",
-      "bytes": 34149
+      "sha256": "24184b3e78309ea78d2b1dc54370133fcec383616577662fdc2e41ec853a900c",
+      "bytes": 34075
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -16296,8 +16296,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "6723883d01965524f4eeeb6c16c0502fab35bb1b7a0c9afcc3d14ceab61c79e8",
-      "bytes": 2734
+      "sha256": "22bef959c3629c2e4c6848295bd300e14a1c56cd91dc61ebdcc0cece5b91aad1",
+      "bytes": 2770
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
@@ -17981,8 +17981,8 @@
     },
     {
       "path": "tailwind.config.js",
-      "sha256": "317cb869777e064de124ef5e8d9bc8ec777bdb61373c5a036e68ff72cc8a5736",
-      "bytes": 5503
+      "sha256": "e9c10d7a44f4b31acbab08d5b05eaba2a855c1144ee7e2b42ee7736c70d5d1a7",
+      "bytes": 5614
     },
     {
       "path": "tsconfig.json",
