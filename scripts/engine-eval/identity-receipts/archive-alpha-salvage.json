@@ -29,9 +29,9 @@
     "rawReturnMinAlpha": 255,
     "sourceNonOpaquePixels": 0,
     "maskNonOpaquePixels": 372834,
-    "receipt": "/Users/josenunez/.gimpshop-tools/paid-receipts/emptymarginr3/default-a02.uudd7n94/eval/paid-responses/call-65v9K3/receipt.json"
+    "receipt": "~/.gimpshop-tools/paid-receipts/emptymarginr3/default-a02.uudd7n94/eval/paid-responses/call-65v9K3/receipt.json"
   },
-  "permanentLogs": "/Users/josenunez/.gimpshop-tools/paid-receipts/emptymarginr3/salvage",
+  "permanentLogs": "~/.gimpshop-tools/paid-receipts/emptymarginr3/salvage",
   "limits": [
     "Diagnostic metadata qualification only, no image-quality claim.",
     "No full build, lint, pins or landing gate; integrator performs those.",

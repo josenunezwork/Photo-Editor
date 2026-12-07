@@ -1127,7 +1127,8 @@ describe("rule 16's AST arm: the noun after an adjective", () => {
       expect(paths.has(file), file + ' is recorded in the backlog but is not in the tree').toBe(true);
     }
     expect(barePluralAfterAdjectiveViolations(shipping)).toEqual([]);
-  });
+    // Parses every shipping source; on a loaded machine this takes well over the default 30 s.
+  }, 120_000);
 });
 
 

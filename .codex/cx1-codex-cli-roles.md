@@ -8,7 +8,7 @@ and their `*.test.ts` files. This spec is self-contained: you get only this file
 
 - **Checkout:** your own git worktree on branch `harness/cx1-codex-cli-roles`, cut from `main` at
   `db40beebd`. Dependencies are copied in, never symlinked (`cp -Rc node_modules <worktree>/`).
-- **Runner directory (not git):** `/Users/josenunez/Projects/Photo Editor Research/20261103-lean`
+- **Runner directory (not git):** `~/Projects/Photo Editor Research/20261103-lean`
   (below: `$RUNNER`). You may edit only the runner files listed in § File ownership, after backup.
 - **Implementer:** Codex CLI (gpt-6-astra), headless. **No paid API calls.** The only model calls
   allowed are the Codex CLI subscription turns named in Step 0 and § Smoke (each counts against
@@ -547,7 +547,7 @@ re-run per request). Report input/output/cached/reasoning tokens and seconds for
 
 ## Implementation record — 2026-11-06
 
-The active implementation instruction selects worktree `/Users/josenunez/Projects/pe-harness-wt/astra-cx1`, branch `astra/cx1`, starting at `c1e365895d92840aa2c8409983152af884bd0c3f`. The initial tree was clean. Repository product edits stay within the ownership table; the active instruction additionally requires these deviation records in this spec. Runner sources are outside git and were backed up before editing at `/Users/josenunez/Projects/Photo Editor Research/20261103-lean/runner-orig/cx1-20261106-073403`.
+The active implementation instruction selects worktree `~/Projects/pe-harness-wt/astra-cx1`, branch `astra/cx1`, starting at `c1e365895d92840aa2c8409983152af884bd0c3f`. The initial tree was clean. Repository product edits stay within the ownership table; the active instruction additionally requires these deviation records in this spec. Runner sources are outside git and were backed up before editing at `~/Projects/Photo Editor Research/20261103-lean/runner-orig/cx1-20261106-073403`.
 
 ### Step 0 — observed CLI facts
 

@@ -1,4 +1,5 @@
 /** Full-chain qualification is explicit: dry-run spends nothing; mock uses OCI but no provider; live requires a disclosed allowance. */
+import { homedir } from 'node:os';
 import assert from 'node:assert/strict';
 import { isRecord } from '@/lib/guards';
 import { execFile } from 'node:child_process';
@@ -22,7 +23,7 @@ interface Usage { readonly inputTokens: number | null; readonly outputTokens: nu
 interface TaskReceipt { readonly fixtureId: string; readonly phase: string; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly publication: string; readonly fixtureHashes: unknown; readonly oracle: unknown; readonly roles: readonly string[]; readonly sawDiagnostic: boolean; readonly sawObservation: boolean; readonly sawCrop: boolean; readonly taskReceipts?: readonly Readonly<{ taskId: string; step: number; historyEntryId: string; layerId: string; publication: string }>[] }
 
 const ORIGIN = 'http://127.0.0.1:5173';
-const DEFAULT_SOCKET = '/Users/josenunez/.colima/gimpshop-image-agent/docker.sock';
+const DEFAULT_SOCKET = `${homedir()}/.colima/gimpshop-image-agent/docker.sock`;
 const STEER_DIRECTION = 'Use a cooler blue for the marked recolour while preserving every protected pixel.';
 const exec = promisify(execFile);
 

@@ -27,14 +27,14 @@ The MKT1 audit run `marketplace-bench/runs/20261106T-mkt3-audit` (all 132 bench 
 
 Evidence files (read them; they are outside git):
 
-- `/Users/josenunez/Projects/Photo Editor Research/marketplace-bench/runs/20261106T-mkt3-audit/audit.json`:
+- `~/Projects/Photo Editor Research/marketplace-bench/runs/20261106T-mkt3-audit/audit.json`:
   per-image human judgements of all 50 passing cells (`passAudit`) and a seeded sample of 25
   non-passes (`nonPassAudit`), plus `remainingIssues`.
 - `…/20261106T-mkt3-audit/analysis.json`: verdict tallies by group and tag, and `canvasRows` (stem → group).
 - `…/20261106T-mkt3-audit/out/report.json`: every metric and rule for every image.
 - `…/20261106T-mkt3-audit/audit/pass/*.png`, `audit/nonpass/*.png`: four-panel views (source | SAM
   mask | non-white map | output). `audit/handbag_reflection.png`, `audit/zoom_chair_scissors_plush.png`.
-- Session summary of the fix round: `/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/a7d01ca6-0f1e-4b36-8eb4-a0f2fdaea3a9/scratchpad/marketplace/fix2-result.json`
+- Session summary of the fix round: `/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/a7d01ca6-0f1e-4b36-8eb4-a0f2fdaea3a9/scratchpad/marketplace/fix2-result.json`
   (if this scratchpad path is gone, everything you need is in `audit.json` and the MKT1 spec).
 
 The four defects this lane fixes:
@@ -117,7 +117,7 @@ with one image in view must say so in its comment, as MKT1 did (`checker.ts:66-7
    product images (49 ABO + 57 Openverse) with LOCO by category. Use MKT1's fold definition
    (`profiles.ts` comment above `SUBJECT_CONTRAST_RULES`, "39 categories: 15 ABO, 7 Openverse
    product, 17 background kinds"): for a product image the category is the `category` field of its
-   entry in `/Users/josenunez/Projects/Photo Editor Research/marketplace-bench/manifest.json`
+   entry in `~/Projects/Photo Editor Research/marketplace-bench/manifest.json`
    (`images[]`, matched by file basename = stem; 15 ABO categories, 7 Openverse-product categories
    such as `chrome`, `glass`, `thin-holes`); for a background-only image (manifest `category`
    `background`) it is the second `_`-separated stem token (`ov_brick-wall_…` → `brick-wall`, 17
@@ -363,7 +363,7 @@ This lane owns, in its worktree:
 | `scripts/generalImageWorker/marketplaceCutout.py`, `marketplaceCutoutChild.py`, `marketplaceCutout_test.py` | separation, child option, Python tests |
 | `scripts/marketplaceBatch/**` | args, pipeline, segmentation flag, csv, contact sheet, tests |
 | `.codex/mkt1b-marketplace-quality-fixes.md` (this file, copied in) and its row in `.codex/README.md` § "MKT — marketplace-ready batch" (`.codex/README.md:761-765`) | the spec record; `docs:check` enforces the index |
-| `/Users/josenunez/Projects/Photo Editor Research/marketplace-bench/runs/<UTC stamp>-mkt1b*/` (outside git) | acceptance runs, calibration scripts and their outputs, audit panels |
+| `~/Projects/Photo Editor Research/marketplace-bench/runs/<UTC stamp>-mkt1b*/` (outside git) | acceptance runs, calibration scripts and their outputs, audit panels |
 
 **Do not touch:** `scripts/generalImageWorker/collateralGate.ts`, `identityGate.ts`,
 `defringeSubjectEdges.py`, `contactShadow.py` (other lanes read them), `sam2Runner.ts`,
@@ -513,17 +513,17 @@ Do not use `npm run verify:quick` as an acceptance signal: it is red at base (se
 Bench run (local SAM only, no paid API; reuse the mkt3 mask cache so SAM is not re-run):
 
 ```bash
-B="/Users/josenunez/Projects/Photo Editor Research/marketplace-bench"
+B="~/Projects/Photo Editor Research/marketplace-bench"
 R="$B/runs/$(date -u +%Y%m%dT%H%M%S)-mkt1b"; mkdir -p "$R/out"
 cp -R "$B/runs/20261106T-mkt3-audit/out/masks" "$R/out/masks"     # valid while SEGMENTATION_REVISION is unchanged
 caffeinate -i npm run marketplace:batch -- --in "$B/runs/20261106T-mkt3-audit/input" --out "$R/out" \
   --profile amazon-main,shopify --shadow contact-soft --baked-shadow remove --sam sam31 \
-  --sam-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam2.1_hiera_small.pt \
-  --sam-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam \
-  --sam31-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam31-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
-  --sam31-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam \
+  --sam-python ~/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam-checkpoint ~/Projects/sam-mac-evaluation-20261031/weights/sam2.1_hiera_small.pt \
+  --sam-code-root ~/Projects/sam-mac-evaluation-20261031/muggled_sam \
+  --sam31-python ~/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam31-checkpoint ~/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
+  --sam31-code-root ~/Projects/sam-mac-evaluation-20261031/muggled_sam \
   --prompt-map "$B/runs/20261106T-mkt3-audit/prompt-map.json" --concurrency 3 > "$R/run.log" 2>&1
 echo "EXIT=$?" >> "$R/run.log"; tail -3 "$R/run.log"
 ```

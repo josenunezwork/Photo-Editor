@@ -122,7 +122,8 @@ it('(e) pins unchanged single-layer evidence', async () => {
   if (f.result.status !== 'completed' || !f.scope) throw new Error('Expected completion');
   expect({ roi: f.scope.roi, pixels: f.scope.alpha.filter(Boolean).length,
     alphaSum: f.scope.alpha.reduce((n,v)=>n+v,0), patches: f.result.execution.retainedPatches.length })
-    .toEqual({ roi: { x: 20, y: 18, width: 56, height: 34 }, pixels: 320, alphaSum: 81600, patches: 1 });
+    // The paid scope is the removal zone (halo, relight band, anchor-margin crop), not the bare mark footprint.
+    .toEqual({ roi: { x: 0, y: 0, width: 96, height: 80 }, pixels: 4048, alphaSum: 1032240, patches: 1 });
 });
 
 it('admits exactly fifteen percent protected clipping and never reclassifies hard permission', () => {

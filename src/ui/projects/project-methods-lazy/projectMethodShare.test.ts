@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
@@ -558,7 +558,7 @@ it('defaults every real look path (new, retried stale, imported from file/projec
   // Real-photo proof on mailboxes 05, 14, 15, 16, 22, 29, 35 (all Ready on every path) and mailboxes/17 (held at 1.25x, Ready with keep-size)
   const mailboxDir = [
     resolve(process.cwd(), 'tests/fixtures/photos/smb/mailboxes'),
-    '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes',
+    `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes`,
   ].find(dir => existsSync(join(dir, '05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg')));
   if (!mailboxDir) return;
 

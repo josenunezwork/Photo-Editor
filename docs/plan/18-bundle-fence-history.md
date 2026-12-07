@@ -12,7 +12,7 @@ constant answered a question nobody was asking and made 56 % of a 2,689-line gat
 permanence is the same here — `docs/plan/` is already the archive for exactly this kind of record.
 
 Nothing in this file is a live rule. A rule that still binds is in the gate, in
-[`docs/agents/bundle-audit.md`](../agents/bundle-audit.md), or in `AGENTS.md`.
+the bundle-audit playbook (removed 2026-12-06), or in `AGENTS.md`.
 
 Figures are gzip kilobytes (kB = 1000 bytes), matching the gate's own report.
 
@@ -1835,7 +1835,7 @@ Raw scripts, build/budget logs, timing JSON, request traces and screenshots rema
 in the task's requested scratch directory:
 
 ```text
-/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-bundleroom/
+/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-bundleroom/
 ```
 
 Full unit and Playwright corpora, gate/census, paid providers, and hosted/agentic

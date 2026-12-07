@@ -9,7 +9,7 @@ current local-planner refusal behavior and its recent status-copy repair.
 
 Primary main and the attached integration checkout begin clean at
 26bf2837f597d1b9879d290883f4610ea8253a48. Reuse
-/Users/josenunez/.codex/worktrees/agent-engine-ux/Photo Editor on
+~/.codex/worktrees/agent-engine-ux/Photo Editor on
 codex/agent-engine-ux. No active owned test or server process is present.
 The qualified standalone Agent family is 641.22/642.00 kB gzip. Optional agentic
 remains separately unqualified. Keep publication local.

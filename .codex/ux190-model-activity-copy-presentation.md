@@ -24,7 +24,7 @@ preserving independent row diagnostics and all existing control gates.
 ## Ownership and suggested contract
 
 One GPT-6.1 Sol writer solely owns src/ui/automation/jobs/AutomationJobsDialog.tsx
-in /Users/josenunez/.codex/worktrees/agent-intake-clarity/Photo Editor, branched from
+in ~/.codex/worktrees/agent-intake-clarity/Photo Editor, branched from
 the explicit final indexed engine receipt. Root alone owns engine and records;
 writer changes no docs/Git/tests and explicitly returns before root inspection,
 records or commit. Final indexed architecture/adversarial/readers/matching UX GOs

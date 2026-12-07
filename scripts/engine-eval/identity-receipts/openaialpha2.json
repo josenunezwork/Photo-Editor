@@ -73,7 +73,7 @@
     "nonOpaqueReturns": 1,
     "archiveCensusComplete": false,
     "reason": "Only the explicitly named raw provider return was available without directory traversal.",
-    "rawPath": "/Users/josenunez/.gimpshop-tools/paid-receipts/emptymarginr/default-a02.YTL8qg2e/eval/paid-responses/call-fJ2TmH/response-0-0.png",
+    "rawPath": "~/.gimpshop-tools/paid-receipts/emptymarginr/default-a02.YTL8qg2e/eval/paid-responses/call-fJ2TmH/response-0-0.png",
     "sha256": "bda63513790efc49275338bb397534f1945545c9ca9aaf45ed09fb9b360e2218",
     "width": 1024,
     "height": 1024,
@@ -129,7 +129,7 @@
     "maximumCalls": 1,
     "capMicros": 500000,
     "proofHoldMicros": 250000,
-    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2",
+    "archive": "~/.gimpshop-tools/paid-receipts/openaialpha2",
     "minimumFreeBytes": 2147483648,
     "status": "closed without paid dispatch; no further retries in this lane"
   },
@@ -144,7 +144,7 @@
       "heldMicros": 0,
       "resultFile": null,
       "reason": "No grounded part matched upper-right white margin above the mailbox door.",
-      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49",
+      "archive": "~/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49",
       "workerPort": 52352,
       "workerStopped": true
     },
@@ -158,7 +158,7 @@
       "heldMicros": 0,
       "resultFile": null,
       "reason": "Planner returned layer-program-cannot-meet: available non-generative layers cannot draw a new sunflower; no artwork supplied.",
-      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.yGb8uJ",
+      "archive": "~/.gimpshop-tools/paid-receipts/openaialpha2/live.yGb8uJ",
       "workerPort": 52584,
       "workerStopped": true
     }
@@ -177,7 +177,7 @@
     "minimumFreeBytes": 3221225472,
     "proofSourceSha256": "47b7e286399ee51f5202c988adb58417d0a94937feedbf7e33d0d8ce640c646b",
     "proofBundleSha256": "1354e43b2c356d3887d3eea889c1805d8fc4851d0c1978dbc7bf9ab2018a2ff9",
-    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3",
+    "archive": "~/.gimpshop-tools/paid-receipts/openaialpha3",
     "preliveChecks": {
       "typecheck": "passed",
       "typecheckScripts": "passed",
@@ -225,8 +225,8 @@
       "adapterElapsedMs": 35413,
       "freeBytesBeforeDispatch": 5170524160,
       "rawSha256": "82e07b3d9e211286e2e2cb2b8aee468a2f842e3722e24dd36defa7b4471d2ecc",
-      "rawPath": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3/attempt-1/provider/call-H9dL6h/response-0-0.png",
-      "archiveReceipt": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3/attempt-1/provider/call-H9dL6h/receipt.json"
+      "rawPath": "~/.gimpshop-tools/paid-receipts/openaialpha3/attempt-1/provider/call-H9dL6h/response-0-0.png",
+      "archiveReceipt": "~/.gimpshop-tools/paid-receipts/openaialpha3/attempt-1/provider/call-H9dL6h/receipt.json"
     }
   },
   "liveTotals": {

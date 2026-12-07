@@ -752,7 +752,7 @@ class GlassRecessTests(unittest.TestCase):
             from PIL import Image
         except ImportError:
             return
-        bench_runs = "/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out/engbench11.report/runs"
+        bench_runs = "/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out/engbench11.report/runs"
         t1_src_path = os.path.join(bench_runs, "T1-glass", "source.png")
         t1_mask_path = os.path.join(bench_runs, "T1-glass", "masks", "region_9.png")
         locker1_path = os.path.join(bench_runs, "T11-recolor-92", "source.png")

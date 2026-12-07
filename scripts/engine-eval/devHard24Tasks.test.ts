@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -6,7 +7,7 @@ import census from './censusDevTasks.json';
 import removalCases from './devMarkRemovalCases.json';
 import upstream from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS, evalTaskSet } from './taskSets';
-import { loadEvalTaskSelection, parseEvalTaskFile, resolveEvalPhotoPath } from './tasks';
+import { expandHomePath, loadEvalTaskSelection, parseEvalTaskFile, resolveEvalPhotoPath } from './tasks';
 
 const manifest = fileURLToPath(new URL('./devHard24Tasks.json', import.meta.url));
 const removalIds = [
@@ -70,9 +71,20 @@ describe('devHard24 task file', () => {
     expect([selection.defaultPhotoRoot, ...paths].some(path => /holdout|held[-_]?out/i.test(path))).toBe(false);
   });
 
+  it('stores the shared photo roots under ~/ and parses them to the same absolute path as before', () => {
+    expect(upstream.defaultPhotoRoot).toBe('~/Projects/Photo Editor/tests/fixtures/photos/smb');
+    expect(census.defaultPhotoRoot).toBe('~/Projects/Photo Editor/tests/fixtures/photos/smb/catalogue-full/mailboxes');
+    expect(parseEvalTaskFile(upstream).defaultPhotoRoot).toBe(`${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`);
+    expect(parseEvalTaskFile(census).defaultPhotoRoot)
+      .toBe(`${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/catalogue-full/mailboxes`);
+    expect(expandHomePath('~/a b/c', '/home/x')).toBe('/home/x/a b/c');
+    expect(expandHomePath('~', '/home/x')).toBe('/home/x');
+    for (const unchanged of ['/abs/~/x', 'tests/fixtures/photos/smb', '~user/x']) expect(expandHomePath(unchanged, '/home/x')).toBe(unchanged);
+  });
+
   it('resolves the shared store fixture root from an arm without local photos', () => {
     expect(resolveEvalPhotoPath('../stores/www.studioneat.com/adapter-d1-1.jpg', photoRoot, '/missing/smb'))
-      .toBe(resolve(upstream.defaultPhotoRoot, '../stores/www.studioneat.com/adapter-d1-1.jpg'));
+      .toBe(resolve(expandHomePath(upstream.defaultPhotoRoot), '../stores/www.studioneat.com/adapter-d1-1.jpg'));
   });
 
   it('checks the target, preservation, and native-size measures', async () => {

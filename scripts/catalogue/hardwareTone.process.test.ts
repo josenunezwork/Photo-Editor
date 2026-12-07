@@ -51,14 +51,17 @@ async function inFixture(run: (root: string) => Promise<void>) {
   try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
 }
 
-it('plans and fixes native hardware tone through the real CLI and fails closed on a changed report', async () => {
+it.concurrent('plans and fixes native hardware tone through the real CLI and fails closed on a changed report', async () => {
   await inFixture(async root => {
     const { inputs, images } = await fixture(root);
     const report = join(root, 'report'), reportFile = join(report, 'report.json'), out = join(root, 'out');
-    await cli('consistencyCli.ts', ['--input', inputs, '--out', report, '--tone-anchors=guess'], 1);
-    await cli('consistencyCli.ts', ['--input', inputs, '--out', report, '--tone-anchors=hardware', '--tone-anchors=off'], 1);
-    await cli('consistencyCli.ts', ['--input', inputs, '--out', report, '--tone-anchors=hardware', '--tone-scope=whole-set'], 1);
-    await cli('consistencyCli.ts', ['--input', inputs, '--out', report, '--tone-anchors=hardware']);
+    // The three rejected invocations fail at argument parsing and never write, so they run beside the real plan.
+    await Promise.all([
+      cli('consistencyCli.ts', ['--input', inputs, '--out', report + '-guess', '--tone-anchors=guess'], 1),
+      cli('consistencyCli.ts', ['--input', inputs, '--out', report + '-dup', '--tone-anchors=hardware', '--tone-anchors=off'], 1),
+      cli('consistencyCli.ts', ['--input', inputs, '--out', report + '-scope', '--tone-anchors=hardware', '--tone-scope=whole-set'], 1),
+      cli('consistencyCli.ts', ['--input', inputs, '--out', report, '--tone-anchors=hardware']),
+    ]);
     const saved = JSON.parse(await readFile(reportFile, 'utf8'));
     expect(saved).toMatchObject({ providerRequests: 0, toneAnchors: { mode: 'hardware', sheetCalls: 0, providerSpendMicros: 0,
       setConsistencySummary: { abstainedCount: 1, newClippedPixels: null } } });
@@ -91,13 +94,15 @@ it('plans and fixes native hardware tone through the real CLI and fails closed o
   });
 }, 120_000);
 
-it('applies native anchor adjustments through marketplace-cpu and editor prepare, including unchanged tone for an abstention', async () => {
+it.concurrent('applies native anchor adjustments through marketplace-cpu and editor prepare, including unchanged tone for an abstention', async () => {
   await inFixture(async root => {
     const { inputs } = await fixture(root);
     const original = JSON.parse(await readFile('scripts/catalogue/fixtures/shop-presentation.json', 'utf8'));
-    const spec = join(root, 'spec.json'), listings = join(root, 'listings.json');
+    const listings = join(root, 'listings.json');
     await writeFile(listings, JSON.stringify({ listings: swatches.map((path, i) => ({ id: 'sku-' + i, title: path, images: [{ path }] })) }));
-    for (const separation of ['marketplace-cpu', 'editor']) {
+    // Each separation writes its own out dir and spec; run them side by side.
+    await Promise.all(['marketplace-cpu', 'editor'].map(async separation => {
+      const spec = join(root, 'spec-' + separation + '.json');
       const out = join(root, separation);
       await writeFile(spec, JSON.stringify({ ...original, mark: null, stages: { separation, tone: 'match' } }));
       const args = ['--listings', listings, '--assets', inputs, '--spec', spec, '--out', out, '--local-only',
@@ -119,6 +124,6 @@ it('applies native anchor adjustments through marketplace-cpu and editor prepare
       const fingerprints = manifest.rows.map((row: { fingerprint: string }) => row.fingerprint);
       await cli('cli.ts', [...args, '--resume']);
       expect(JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8')).rows.map((row: { fingerprint: string }) => row.fingerprint)).toEqual(fingerprints);
-    }
+    }));
   });
 }, 150_000);

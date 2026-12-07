@@ -24,7 +24,7 @@
   --ask-action: #ff7a50;
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
-  /* The Ask composer's focus halo and working state only (docs/adr/draft-lookfeel-ask-glow.md). */
+  /* The Ask composer's focus halo and working state only (docs/adr/0221-ask-glow-and-the-ask-composer-surface.md). */
   --ask-glow: rgba(255, 122, 80, 0.22);
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
   --action: #0071e3;

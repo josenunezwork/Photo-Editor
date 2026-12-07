@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-r3crop2
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-r3crop2
 
  ❯ scripts/generalImageWorker/workerPacking.test.ts (4 tests | 1 failed) 40ms
    × worker entrypoint packing > leaves headroom in the programs emitted by both measured removal entrypoints and all layer source flag combinations 25ms

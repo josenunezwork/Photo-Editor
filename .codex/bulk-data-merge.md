@@ -71,7 +71,7 @@ mutate critical guards and require tests to catch them, then restore exact sourc
 Inspect native-size best/worst emitted graphics; hierarchy remains a human review.
 
 All generated fixtures, outputs and receipts go under
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/data-merge`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/data-merge`.
 Report actual wall seconds/output, zero provider spend, output/exception counts,
 commands, tests, source hash preservation, limitations and local commit SHA with
 Astra coauthor. Broad baseline gate failures stay distinct from this qualification.
@@ -100,7 +100,7 @@ README, graphics-pack and cutout lanes remain untouched.
 Final production source digest:
 `ac93e1aab4e09d3932c318d137ceba0da549ebe7ff9eb403f4e577d747a327e3`.
 Node 24.20.0, Playwright Chromium 149.0.7827.55, macOS. Evidence root:
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/data-merge`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/data-merge`.
 Final 100-row qualification: `qualification-fop7MV/qualification.json`.
 The retained exploratory qualifier runs failed in the harness (empty refusal
 stdout parsing, then an intentionally blocked local report navigation), after
@@ -223,7 +223,7 @@ checks; combined app gates remain integration-owner work.
 ### Final evidence
 
 All repair receipts live below the NEW external folder:
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/data-merge/repair-20261106`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/data-merge/repair-20261106`.
 Production source digest:
 `941db75fd4ea60c86831ab6278cf99d90f73703e198cdf478a2da028c6a2e0bf`.
 Environment: Node 24.22.1, Playwright Chromium 149.0.7827.55, macOS arm64.

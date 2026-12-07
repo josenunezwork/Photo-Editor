@@ -1,11 +1,6 @@
+import { isRasterImageFileName } from './openableImageFile';
+
 export function isSupportedImageFile(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return (
-    file.type.startsWith('image/') ||
-    name.endsWith('.png') ||
-    name.endsWith('.jpg') ||
-    name.endsWith('.jpeg') ||
-    name.endsWith('.webp')
-  );
+  return file.type.startsWith('image/') || isRasterImageFileName(file.name);
 }
 

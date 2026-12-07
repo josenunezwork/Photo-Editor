@@ -4,7 +4,7 @@ import {
   extractStructuralLineProtectionConstraint,
   type StructuralLineProtectionConstraint,
 } from './structuralLineProtection';
-import { paidMarkSourceScope } from './paidMarkFootprint';
+import { paidMarkSourceScope, paidRemovalZone } from './paidMarkFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
@@ -1471,14 +1471,48 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
       const measuredCollar = hasMeasuredMarkCollar(layer);
       const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
+      const paidZone = layer.kind === 'patch' ? paidRemovalZone(layer.source) : undefined;
       const removalSource = layer.kind === 'patch'
         && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))
           || ('fill' in layer.source && isStructuralRemovalFill(layer.source.fill)));
       const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
         && removalSource;
-      let matte = generative
+      let matte = generative && !paidScope
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
+      if (paidZone) {
+        const { roi: zoneRoi, frameSize } = paidZone;
+        const zoneFitsFrame = frameSize.width === current.width && frameSize.height === current.height
+          && zoneRoi.x >= 0 && zoneRoi.y >= 0
+          && zoneRoi.x + zoneRoi.width <= current.width && zoneRoi.y + zoneRoi.height <= current.height;
+        let matteInsideZone = matte.reliable && zoneFitsFrame;
+        if (matteInsideZone) {
+          for (let my = 0; my < matte.roi.height && matteInsideZone; my += 1) {
+            const gy = matte.roi.y + my;
+            const rowOff = my * matte.roi.width;
+            for (let mx = 0; mx < matte.roi.width; mx += 1) {
+              if (!matte.alpha[rowOff + mx]) continue;
+              const gx = matte.roi.x + mx;
+              if (gx < zoneRoi.x || gx >= zoneRoi.x + zoneRoi.width || gy < zoneRoi.y || gy >= zoneRoi.y + zoneRoi.height) {
+                matteInsideZone = false;
+                break;
+              }
+            }
+          }
+        }
+        if (!matteInsideZone) {
+          throw new LayerSourceRefusedError(layer.id, 'source:generative', 'The paid patch no longer has the grounded write footprint.');
+        }
+        const zoneAlpha = paidScope && paidScope.alpha.length === zoneRoi.width * zoneRoi.height
+          ? paidScope.alpha
+          : paidZone.zone;
+        matte = {
+          ...matte,
+          roi: zoneRoi,
+          alpha: zoneAlpha,
+          band: computeRing(zoneAlpha, zoneRoi.width, zoneRoi.height, DEFAULT_MATTE_BAND_PX),
+        };
+      }
       if (generative) {
         const requireProtection = !extension && (Boolean(grounding) || input.requireGenerativeProtection === true);
         const protectedMatte = protection
@@ -1506,7 +1540,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         || paidScope.roi.width !== matte.roi.width || paidScope.roi.height !== matte.roi.height)) {
         throw new LayerSourceRefusedError(layer.id, 'source:generative', 'The paid patch no longer has the grounded write footprint.');
       }
-      const permittedMatte = clampMatteToUserMask(paidScope ? { ...matte, alpha: paidScope.alpha } : matte, { width: current.width, height: current.height }, permission);
+      const permittedMatte = clampMatteToUserMask(paidScope && !paidZone ? { ...matte, alpha: paidScope.alpha } : matte, { width: current.width, height: current.height }, permission);
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar || paidScope ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);

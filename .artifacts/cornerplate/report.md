@@ -99,6 +99,6 @@ Do not accept the combined card solely because A03's plate/halo counters pass. P
 
 The named development photographs are 1000 × 1000, not 12 MP. No 52-case replay, fresh held-out qualification, 12 MP photographic review, live default-route check, editor browser Keep/Undo, full integrator gate, lint, build, pins or verify:quick was performed. No READY or main-green claim is made. Main was not edited.
 
-Permanent evidence: `/Users/josenunez/.gimpshop-tools/paid-receipts/cornerplate/offline-c92001e3a-1/`. Numeric evidence is in `receipt.json`; exact product source hashes are in `source-hashes.json`. Photo-derived outputs remain outside git.
+Permanent evidence: `~/.gimpshop-tools/paid-receipts/cornerplate/offline-c92001e3a-1/`. Numeric evidence is in `receipt.json`; exact product source hashes are in `source-hashes.json`. Photo-derived outputs remain outside git.
 
 Co-Authored-By: Codex <noreply@openai.com>

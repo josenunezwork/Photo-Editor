@@ -168,6 +168,7 @@ import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import {
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
@@ -885,10 +886,8 @@ function isOpenableFileName(name: string): boolean {
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
-    || lower.endsWith('.png')
-    || lower.endsWith('.jpg')
-    || lower.endsWith('.jpeg')
-    || lower.endsWith('.webp')
+    // Single images: the shared list (openableImageFile.ts), also used by project import and the CLI.
+    || isRasterImageFileName(lower)
   );
 }
 

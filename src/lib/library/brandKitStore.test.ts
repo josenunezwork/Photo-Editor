@@ -94,7 +94,7 @@ describe('brandKitStore', () => {
     if (saved.status !== 'saved') throw new Error('save failed');
     const kit = saved.kit;
     expect(validateBrandKit(kit)).toEqual(kit);
-    expect(validateBrandKit({ ...kit, path: '/Users/someone/photos' })).toBeNull();
+    expect(validateBrandKit({ ...kit, path: '/Users/person/photos' })).toBeNull();
     expect(validateBrandKit({ ...kit, apiKey: 'sk-test' })).toBeNull();
     expect(validateBrandKit({ ...kit, swatches: ['#FFFFFF'] })).toBeNull();
     expect(validateBrandKit({ ...kit, swatches: ['#ffffff', '#ffffff'] })).toBeNull();

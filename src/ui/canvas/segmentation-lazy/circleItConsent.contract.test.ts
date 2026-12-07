@@ -108,8 +108,8 @@ describe('clause 2 — the review surface accepts only by a labelled press', () 
 
   it('has exactly one pointer handler, and it only stops the press reaching the canvas', () => {
     // The panel sits inside the canvas section, which takes pointer capture, so
-    // a real press on the accept control is swallowed without this (blind-spot
-    // 1 in `docs/agents/e2e-discipline.md` § 3, proven in Chromium 2026-09-05).
+    // a real press on the accept control is swallowed without this (proven in
+    // Chromium 2026-09-05).
     // The narrow shape is the point: one handler, one statement, no state.
     const handlers = hostSource.match(/onPointer[A-Za-z]+=\{[^}]*\}/gu) ?? [];
     expect(handlers).toEqual(['onPointerDown={(event) => { event.stopPropagation(); }']);

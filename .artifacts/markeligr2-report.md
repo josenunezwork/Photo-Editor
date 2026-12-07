@@ -20,7 +20,7 @@ BLOCKED — resolver correction passes the offline gate; live union delivery and
 
 ## Baseline and scope
 
-Worktree: /Users/josenunez/.gimpshop-worktrees/cx-markeligr2; branch cx/markeligr2; starting commit 3f6b60b73; initially clean. The inherited eligibility implementation compares against 18f34927c. No held-out files or fixture directories have been enumerated.
+Worktree: ~/.gimpshop-worktrees/cx-markeligr2; branch cx/markeligr2; starting commit 3f6b60b73; initially clean. The inherited eligibility implementation compares against 18f34927c. No held-out files or fixture directories have been enumerated.
 
 ## Mechanism and decisions
 
@@ -76,11 +76,11 @@ Only C10 r1 changes its resolved parts: `door-seams` goes from a derived text pa
 
 All 40 adversarial cells remain ineligible; all 14 corner-logo programs remain ineligible. Both C07 erased-detail patches are vetoed, with 0 writes outside admitted alpha and 0 changes on protected corner masks. Generalisation remains 17/31 W1 and 3/25 full eligibility. The replay made 336 offline worker calls and reused 334 exact request replies between arms; no provider ran.
 
-The frozen baseline modules were verified byte-equal to `18f34927c` after import-path normalization. Final receipt: `.artifacts/markelig-gate.json`. Evidence archive: `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/offline-611800da2`. The report records current evidence and supersedes the inherited markeligr blocker.
+The frozen baseline modules were verified byte-equal to `18f34927c` after import-path normalization. Final receipt: `.artifacts/markelig-gate.json`. Evidence archive: `~/.gimpshop-tools/paid-receipts/markeligr2/offline-611800da2`. The report records current evidence and supersedes the inherited markeligr blocker.
 
 ## Live submission and handoff
 
-The prepared live launcher uses the keys wrapper, Codex CLI planner/critic, default OpenAI image route, a $1.00 settled-plus-reserved ledger cap, unchanged $0.50 per-call hold, one task at a time, and the exact C06/C07/C10 files. No paid dispatch or settled charge has occurred before submission. Its trap archives all output under `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/`; the scheduler owns the submitted job and resumes this lane for dispatch accounting and native 1:1 verdicts.
+The prepared live launcher uses the keys wrapper, Codex CLI planner/critic, default OpenAI image route, a $1.00 settled-plus-reserved ledger cap, unchanged $0.50 per-call hold, one task at a time, and the exact C06/C07/C10 files. No paid dispatch or settled charge has occurred before submission. Its trap archives all output under `~/.gimpshop-tools/paid-receipts/markeligr2/`; the scheduler owns the submitted job and resumes this lane for dispatch accounting and native 1:1 verdicts.
 
 All offline workers, browser instances and private Vite servers have stopped. No pushes, dependency changes, ADRs, changelog/PLAN edits or images were committed. READY remains withheld until the required live result has been inspected.
 
@@ -92,7 +92,7 @@ The inherited launcher omitted `--set hard`; adding it selects the three explici
 
 The corrected offline preflight completed C06, C07 and C10, all three ready, with 0 model calls, $0 settled and $0 held; its managed worker stopped normally. Those mock outputs prove harness readiness only and supply no live routing or photographic-quality evidence. The exact live argument parser also passes with ready-worker enforcement enabled. The failed preflight with the occupied-pool conflict and the successful retry are both retained.
 
-The product implementation and all 60-program safety/identity evidence remain unchanged. The capped live check is being resubmitted through the bench scheduler using the existing allowance; READY and native live verdicts remain pending. Updated evidence is archived under `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/retry-preflight/`.
+The product implementation and all 60-program safety/identity evidence remain unchanged. The capped live check is being resubmitted through the bench scheduler using the existing allowance; READY and native live verdicts remain pending. Updated evidence is archived under `~/.gimpshop-tools/paid-receipts/markeligr2/retry-preflight/`.
 
 ## Final live result and 1:1 verdicts
 
@@ -120,4 +120,4 @@ Implementation: `611800da2`; complete offline receipt: `edb355974`; launcher fai
 
 **Undone and why:** successful default-route union clean-plate delivery and its quality bar remain unqualified. The only paid result was rejected before delivery; all three retained local drafts fail visual acceptance. Repairing registration/response retention and the local removal/detail defects is separate work beyond this one resolver correction. The remaining budget is not spent to repeat an unresolved failure. Fresh held-out, 12 MP photographic proof, matched live A/B and real-browser live Keep/Undo remain unverified. No statistical quality improvement is claimed.
 
-Numeric final review is archived at `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/verdict.json`; sources, results, candidates, masks, native comparison crops, provider error/usage receipts and worker reservation records are retained alongside it. No photo-derived artifact is committed. All lane-started workers and browser/server processes are stopped; nothing was pushed.
+Numeric final review is archived at `~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/verdict.json`; sources, results, candidates, masks, native comparison crops, provider error/usage receipts and worker reservation records are retained alongside it. No photo-derived artifact is committed. All lane-started workers and browser/server processes are stopped; nothing was pushed.

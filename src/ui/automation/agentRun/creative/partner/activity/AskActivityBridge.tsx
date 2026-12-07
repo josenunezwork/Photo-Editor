@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { peekCreativePartnerSeriesRuntimeV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
-import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
+import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import type { SeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewController';
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ActivityPanel } from './ActivityPanel';

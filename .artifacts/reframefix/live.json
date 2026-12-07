@@ -11,7 +11,7 @@
     "providerDispatches": 0,
     "cause": "Vite Node invocation omitted --script."
   },
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/reframefix/default-live2",
+  "archive": "~/.gimpshop-tools/paid-receipts/reframefix/default-live2",
   "route": {
     "planner": "codex-cli/gpt-6.2-sol",
     "critic": "codex-cli/gpt-6.2-sol",
