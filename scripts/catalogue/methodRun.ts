@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { isRecord } from '@/lib/guards';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
+import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -36,7 +37,8 @@ export type RoleMethodSummary = Omit<RunRoleProgramFilesResult, 'photos'> & { re
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
-const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
+/** The editor's shared single-image list, limited to what the batch decoder reads (JPEG, PNG, WebP bytes). */
+const isSupportedInput = (name: string) => isBatchCliImageFileName(name);
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;

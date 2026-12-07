@@ -1,8 +1,8 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { availableParallelism, totalmem, cpus } from 'node:os';
-import { shardCapacity, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
+import { shardCapacity, loadAwareProcessShards, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -12,7 +12,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-const REAL_CATALOGUE_TEST = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
+/** The real-catalogue parity suite, split by fixture so its parts run side by side in their own source shard. */
+export const REAL_CATALOGUE_TESTS = ['mailboxes', 'lockers', 'upgraded', 'designer']
+  .map(part => `src/lib/automation/generalImage/methodLocalMarginText.catalogue-${part}.test.ts`);
+const REAL_CATALOGUE_PATTERN = /^src\/lib\/automation\/generalImage\/methodLocalMarginText\.catalogue-[^/]+\.test\.ts$/;
+/** The required parts plus every further split of them (`catalogue-<fixture>.part<N>.test.ts`) among the discovered
+ * test files, so each one shares the parts' trigger and their own source shard. @param {string[]} files */
+export function realCatalogueTests(files) {
+  return [...new Set([...REAL_CATALOGUE_TESTS, ...files.filter(file => REAL_CATALOGUE_PATTERN.test(file)).sort()])];
+}
+/** The base Vitest test timeout (vitest.config.ts) and the multiple a lander run gives it. */
+const BASE_TEST_TIMEOUT_MS = 30_000;
+const LANDER_TIMEOUT_SCALE = 3;
+
 const offlineDirectories = [
   'automationAgentKit', 'cameraIntake', 'campaignEditions', 'campaignLocations', 'campaignReviewChanges',
   'catalogCards', 'catalogue', 'catalogueTone', 'engine-eval', 'featureAnnotate', 'featureProjects', 'graphicsIntake', 'graphicsPack',
@@ -516,6 +528,65 @@ export function discoverUnitInventory(groups, base) {
   return /** @type {{file: string, projectName?: string}[]} */ (JSON.parse(child.stdout)).map(row => ({ ...row, file: relative(ROOT, row.file) }));
 }
 
+/** The same discovery as a child the gate does not wait on, so it runs beside typecheck and build.
+ * @param {string[]} groups @param {string | undefined} [base]
+ * @returns {Promise<{file: string, projectName?: string}[]>}
+ */
+export function discoverUnitInventoryAsync(groups, base) {
+  const args = ['vitest', 'list', '--config', 'vitest.parallel.config.ts', '--file-parallelism', '--filesOnly', '--json'];
+  if (base) args.push('--changed', base);
+  return new Promise((resolveList, rejectList) => {
+    const child = spawn(NPX, args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_FILES: '', GATE_UNIT_GROUPS: groups.join(',') } });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', rejectList);
+    child.on('close', status => {
+      if (status !== 0) { rejectList(new Error(`Vitest discovery failed: ${stderr || stdout}`)); return; }
+      try { resolveList(/** @type {{file: string, projectName?: string}[]} */ (JSON.parse(stdout)).map(row => ({ ...row, file: relative(ROOT, row.file) }))); }
+      catch (error) { rejectList(error); }
+    });
+  });
+}
+
+/** A lander run (`GIMPSHOP_LANDER=1`) gives every test three times the base timeout, so load on a shared machine
+ * delays a landing instead of failing it; a real hang still fails. @param {Record<string, string | undefined>} [env] */
+export function unitTimeoutArgs(env = process.env) {
+  return env.GIMPSHOP_LANDER === '1' ? [`--testTimeout=${BASE_TEST_TIMEOUT_MS * LANDER_TIMEOUT_SCALE}`] : [];
+}
+
+/** The same scale for suites that set their own budget (the real-catalogue parts). @param {Record<string, string | undefined>} [env] */
+export function unitTimeoutEnv(env = process.env) {
+  return env.GIMPSHOP_LANDER === '1' ? { GATE_TEST_TIMEOUT_SCALE: String(LANDER_TIMEOUT_SCALE) } : {};
+}
+
+/** Under the lander the process controller count follows the host's one-minute load (see loadAwareProcessShards).
+ * @param {{source: number, process: number, parallel: boolean}} capacity @param {number} cores @param {number} load1
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function landerCapacity(capacity, cores, load1, env = process.env) {
+  if (env.GIMPSHOP_LANDER !== '1' || !capacity.parallel) return capacity;
+  return { ...capacity, process: loadAwareProcessShards(capacity.process, cores, load1), configuredProcess: capacity.process, load1 };
+}
+
+/** What `--plan` and every run print about how the units will be laid out.
+ * @param {{ failFast?: boolean, only?: string }} options
+ * @param {{source: number, process: number, parallel: boolean, configuredProcess?: number, load1?: number}} capacity
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function layoutLines(options, capacity, env = process.env) {
+  if (!capacity.parallel) return ['PLAN_LAYOUT serial: discovery first, then one unit command after the checks (host below the sharding floor)'];
+  const overlap = !options.failFast && !options.only;
+  const load = capacity.configuredProcess !== undefined && capacity.configuredProcess !== capacity.process
+    ? ` (load-aware: configured ${capacity.configuredProcess}, load1 ${capacity.load1?.toFixed(1)})`
+    : capacity.load1 !== undefined ? ` (load-aware at load1 ${capacity.load1.toFixed(1)})` : '';
+  return [
+    `PLAN_LAYOUT discovery=${overlap ? 'beside typecheck and build' : 'first'} source=${capacity.source} process=${capacity.process}${load}${env.GATE_PROCESS_SHARDS?.trim() ? ' (GATE_PROCESS_SHARDS)' : ''} packing=longest recorded duration first`,
+    `PLAN_LAYOUT catalogue=${REAL_CATALOGUE_TESTS.length} parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation`,
+    `PLAN_LAYOUT timeout=${env.GIMPSHOP_LANDER === '1' ? `${LANDER_TIMEOUT_SCALE}x (lander)` : '1x'}; an overlapped failure reruns after every shard, one file per child, and must pass`,
+  ];
+}
+
 /** @param {string[]} groups @param {string | undefined} [base] */
 export function discoverUnitFiles(groups, base) {
   return [...new Set(discoverUnitInventory(groups, base).map(row => row.file))].sort();
@@ -624,6 +695,7 @@ function descendants(pid) {
 /** @param {import('./gate.mjs').GateStep} step @param {AbortSignal} [signal] cancels the step and its process tree
  * @returns {Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} */
 function executeStep(step, signal) {
+  if (step.unitChunks && step.unitReport && step.unitFiles) return executeChunks(step, signal);
   return new Promise(resolveResult => {
     let output = '';
     const before = cpus();
@@ -660,6 +732,34 @@ function executeStep(step, signal) {
   });
 }
 
+/** Runs a unit step's files a chunk at a time, one Vitest child after another, then requires the combined report.
+ * @param {import('./gate.mjs').GateStep} step @param {AbortSignal} [signal]
+ * @returns {Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} */
+async function executeChunks(step, signal) {
+  const report = /** @type {string} */ (step.unitReport);
+  const chunks = /** @type {string[][]} */ (step.unitChunks);
+  let output = '', code = 0, cpuSeconds = 0;
+  /** @type {unknown[]} */
+  const rows = [];
+  for (const [index, files] of chunks.entries()) {
+    if (signal?.aborted) return { code: 143, output };
+    const part = report.replace(/\.json$/, `.part${index + 1}.json`);
+    const result = await executeStep({ ...step, unitChunks: undefined, unitFiles: files, unitReport: part,
+      args: step.args.map(arg => arg.startsWith('--outputFile=') ? `--outputFile=${part}` : arg),
+      env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(files) } }, signal);
+    output += result.output;
+    cpuSeconds += result.cpuSeconds ?? 0;
+    if (result.code) code = result.code;
+    try { rows.push(...JSON.parse(readFileSync(part, 'utf8')).testResults); } catch { code ||= 1; }
+  }
+  writeFileSync(report, JSON.stringify({ success: code === 0, testResults: rows }));
+  if (code === 0) {
+    try { validateUnitReport(report, /** @type {string[]} */ (step.unitFiles), ROOT); }
+    catch (error) { code = 1; output += `\nError: ${error instanceof Error ? error.message : String(error)}`; }
+  }
+  return { code, output, cpuSeconds };
+}
+
 /** Selected unit files without a passing verdict in a Vitest JSON report, or null when the report cannot say.
  * @param {string} report @param {string[]} expected @param {string} [root]
  */
@@ -680,10 +780,13 @@ export function failedUnitFiles(report, expected, root = ROOT) {
 export function narrowRetry(step, _output, root = ROOT) {
   if (step.unitReport && step.unitFiles) {
     const failed = failedUnitFiles(step.unitReport, step.unitFiles, root);
-    if (!failed || failed.length === step.unitFiles.length) return step;
+    if (!failed) return step;
     const unitReport = step.unitReport.replace(/\.json$/, '.rerun.json');
+    // The rerun runs after every shard has finished, one failed file per Vitest child, so a file that failed under
+    // load is judged with nothing else of the gate beside it. Every file still has to pass; nothing is skipped.
     return { ...step, args: step.args.map(arg => arg.startsWith('--outputFile=') ? `--outputFile=${unitReport}` : arg),
-      env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(failed) }, unitFiles: failed, unitReport, narrowed: `${failed.length} failed file(s)` };
+      env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(failed) }, unitFiles: failed, unitReport,
+      unitChunks: failed.map(file => [file]), narrowed: `${failed.length} failed file(s), one at a time` };
   }
   return step;
 }
@@ -691,8 +794,11 @@ export function narrowRetry(step, _output, root = ROOT) {
 /** @param {import('./gate.mjs').GateStep[]} steps @param {boolean} failFast
  * @param {(step: import('./gate.mjs').GateStep, signal?: AbortSignal) => Promise<{code: number, output: string, cpuSeconds?: number, idleCores?: number}>} [execute]
  * @param {(step: import('./gate.mjs').GateStep, output: string) => import('./gate.mjs').GateStep} [narrow]
- * @param {{ stopOnRed?: boolean }} [options] stopOnRed: keep the overlapped schedule but cancel the batch at the first
- * deterministic red verdict, and stop after the first red batch (unit shards still get their isolated rerun)
+ * @param {{ stopOnRed?: boolean, extend?: { group: string, steps: Promise<{ steps: import('./gate.mjs').GateStep[], stop?: string }> } }} [options]
+ * stopOnRed: keep the overlapped schedule but cancel the batch at the first deterministic red verdict, and stop after
+ * the first red batch (unit shards still get their isolated rerun). extend: steps that join the first batch of that
+ * overlap group once known (the unit shards, after discovery that runs beside the checks); `stop` names a red step
+ * that cancels the batch under stopOnRed. Their dependencies must name steps given earlier.
  */
 export async function runSteps(steps, failFast, execute = executeStep, narrow = narrowRetry, options = {}) {
   /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
@@ -723,6 +829,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   const outputs = new Map();
   const settle = (/** @type {Awaited<ReturnType<typeof run>>} */ { output, ...row }) => { if (row.code) outputs.set(row.name, output); return row; };
   const buildFailed = (/** @type {typeof results} */ rows) => rows.some(row => row.name === 'build' && row.code !== 0);
+  let extended = false;
   for (let index = 0; index < steps.length; index++) {
     const batch = [steps[index]];
     while (!failFast && batch[0].overlapGroup && steps[index + 1]?.overlapGroup === batch[0].overlapGroup) batch.push(steps[++index]);
@@ -735,7 +842,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
     const lanes = new Map();
     /** @type {Map<string, typeof results[number]>} */
     const completed = new Map();
-    for (const member of batch) {
+    const launch = (/** @type {import('./gate.mjs').GateStep} */ member) => {
       const dependencies = [...member.after ?? [], ...(member.serialGroup && lanes.has(member.serialGroup) ? [lanes.get(member.serialGroup)] : [])];
       if (member.serialGroup) lanes.set(member.serialGroup, member.name);
       const job = (async () => {
@@ -762,6 +869,24 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
         }
       })();
       pending.set(member.name, job);
+    };
+    for (const member of batch) launch(member);
+    const extension = options.extend && !extended && batch[0].overlapGroup === options.extend.group;
+    if (extension && options.extend) {
+      extended = true;
+      const { steps: more, stop } = await options.extend.steps;
+      if (stop && options.stopOnRed && !controller.signal.aborted) {
+        stoppedBy = stop;
+        console.log(`\n=== STOP ${stop} is red; cancelling the rest of the landing ===`);
+        controller.abort();
+      }
+      for (const member of more) {
+        if (seen.has(member.name)) throw new Error(`Duplicate gate step: ${member.name}`);
+        for (const dependency of member.after ?? []) if (!seen.has(dependency)) throw new Error(`Gate dependency must precede ${member.name}: ${dependency}`);
+        seen.add(member.name);
+        batch.push(member);
+        launch(member);
+      }
     }
     await Promise.all(pending.values());
     // All peers settle before a failed step runs again; dependent readers cannot race a rebuilt dist.
@@ -838,6 +963,10 @@ export async function main(argv = process.argv.slice(2)) {
   for (const line of scriptPlan.lines) console.log(line);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
+  const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
+  const sized = shardCapacity(availableParallelism(), totalmem(), qualification.qualifiedSourceWorkers, process.env.GATE_PROCESS_SHARDS);
+  const capacity = landerCapacity(sized, availableParallelism(), loadavg()[0]);
+  for (const line of layoutLines(options, capacity)) console.log(line);
   console.log('Run the complete proof: npm run gate:full');
   if (options.plan) return;
   const started = Date.now();
@@ -855,92 +984,120 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const unitGroupsSelected = selected;
   const fallback = unitFallback(options, changed, manifest);
-  let allUnits = [...files, ...listFiles(ROOT, 'src'), ...listFiles(ROOT, 'tests/unit')]
-    .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
-  let related = !fallback && unitGroupsSelected.includes('editor-unit');
-  let selectedUnits = allUnits;
-  /** @type {{file: string, projectName?: string}[]} */
-  let inventory = allUnits.map(file => ({ file }));
-  /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
-  const discoveryFailures = [];
-  const discoveryStart = Date.now();
-  try {
-    if (unitGroupsSelected.length) { const discovered = discoverUnitInventory(unitGroupsSelected); if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
-    if (unitGroupsSelected.includes('editor-unit') && !allUnits.includes(REAL_CATALOGUE_TEST)) throw new Error(`Missing real-catalogue suite: ${REAL_CATALOGUE_TEST}`);
-    selectedUnits = allUnits;
-    if (related) {
-      const relatedEditor = changed?.length ? discoverUnitFiles(['editor-unit'], process.env.GATE_BASE || 'origin/main') : [];
-      // Keep a direct editor-unit rerun usable for a catalogue failure. The import scan also sees deleted dependencies,
-      // and the photos are read from disk rather than imported by Vitest.
-      if (options.only === 'editor-unit' || (changed?.length
-        && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles([REAL_CATALOGUE_TEST])))) {
-        relatedEditor.push(REAL_CATALOGUE_TEST);
-      }
-      // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
-      const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
-      selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits);
-    }
-  } catch (error) {
-    related = false;
-    selectedUnits = allUnits;
-    discoveryFailures.push({ name: 'unit-discovery', code: 1, reasons: [error instanceof Error ? error.message : String(error)], seconds: (Date.now() - discoveryStart) / 1000 });
-    console.error('Unit discovery failed; retaining the full selected corpus and continuing independent checks.');
-  }
-  if (related && relatedCoversCorpus(selectedUnits.length, allUnits.length)) {
-    related = false;
-    selectedUnits = allUnits;
-    console.log('UNIT_FALLBACK related selection covers at least 90% of available files');
-  }
-  console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s ===`);
-  const units = { related, selected: selectedUnits.length, total: allUnits.length };
-  console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
   const artifactRoot = resolve(ROOT, '.artifacts/gate');
   mkdirSync(artifactRoot, { recursive: true });
   const reportRoot = mkdtempSync(resolve(artifactRoot, 'run-'));
-  const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
-  const capacity = shardCapacity(availableParallelism(), totalmem(), qualification.qualifiedSourceWorkers);
-  const shardedUnits = selectedUnits.filter(file => file !== REAL_CATALOGUE_TEST);
-  const shards = shardedUnits.length ? planUnitShards(inventory, shardedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT)) : [];
-  const parallelUnits = capacity.parallel && shards.some(shard => shard.id !== 'all');
-  console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
   const hosted = Boolean(fallback || needsHostedCheck(changed));
-  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
+  // Discovery (the related `vitest list --changed` takes 50-70 s) runs beside typecheck and build on a host that
+  // shards units; fail-fast and the serial route keep discovering first.
+  const overlapDiscovery = capacity.parallel && !options.failFast && !options.only;
+  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true });
   const unitEnvironment = {
     GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
     GATE_SCOPE: options.full ? 'full' : 'scoped',
     GATE_NODE_REEXECED: '',
     ...(pythonExecutable ? { ENGINE_GUARD_PYTHON: pythonExecutable } : {}),
+    ...unitTimeoutEnv(),
   };
-  const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`];
-  const unitSteps = shards.map(shard => ({
-    name: `unit:${shard.id}`, command: NPM,
-    args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],
-    env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
-    unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
-    after: !parallelUnits && !options.only ? [checks.at(-1).name] : parallelUnits && shard.browser ? [...(!options.only ? ['chunk-evaluation'] : []), ...shards.filter(row => !row.browser).map(row => `unit:${row.id}`)] : [],
-    browser: shard.browser && parallelUnits,
-  }));
-  const catalogueReport = resolve(reportRoot, 'real-catalogue.json');
-  const catalogueSteps = selectedUnits.includes(REAL_CATALOGUE_TEST) ? [{
-    name: 'unit:real-catalogue', command: NPM,
-    args: ['run', 'test', '--', '--no-file-parallelism', REAL_CATALOGUE_TEST, ...unitReportArgs(catalogueReport)],
-    env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify([REAL_CATALOGUE_TEST]) },
-    unitFiles: [REAL_CATALOGUE_TEST], unitReport: catalogueReport,
-  }] : [];
-  const buildChecks = !options.only ? [
-    { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
-    { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
+  const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`, ...unitTimeoutArgs()];
+  /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
+  const discoveryFailures = [];
+  /** @type {import('./gate.mjs').GateStep[]} */
+  let unitSteps = [];
+  let units = { related: false, selected: 0, total: 0 };
+  /** @param {boolean} parallelUnits @param {string[]} buildNames */
+  const planUnitSteps = async (parallelUnits, buildNames) => {
+    let allUnits = [...files, ...listFiles(ROOT, 'src'), ...listFiles(ROOT, 'tests/unit')]
+      .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
+    let related = !fallback && unitGroupsSelected.includes('editor-unit');
+    let selectedUnits = allUnits;
+    /** @type {{file: string, projectName?: string}[]} */
+    let inventory = allUnits.map(file => ({ file }));
+    const discoveryStart = Date.now();
+    try {
+      const listRelated = related && Boolean(changed?.length);
+      const [discovered, relatedListing] = await Promise.all([
+        unitGroupsSelected.length ? discoverUnitInventoryAsync(unitGroupsSelected) : Promise.resolve(null),
+        listRelated ? discoverUnitInventoryAsync(['editor-unit'], process.env.GATE_BASE || 'origin/main') : Promise.resolve([]),
+      ]);
+      if (discovered) { if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
+      if (unitGroupsSelected.includes('editor-unit')) {
+        const missing = REAL_CATALOGUE_TESTS.filter(file => !allUnits.includes(file));
+        if (missing.length) throw new Error(`Missing real-catalogue suite: ${missing.join(', ')}`);
+      }
+      selectedUnits = allUnits;
+      if (related) {
+        const relatedEditor = [...new Set(relatedListing.map(row => row.file))];
+        // Keep a direct editor-unit rerun usable for a catalogue failure. The import scan also sees deleted dependencies,
+        // and the photos are read from disk rather than imported by Vitest.
+        if (options.only === 'editor-unit' || (changed?.length
+          && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles(realCatalogueTests(allUnits))))) {
+          relatedEditor.push(...realCatalogueTests(allUnits));
+        }
+        // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
+        const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
+        selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits);
+      }
+    } catch (error) {
+      related = false;
+      selectedUnits = allUnits;
+      inventory = allUnits.map(file => ({ file }));
+      discoveryFailures.push({ name: 'unit-discovery', code: 1, reasons: [error instanceof Error ? error.message : String(error)], seconds: (Date.now() - discoveryStart) / 1000 });
+      console.error('Unit discovery failed; retaining the full selected corpus and continuing independent checks.');
+    }
+    if (related && relatedCoversCorpus(selectedUnits.length, allUnits.length)) {
+      related = false;
+      selectedUnits = allUnits;
+      console.log('UNIT_FALLBACK related selection covers at least 90% of available files');
+    }
+    console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s${overlapDiscovery ? ' (beside the checks)' : ''} ===`);
+    units = { related, selected: selectedUnits.length, total: allUnits.length };
+    console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
+    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT), realCatalogueTests(allUnits)) : [];
+    const sharded = capacity.parallel && shards.some(shard => shard.id !== 'all');
+    console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process}${shards.some(shard => shard.id === 'source-catalogue') ? ' catalogue=1' : ''} reports=${reportRoot}`);
+    unitSteps = shards.map(shard => ({
+      name: `unit:${shard.id}`, command: NPM,
+      args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],
+      env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
+      unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
+      // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
+      // unsharded command keeps the serial route: after the checks and the artifact checks.
+      after: options.only ? [] : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : [],
+      browser: shard.browser && sharded,
+    }));
+    return sharded;
+  };
+  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => !options.only ? [
+    { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
+    { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
   ] : [];
-  const steps = [
-    ...checks,
-    ...unitSteps.filter(step => !step.browser),
-    ...buildChecks,
-    ...unitSteps.filter(step => step.browser),
-  ].map(step => ({ ...step, overlapGroup: 'landing' }));
-  // The catalogue gets a standalone step after the entire overlap group, including any isolated retries.
-  const rest = (options.failFast || stopOnRed) && discoveryFailures.length ? { results: [], skipped: [] }
-    : await runSteps([...steps, ...catalogueSteps], options.failFast, executeStep, narrowRetry, { stopOnRed });
-  const allUnitSteps = [...unitSteps, ...catalogueSteps];
+  const stopsEarly = (options.failFast || stopOnRed);
+  /** @type {{results: {name: string, code: number, reasons: string[], seconds: number}[], skipped: string[]}} */
+  let rest;
+  if (overlapDiscovery) {
+    const artifacts = buildChecks(true, []);
+    const initial = [...checks, ...artifacts].map(step => ({ ...step, overlapGroup: 'landing' }));
+    const pendingUnits = planUnitSteps(true, [...checks, ...artifacts].map(step => step.name)).then(() => ({
+      steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
+      ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
+    }));
+    rest = await runSteps(initial, options.failFast, executeStep, narrowRetry, { stopOnRed, extend: { group: 'landing', steps: pendingUnits } });
+  } else {
+    const parallelUnits = await planUnitSteps(false, []);
+    const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
+    // Discovered first, so the static checks keep the serial order when units cannot shard.
+    const ordered = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
+    const steps = [
+      ...ordered,
+      ...unitSteps.filter(step => !step.browser),
+      ...artifacts,
+      ...unitSteps.filter(step => step.browser),
+    ].map(step => ({ ...step, overlapGroup: 'landing' }));
+    rest = stopsEarly && discoveryFailures.length ? { results: [], skipped: [] }
+      : await runSteps(steps, options.failFast, executeStep, narrowRetry, { stopOnRed });
+  }
+  const allUnitSteps = unitSteps;
   const shardResults = rest.results.filter(result => allUnitSteps.some(step => step.name === result.name));
   if (allUnitSteps.length && shardResults.length) {
     const complete = shardResults.length === allUnitSteps.length;
