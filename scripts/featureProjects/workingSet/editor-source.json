@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3a3e83b93cc7575208251ef97011329a9810883a",
-  "editorRevision": "3a3e83b93cc7575208251ef97011329a9810883a",
+  "qualifiedBase": "123bc7c3614f46922a29ca1f3082632165fcfd52",
+  "editorRevision": "123bc7c3614f46922a29ca1f3082632165fcfd52",
   "files": [
     {
       "path": "index.html",
@@ -2791,8 +2791,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageLocalGeometry.ts",
-      "sha256": "0964cc833540fcad10124b7e97bcb97d30b8f4ee686bd1a69e4c21500ecc0771",
-      "bytes": 12620
+      "sha256": "b09addca48aa13f67fe1a566854d09f02c0b81a12247c4b5c40175d5fb82fb2e",
+      "bytes": 12958
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageLocalGeometryDelivery.ts",
@@ -6343,6 +6343,11 @@
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
       "sha256": "7ea2863680e0ae4f7f1272b8326aa769589ca2b85464bb789a307738a1c72346",
       "bytes": 10049
+    },
+    {
+      "path": "src/lib/automation/generalImage/sceneStagingRequest.ts",
+      "sha256": "f719fea62fdb7628146bcca229d6ea663a308f279e202ce95398310d4b87d35f",
+      "bytes": 1369
     },
     {
       "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
