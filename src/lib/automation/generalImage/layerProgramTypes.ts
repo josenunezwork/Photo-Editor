@@ -201,6 +201,8 @@ export type Primitive =
 
 export type DoubtAbout = 'where' | 'what' | 'intent';
 export type DoubtOrigin = 'measured' | 'review';
+/** Critic severity: critical (target unedited/destroyed, protected part damaged), major (visible at normal size), minor (zoom-only nit). */
+export type ReviewSeverity = 'minor' | 'major' | 'critical';
 
 /** Concrete, person-choosable fix carried by every doubt on a `'look'` verdict. */
 export interface DoubtSuggestedFix {
@@ -226,6 +228,10 @@ export interface Doubt {
   readonly gating: boolean;
   /** A failed visual finding can guide repair independently of calibration. */
   readonly repairable?: true;
+  /** Critic severity of a review finding; absent means 'major' (measured doubts and replies without the field). */
+  readonly severity?: ReviewSeverity;
+  /** `false` when the critic says no repair of the layer can fix it; absent means actionable. */
+  readonly actionable?: boolean;
   readonly note: string;
   /** Concrete, person-choosable fix populated on `'look'` verdicts (omitted from worker wire payloads). */
   readonly suggestedFix?: DoubtSuggestedFix;
