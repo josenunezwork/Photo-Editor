@@ -96,6 +96,11 @@ export interface PaidCarrierComposition {
    * protected pixels are never written. Omitted (or null) leaves the composition byte-identical to before.
    */
   readonly softZone?: GenerativeSoftZone | null;
+  /**
+   * Development diagnostics only: filled with every regional check's measurement and, on a refusal, the refused check's
+   * name, so a rejection can be read without the error text. Never read back by the composition.
+   */
+  readonly checkTrace?: Record<string, number | string>;
 }
 /** Crops native person masks (1 byte/px or 4 bytes/px RGBA) to the active focus window so drift correction never touches people. */
 function cropPersonMasksForWindow(people: readonly Uint8Array[], sourceWidth: number, sourceHeight: number, focus: GeminiFocusWindow | null): readonly Uint8Array[] {
@@ -495,7 +500,9 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     const removalPatch = input.patchKind === 'remove' || input.patchKind === 'clean-plate';
     const checkRegion = input.regionalPatch && removalPatch && target.mask !== null
       ? removalCheckMask(target.source, target.mask, target.width, target.height) : null;
+    const trace = input.checkTrace;
     if (checkRegion) {
+      if (trace) Object.assign(trace, { checkBandPx: checkRegion.bandPx, checkShadowPixels: checkRegion.shadowPixels });
       lockMeasurements.removalCheckBandPx = checkRegion.bandPx;
       if (checkRegion.shadowPixels) lockMeasurements.removalCheckShadowPixels = checkRegion.shadowPixels;
     }
@@ -513,6 +520,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         requireFarAgreement: input.regionalPatch,
       });
       appliedGlobal = preReg;
+      if (trace) Object.assign(trace, { preRegReRegistered: Number(preReg.reRegistered), preRegShiftX: preReg.shiftX, preRegShiftY: preReg.shiftY, preRegScale: preReg.scale, preRegLossBefore: preReg.lossBefore, preRegLossAfter: preReg.lossAfter, preRegAnchors: preReg.anchorCount });
       if (preReg.reRegistered) {
         preRegisteredPixels = preReg.pixels;
         candidateForDrift = preReg.pixels;
@@ -532,8 +540,10 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
       ...(personMasks ? { personMasks } : {}),
     });
+    if (trace) Object.assign(trace, drift.measurements);
     if (input.regionalPatch && (drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused
       || drift.measurements.driftDeltaEOutsideAfter > 6)) {
+      if (trace) trace.rejectedCheck = 'drift';
       throw misaligned('drift', {
         driftSkipCode: drift.measurements.driftSkipCode, driftDeltaEOutsideAfter: drift.measurements.driftDeltaEOutsideAfter, limit: 6,
       }, 'The result could not match the surrounding tone.');
@@ -543,7 +553,9 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, checkMask!, target.width, target.height,
         input.regionalPatch && appliedGlobal?.reRegistered ? 0 : undefined)
       : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
+    if (trace) Object.assign(trace, { alignOk: Number(registration.ok), alignShiftX: registration.shiftX, alignShiftY: registration.shiftY, alignFlatBand: Number(registration.flatBand), alignBandMeanResidual: registration.bandMeanResidual, alignTexturedMeanResidual: registration.texturedMeanResidual });
     if (!registration.ok) {
+      if (trace) trace.rejectedCheck = 'alignment-outside-mask';
       throw misaligned('alignment-outside-mask', {
         bandMeanResidual: registration.bandMeanResidual, texturedMeanResidual: registration.texturedMeanResidual, flatBand: Number(registration.flatBand),
       }, registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate);
@@ -557,6 +569,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       && appliedGlobal.anchorCount >= 64
       && appliedGlobal.lossAfter > REGISTRATION_MAX_TEXTURED_RESIDUAL
     ) {
+      if (trace) trace.rejectedCheck = 'textured-residual';
       throw misaligned('textured-residual', {
         lossAfter: appliedGlobal.lossAfter, anchorCount: appliedGlobal.anchorCount, limit: REGISTRATION_MAX_TEXTURED_RESIDUAL,
       });
@@ -565,6 +578,8 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     if (input.regionalPatch && target.mask !== null) {
       const residual = exteriorResidual(registrationRef, registration.pixels, checkMask!, target.width, target.height);
       lockMeasurements.registrationExteriorResidual = residual;
+      if (trace) trace.exteriorResidual = residual;
+      if (residual > 10 && trace) trace.rejectedCheck = 'exterior-residual';
       if (residual > 10) throw misaligned('exterior-residual', { residual, limit: 10 });
     }
 
@@ -667,6 +682,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, lockMask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
+        if (trace) trace.rejectedCheck = 'boundary-spill';
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
       }
       // Run exterior-ring spectral grain after the single inward feather with `inwardFeatherPx: 0` so feathering
@@ -690,7 +706,9 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         );
         lockMeasurements.hallucinationChecksRun = 1;
         lockMeasurements.isolatedEdgeComponents = report.isolatedEdgeComponents;
+        if (trace) trace.isolatedEdgeComponents = report.isolatedEdgeComponents;
         if (report.hallucinationFlagged) {
+          if (trace) trace.rejectedCheck = 'hallucination';
           throw new ImageServiceFailure('invalid', 'sent', 'The result adds unsupported detail in the marked area.', undefined, 'protected-product-check-failed');
         }
       }
@@ -722,6 +740,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     }
   }
   if (input.regionalPatch && gate?.flagged) {
+    if (input.checkTrace) input.checkTrace.rejectedCheck = 'collateral-gate';
     throw new ImageServiceFailure('invalid', 'sent', 'The result changed details outside the target.', undefined, 'protected-product-check-failed');
   }
   const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');

@@ -9,10 +9,10 @@ import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
   lookBatchExportSettings,
-  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   writeRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
@@ -1295,11 +1295,8 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(1) }));
     rerender(<ProjectBatchExportReviewDialog {...settings} />);
-    // An empty scope shows one disabled action that says why, not three near-identical ones.
-    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.nothingToExport });
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) });
     expect(confirm.disabled).toBe(true);
-    expect(document.querySelector('[data-batch-export-zip]')).toBeNull();
-    expect(screen.queryByRole('button', { name: COPY.saveToFolder(0) })).toBeNull();
     await user.click(confirm);
     expect(onConfirm).not.toHaveBeenCalled();
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes['edited-kept'], 1));

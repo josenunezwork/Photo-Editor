@@ -557,12 +557,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
-  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it.
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
+  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. They sit
+  // in project-method, not project-methods: the image task reads them statically, and project-methods would pull the
+  // whole Project Methods UI (and its export dialog) into the image task's first-use closure.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
   // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
@@ -898,6 +900,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },

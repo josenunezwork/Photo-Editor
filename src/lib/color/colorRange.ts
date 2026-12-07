@@ -1,3 +1,4 @@
+import { normalizeHexColor } from '@/lib/color/color';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 
@@ -62,19 +63,12 @@ export function clampColorRangeFeather(feather: number): number {
 
 /** Parses `#rrggbb` (or `#rgb`) into 8-bit channels; opaque black on garbage. */
 export function colorRangeReference(color: string): { r: number; g: number; b: number } {
-  const normalized = color.trim().replace(/^#/, '');
-  const expanded = normalized.length === 3
-    ? normalized.split('').map((digit) => digit + digit).join('')
-    : normalized;
-
-  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) {
-    return { b: 0, g: 0, r: 0 };
-  }
-
+  const hex = normalizeHexColor(color);
+  if (!hex) return { b: 0, g: 0, r: 0 };
   return {
-    b: Number.parseInt(expanded.slice(4, 6), 16),
-    g: Number.parseInt(expanded.slice(2, 4), 16),
-    r: Number.parseInt(expanded.slice(0, 2), 16),
+    b: Number.parseInt(hex.slice(5, 7), 16),
+    g: Number.parseInt(hex.slice(3, 5), 16),
+    r: Number.parseInt(hex.slice(1, 3), 16),
   };
 }
 

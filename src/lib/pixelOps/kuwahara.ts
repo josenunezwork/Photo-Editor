@@ -18,7 +18,7 @@
  * basic Kuwahara. Pure, deterministic, no GPU. Alpha preserved.
  */
 
-import type { RgbaImage } from './rgbaImage';
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface KuwaharaOptions {
   /** Sampling radius in px. Clamped >= 2. Default 6. */
@@ -28,8 +28,6 @@ export interface KuwaharaOptions {
   /** Anisotropy elongation strength (ellipse stretch along the edge). Default 2. */
   anisotropy?: number;
 }
-
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 
 /** Separable box blur (running sum, clamp-to-edge) of a single-channel field. */
 function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {

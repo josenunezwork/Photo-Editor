@@ -435,7 +435,7 @@ describe('viewport slice', () => {
 describe('layer thumbnail slice', () => {
   it('replaces the thumbnail map behind the workspace guard', () => {
     let state = {} as LayerThumbnailSliceState;
-    const set = (partial: Partial<LayerThumbnailSliceState>) => { state = { ...state, ...partial }; };
+    const set = (partial: Partial<LayerThumbnailSliceState> | ((current: LayerThumbnailSliceState) => Partial<LayerThumbnailSliceState>)) => { state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) }; };
     const assertWorkspaceMutationAllowed = vi.fn();
     const slice = createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed });
     state = { ...state, ...slice };

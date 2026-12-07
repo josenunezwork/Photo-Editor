@@ -67,7 +67,8 @@ export function navigatorThumb(documentWidth: number, documentHeight: number, mi
 
 function clampSpan(start: number, length: number, min: number, max: number): { start: number; length: number } {
   const end = Math.min(max, start + length);
-  const clampedStart = Math.max(min, start);
+  // Clamped on both sides: a view wholly past the far edge is an empty span on that edge.
+  const clampedStart = Math.min(max, Math.max(min, start));
   return { start: clampedStart, length: Math.max(0, end - clampedStart) };
 }
 

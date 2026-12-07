@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createSelectionFromMask } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
-import { edgeRefinementMask, refinementMask, screenRefinementSource } from './refinementMask';
+import { edgeRefinementMask, edgeRefinementSeed, refinementMask, screenRefinementSource } from './refinementMask';
 
 it('keeps coverage bit for bit outside a marked edge area and fades at its boundary', () => {
   const source = createSelectionFromMask(12, 10, new Float32Array(120).fill(0.13));
@@ -34,4 +34,15 @@ it('attaches a SelectionBlockSummary to refined masks for immediate Apply bounda
     const refined = refinementMask(source, kind, 3);
     expect(getSelectionBlockSummary(refined)).not.toBeNull();
   }
+});
+
+it('rounds coverage to a byte seed and maps a whole-photo byte matte back to exact Float32 coverage', () => {
+  const coverage = Float32Array.from({ length: 256 }, (_, i) => i / 255);
+  const source = createSelectionFromMask(16, 16, coverage);
+  const seed = edgeRefinementSeed(source);
+  expect(seed).toEqual(Uint8Array.from({ length: 256 }, (_, i) => i));
+  const refined = edgeRefinementMask(source, seed);
+  expect(refined.data).toEqual(coverage);
+  expect(refined.bounds).toEqual({ x: 0, y: 0, w: 16, h: 16 });
+  expect(refined.feather).toBe(0);
 });

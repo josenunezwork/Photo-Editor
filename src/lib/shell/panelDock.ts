@@ -1,4 +1,5 @@
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
+import { countNoun } from './copyFormat';
 import type { ExperienceMode } from './experienceMode';
 
 export function panelDockRestoreLabel(): string {
@@ -497,10 +498,6 @@ export function panelDockBadgeShowsLabel(badge: { tone?: PanelDockBadgeMeta['ton
   return badge.tone !== 'muted';
 }
 
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
-}
-
 export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadgeInput): PanelDockBadgeMeta {
   // This function is an if-chain whose fall-through returns the COLOUR badge, so a panel with no
   // branch silently shows saved/recent colour counts in its header. Every id needs a case.
@@ -528,9 +525,9 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       };
     }
 
-    const label = countLabel(input.layerCount, 'layer');
-    const visibleLabel = countLabel(input.visibleLayerCount, 'visible layer');
-    const hiddenLabel = countLabel(input.hiddenLayerCount, 'hidden layer');
+    const label = countNoun(input.layerCount, 'layer');
+    const visibleLabel = countNoun(input.visibleLayerCount, 'visible layer');
+    const hiddenLabel = countNoun(input.hiddenLayerCount, 'hidden layer');
     const detail = label + ' in the document; ' + visibleLabel + ', ' + hiddenLabel;
 
     return {
@@ -559,8 +556,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
           ? 'Group'
           : 'Raster';
     const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
-    const label = countLabel(input.effectCount, 'live effect');
-    const styleLabel = countLabel(input.styleCount, 'layer style');
+    const label = countNoun(input.effectCount, 'live effect');
+    const styleLabel = countNoun(input.styleCount, 'layer style');
     const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
 
     return {
@@ -572,8 +569,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   }
 
   if (panel === 'history') {
-    const undoLabel = countLabel(input.historyUndoCount, 'undo state');
-    const redoLabel = countLabel(input.historyRedoCount, 'redo state');
+    const undoLabel = countNoun(input.historyUndoCount, 'undo state');
+    const redoLabel = countNoun(input.historyRedoCount, 'redo state');
     const memoryPercentLabel = input.historyMemoryPercentLabel?.trim();
     const memoryText = memoryPercentLabel ? '; history memory ' + memoryPercentLabel : '';
 
@@ -628,8 +625,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     };
   }
 
-  const savedLabel = countLabel(input.savedColorCount, 'saved color');
-  const recentLabel = countLabel(input.recentColorCount, 'recent color');
+  const savedLabel = countNoun(input.savedColorCount, 'saved color');
+  const recentLabel = countNoun(input.recentColorCount, 'recent color');
 
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,

@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { DemonstrationReviewViewV1 } from '@/automationRuntime/creativePartner/demonstrationCoordinator';
 import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 import { DEMONSTRATION_RANGE_COPY as RANGE_COPY } from './demonstrationRangeCopy';
@@ -12,7 +13,7 @@ export interface FollowThisEditReviewProps {
   readonly onCancel: () => void;
   readonly onStop: () => void;
 }
-const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+const control = ASK_CONTROL_CLASS;
 
 /** Controlled, pixel-free review. It cannot select history, Keep, share or save anything. */
 export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onStop,

@@ -59,6 +59,26 @@ describe('nextZoomPercent', () => {
     expect(nextZoomPercent(0.02, 'out')).toBe(2);
   });
 
+  it('always moves at least one whole percent while there is range left', () => {
+    // 2% × 1.2 rounds back to 2%, and 3% ÷ 1.2 rounds back to 3%: the keys and the
+    // steppers went dead at the bottom of the range.
+    expect(nextZoomPercent(0.02, 'in')).toBe(3);
+    expect(nextZoomPercent(0.03, 'out')).toBe(2);
+    expect(nextZoomPercent(0.024, 'in')).toBe(3);
+    expect(nextZoomPercent(0.026, 'out')).toBe(2);
+  });
+
+  it('reaches both limits by repeated steps from 100%', () => {
+    let down = 100;
+    let up = 100;
+    for (let step = 0; step < 60; step += 1) {
+      down = nextZoomPercent(down / 100, 'out');
+      up = nextZoomPercent(up / 100, 'in');
+    }
+    expect(down).toBe(2);
+    expect(up).toBe(6400);
+  });
+
   it('falls back to actual size when the current zoom is not finite', () => {
     expect(nextZoomPercent(Number.NaN, 'in')).toBe(120);
     expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(83);

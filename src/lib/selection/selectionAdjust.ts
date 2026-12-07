@@ -11,17 +11,22 @@ function boundPart(bounds: SelectionBounds): string {
   return dimensionText(bounds.w, bounds.h) + ' at x ' + bounds.x.toString() + ', y ' + bounds.y.toString();
 }
 
+function documentSide(side: number | null): number | null {
+  return side && Number.isFinite(side) ? Math.max(1, Math.round(side)) : null;
+}
+
+/** Clips both edges to the document, so a box pushed past the top or left loses the part that left. */
 function clampBounds(bounds: SelectionBounds, width: number | null, height: number | null): SelectionBounds {
-  const documentWidth = width && Number.isFinite(width) ? Math.max(1, Math.round(width)) : null;
-  const documentHeight = height && Number.isFinite(height) ? Math.max(1, Math.round(height)) : null;
+  const documentWidth = documentSide(width);
+  const documentHeight = documentSide(height);
   const x = documentWidth === null ? bounds.x : Math.min(Math.max(0, bounds.x), documentWidth - 1);
   const y = documentHeight === null ? bounds.y : Math.min(Math.max(0, bounds.y), documentHeight - 1);
-  const maxW = documentWidth === null ? bounds.w : Math.max(1, documentWidth - x);
-  const maxH = documentHeight === null ? bounds.h : Math.max(1, documentHeight - y);
+  const right = documentWidth === null ? bounds.x + bounds.w : Math.min(bounds.x + bounds.w, documentWidth);
+  const bottom = documentHeight === null ? bounds.y + bounds.h : Math.min(bounds.y + bounds.h, documentHeight);
 
   return {
-    h: Math.max(1, Math.min(bounds.h, maxH)),
-    w: Math.max(1, Math.min(bounds.w, maxW)),
+    h: Math.max(1, bottom - y),
+    w: Math.max(1, right - x),
     x,
     y,
   };
@@ -36,20 +41,23 @@ function expandedBounds(bounds: SelectionBounds, radius: number, documentWidth: 
   }, documentWidth, documentHeight);
 }
 
-function shrunkBounds(bounds: SelectionBounds, radius: number): SelectionBounds | null {
-  const width = bounds.w - radius * 2;
-  const height = bounds.h - radius * 2;
+/**
+ * Shrink is edge-locked (`shrinkSelection(…, true)`): a side lying on the document edge stays there,
+ * so only the sides inside the document move in by `radius`.
+ */
+function shrunkBounds(bounds: SelectionBounds, radius: number, width: number | null, height: number | null): SelectionBounds | null {
+  const documentWidth = documentSide(width);
+  const documentHeight = documentSide(height);
+  const left = bounds.x <= 0 ? bounds.x : bounds.x + radius;
+  const top = bounds.y <= 0 ? bounds.y : bounds.y + radius;
+  const right = documentWidth !== null && bounds.x + bounds.w >= documentWidth ? bounds.x + bounds.w : bounds.x + bounds.w - radius;
+  const bottom = documentHeight !== null && bounds.y + bounds.h >= documentHeight ? bounds.y + bounds.h : bounds.y + bounds.h - radius;
 
-  if (width < 1 || height < 1) {
+  if (right - left < 1 || bottom - top < 1) {
     return null;
   }
 
-  return {
-    h: height,
-    w: width,
-    x: bounds.x + radius,
-    y: bounds.y + radius,
-  };
+  return { h: bottom - top, w: right - left, x: left, y: top };
 }
 
 /**
@@ -82,7 +90,7 @@ export function selectionAdjustSummary({
   }
 
   if (kind === 'shrink') {
-    const target = shrunkBounds(selectionBounds, amount);
+    const target = shrunkBounds(selectionBounds, amount, documentWidth, documentHeight);
 
     return target ? boundPart(target) : 'May empty the selection';
   }

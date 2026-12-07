@@ -1,14 +1,15 @@
 {
-  "base": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
-  "accepted": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
+  "base": "785184c24802c085416a26749c9ff1e29885c17d10110cfcac6825c19b242d47",
+  "accepted": "5ed1d19d7ba9eb06883fcb56b786b4ecce922a16d53c607291d06256f4a563a7",
   "declarations": [
     {
-      "lane": "formats1",
+      "lane": "f-subjectfill",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/selection/subjectBackgroundFill.ts",
+        "src/lib/selection/groundedContactShadow.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a lazy HEIC decode branch before the existing open path; every other file, including TIFF through its own decoder, takes the same path and produces the same pixels."
+      "reason": "Refactor only. buildRebuiltShadowField moves unchanged from subjectBackgroundFill.ts into groundedContactShadow.ts (re-exported from its old home). The two kept-sweep-shadow loops share one per-pixel ratio helper with the same operations in the same order; byte-to-coverage and half-mask conversions become plain loops with the same arithmetic; the per-pixel background triple reuses one Float64Array. The six-real-photo sha256 test in subjectBackgroundFill.test.ts (replace and frame, rgba and shadow footprint) and the rebuilt-shadow tests pass unchanged."
     }
   ],
   "legacyIdentity": []

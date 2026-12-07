@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { regionalAfterFreeTurnAllowed, removalHighPassStd, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
+import { regionalAfterFreeTurnAllowed, removalHighPassStd, removalTargetNoun, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
+import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 
 const FINDING = 'cable left as flat brown silhouette with white fringe';
 const removal: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'donor' } };
@@ -347,4 +348,116 @@ describe('review round 3', () => {
     expect(paidInside, JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`))).toBeGreaterThan(0);
     void f;
   });
+});
+
+it('a regional paid repair drops the replaced layer\'s earlier match-ring touch-up and keeps the cleaner paid draft', async () => {
+  // The editor watch run: a flat match-ring touch-up was stamped over the unremoved plug, then the paid repair of the
+  // parent layer kept that square on top of the provider's clean fill and lost the comparison to the local draft.
+  const touchUp: Extract<Layer, { kind: 'patch' }> = { id: 's1_over_1', kind: 'patch', where: { part: 's1' }, over: 's1', detail: 'none', source: { fill: 'match-ring' } };
+  const programs: LayerProgram[] = [];
+  const { input, mask, dispatches } = setup({
+    propose: async context => context.mode === 'plan'
+      ? { ...plan, pre: [removal, touchUp], intent: [...plan.intent, { id: 'i-s1_over_1', layerId: 's1_over_1', say: 'Touch up the plug.' }] }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
+    onProgram: program => { programs.push(program); },
+  });
+  const outcome = await runLayerProgramFlow(input);
+  expect(dispatches).toHaveLength(1);
+  const paidProgram = programs.find(program => [...program.pre, ...program.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source));
+  expect(paidProgram, 'the paid program was published').toBeDefined();
+  expect([...paidProgram!.pre, ...paidProgram!.post].map(layer => layer.id)).not.toContain('s1_over_1');
+  expect(outcome.program?.attempts.some(attempt => attempt.rung === 'source:generative' && attempt.outcome === 'superseded'),
+    JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`))).toBe(false);
+  const raster = finalRaster(outcome)!;
+  let paidInside = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i] && raster.data[i * 4] === 124) paidInside++;
+  expect(paidInside).toBe(mask.filter(Boolean).length);
+});
+
+it('a paid patch that won the measured paid comparison is not rolled back by a longer critic list', async () => {
+  // The watch runs: the paid regional removal beat the local draft on measured evidence, then the critic listed a
+  // seam and a texture note on it, outnumbering its one note on the local draft, and the flow restored the draft that
+  // still showed the cable. Counting notes cannot overrule the measured comparison; only failed measured checks can.
+  const seam: Doubt = { findingId: 'f2', layerId: 's1', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, repairable: true, note: 'Visible rectangular patch boundary.' };
+  const surface: Doubt = { findingId: 'f3', layerId: 's1', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, repairable: true, note: 'Smeared texture where the plug was.' };
+  const { input, mask, dispatches } = setup();
+  const outcome = await runLayerProgramFlow({ ...input,
+    review: async () => (dispatches.length === 0 ? { state: 'partial', doubts: [finding] } : { state: 'partial', doubts: [seam, surface] }) });
+  expect(dispatches).toHaveLength(1);
+  const attempts = JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`));
+  expect(outcome.program?.attempts.some(attempt => attempt.rung === 'source:generative' && attempt.outcome === 'superseded'), attempts).toBe(false);
+  const raster = finalRaster(outcome)!;
+  let paidInside = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i] && raster.data[i * 4] === 124) paidInside++;
+  expect(paidInside, attempts).toBe(mask.filter(Boolean).length);
+});
+
+it('a dark grain fill that draws a light object\'s silhouette does not beat a paid patch that removes it', async () => {
+  // The short watch goal: the local draft fills a white cable with a surround-matched dark fill and grain. The
+  // same-sign contour reads 0 (the silhouette's step is inverted), so the paid comparison saw nothing of the object
+  // and kept the cutout on the selection's soft margin. The seam witness on the same matte sees the silhouette.
+  const softMargin = vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockImplementation(async evidence => evidence.localShowsObject
+    ? { winner: 'paid', rankCalls: 0, reason: 'object-outline-removed' } : { winner: 'local', rankCalls: 0, reason: 'no-measurable-improvement' });
+  const comparisons: RegionalRepairTraceEvent[] = [];
+  const { input, f, mask, dispatches } = setup({ onRegionalRepairTrace: event => { if (event.stage === 'comparison') comparisons.push(event); } });
+  // A smooth wood-like surround (a gentle ramp with fine grain) and a light object.
+  const surround = (at: number) => 116 + Math.floor((at % size.width) / 6) + ((at * 7919) % 3);
+  for (let i = 0; i < mask.length; i++) {
+    const tone = surround(i);
+    f.source.data.set(mask[i] ? [228, 222, 214, 255] : [tone, tone - 30, tone - 50, 255], i * 4);
+  }
+  const local = input.runSource!;
+  const outcome = await runLayerProgramFlow({ ...input, runSource: (operation, crop, ...rest) => {
+    const result = local(operation, crop, ...rest);
+    return Promise.resolve(result).then(out => {
+      const data = out.data.slice();
+      for (let y = 0; y < out.height; y++) for (let x = 0; x < out.width; x++) {
+        const gx = x + out.roi.x, gy = y + out.roi.y, at = gy * size.width + gx;
+        if (!mask[at]) continue;
+        // Paid: the surround's own texture. Local: a darker flat fill with grain.
+        if ('generative' in operation) { const tone = surround(at); data.set([tone, tone - 30, tone - 50, 255], (y * out.width + x) * 4); }
+        else { const v = 80 + ((at * 7919) % 13) - 6; data.set([v, v - 30, v - 50, 255], (y * out.width + x) * 4); }
+      }
+      return { ...out, data };
+    });
+  } });
+  softMargin.mockRestore();
+  expect(dispatches).toHaveLength(1);
+  expect(comparisons.map(event => `${String(event.admitted)} ${event.reason}`)).toEqual([expect.stringMatching(/^true .*silhouette kept/)]);
+  const raster = finalRaster(outcome)!;
+  let paidInside = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i] && raster.data[i * 4]! >= 110) paidInside++;
+  expect(paidInside).toBe(mask.filter(Boolean).length);
+});
+
+it('the regional removal prompt names the grounded target instead of the critic sentence that says it remains', async () => {
+  // Live 2026-12-07 (watch, long goal): the finding sentence went to the image model as "with no trace of The white
+  // charging cable and both plugs remain clearly visible as ... ghosts", and the model redrew both plugs.
+  const note = 'The white charging cable and both plugs remain clearly visible as translucent, wood-textured ghosts instead of being removed';
+  const ctx = setup();
+  const residue: Doubt = { ...finding, note };
+  await runLayerProgramFlow({
+    ...ctx.input,
+    review: async () => (ctx.dispatches.length === 0 ? { state: 'partial', doubts: [residue] } : { state: 'clean', doubts: [] }),
+    propose: async context => context.mode === 'plan'
+      ? { ...plan, queries: [{ id: 's1', query: { kind: 'find', noun: 'white charging cable and plug', count: 'all' } }] }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
+  });
+  expect(ctx.dispatches).toHaveLength(1);
+  const source = ctx.dispatches[0]!.source;
+  const prompt = 'generative' in source ? source.generative.prompt : '';
+  expect(prompt).toContain('no trace of the white charging cable and plug');
+  expect(prompt).not.toMatch(/\b(?:remain|visible|ghosts?)\b/iu);
+});
+
+it('a removal target built from several grounded parts names each one, and never an excluded part', () => {
+  const program = { queries: [
+    { id: 'cable', query: { kind: 'find', noun: 'white charging cable', count: 'all' } },
+    { id: 'plugs', query: { kind: 'find', noun: 'USB plugs', count: 'all' } },
+    { id: 'watch', query: { kind: 'find', noun: 'watch', count: 'one' } },
+  ] } as unknown as LayerProgram;
+  const layer = (where: Layer['where']) => ({ ...removal, where });
+  expect(removalTargetNoun(program, layer({ union: [{ part: 'cable' }, { part: 'plugs' }] }))).toBe('white charging cable and USB plugs');
+  expect(removalTargetNoun(program, layer({ minus: [{ part: 'cable' }, { part: 'watch' }] }))).toBe('white charging cable');
+  expect(removalTargetNoun(program, layer({ part: 'unknown' }))).toBeNull();
 });

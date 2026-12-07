@@ -240,8 +240,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(191);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(191);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(196);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(196);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -268,7 +268,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(31);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(33);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -1103,9 +1103,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodHandBuiltLimits.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLearning.ts': ['project-methods', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLibrary.ts': ['project-methods', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLearning.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLibrary.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-task'],
@@ -1117,7 +1117,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodQualification.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodQualification.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1130,7 +1130,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodTypes.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/money.ts': ['agent-run', 'agent-image-task'],
@@ -1593,6 +1593,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 

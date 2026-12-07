@@ -8,14 +8,12 @@ import {
   batchExportUsesPrefix,
   clampBatchExportLongEdgePx,
   clampBatchExportQuality,
-  findBatchExportSkuPositionGaps,
   MAX_BATCH_EXPORT_LONG_EDGE_PX,
   MAX_BATCH_EXPORT_QUALITY,
   MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
   normalizeBatchExportSettings,
-  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
@@ -25,10 +23,14 @@ import {
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
   type BatchExportNamingPattern,
-  type BatchExportResume,
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import {
+  findBatchExportSkuPositionGaps,
+  planConfiguredBatchExportNames,
+  type BatchExportResume,
+} from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -48,7 +50,7 @@ import type { BatchExportAuditContext } from './batchExportAudit';
 import { summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { GHOST, PRIMARY, SECONDARY, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
@@ -448,8 +450,7 @@ export function ProjectBatchExportReviewDialog({
             {COPY.cancel}
           </button>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
-          {/* An empty scope has nothing to choose between: one disabled action that says why. */}
-          {canPickFolder && count > 0 ? (
+          {canPickFolder ? (
             <button className={`${resumeFolder ? `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : DIALOG_CANCEL_BUTTON_CLASS}`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
@@ -461,9 +462,9 @@ export function ProjectBatchExportReviewDialog({
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' }, captureAuditContext())}
             type="button"
           >
-            {count === 0 ? COPY.nothingToExport : individual ? COPY.confirm(count) : COPY.zip(count)}
+            {individual ? COPY.confirm(count) : COPY.zip(count)}
           </button>
-          {individual && count > 0 ? (
+          {individual ? (
             <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport}
               data-batch-export-zip="true" onClick={() => submit({ kind: 'zip' }, captureAuditContext())} type="button">
               {COPY.zipInstead}
@@ -698,14 +699,14 @@ export function ProjectBatchExportReviewDialog({
 
         {offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
           <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyWhite}</p>
-          <button type="button" className={SECONDARY_LIFTED} data-export-use-white-png="true"
+          <button type="button" className={SECONDARY}
             onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
             {EXPORT_CODEC_COPY.useWhitePng}
           </button>
         </div> : null}
         {lossyWebp && !offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
           <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyTones}</p>
-          <button type="button" className={SECONDARY_LIFTED}
+          <button type="button" className={SECONDARY}
             onClick={() => setDraft(current => ({ ...current, quality: MAX_BATCH_EXPORT_QUALITY }))}>
             {EXPORT_CODEC_COPY.useLosslessWebp}
           </button>

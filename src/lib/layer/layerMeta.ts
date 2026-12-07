@@ -8,6 +8,7 @@ import {
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { joinCopyList } from './layerCopyList';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -297,18 +298,6 @@ function requiredName(name: string): string {
   return name.trim() || 'Name required';
 }
 
-function readableList(parts: string[]): string {
-  if (parts.length <= 1) {
-    return parts[0] ?? '';
-  }
-
-  if (parts.length === 2) {
-    return parts[0] + ' and ' + parts[1];
-  }
-
-  return parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1];
-}
-
 export function newLayerSetupSummary(name: string, fill: NewLayerSetupFill, width: number | null, height: number | null): string {
   const displayName = name.trim() || 'Automatic name';
 
@@ -564,7 +553,7 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, 
     }
 
     return [
-      prefix + 'Pass-through group is isolated by ' + readableList(isolationReasons.map((reason) => passThroughIsolationReasonText[reason])) + '.',
+      prefix + 'Pass-through group is isolated by ' + joinCopyList(isolationReasons.map((reason) => passThroughIsolationReasonText[reason])) + '.',
       isolationReasons.length === 1 ? 'Reset that modifier to let child blend modes see the backdrop.' : 'Reset those modifiers to let child blend modes see the backdrop.',
     ].join(' ');
   }

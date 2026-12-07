@@ -8,6 +8,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
@@ -250,7 +251,8 @@ export function classifyFileName(name: string): IngestKind | null {
   }
 
   // The shared single-image list (openableImageFile.ts): browser formats plus TIFF.
-  if (isRasterImageFileName(lower)) {
+  // HEIC/HEIF joins them: `openImageFile` converts it through the lazy decoder (foreignImageDecode.ts).
+  if (isRasterImageFileName(lower) || hasForeignImageExtension(lower)) {
     return 'raster';
   }
 

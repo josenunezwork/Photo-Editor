@@ -54,6 +54,7 @@ import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -972,7 +973,7 @@ export function useAskSetController(options: {
       const imageServiceName = status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null;
       if (setup.allowImageServices && imageServiceName !== setup.imageServiceName) { setEngineSpendUnavailable(true); setEngineStarted(false); return; }
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
-      const providerTarget = setup.allowImageServices && status.imageService ? { ...status.imageService, candidateCount: 1 as const } : { provider: 'python' as const, candidateCount: 1 as const };
+      const providerTarget = askCaptureProviderTarget(status, setup.allowImageServices);
       const captureOptions = { selection: 'ignore' as const, areaEdit: false, providerTarget };
       const pinnedWorker = pinGeneralImageFollowupWorker(worker, status);
       const imageHold = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;

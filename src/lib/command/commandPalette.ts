@@ -790,6 +790,7 @@ export function commandPaletteSuggestedQueryItems(
  * The row's `run` is supplied by the caller. Nothing here can start a run,
  * prepare a plan, or grant consent.
  */
+
 /** The Window-menu command that opens Ask; the row is offered only while it is enabled. */
 export const COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID = 'editor.window.agent-run';
 /** Synthetic row id. Never registered with the automation registry. */
