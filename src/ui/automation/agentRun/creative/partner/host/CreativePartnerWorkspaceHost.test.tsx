@@ -339,8 +339,12 @@ describe('Ask series mount and saved Activity', () => {
     fireEvent.click(screen.getByRole('button', { name: HOST_COPY.reviewSeries }));
     expect(seriesHost.get).toHaveBeenCalledOnce();
     // The launcher starts with no project or saved example chosen and prepares nothing.
-    const launcher = document.querySelector('[data-series-launch="true"]');
-    expect(launcher).not.toBeNull();
+    // The review screens arrive in their own download, so the launcher appears a moment after the action.
+    const launcher = await waitFor(() => {
+      const found = document.querySelector('[data-series-launch="true"]');
+      expect(found).not.toBeNull();
+      return found;
+    });
     for (const select of Array.from(launcher!.querySelectorAll('select'))) expect(select.value).toBe('');
     expect((screen.getByRole('button', { name: SERIES_COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: SERIES_COPY.prepare })).toBeNull();

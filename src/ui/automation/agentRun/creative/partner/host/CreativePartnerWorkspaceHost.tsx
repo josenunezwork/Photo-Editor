@@ -96,7 +96,7 @@ import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
-import { peekSeriesReviewController, SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
+import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import { SeriesContactSheet } from '@/ui/automation/agentRun/creative/partner/series/SeriesContactSheet';
 import { SeriesResultReview } from '@/ui/automation/agentRun/creative/partner/series/SeriesResultReview';
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
@@ -134,6 +134,9 @@ import { stepAskSetTiles } from '@/ui/automation/agentRun/creative/partner/askSe
 // ── 1. Lazy Surfaces and Pure Helpers ────────────────────────────────────────
 
 const AskProjectExport = retryableSurface(async () => ({ default: (await import('./AskProjectExport')).AskProjectExport }), 'Project Export', 'inline');
+
+// The series review screens load when a person opens a series, after the workspace opens.
+const SeriesWorkspaceMount = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace')).SeriesWorkspaceMount }), 'Series Review', 'inline');
 
 const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetSheet')).AskSetSheet }), 'Apply to Other Photos', 'inline');
 
@@ -2282,9 +2285,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         series: savedSeriesId !== null
           ? <SavedSeriesReviewBody key={savedSeriesId} entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
             onReturn={() => { setSavedSeriesId(null); navigateBody('activity'); }} />
-          : seriesRuntime ? <SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => navigateBody('conversation')}
+          : seriesRuntime ? <Suspense fallback={null}><SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => navigateBody('conversation')}
             onOpenActivity={() => navigateBody('activity')} subscriptionActive={active && body === 'series'}
-            {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,
+            {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /></Suspense> : undefined,
         activity: <>
           {active && body === 'activity' ? <AskOpenQuestions key={openQuestions.view.project?.id ?? 'unselected'}
             view={openQuestions.view} onOpen={openQuestions.open} /> : null}
