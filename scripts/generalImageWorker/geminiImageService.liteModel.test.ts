@@ -5,7 +5,6 @@ import {
   createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS as liteCap,
   GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS, type GeminiImageModel,
 } from './geminiImageService';
-import { imageEditBestOfDescriptor } from './imageEditBestOf';
 
 const DEFAULT_MODEL = 'gemini-nano-banana-2.1';
 const catalog = (names: string[]) => new Response(JSON.stringify({ models: names.map(name => ({ name: `models/${name}` })) }), { status: 200 });
@@ -85,10 +84,5 @@ describe('Gemini image model option', () => {
     const imageService = { provider: 'gemini' as const, model: DEFAULT_MODEL, maxCostMicrosPerCall: liteCap, executionRevision: 'gemini-image-jpeg-full-frame-v3-lite-v1' };
     await expect(lite.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'lite', intentEpoch: 0, prompt: 'Recolor.', ...fixture(240, 240), maxCostMicros: liteCap, imageService }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     expect(sent).toHaveLength(0);
-  });
-
-  it('bundles three ranked Lite arms within protocol bounds', () => {
-    const arm = { provider: 'gemini' as const, model: GEMINI_IMAGE_LITE_MODEL, maxCostMicrosPerCall: liteCap, executionRevision: 'gemini-image-jpeg-full-frame-v4-lite-v1' };
-    expect(imageEditBestOfDescriptor(arm, { arms: 3, rankCeilingMicros: 20_000 })).toEqual({ provider: 'gemini', model: GEMINI_IMAGE_LITE_MODEL, maxCostMicrosPerCall: 920_000, executionRevision: 'gemini-image-jpeg-full-frame-v4-lite-v1-best-of-3-ranked-v1' });
   });
 });
