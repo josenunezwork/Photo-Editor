@@ -33,7 +33,7 @@ export function SaveDirectionPanel({ payload, previewUrl, temperatureSelected, a
       <input id={`${id}-name`} ref={nameInputRef} className={CONTEXT_FIELD_CLASS} value={payload.name} readOnly={pending}
         onChange={event => { if (!pending) onNameChange(event.target.value); }} /></label>
     <fieldset disabled={pending} className="text-[12px] text-primary"><legend>{COPY.properties}</legend>
-      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={temperatureSelected}
+      <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2"><input type="checkbox" checked={temperatureSelected}
         onChange={event => { if (!pending) onTemperatureSelected(event.target.checked); }} />{COPY.temperature}</label></fieldset>
     <p className="text-[12px] text-secondary">{COPY.directionMeaning}</p><p className="text-[12px] text-secondary">{COPY.directionScope}</p>
     {!valid && <p className="text-[12px] text-secondary">{COPY.invalidDirection}</p>}

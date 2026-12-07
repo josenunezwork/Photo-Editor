@@ -273,8 +273,11 @@ function chooseTouchUpSource(
   if (!tried.has('source:inpaint:lama') && (!('inpaint' in src) || src.inpaint !== 'lama')) {
     return Object.freeze({ inpaint: 'lama' as const });
   }
-  // A flat fill cannot reconstruct protected hardware or surface texture.
-  return tried.has('source:fill') || layer.protect || doubt.primitive === 'protected-detail' || doubt.primitive === 'surface'
+  // A flat fill cannot reconstruct protected hardware or surface texture, and on a removal it cannot take away an
+  // object fragment the removal left (edit-effect): it stamps a solid square over it. Returning null escalates to
+  // a model or regional repair of the layer instead.
+  const leftFragment = doubt.primitive === 'edit-effect' && classifyCompetitionKind(src) === 'removal';
+  return tried.has('source:fill') || layer.protect || doubt.primitive === 'protected-detail' || doubt.primitive === 'surface' || leftFragment
     ? null : Object.freeze({ fill: 'match-ring' as const });
 }
 
@@ -884,9 +887,14 @@ export function spliceLayerProgramRepair(
     const ids = Object.freeze(replacementLayers.map(layer => layer.id));
     const primaryId = ids.includes(targetLayerId) ? targetLayerId : ids[0];
     const removedParents = new Set(primaryId ? [] : [targetLayerId]);
+    // A generative replacement repaints the whole layer, so an `over` touch-up measured on the old pixels would be
+    // stamped on top of the new fill (a flat match-ring square over a paid repair). Drop those touch-ups and their
+    // own touch-ups; this only removes writes.
+    const primary = replacementLayers.find(layer => layer.id === primaryId);
+    const regenerates = primary?.kind === 'patch' && 'generative' in primary.source;
     const rebind = (layer: Layer): Layer[] => {
       if (layer.kind !== 'patch' || !layer.over) return [layer];
-      if (removedParents.has(layer.over)) {
+      if (removedParents.has(layer.over) || regenerates && layer.over === targetLayerId) {
         removedParents.add(layer.id);
         return [];
       }
@@ -895,7 +903,7 @@ export function spliceLayerProgramRepair(
     };
     const updated = Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1).flatMap(rebind)]);
     const post = section === 'post' ? updated : Object.freeze(program.post.flatMap(rebind));
-    const intent = primaryId === targetLayerId ? program.intent : Object.freeze(program.intent.flatMap(item => {
+    const intent = primaryId === targetLayerId && !removedParents.size ? program.intent : Object.freeze(program.intent.flatMap(item => {
       if (removedParents.has(item.layerId)) return [];
       return [primaryId && item.layerId === targetLayerId ? Object.freeze({ ...item, layerId: primaryId }) : item];
     }));
