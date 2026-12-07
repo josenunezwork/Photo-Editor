@@ -43,6 +43,10 @@ export interface PartQueryResolutionContext {
   readonly hasExternalWriteScope?: true;
   readonly nativeMarkRemoval?: true;
   readonly mayAskPerson?: true;
+  /** The query is the primary target of at least one layer, not only a protection. */
+  readonly primaryTarget?: true;
+  /** A primary target of a removal patch (inpaint or remove-mark); a person mask may stand in for it. */
+  readonly removalTarget?: true;
 }
 
 /**
@@ -254,6 +258,9 @@ export async function groundLayerProgramQueries(
       && ('inpaint' in soleTarget.source || ('op' in soleTarget.source
         && ['remove-mark', 'remove-corner-mark'].includes(soleTarget.source.op)))
       && isRemovalRequest(layerGoal ?? intent ?? '');
+    const removalTarget = entry.query.kind === 'find' && !program.reframe && targets.some(layer => layer.kind === 'patch'
+      && !layer.over && ('inpaint' in layer.source || ('op' in layer.source
+        && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))));
     const scope = queryScope(entry.query);
     const cascadeSkipped = scope && 'part' in scope && ungrounded.has(scope.part);
     let outcome = cascadeSkipped
@@ -263,6 +270,8 @@ export async function groundLayerProgramQueries(
         ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
         ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
         ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
+        ...(entry.query.kind === 'find' && targets.length > 0 ? { primaryTarget: true as const } : {}),
+        ...(removalTarget ? { removalTarget: true as const } : {}),
       });
     if (outcome.kind === 'resolved' && atlas && !framed && !scopeIds.has(entry.id)
       && affected.every(layer => !exprReferencesPart(layer.where, entry.id))

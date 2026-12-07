@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { growMatteOverFringe } from './markCollarRepair';
+import { MIN_RESIDUE_PIXELS } from './markResidue';
+
+const W = 96, H = 96;
+
+/** A red sticker (radius 14) on a white box; the detector matte stops two pixels short (radius 12). */
+function stickerScene(options: { neighbour?: boolean } = {}) {
+  const data = new Uint8Array(W * H * 4);
+  const matte = new Uint8Array(W * H);
+  const sticker = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const d = Math.hypot(x - 40, y - 48);
+      let colour = [236, 234, 230];
+      if (d <= 14) { colour = [204, 28, 36]; sticker[i] = 1; }
+      // White lettering inside the sticker keeps the core from being one flat colour.
+      if (d <= 8 && y >= 46 && y <= 50) colour = [245, 245, 245];
+      // A red product touching the sticker's right edge.
+      if (options.neighbour && x >= 54) colour = [200, 30, 40];
+      data.set([...colour, 255], i * 4);
+      if (d <= 12) matte[i] = 255;
+    }
+  }
+  return { source: { width: W, height: H, data }, matte, sticker };
+}
+
+const count = (mask: Uint8Array) => mask.reduce((sum, v) => sum + (v >= 128 ? 1 : 0), 0);
+
+describe('growMatteOverFringe', () => {
+  it('grows a short matte over the red rim until the ring residue is at most the residue threshold', () => {
+    const { source, matte, sticker } = stickerScene();
+    const growth = growMatteOverFringe({ source, matte, residueThreshold: MIN_RESIDUE_PIXELS });
+    expect(growth).not.toBeNull();
+    expect(growth!.ringResidueBefore).toBeGreaterThan(MIN_RESIDUE_PIXELS);
+    expect(growth!.ringResidueAfter).toBeLessThanOrEqual(MIN_RESIDUE_PIXELS);
+    // Every added pixel is sticker; no white box pixel is taken.
+    let onBox = 0;
+    for (let i = 0; i < matte.length; i++) if (growth!.alpha[i]! >= 128 && !sticker[i]) onBox++;
+    expect(onBox).toBe(0);
+    expect(count(growth!.alpha)).toBeGreaterThan(count(matte));
+    // The core is kept byte for byte.
+    for (let i = 0; i < matte.length; i++) if (matte[i]) expect(growth!.alpha[i]).toBe(matte[i]);
+  });
+
+  it('never takes a same-coloured neighbour touching the sticker', () => {
+    const { source, matte } = stickerScene({ neighbour: true });
+    const growth = growMatteOverFringe({ source, matte, residueThreshold: MIN_RESIDUE_PIXELS });
+    for (let i = 0; i < matte.length; i++) if (i % W >= 54) expect(growth?.alpha[i] ?? 0).toBe(0);
+  });
+
+  it('never grows into a protected object', () => {
+    const { source, matte, sticker } = stickerScene();
+    const protectedMask = new Uint8Array(W * H);
+    // The right half of the rim belongs to a protected part.
+    for (let i = 0; i < protectedMask.length; i++) if (sticker[i] && !matte[i] && i % W > 40) protectedMask[i] = 255;
+    const growth = growMatteOverFringe({ source, matte, protectedMask, residueThreshold: MIN_RESIDUE_PIXELS });
+    if (growth) for (let i = 0; i < protectedMask.length; i++) if (protectedMask[i]) expect(growth.alpha[i]).toBe(0);
+    // The protected half stays visible as residue, so the growth cannot claim success.
+    expect(growth).toBeNull();
+  });
+
+  it('stays inside the admitted bound', () => {
+    const { source, matte } = stickerScene();
+    const bound = new Uint8Array(W * H);
+    for (let i = 0; i < bound.length; i++) if (Math.hypot(i % W - 40, Math.floor(i / W) - 48) <= 13) bound[i] = 255;
+    expect(growMatteOverFringe({ source, matte, bound, residueThreshold: MIN_RESIDUE_PIXELS })).toBeNull();
+  });
+
+  it('leaves a matte that already covers the object unchanged', () => {
+    const { source } = stickerScene();
+    const full = new Uint8Array(W * H);
+    for (let i = 0; i < full.length; i++) if (Math.hypot(i % W - 40, Math.floor(i / W) - 48) <= 14.5) full[i] = 255;
+    expect(growMatteOverFringe({ source, matte: full, residueThreshold: MIN_RESIDUE_PIXELS })).toBeNull();
+  });
+
+  it('grows a thin white cable matte over its fringe on wood', () => {
+    const data = new Uint8Array(W * H * 4);
+    const matte = new Uint8Array(W * H);
+    const cable = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const off = Math.abs(x - 20 - y * 0.5);
+        const wood = (x + y) % 7 < 3 ? [120, 78, 44] : [132, 86, 50];
+        const colour = off <= 3.5 ? [238, 238, 236] : wood;
+        if (off <= 3.5) cable[i] = 1;
+        if (off <= 1.5) matte[i] = 255;
+        data.set([...colour, 255], i * 4);
+      }
+    }
+    const growth = growMatteOverFringe({ source: { width: W, height: H, data }, matte, residueThreshold: MIN_RESIDUE_PIXELS });
+    expect(growth).not.toBeNull();
+    expect(growth!.ringResidueAfter).toBeLessThanOrEqual(MIN_RESIDUE_PIXELS);
+    for (let i = 0; i < matte.length; i++) if (growth!.alpha[i]! >= 128) expect(cable[i]).toBe(1);
+  });
+});

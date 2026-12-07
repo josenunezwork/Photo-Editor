@@ -193,3 +193,26 @@ it.each(['empty', 'useful remainder', 'below overlap floor', 'target query', 'co
     console.info('PROTECT_SCOPE_GUARD', JSON.stringify({ scenario, atlasReads: getMask.mock.calls.length,
       retry: result.protectOnlyMissingIds.length }));
   });
+
+describe('removal targets in grounding context', () => {
+  it('marks only the removal patch target, not its protection or a recolour target', async () => {
+    const removal: LayerProgram = {
+      ...program,
+      queries: [...program.queries, { id: 'watch', query: { kind: 'find', noun: 'watch', count: 'one' } }],
+      pre: [
+        program.pre[0]!,
+        { id: 'l-tag', kind: 'patch', where: { part: 'tag' }, protect: { part: 'watch' }, source: { inpaint: 'donor' }, detail: 'none' },
+      ],
+    };
+    const contexts = new Map<string, unknown>();
+    await groundLayerProgramQueries(removal, (entry, _signal, context) => {
+      contexts.set(entry.id, context);
+      return { kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10, bottom: 10 } };
+    }, new AbortController().signal);
+    expect(contexts.get('tag')).toMatchObject({ primaryTarget: true, removalTarget: true });
+    expect(contexts.get('door')).toMatchObject({ primaryTarget: true });
+    expect(contexts.get('door')).not.toHaveProperty('removalTarget');
+    expect(contexts.get('watch')).not.toHaveProperty('primaryTarget');
+    expect(contexts.get('watch')).not.toHaveProperty('removalTarget');
+  });
+});
