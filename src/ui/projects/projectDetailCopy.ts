@@ -18,6 +18,9 @@ export const PROJECT_DETAIL_COPY = {
   add: 'Add',
   allProjects: 'All projects',
   sortPrefix: 'Sort:',
+  /** The toolbar controls' accessible names; the visible words are "Sort: Added" and "Cull". */
+  sortName: (photosOnly: boolean) => `Sort ${photosOnly ? 'photos' : 'documents'}`,
+  cullName: (photosOnly: boolean) => `Cull ${photosOnly ? 'photos' : 'documents'}`,
   addFiles: 'Add Files…',
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',

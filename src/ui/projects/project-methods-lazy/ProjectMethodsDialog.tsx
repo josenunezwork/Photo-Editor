@@ -2071,7 +2071,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {!keptTrials.length && scopeIds.length >= 3 ? <button className={PRIMARY} disabled={!selection?.canTry}
               onClick={continueFromSamples} type="button">{reproof.next ? COPY.tryOnSamples : COPY.retrySetUp}</button> : null}
           </div> : null}
-          <p className="text-[12px] text-secondary">{COPY.samplesHelp} {samplesScopeText}</p>
+          <p className="text-[12px] text-secondary">{COPY.samplesHelp} {samplesScopeText}.</p>
           {sampleSizeMix ? <p className="text-[11px] text-secondary">{sampleSizeMix}</p> : null}
           {markSet?.templates.length ? (
             <ProjectMethodDetectedMarks

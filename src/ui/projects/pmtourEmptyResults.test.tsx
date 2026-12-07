@@ -73,7 +73,8 @@ describe('a search that matches nothing', () => {
     const empty = await screen.findByText(/match/, { selector: '[data-doc-filter-empty] p' });
     expect(empty.textContent).toMatch(/match “zzz”\.$/);
     expect(document.querySelector('[data-doc-batch-bar]')).toBeNull();
-    expect(screen.getAllByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.clear }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: PROJECT_PHOTO_QUERY_COPY.clear })).toHaveLength(1);
+    expect(document.querySelector('[data-doc-filter-empty] button')?.textContent).toBe(PROJECT_PHOTO_QUERY_COPY.clear);
   });
 
   it('keeps the export bar while the filter still shows photos', async () => {
