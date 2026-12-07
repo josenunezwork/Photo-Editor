@@ -27,7 +27,15 @@ export interface PaidPatchPromptOptions {
   readonly height?: number;
   readonly detail?: string;
   readonly defectKind?: string;
+  /**
+   * Sides where the regional crop is clamped to the photo frame and the edit zone runs into it (see
+   * focusWindowFrameCutSides): a neighbour cut there cannot be framed whole or left out, so removal briefs name it.
+   */
+  readonly frameEdges?: readonly PaidFrameEdge[];
 }
+
+export const PAID_FRAME_EDGES = ['top', 'right', 'bottom', 'left'] as const;
+export type PaidFrameEdge = (typeof PAID_FRAME_EDGES)[number];
 
 export class PaidPatchSubjectError extends Error {
   constructor() {
@@ -78,6 +86,23 @@ const INTERNAL_SLUG_RE = new RegExp(
   'giu',
 );
 const DEFAULT_DEFECT = 'the damaged surface, crossing edges, and seams';
+
+/** Removal kinds whose carriers were measured completing, enlarging or erasing an object the frame cuts beside the zone. */
+const FRAME_EDGE_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate']);
+const FRAME_EDGE_RE = / Leave anything cut off by the ((?:top|right|bottom|left)(?:(?:, | and )(?:top|right|bottom|left))*) edges? as it is\.$/u;
+
+function frameEdgeSentence(edges: readonly PaidFrameEdge[] | undefined): string {
+  const sides = PAID_FRAME_EDGES.filter(side => edges?.includes(side));
+  if (sides.length === 0) return '';
+  const list = sides.length === 1 ? sides[0]! : `${sides.slice(0, -1).join(', ')} and ${sides.at(-1)!}`;
+  return ` Leave anything cut off by the ${list} edge${sides.length > 1 ? 's' : ''} as it is.`;
+}
+
+function readFrameEdges(text: string): Readonly<{ body: string; edges: readonly PaidFrameEdge[] }> {
+  const found = FRAME_EDGE_RE.exec(text);
+  if (!found) return { body: text, edges: [] };
+  return { body: text.slice(0, found.index), edges: PAID_FRAME_EDGES.filter(side => found[1]!.includes(side)) };
+}
 
 const TONE_ANCHOR = 'Match the unmasked surround’s brightness, contrast, and white balance.';
 const FRAME_LOCK = 'Keep framing, scale, perspective, and everything else identical.';
@@ -231,17 +256,18 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
   const lead = OUTPUT_LEAD_RE.exec(text);
   if (!lead) return parseLegacyPaidPatchPrompt(text);
 
-  const body = text.slice(lead[0].length);
+  const { body, edges } = readFrameEdges(text.slice(lead[0].length));
+  const frameEdges = edges.length > 0 ? { frameEdges: edges } : {};
   for (const kind of PAID_PATCH_KINDS) {
     for (const { target, slot, match, preserve } of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
       const ending = `. ${match} ${preserve}`;
       if (!body.endsWith(ending)) continue;
       const clause = body.slice(0, -ending.length);
       const dims = promptDimensions(lead);
-      if (clause === target) return { kind, ...dims };
+      if (clause === target) return { kind, ...dims, ...frameEdges };
       if (slot && clause.startsWith(target + slot.before) && clause.endsWith(slot.after)) {
         const detail = clause.slice(target.length + slot.before.length, clause.length - slot.after.length);
-        return { kind, ...dims, detail };
+        return { kind, ...dims, detail, ...frameEdges };
       }
     }
   }
@@ -343,7 +369,7 @@ export function paidPatchPrompt(
   const lead = `Edit Image 1 in place to return the ${dims}photograph.`;
   const { target, slot, match, preserve } = TEMPLATES[kind];
   const prefix = `${lead} ${target}`;
-  const suffix = `. ${match} ${preserve}`;
+  const suffix = `. ${match} ${preserve}${FRAME_EDGE_KINDS.has(kind) ? frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges) : ''}`;
   if (!slot) return prefix + suffix;
 
   const parsedDetail = parsed?.kind === kind && parsed.detail ? cleanSlot(parsed.detail) : undefined;
