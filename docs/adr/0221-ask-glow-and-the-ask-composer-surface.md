@@ -1,4 +1,4 @@
-# ADR draft — `--ask-glow` and the Ask composer surface
+# ADR 0221 — `--ask-glow` and the Ask composer surface
 
 - Status: Draft, decided under the owner's delegation (art-director review of the editor, build card E1-1)
 - Date: 2026-12-06

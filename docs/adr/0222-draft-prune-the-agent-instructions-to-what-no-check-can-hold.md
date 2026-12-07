@@ -1,4 +1,4 @@
-# Draft: prune the agent instructions to what no check can hold
+# ADR 0222 — Draft: prune the agent instructions to what no check can hold
 
 - Status: accepted by the owner's 2026-12-06 request ("delete what fails the pre-registered ablation rule; turn
   recurring failures into tests, not prose"); decided in lane `prune-root`.
