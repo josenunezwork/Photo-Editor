@@ -14,7 +14,7 @@ import {
 import { dilate } from '../generalImageWorker/collateralGate';
 import { geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
 import { GEMINI_SAME_PHOTO_REFERENCE_LABEL } from '../generalImageWorker/geminiSelectedReferenceContext';
-import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
+import { composeGenerativeZone } from '../generalImageWorker/composePaidCarrierResult';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
@@ -453,25 +453,38 @@ export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<Return
     pixels.fill(0);
     throw new CleanPlateMisalignedError(registration, CLEAN_PLATE_MAX_REGISTRATION_LOSS);
   }
-  // The transported surround is what Gemini saw. Fit it before native paste replaces the exterior with source pixels.
-  const drift = correctGenerativeDrift(transportedSource, pixels, guide, reference.width, reference.height, {
-    apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS,
+  // Every paid return shares one composition: ring drift against the transported surround Gemini saw, B13 seam
+  // blend, ring grain, the hallucination measure and the pixel lock, before the native locked paste.
+  const guidePlane = Uint8Array.from({ length: guide.length / 4 }, (_, i) => guide[4 * i + 3] ? 255 : 0);
+  // On a resampled reference grid the native mask edge falls between guide pixels; grow the zone so the bilinear
+  // resize back never mixes unedited (ink) reference pixels into the native edge. The native paste below still locks.
+  const resampled = reference.width !== roi.width || reference.height !== roi.height;
+  const editable = resampled
+    ? dilate(guidePlane, reference.width, reference.height, Math.ceil(Math.max(roi.width / reference.width, reference.width / roi.width)) + 1)
+    : guidePlane;
+  const composed = composeGenerativeZone({
+    source: reference.data, candidate: pixels, width: reference.width, height: reference.height,
+    zone: editable, driftReference: transportedSource,
+    // Catalogue acceptance: the corrected plate must lower the mean and not raise the p95 seam step.
+    acceptDrift: (raw, corrected) => {
+      const before = measureCleanPlateSeams(reference, { ...reference, data: raw }, guidePlane);
+      const after = measureCleanPlateSeams(reference, { ...reference, data: corrected }, guidePlane);
+      return before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
+    },
   });
-  const { driftSkipCode } = drift.measurements;
-  let appliedToPlate = false;
-  let seams: { before: ReturnType<typeof measureCleanPlateSeams>; after: ReturnType<typeof measureCleanPlateSeams> } | undefined;
-  if (driftSkipCode === DRIFT_SKIP_CODE.applied || driftSkipCode === DRIFT_SKIP_CODE.localShift) {
-    const editable = Uint8Array.from({ length: guide.length / 4 }, (_, i) => guide[4 * i + 3]!);
-    const before = measureCleanPlateSeams(reference, { ...reference, data: pixels }, editable);
-    const after = measureCleanPlateSeams(reference, { ...reference, data: drift.pixels }, editable);
-    // Gemini can change exposure outside the mask even when the generated interior already meets the source.
-    appliedToPlate = before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
-    seams = { before, after };
-  }
-  const aligned = { ...reference, data: appliedToPlate ? drift.pixels : pixels };
-  const draft = pasteLocked(source, resizeRgbaBilinear(aligned, roi.width, roi.height), roi, mask);
+  pixels.fill(0);
+  const { driftDeltaEOutsideBefore, driftDeltaEOutsideAfter, driftCalibrationPixels, driftSkipCode, driftApplied } = composed.measurements;
+  const appliedToPlate = driftApplied === 1;
+  const draft = pasteLocked(source, resizeRgbaBilinear({ ...reference, data: composed.pixels }, roi.width, roi.height), roi, mask);
   assertCleanPlateScope(source, draft, mask);
-  return { draft, registration, drift: { ...drift.measurements, appliedToPlate, seams } };
+  const compose = {
+    outsideWrites: composed.measurements.outsideWrites!, seamBlendDrivenSamples: composed.measurements.seamBlendDrivenSamples!,
+    seamBlendBoundarySamples: composed.measurements.seamBlendBoundarySamples!, grainAppliedSigma: composed.measurements.grainAppliedSigma ?? 0,
+    isolatedEdgeComponents: composed.measurements.isolatedEdgeComponents!, hallucinationFlagged: composed.measurements.hallucinationFlagged!,
+    driftSeamBefore: composed.measurements.driftSeamBefore, driftSeamAfter: composed.measurements.driftSeamAfter,
+  };
+  return { draft, registration, compose,
+    drift: { driftDeltaEOutsideBefore, driftDeltaEOutsideAfter, driftCalibrationPixels, driftSkipCode, appliedToPlate } };
 }
 
 function finish(source: Raster, base: Raster, rail: Raster, permission: Uint8Array, ink: CohortInk, protectedPixels?: Uint8Array) {
