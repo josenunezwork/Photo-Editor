@@ -10,6 +10,7 @@ export function ExportOptionsDisclosure({ title, children }: { title: string; ch
       onClick={() => setOpen((current) => !current)} type="button">
       {title}<ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 text-secondary ${open ? 'rotate-180' : ''}`} />
     </button>
-    <div className="space-y-3 border-t border-border p-2" hidden={!open} id={id}>{children}</div>
+    {/* The panels inside bring their own card chrome; stripping it here stops a card sitting inside a card. */}
+    <div className="space-y-3 border-t border-border p-3 [&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0" hidden={!open} id={id}>{children}</div>
   </section>;
 }

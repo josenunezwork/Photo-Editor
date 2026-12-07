@@ -87,14 +87,11 @@ it('keeps the step strip and Undo once there are two steps', () => {
   expect(send).toHaveBeenCalledExactlyOnceWith(COPY.undo);
 });
 
-it('says why a refinement gave nothing keepable and what to try next', () => {
+it('shows the snapshot notice alone when a failed pass carries no cause field', () => {
   const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: COPY.unsupported, goal: 'Make it warmer', remainingModelCostMicros: 0, remainingImageCostMicros: 0 }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
-  const reason = 'This request used all of its model calls.';
-  const rendered = render(<GeneralImageFollowups session={session} failureReason={reason} />);
-  expect(screen.getByRole('status').textContent).toBe(`${reason} ${COPY.unsupportedNext}`);
-  expect(screen.queryByText(/I couldn’t make that change/)).toBeNull();
-  rendered.rerender(<GeneralImageFollowups session={session} />);
+  render(<GeneralImageFollowups session={session} />);
   expect(screen.getByRole('status').textContent).toBe(COPY.unsupported);
+  expect(screen.queryByText(/I couldn’t make that change/)).toBeNull();
   expect(COPY.unsupported).toContain(COPY.unsupportedNext.split('. ')[1]!);
 });
 
@@ -137,7 +134,7 @@ it.each([
   ['planner-cannot', `${CAUSE_COPY.plannerCannot} ${COPY.unsupportedNext}`],
 ] as const)('words a failed pass from the engine cause %s, not from the view', (cause, wording) => {
   // The view-derived reason disagrees on purpose: the snapshot's cause wins.
-  render(<GeneralImageFollowups session={failed(cause)} failureReason="This request used all of its model calls." />);
+  render(<GeneralImageFollowups session={failed(cause)} />);
   const status = screen.getByRole('status');
   expect(status.textContent).toBe(wording);
   expect(status.textContent).not.toContain('model calls');
@@ -146,14 +143,14 @@ it.each([
 });
 
 it.each([['unknown'], [null]] as const)('adds no reason line when the engine cause is %s', cause => {
-  render(<GeneralImageFollowups session={failed(cause)} failureReason="This request used all of its model calls." />);
+  render(<GeneralImageFollowups session={failed(cause)} />);
   const status = screen.getByRole('status');
   expect(status.textContent).toBe(COPY.unsupported);
   expect(status.querySelector('button')).toBeNull();
 });
 
 it('lets the limit notice stand as its own reason', () => {
-  render(<GeneralImageFollowups session={failed('limit', COPY.limit)} failureReason="This request used all of its model calls." />);
+  render(<GeneralImageFollowups session={failed('limit', COPY.limit)} />);
   expect(screen.getByRole('status').textContent).toBe(COPY.limit);
 });
 

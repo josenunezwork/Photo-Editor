@@ -15,12 +15,17 @@ export function refinementMask(source: Selection, kind: Exclude<RefinementKind, 
 }
 
 export function edgeRefinementSeed(source: Selection): Uint8Array {
-  return Uint8Array.from(source.data, (value) => Math.round(value * 255));
+  // Plain loops here and below: the mapping form of `TypedArray.from` runs the iterator protocol per pixel.
+  const seed = new Uint8Array(source.data.length);
+  for (let index = 0; index < seed.length; index += 1) seed[index] = Math.round(source.data[index]! * 255);
+  return seed;
 }
 
 export function edgeRefinementMask(source: Selection, alpha: Uint8Array, area?: SelectionBounds | null): Selection {
   if (area) return limitEdgeRefinement(source, index => alpha[index]! / 255, area);
-  return createSelectionFromNormalizedMask(source.width, source.height, Float32Array.from(alpha, value => value / 255));
+  const data = new Float32Array(alpha.length);
+  for (let index = 0; index < data.length; index += 1) data[index] = alpha[index]! / 255;
+  return createSelectionFromNormalizedMask(source.width, source.height, data);
 }
 
 export function limitEdgeRefinement(source: Selection, refinedCoverage: (index: number) => number, area: SelectionBounds): Selection {

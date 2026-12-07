@@ -2,7 +2,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
-import { exportResizeDimensions, resolveExportOptions } from './exportOptions';
+import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
 import { normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
@@ -160,8 +160,7 @@ async function finalizeRasterExport(
 
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
-  const dimensions = options.resize ? exportResizeDimensions(pixels.width, pixels.height, options.resize)
-    : { width: Math.max(1, Math.round(pixels.width * (options.scale ?? 1))), height: Math.max(1, Math.round(pixels.height * (options.scale ?? 1))) };
+  const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
   if (dimensions.width !== pixels.width || dimensions.height !== pixels.height) {
     const { resizeExportPixels } = await import('./resize');
     pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
@@ -207,7 +206,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const writerPixels: PixelBuffer = {
       width: pixels.width,
       height: pixels.height,
-      data: new Uint8Array(sourceData),
+      data: sourceData,
     };
     const bytes = options.format === 'bmp'
       ? (await import('./bmp')).encodeBmp(writerPixels, { resolution: options.resolution })
@@ -220,7 +219,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const bytes = await encodePdf({
       kind: 'rgba',
       pixels: {
-        data: new Uint8Array(sourceData),
+        data: sourceData,
         height: pixels.height,
         width: pixels.width,
       },

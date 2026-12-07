@@ -36,7 +36,7 @@ export function ContextRecordCard({ record, included, consumed, selection, onIns
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.inspect.enabled}
         aria-labelledby={namedDirection ? `${inspectActionId} ${titleId}` : undefined}
         onClick={() => { if (record.inspect.enabled) onInspect(dependency); }}><span id={inspectActionId}>{COPY.inspect}</span></button>
-      {selection ? <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
+      {selection ? <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary">
         <input type="checkbox" checked={selection.selected} disabled={!selection.enabled}
           aria-labelledby={`${inclusionActionId} ${titleId}`}
           onChange={event => { if (selection.enabled) selection.onChange(event.target.checked); }} />

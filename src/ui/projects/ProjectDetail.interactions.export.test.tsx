@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import * as batchExportSettings from '@/lib/library/batchExportSettings';
+import * as batchExportNamePlanner from '@/lib/library/batchExportNamePlanner';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -205,7 +206,7 @@ describe('Project Detail export naming snapshot', () => {
 
   it('passes a docSort catalogue snapshot for Export Selected', async () => {
     const { shown, catalogueOrder } = catalogue();
-    const planner = vi.spyOn(batchExportSettings, 'planConfiguredBatchExportNames');
+    const planner = vi.spyOn(batchExportNamePlanner, 'planConfiguredBatchExportNames');
     const user = userEvent.setup();
     try {
       renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
@@ -252,7 +253,7 @@ describe('Project Detail export naming snapshot', () => {
     const { shown, catalogueOrder } = catalogue();
     const kept = [...selectedIds].reverse().map(id => catalogueOrder.find(doc => doc.id === id)!);
     exportKeptFixture = { projectId: shown.id, ids: kept.map(doc => doc.id) };
-    const planner = vi.spyOn(batchExportSettings, 'planConfiguredBatchExportNames');
+    const planner = vi.spyOn(batchExportNamePlanner, 'planConfiguredBatchExportNames');
     const user = userEvent.setup();
     try {
       renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
@@ -276,7 +277,7 @@ describe('Project Detail export naming snapshot', () => {
 
   it('retains the open review naming snapshot when the project changes', async () => {
     const { shown, universe, catalogueOrder } = catalogue();
-    const planner = vi.spyOn(batchExportSettings, 'planConfiguredBatchExportNames');
+    const planner = vi.spyOn(batchExportNamePlanner, 'planConfiguredBatchExportNames');
     const user = userEvent.setup();
     try {
       render(

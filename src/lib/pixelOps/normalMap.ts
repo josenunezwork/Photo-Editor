@@ -9,7 +9,7 @@
  * real-time bump/relief lighting. Pure, deterministic, no GPU. Alpha preserved.
  */
 
-import type { RgbaImage } from './rgbaImage';
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface NormalMapOptions {
   /** Bump strength (slope scale). Higher = steeper relief. Clamped >= 0. Default 2. */
@@ -17,8 +17,6 @@ export interface NormalMapOptions {
   /** Invert height (treat dark as high instead of bright). Default false. */
   invert?: boolean;
 }
-
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 
 /**
  * Generate a tangent-space normal map. Returns a new image; the input is not

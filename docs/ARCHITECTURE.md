@@ -1689,7 +1689,7 @@ reached by tools, panels, and the canvas host rather than owning interaction sta
 
 Every per-tool fact — id, label, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
 
-Global shortcuts are defined in src/lib/shell/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
+Global shortcuts are dispatched in src/lib/shell/keymap.ts, which also re-exports the published strings (shortcutLabels.ts), the shortcuts sheet and its search (shortcutHelp.ts) and the focus and scope rules (shortcutBoundaries.ts). The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
 
 ### Direct manipulation and touch ownership
 

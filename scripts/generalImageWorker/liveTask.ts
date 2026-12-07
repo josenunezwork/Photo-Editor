@@ -13,7 +13,8 @@
  * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
  * (role, route, model, tokens), provider request, worker route, segmentation call and Docker command, and the idle
- * gaps between them, in milliseconds since the task started.
+ * gaps between them, in milliseconds since the task started. `paid-responses/` keeps each paid return's raw bytes, the
+ * planes its checks read and every check's measurement (`checks-*.json`).
  *
  * `--port <n>` serves this process's worker on another port, so a live task can run beside a running engine on 48732:
  * the editor's client only pairs with 48732, so the tool's own requests are redirected, and its containers carry their
@@ -86,6 +87,9 @@ export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxIma
   if (options.maxImageCostMicros > 0 && planner.imageCost === null) throw new Error('--max-image-cost-micros needs an image service: pass --image-cost-micros (and --image-provider).');
   if (options.maxImageCostMicros > 0 && planner.imageCost !== null && options.maxImageCostMicros < planner.imageCost) throw new Error('--max-image-cost-micros must cover at least one image request (--image-cost-micros).');
 }
+
+/** The raw provider outputs of a live task live under its own receipt directory, never in the repository. */
+export function liveTaskPaidArchive(out: string): string { return join(out, 'paid-responses'); }
 
 /** Private ports reconcile only their own containers; the default port retains the normal worker namespace. */
 export function liveTaskWorkerNamespace(port: number): string | undefined { return port === WORKER_PORT ? undefined : `live-task-${String(port)}`; }
@@ -226,7 +230,9 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       return value;
     };
   }
-  const backend = createGeneralImageLauncherBackend(planner, process.env, 'live-task');
+  // Every paid return is kept beside the receipt with the planes and per-check measurements its composition read
+  // (`paid-responses/call-*/`), so a refused patch can be replayed at $0. The archive refuses held-out paths.
+  const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task');
   const propose = backend.propose.bind(backend);
   backend.propose = async (request, signal, deadlineAt) => {
     const startMs = ms();
@@ -246,7 +252,21 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     // The client pairs only with 48732; the fetch above carries its requests to this worker's own port.
     const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${workerOrigin}#${token}`), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
     let firstCandidateSeconds: number | null = null;
-    const watch = controller.subscribe(() => { if (firstCandidateSeconds === null && controller.getSnapshot().candidates.length > 0) firstCandidateSeconds = at(); });
+    // Each distinct program the task held, with the candidate it showed: which layer source made which draft.
+    const programs: unknown[] = []; let lastProgramKey = '';
+    const watch = controller.subscribe(() => {
+      const snapshot = controller.getSnapshot();
+      if (firstCandidateSeconds === null && snapshot.candidates.length > 0) firstCandidateSeconds = at();
+      const program = snapshot.layerProgram;
+      if (!program) return;
+      const layers = [...program.pre, ...program.post].map(layer => layer.kind === 'patch'
+        ? { id: layer.id, kind: layer.kind, where: layer.where, source: layer.source, ...(layer.over ? { over: layer.over } : {}), detail: layer.detail, ...(layer.blend ? { blend: layer.blend } : {}) }
+        : { id: layer.id, kind: layer.kind });
+      const key = JSON.stringify([layers, program.attempts.length, snapshot.selectedCandidateId, snapshot.candidates.length]);
+      if (key === lastProgramKey) return;
+      lastProgramKey = key;
+      programs.push({ seconds: at(), selectedCandidateId: snapshot.selectedCandidateId ?? null, candidates: snapshot.candidates.length, layers, attempts: program.attempts.length });
+    });
     if (options.prewarmPhoto && !await controller.prewarmPhoto?.(source, new AbortController().signal)) throw new Error('Photo warmup did not complete.');
     const started = Date.now(); taskStartedAt = started;
     for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
@@ -272,6 +292,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
     await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
+    await writeFile(join(options.out, 'programs.json'), JSON.stringify(programs, null, 2) + '\n');
     await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask, setupEvents: timeline.filter(event => event.endMs <= 0) }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();

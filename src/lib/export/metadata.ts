@@ -330,6 +330,10 @@ export function embedJpegPixelDensity(source: Uint8Array, resolution: number | u
   return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
 }
 
+function view16(source: Uint8Array, offset: number): number {
+  return ((source[offset] ?? 0) << 8) | (source[offset + 1] ?? 0);
+}
+
 /** Offset of the JFIF APP0 payload (its `JFIF\0` identifier), or null. */
 function findJfifApp0(source: Uint8Array): number | null {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
@@ -481,7 +485,9 @@ export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' 
     new DataView(segment.buffer).setUint16(2, segment.length - 2, false);
     segment.set(textEncoder.encode('ICC_PROFILE\0'), 4);
     segment[16] = 1; segment[17] = 1; segment.set(profile, 18);
-    return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
+    // JFIF requires its APP0 to follow SOI directly, so the profile goes after it.
+    const at = findJfifApp0(source) === 6 ? 4 + view16(source, 4) : 2;
+    return concatenate([source.subarray(0, at), segment, source.subarray(at)]);
   }
   if (format === 'png') {
     return embedPngIccProfile(source, profile, 'sRGB');

@@ -123,6 +123,8 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
 
 /** Rendering loads with Compositor before a document opens; strokes and Undo never await these modules. */
 export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
+  'src/engine/Compositor.lazyBackupTiles.ts',
+  'src/engine/Compositor.shaders.ts',
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
@@ -269,6 +271,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/projectHub.ts',
   'src/lib/shell/propertiesPanelState.ts',
   'src/lib/shell/savedColors.ts',
+  'src/lib/shell/shortcutBoundaries.ts',
+  'src/lib/shell/shortcutHelp.ts',
+  'src/lib/shell/shortcutLabels.ts',
   'src/lib/shell/toolStatus.ts',
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
@@ -315,7 +320,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/colorSamplerSlice.ts',
   'src/state/slices/guideSlice.ts',
   'src/state/slices/layerAlignmentSlice.ts',
+  'src/state/slices/layerMaskSlice.ts',
   'src/state/slices/layerPlacementSlice.ts',
+  'src/state/slices/layerStackSlice.ts',
   'src/state/slices/layerStyleSelectionSlice.ts',
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',

@@ -33,7 +33,7 @@ export function sanitizeFileName(name: string): string {
 }
 
 export function projectDownloadName(document: Document): string {
-  return sanitizeFileName(document.name || 'Untitled') + '.gimpshop';
+  return projectFileNamePreview(document.name).downloadName;
 }
 
 export function openRasterDownloadName(document: Pick<Document, 'name'>): string {

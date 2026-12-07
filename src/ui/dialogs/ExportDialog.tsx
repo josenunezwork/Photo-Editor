@@ -1606,9 +1606,9 @@ export function ExportDialog({
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
             {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
-              <label className="flex items-center gap-3 text-[11px] text-secondary">
+              <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
-                <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
+                <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-[10rem] flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
                   disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : quickPresetId} onChange={(event) => {
                     const id = event.currentTarget.value;
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
@@ -2065,7 +2065,7 @@ export function ExportDialog({
                   className="min-w-0"
                   role={exportBatchProgress ? 'progressbar' : undefined}
                 >
-                  <div className="truncate text-[11px] text-secondary">
+                  <div className="line-clamp-2 break-words text-[11px] text-secondary">
                     {runRecord
                       ? exportFooterSummary(simple, runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
                       : exportFooterSummary(simple, selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}

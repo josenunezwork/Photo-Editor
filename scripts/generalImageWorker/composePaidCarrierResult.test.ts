@@ -380,3 +380,37 @@ it('keeps the 2 px inward feather for composite-relight and keeps Ask spill verd
     })).toThrow(/spilled|boundary/i);
   }
 });
+
+it('keeps refusing a regional removal whose carrier erased a neighbour, shifted or recoloured, and names the check', () => {
+  // Live 2026-12-07 cable removals were refused because the carrier also erased a bowl beside the zone: a true refusal.
+  // The good carrier differs only inside the mask; each bad one also changes what lies outside it.
+  // (`scene(false, 3)` warps, `scene(false, 0, 24)` recolours the exterior.)
+  const wood = (x: number, y: number) => 110 + Math.round(40 * Math.sin(x / 2.5 + y / 23) + 6 * Math.cos(y / 4));
+  const bowl = (x: number, y: number) => x >= 176 && x < 240 && y >= 8 && y < 56;
+  // `dx` shifts only the upper half (a warp registration cannot undo; a pure translation is re-registered by design).
+  const scene = (erase: boolean, dx = 0, cast = 0) => raster((x, y) => {
+    const sx = Math.min(width - 1, Math.max(0, x - (y < height / 2 ? dx : 0)));
+    if (bowl(sx, y) && !erase) return [236, 234, 230, 255];
+    const t = wood(sx, y);
+    return [t + 30 + cast, t, t - 30 - cast, 255];
+  });
+  const source = scene(false);
+  for (let y = 96; y < 160; y++) for (let x = 96; x < 160; x++) source.set([250, 250, 250, 255], (y * width + x) * 4);
+  const run = (frame: Uint8Array) => {
+    const checkTrace: Record<string, number | string> = {};
+    try {
+      composePaidCarrierResult({ source, frame, mask, width, height, target: { source, mask, width, height }, focus: null, fullFrame: true,
+        gateMode: 'off', targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove the mark.', checkTrace });
+      return { refused: false, checkTrace };
+    } catch { return { refused: true, checkTrace }; }
+  };
+  const good = run(scene(false));
+  expect(good.refused).toBe(false);
+  expect(good.checkTrace).toMatchObject({ checkBandPx: 8 });
+  expect(good.checkTrace.rejectedCheck).toBeUndefined();
+  for (const bad of [scene(true), scene(false, 3), scene(false, 0, 24)]) {
+    const verdict = run(bad);
+    expect(verdict.refused).toBe(true);
+    expect(['drift', 'alignment-outside-mask', 'textured-residual', 'exterior-residual']).toContain(verdict.checkTrace.rejectedCheck);
+  }
+});

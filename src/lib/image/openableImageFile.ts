@@ -36,6 +36,19 @@ export function isTiffSignature(bytes: Uint8Array): boolean {
 }
 
 /**
+ * Brands of a leading ISO-BMFF `ftyp` box (HEIF, AVIF): the major brand, then the compatible brands
+ * found in the bytes given, at most the box's first 256 bytes. Null when the bytes start with no `ftyp`.
+ */
+export function readFtypBrands(bytes: Uint8Array): { major: string; compatible: string[] } | null {
+  const fourCc = (at: number) => String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
+  if (bytes.length < 12 || fourCc(4) !== 'ftyp') return null;
+  const boxSize = Math.min(bytes.length, ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0, 256);
+  const compatible: string[] = [];
+  for (let at = 16; at + 4 <= boxSize; at += 4) compatible.push(fourCc(at));
+  return { major: fourCc(8), compatible };
+}
+
+/**
  * The batch CLI (`scripts/catalogue/methodRun.ts`) decodes through `scripts/marketplaceBatch/decode.ts`,
  * which reads JPEG, PNG and WebP bytes only, so it admits the subset of the shared list it can decode.
  * TIFF, GIF, BMP and AVIF there are a follow-up (the TIFF decoder is pure and runs in Node).

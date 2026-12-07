@@ -148,6 +148,8 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
       </div>
       {widthSetLauncher}</>}
       {showDimensions ? <div className="space-y-1">
+        {/* Scale and Long edge share one label column so their fields start at the same edge. */}
+        <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
         <DraftNumberInput
           disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
           label={COPY.scale} max={800} min={1} step={0.01}
@@ -163,6 +165,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             }
           }}
         /> : null}
+        </div>
         <div className="grid grid-cols-2 gap-1">
           {dimensionsAvailable ? <>
             <DraftNumberInput

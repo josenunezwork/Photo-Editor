@@ -25,4 +25,4 @@ export const TASTE_COPY = Object.freeze({
   temperature: (value: number) => `Temperature adjustment: ${value / 1000}`,
   exposure: (value: number) => `Exposure adjustment: ${(value / 1000).toFixed(2)} EV`,
 });
-export const TASTE_BUTTON = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+export const TASTE_BUTTON = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 py-1 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';

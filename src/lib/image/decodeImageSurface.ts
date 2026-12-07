@@ -1,6 +1,6 @@
 import type { DecodedImagePayload, ImageDecodeRequest } from './decodeWorkerClient';
 import { PNG_SIGNATURE } from './encodedDimensions';
-import { isTiffSignature } from './openableImageFile';
+import { isTiffSignature, readFtypBrands } from './openableImageFile';
 import { declaresNoColorTransform } from './srgbSource';
 
 export async function decodeImageSurface(request: ImageDecodeRequest, content?: Uint8Array): Promise<DecodedImagePayload> {
@@ -42,13 +42,8 @@ export async function decodeImageSurface(request: ImageDecodeRequest, content?: 
 
 /** ISO-BMFF `ftyp` whose major or compatible brands name AVIF (`avif` still, `avis` sequence). */
 export function isAvif(bytes: Uint8Array): boolean {
-  if (bytes.length < 16 || String.fromCharCode(bytes[4]!, bytes[5]!, bytes[6]!, bytes[7]!) !== 'ftyp') return false;
-  const boxSize = Math.min(bytes.length, ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0, 256);
-  for (let at = 8; at + 4 <= boxSize; at += at === 8 ? 8 : 4) {
-    const brand = String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
-    if (brand === 'avif' || brand === 'avis') return true;
-  }
-  return false;
+  const brands = bytes.length < 16 ? null : readFtypBrands(bytes);
+  return brands !== null && [brands.major, ...brands.compatible].some(brand => brand === 'avif' || brand === 'avis');
 }
 
 /**

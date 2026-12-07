@@ -222,9 +222,13 @@ export function vectorPathBounds(path: VectorPath, maxError = DEFAULT_FLATTEN_MA
  * care about — it asks whether an interior exists, not how big it is.
  */
 export function pathEnclosedArea(path: VectorPath, maxError = DEFAULT_FLATTEN_MAX_ERROR): number {
+  return flattenedEnclosedArea(flattenVectorPath(path, maxError));
+}
+
+function flattenedEnclosedArea(subpaths: readonly FlattenedSubpath[]): number {
   let total = 0;
 
-  for (const subpath of flattenVectorPath(path, maxError)) {
+  for (const subpath of subpaths) {
     if (!subpath.closed || subpath.points.length < 3) {
       continue;
     }
@@ -297,9 +301,10 @@ function subpathHasExtent(points: readonly Readonly<{ x: number; y: number }>[])
  * asked for, where the old behaviour silently gave it a different one.
  */
 export function pathEnclosesArea(path: VectorPath, maxError = DEFAULT_FLATTEN_MAX_ERROR): boolean {
-  if (pathEnclosedArea(path, maxError) > MIN_ENCLOSED_AREA) return true;
+  const subpaths = flattenVectorPath(path, maxError);
+  if (flattenedEnclosedArea(subpaths) > MIN_ENCLOSED_AREA) return true;
 
-  for (const subpath of flattenVectorPath(path, maxError)) {
+  for (const subpath of subpaths) {
     if (subpath.closed && subpath.points.length >= 3 && subpathHasExtent(subpath.points)) return true;
   }
 
@@ -792,7 +797,7 @@ export function renderVectorToPixels(content: VectorContent, width: number, heig
   }
 
   ctx.globalAlpha = 1;
-  const data = ctx.getImageData(0, 0, canvasWidth, canvasHeight).data;
-
-  return new Uint8ClampedArray(data.buffer.slice(0));
+  // `getImageData` allocates a fresh buffer nothing else holds, so it is returned as it is; a second
+  // copy would double the peak (96 MB more on a 6000x4000 layer) on every vector edit.
+  return ctx.getImageData(0, 0, canvasWidth, canvasHeight).data;
 }
