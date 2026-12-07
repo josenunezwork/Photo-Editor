@@ -66,8 +66,11 @@ function boundedSavedColorCount(count: number): number {
 }
 
 function savedColorCountLabel(count: number): string {
-  const boundedCount = boundedSavedColorCount(count);
-  return boundedCount.toString() + ' saved ' + (boundedCount === 1 ? 'color' : 'colors');
+  return countNoun(boundedSavedColorCount(count), 'saved color');
+}
+
+function generatedPaletteName(kind: GeneratedPaletteKind): string {
+  return kind === 'harmony' ? 'harmony' : 'tints and shades';
 }
 
 function activeColorLabel(activeColor: string): string | null {
@@ -193,8 +196,8 @@ export function savedPaletteActionMeta(
 
 export function generatedPaletteSaveMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
   const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
-  const colorLabel = count.toString() + ' ' + (count === 1 ? 'color' : 'colors');
+  const paletteLabel = generatedPaletteName(kind);
+  const colorLabel = countNoun(count, 'color');
 
   if (count <= 0) {
     return {
@@ -211,8 +214,8 @@ export function generatedPaletteSaveMeta(kind: GeneratedPaletteKind, colorCount:
 
 export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
   const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
-  const colorLabel = count.toString() + ' ' + (count === 1 ? 'color' : 'colors');
+  const paletteLabel = generatedPaletteName(kind);
+  const colorLabel = countNoun(count, 'color');
 
   if (count <= 0) {
     return {
@@ -229,7 +232,8 @@ export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount:
 
 export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
   const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
+  const paletteLabel = generatedPaletteName(kind);
+  const colorLabel = countNoun(count, 'color');
 
   if (count <= 0) {
     return {
@@ -239,8 +243,8 @@ export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorC
   }
 
   return {
-    label: 'Copy ' + count.toString() + ' ' + (count === 1 ? 'color' : 'colors') + ' from ' + paletteLabel + ' as CSS tokens',
-    tooltip: 'Copy all ' + count.toString() + ' ' + (count === 1 ? 'color' : 'colors') + ' from ' + paletteLabel + ' as numbered CSS variables',
+    label: 'Copy ' + colorLabel + ' from ' + paletteLabel + ' as CSS tokens',
+    tooltip: 'Copy all ' + colorLabel + ' from ' + paletteLabel + ' as numbered CSS variables',
   };
 }
 
