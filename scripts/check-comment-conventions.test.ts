@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   type CommentRule,
   CITATION_BACKLOG,
+  DIRECTIVE_REASON_BACKLOG,
+  collectDeletedDirectives,
+  deletedDirectiveViolations,
+  directiveReasonViolations,
   buildRules,
   MECHANICAL_VOCABULARY,
   ORPHANED_JSDOC_BACKLOG,
@@ -163,6 +167,58 @@ describe('rule 6 — house vocabulary without a glossary row', () => {
   });
 });
 
+describe('rule 7 — eslint-disable directives carry a reason', () => {
+  it('flags a bare directive of every disable form', () => {
+    expect(rules('// eslint-disable-next-line no-console\nconsole.log(1);')).toEqual(['rule 7']);
+    expect(rules('console.log(1); // eslint-disable-line no-console')).toEqual(['rule 7']);
+    expect(rules('/* eslint-disable */\nconst a = 1;')).toEqual(['rule 7']);
+  });
+
+  it('accepts a directive with its reason, and reads only directives', () => {
+    expect(rules('// eslint-disable-next-line no-console -- the CLI prints\nconsole.log(1);')).toEqual([]);
+    expect(rules('// eslint-enable no-console\nconst a = 1;')).toEqual([]);
+    expect(rules('// IMP58 removed an `eslint-disable-next-line x` that sat here\nconst a = 1;')).toEqual([]);
+    expect(rules("const s = '// eslint-disable-next-line x';")).toEqual([]);
+  });
+
+  it('reports the directive line through the scan function', () => {
+    const found = directiveReasonViolations('src/fixture.ts', 'const a = 1;\n// eslint-disable-next-line x\nb();\n');
+    expect(found.map((v) => v.line)).toEqual([2]);
+  });
+});
+
+describe('rule 8 — a deleted directive whose code line remains', () => {
+  const before = 'const a = 1;\n// eslint-disable-next-line no-console -- the CLI prints\nconsole.log(a);\n';
+
+  it('fails when the directive goes and the covered line stays unchanged', () => {
+    const found = deletedDirectiveViolations('src/f.ts', before, 'const a = 1;\nconsole.log(a);\n');
+    expect(found.map((v) => [v.line, v.rule.slice(0, 6)])).toEqual([[2, 'rule 8']]);
+  });
+
+  it('also fails for a bare directive, so rule 7 cannot be dodged by deleting', () => {
+    const bare = 'x();\n// eslint-disable-next-line no-console\nconsole.log(a);\n';
+    expect(deletedDirectiveViolations('src/f.ts', bare, 'x();\nconsole.log(a);\n')).toHaveLength(1);
+  });
+
+  it('allows a fix of the covered line, removal of the code, and a moved block', () => {
+    expect(deletedDirectiveViolations('src/f.ts', before, 'const a = 1;\nlogger(a);\n')).toEqual([]);
+    expect(deletedDirectiveViolations('src/f.ts', before, 'const a = 1;\n')).toEqual([]);
+    expect(deletedDirectiveViolations('src/f.ts', before, `y();\n${before}`)).toEqual([]);
+    expect(deletedDirectiveViolations('src/f.ts', before, before)).toEqual([]);
+  });
+
+  it('counts duplicates: one of two identical directives deleted fails', () => {
+    const twice = `${before}${before}`;
+    expect(deletedDirectiveViolations('src/f.ts', twice, before)).toHaveLength(1);
+  });
+
+  it('reads only scanned non-test sources', () => {
+    const change = { before, after: 'console.log(a);\n' };
+    expect(collectDeletedDirectives([{ file: 'src/f.ts', ...change }])).toHaveLength(1);
+    expect(collectDeletedDirectives([{ file: 'src/f.test.ts', ...change }, { file: 'README.md', ...change }])).toEqual([]);
+  });
+});
+
 describe('the two-way backlog ratchet', () => {
   const rule1Only = [{
     id: 1,
@@ -210,7 +266,7 @@ describe('the repository', () => {
 
   it('records a backlog only for files that exist', () => {
     const scanned = new Set(readScannedFiles().map(({ file }) => file));
-    for (const file of [...Object.keys(CITATION_BACKLOG), ...Object.keys(ORPHANED_JSDOC_BACKLOG)]) {
+    for (const file of [...Object.keys(CITATION_BACKLOG), ...Object.keys(ORPHANED_JSDOC_BACKLOG), ...Object.keys(DIRECTIVE_REASON_BACKLOG)]) {
       expect(scanned.has(file), file).toBe(true);
     }
   });

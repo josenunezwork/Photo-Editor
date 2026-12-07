@@ -1432,6 +1432,30 @@ describe('AppShell service-worker update notice', () => {
   });
 });
 
+describe('AppShell hub notice seat row', () => {
+  afterEach(() => {
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+  });
+
+  it('gives the hub a notice row that CSS collapses while the seat is empty, and keeps the editor row reserved', () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, zenMode: false });
+    const hub = render(<AppShell />);
+    const hubChrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(hubChrome?.dataset.hubOpen).toBe('true');
+    expect(hubChrome?.style.gridTemplateRows).toContain('var(--hub-notice-row)');
+    expect(hubChrome?.style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
+    hub.unmount();
+
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    render(<AppShell />);
+    const editorChrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(editorChrome?.dataset.hubOpen).toBe('false');
+    expect(editorChrome?.style.gridTemplateRows).toContain('var(--editor-notice-h)');
+    expect(editorChrome?.style.gridTemplateRows).not.toContain('var(--hub-notice-row)');
+  });
+});
+
 describe('AppShell focus handoff', () => {
   // Opening a document from the Project Hub unmounts the card that was
   // activated, and entering Zen mode unmounts the whole chrome row; neither

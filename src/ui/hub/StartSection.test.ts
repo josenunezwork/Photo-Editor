@@ -128,11 +128,25 @@ describe('StartSection', () => {
     expect(input.onImportFolder).not.toHaveBeenCalled();
   });
 
-  it('keeps Open File as the only primary action when project folder import is visible', () => {
+  it('leads with the folder as the only primary action and keeps Open File, New Project, Paste and Canvas one click away', async () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     const { input, container } = renderStart();
-    expect(projectFolderButton()).toBeTruthy();
-    expect([...container.querySelectorAll('.bg-action')]).toEqual([screen.getByRole('button', { name: input.openMeta.label })]);
+    expect(screen.getByRole('heading', { name: START_SECTION_COPY.folderHeadline })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+    expect([...container.querySelectorAll('.bg-action')]).toEqual([projectFolderButton()]);
+    const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
+    const user = userEvent.setup();
+    const open = within(entry).getByRole('button', { name: input.openMeta.label });
+    expect(open.className).not.toContain('bg-action');
+    expect(projectFolderButton().compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(open);
+    await user.click(within(entry).getByRole('button', { name: START_SECTION_COPY.newProject }));
+    await user.click(within(entry).getByRole('button', { name: input.pasteMeta.ariaLabel }));
+    await user.click(within(entry).getByRole('button', { name: input.newMeta.ariaLabel }));
+    expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
+    expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
+    expect(input.onPasteImage).toHaveBeenCalledTimes(1);
+    expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
   });
 
   it('activates project folder import once per keyboard activation', async () => {
@@ -140,7 +154,6 @@ describe('StartSection', () => {
     const { input } = renderStart();
     const button = projectFolderButton();
     const user = userEvent.setup();
-    screen.getByRole('button', { name: input.newMeta.ariaLabel }).focus();
     await user.tab();
     expect(document.activeElement).toBe(button);
     await user.keyboard('{Enter}');
@@ -219,7 +232,8 @@ describe('StartSection', () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it('puts the photo entry first, with one prominent Open File and working paste and blank actions', async () => {
+  it('puts the photo entry first, with one prominent Open File and working paste and blank actions when no folder picker exists', async () => {
+    vi.stubGlobal('showDirectoryPicker', undefined);
     const { container, input } = renderStart();
     expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
     const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;

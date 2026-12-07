@@ -44,6 +44,7 @@ import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
   HUB_SECTION_METAS,
   type HubSection,
@@ -52,6 +53,7 @@ import {
   showHubQuickActions,
   showHubSearch,
 } from './hubModel';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -178,7 +180,6 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
   return enabled && waiting;
 }
 
-const NOTICE_BUTTON = 'focus-ring min-h-7 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /**
  * The startup recovery notice. The status line is always mounted (empty when there is nothing to
@@ -192,9 +193,9 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
       <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
-          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' border border-control bg-input text-primary hover:bg-hover'}
+          <button aria-disabled={notice.busy} className={SECONDARY}
             onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
-          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' text-secondary hover:bg-hover hover:text-primary'}
+          <button aria-disabled={notice.busy} className={GHOST}
             onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
         </span>
       ) : null}
@@ -397,16 +398,19 @@ export function ProjectHub(props: ProjectHubProps) {
       searchInputRef.current?.blur();
       return;
     }
-    setHubSection('projects');
-    selectHubProject(result.projectId);
-    if (result.kind === 'document' && result.refId) {
-      setHubSearchHit(result.refId);
-      window.clearTimeout(searchHitTimerRef.current ?? undefined);
-      searchHitTimerRef.current = window.setTimeout(() => {
-        useLibraryStore.getState().setHubSearchHit(null);
-        searchHitTimerRef.current = null;
-      }, 1_600);
-    }
+    guardExportDeparture(() => {
+      setHubSection('projects');
+      selectHubProject(result.projectId);
+      // The highlight belongs to the open the person confirmed, never to a question still pending.
+      if (result.kind === 'document' && result.refId) {
+        setHubSearchHit(result.refId);
+        window.clearTimeout(searchHitTimerRef.current ?? undefined);
+        searchHitTimerRef.current = window.setTimeout(() => {
+          useLibraryStore.getState().setHubSearchHit(null);
+          searchHitTimerRef.current = null;
+        }, 1_600);
+      }
+    });
     setQuery('');
     setMobileSearchOpen(false);
     searchInputRef.current?.blur();
@@ -580,8 +584,10 @@ export function ProjectHub(props: ProjectHubProps) {
           return;
         }
         event.preventDefault();
-        useAgentWorkspaceStore.getState().retireHubProjectAsk();
-        selectHubProject(null);
+        guardExportDeparture(() => {
+          useAgentWorkspaceStore.getState().retireHubProjectAsk();
+          selectHubProject(null);
+        });
         return;
       }
       if (hasLiveDocument) {
@@ -614,7 +620,7 @@ export function ProjectHub(props: ProjectHubProps) {
   }, []);
 
   const navigate = (section: HubSection) => {
-    setHubSection(section);
+    guardExportDeparture(() => setHubSection(section));
   };
 
   const importFolderAsProject = () => {
@@ -738,7 +744,9 @@ export function ProjectHub(props: ProjectHubProps) {
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
         {/* The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
-        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
+        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
+            heading is kept for assistive tech only: one visible "Projects", not two. */}
+        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
 
@@ -900,7 +908,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     <>
                       {projectResults.length ? (
                         <div aria-label="Projects" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Projects
                           </div>
                           {projectResults.map(renderSearchRow)}
@@ -908,7 +916,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {documentResults.length ? (
                         <div aria-label="Documents" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Documents
                           </div>
                           {documentResults.map(renderSearchRow)}
@@ -916,7 +924,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {recentResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             {PROJECT_HUB_SEARCH_COPY.recentsGroup}
                           </div>
                           {recentResults.map(renderSearchRow)}

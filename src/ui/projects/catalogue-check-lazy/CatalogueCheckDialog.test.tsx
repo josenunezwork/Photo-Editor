@@ -33,7 +33,7 @@ it('shows all storefront tiles before analysis and fills Findings while the chec
   const storefront = screen.getByRole('region', { name: COPY.storefront });
   expect(within(storefront).getAllByRole('listitem')).toHaveLength(project.documents.length);
   Object.assign(storefront.parentElement?.parentElement ?? {}, { scrollTo: vi.fn() });
-  await user.click(screen.getByRole('button', { name: COPY.findings }));
+  await user.click(screen.getByRole('radio', { name: COPY.findings }));
   expect(screen.getByText(COPY.partialFindings)).toBeTruthy();
   const partial: Check = { checked: 1, different: 1, findings: [{ kind: 'background', ids: ['a'] }] };
   act(() => progress(1, partial));
@@ -48,4 +48,36 @@ it('shows all storefront tiles before analysis and fills Findings while the chec
   await user.click(within(group).getByRole('button', { name: COPY.makeConsistent }));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
   expect(onMakeConsistent).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+});
+
+it('offers Make These Consistent on corner logos but only Select These on a busy scene', async () => {
+  const user = userEvent.setup();
+  vi.mocked(checkCatalogue).mockResolvedValue({ checked: 3, different: 3, findings: [
+    { kind: 'corner-logo', ids: ['a', 'b'] }, { kind: 'busy', ids: ['c'] }] });
+  const onMakeConsistent = vi.fn();
+  render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={vi.fn()}
+    onMakeConsistent={onMakeConsistent} /></TooltipProvider>);
+  Object.assign(screen.getByRole('region', { name: COPY.storefront }).parentElement?.parentElement ?? {}, { scrollTo: vi.fn() });
+  await user.click(screen.getByRole('radio', { name: COPY.findings }));
+  const logos = await screen.findByRole('region', { name: new RegExp(COPY.groups['corner-logo']) });
+  const busy = screen.getByRole('region', { name: new RegExp(COPY.groups.busy) });
+  expect(within(busy).getByRole('button', { name: COPY.select })).toBeTruthy();
+  expect(within(busy).queryByRole('button', { name: COPY.makeConsistent })).toBeNull();
+  await user.click(within(logos).getByRole('button', { name: COPY.makeConsistent }));
+  expect(onMakeConsistent).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+});
+
+it('names the dialog Check Set, shows counts as chips and selects everything that stands out from the footer', async () => {
+  const user = userEvent.setup();
+  vi.mocked(checkCatalogue).mockResolvedValue({ checked: 3, different: 2, findings: [
+    { kind: 'background', ids: ['a', 'b'] }, { kind: 'dark', ids: ['b'] }] });
+  const onSelect = vi.fn();
+  render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={onSelect}
+    onMakeConsistent={vi.fn()} /></TooltipProvider>);
+  expect(screen.getByRole('dialog', { name: 'Check Set' })).toBeTruthy();
+  expect((await screen.findByText(COPY.matchChip(1))).textContent).toBe('1 match');
+  expect(screen.getByText(COPY.standOutChip(2))).toBeTruthy();
+  expect(screen.getByRole('radio', { name: COPY.storefront }).getAttribute('aria-checked')).toBe('true');
+  await user.click(screen.getByRole('button', { name: COPY.selectAll(2) }));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
 });

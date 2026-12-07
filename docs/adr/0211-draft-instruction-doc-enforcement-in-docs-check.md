@@ -1,4 +1,4 @@
-# Draft: instruction-doc enforcement in docs:check
+# ADR 0211 — Draft: instruction-doc enforcement in docs:check
 
 Status: draft (lane enf-docs, 2026-12-06). The lander numbers it.
 

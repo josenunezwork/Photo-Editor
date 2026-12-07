@@ -8,7 +8,7 @@ import type { ProjectColorTag } from '@/lib/library/types';
 import { PROJECT_CARD_COPY, projectColorOptionLabel } from './projectCardCopy';
 import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 
-const SUB_CONTENT = 'z-50 min-w-[152px] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
+const SUB_CONTENT = 'z-50 min-w-[152px] overflow-hidden floating-material rounded-floating border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
 
 /**
  * The Color Label submenu shared by a project card's actions menu and the project page's Project
