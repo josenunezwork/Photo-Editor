@@ -1593,6 +1593,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 

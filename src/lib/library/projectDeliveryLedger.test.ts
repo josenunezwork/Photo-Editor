@@ -98,6 +98,26 @@ describe('project delivery ledger', () => {
     expect(record([photo(1)])).toBe(false);
   });
 
+  it('keeps the newest projects when a full quota refuses the first writes', () => {
+    const second = { projectId: 'project-2', projectCreatedAt: 1_700_000_000_001 };
+    const more = [photo(1)];
+    for (let n = 0; n < 4; n += 1) {
+      record(more, `r${n}`, 1_800_000_000_000 + n, { projectId: `project-${n + 10}`, projectCreatedAt: 1_700_000_000_000 });
+    }
+    expect(record(more, 'r-new', 1_800_000_000_100, second)).toBe(true);
+    const real = localStorage.setItem.bind(localStorage);
+    let refused = 0;
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      // The full list is too large; anything under three projects fits.
+      if ((JSON.parse(value) as { projects: unknown[] }).projects.length > 2) { refused += 1; throw new DOMException('full', 'QuotaExceededError'); }
+      real(key, value);
+    });
+    expect(record(more, 'r-newest', 1_800_000_000_200, project)).toBe(true);
+    expect(refused).toBeGreaterThan(0);
+    expect(readProjectDeliveryHeads(project.projectId, project.projectCreatedAt)).not.toBeNull();
+    expect(readProjectDeliveryHeads('project-10', 1_700_000_000_000)).toBeNull();
+  });
+
   it('refuses records carrying paths, handles or fields outside the schema, on write and on read', () => {
     const heads = captureDeliveryHeads([photo(1)]);
     expect(recordProjectDeliveryHeads({ ...project, receiptId: 'r', at: 1, heads, delivered: ['photo-1'], path: '/Users/person' } as never)).toBe(false);

@@ -8,6 +8,7 @@
  */
 
 const ENVELOPE_VERSION = 1;
+const WRITE_SHRINK_RETRIES = 3;
 
 export interface LocalRecordListOptions<T extends { readonly at: number }> {
   readonly key: string;
@@ -23,7 +24,11 @@ export interface LocalRecordListOptions<T extends { readonly at: number }> {
 export interface LocalRecordList<T> {
   /** Newest first. Read failures and corrupt or absent data read as an empty list. */
   read: () => readonly T[];
-  /** Stores `records` as given and notifies same-tab subscribers; false when storage refused. */
+  /**
+   * Stores `records` (newest first) and notifies same-tab subscribers; false when storage refused.
+   * On a refusal it retries up to {@link WRITE_SHRINK_RETRIES} times, each time dropping the oldest
+   * half, so a full quota keeps the newest record instead of losing the write.
+   */
   write: (records: readonly T[]) => boolean;
   /** Same-tab writes notify directly; other tabs arrive through the storage event. */
   subscribe: (listener: () => void) => () => void;
@@ -38,7 +43,8 @@ export function newestRecords<T extends { readonly at: number }>(records: T[], l
   return records.sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
-function storage(): Storage | null {
+/** The page's localStorage, or null when absent or refusing access (private mode, sandboxed frame). */
+export function localStorageOrNull(): Storage | null {
   try {
     return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
   } catch {
@@ -76,18 +82,23 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
   return {
     read() {
       let raw: string | null = null;
-      try { raw = storage()?.getItem(key) ?? null; }
+      try { raw = localStorageOrNull()?.getItem(key) ?? null; }
       catch { raw = null; }
       if (raw !== cache.raw) cache = { raw, records: decode(raw) };
       return cache.records;
     },
     write(records) {
-      try {
-        const target = storage();
-        if (!target) return false;
-        target.setItem(key, JSON.stringify({ version: ENVELOPE_VERSION, [field]: records }));
-      } catch {
-        return false;
+      const target = localStorageOrNull();
+      if (!target) return false;
+      let kept = records;
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          target.setItem(key, JSON.stringify({ version: ENVELOPE_VERSION, [field]: kept }));
+          break;
+        } catch {
+          if (attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
+          kept = kept.slice(0, Math.max(1, Math.floor(kept.length / 2)));
+        }
       }
       for (const listener of [...listeners]) listener();
       return true;

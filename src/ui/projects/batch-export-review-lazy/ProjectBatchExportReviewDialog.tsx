@@ -8,14 +8,12 @@ import {
   batchExportUsesPrefix,
   clampBatchExportLongEdgePx,
   clampBatchExportQuality,
-  findBatchExportSkuPositionGaps,
   MAX_BATCH_EXPORT_LONG_EDGE_PX,
   MAX_BATCH_EXPORT_QUALITY,
   MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
   MIN_BATCH_EXPORT_QUALITY,
   normalizeBatchExportSettings,
-  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
@@ -25,10 +23,14 @@ import {
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
   type BatchExportNamingPattern,
-  type BatchExportResume,
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import {
+  findBatchExportSkuPositionGaps,
+  planConfiguredBatchExportNames,
+  type BatchExportResume,
+} from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';

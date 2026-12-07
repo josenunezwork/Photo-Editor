@@ -24,6 +24,7 @@ export {
   decollideExportStems,
   planProjectExport,
   planUniqueExportNames,
+  reserveExportFileName,
   sanitizeBatchExportStem,
   type BatchExportPlanEntry,
   type NamedExportSubject,
@@ -140,19 +141,6 @@ export type ProjectExportDeps = ProjectExportPreparation & (
   | { delivery: { kind: ProjectExportDeliveryKind; open: () => Promise<ProjectExportWriter> }; download?: never }
 );
 
-/**
- * Export every document in order, collecting per-document failures instead of
- * aborting the whole batch on the first error. Returns an aggregate summary.
- * Ordering + filenames come from {@link planProjectExport}; the pure control
- * flow (skip-on-null, collect-on-throw, tally) is unit-tested with fake deps.
- */
-export async function runProjectExport(
-  documents: readonly LibraryDocumentRef[],
-  deps: ProjectExportDeps,
-): Promise<BatchExportSummary> {
-  return (await executeProjectExport(documents, deps)).summary;
-}
-
 export interface ControlledProjectExportProgress {
   total: number;
   processed: number;
@@ -183,22 +171,18 @@ export interface ProjectExportControl {
   progress: (value: ControlledProjectExportProgress) => void;
 }
 
-/** Human callers revoke future handoffs; an already-started download is irreversible. */
-export function runControlledProjectExport(
-  documents: readonly LibraryDocumentRef[],
-  deps: ProjectExportDeps,
-  control: ProjectExportControl,
-): Promise<ControlledProjectExportResult> {
-  return executeProjectExport(documents, deps, control);
-}
-
 const PREPARED_EXPORT_WINDOW = 3;
 type PreparedExport = { file: File | null } | { error: unknown };
 
-async function executeProjectExport(
+/**
+ * Export every document in order, collecting per-document failures instead of aborting on the
+ * first error. Names come from `planFileNames`, else {@link planProjectExport}. Human callers
+ * revoke future handoffs through `control`; an already-started download is irreversible.
+ */
+export async function runControlledProjectExport(
   documents: readonly LibraryDocumentRef[],
   deps: ProjectExportDeps,
-  control?: ProjectExportControl,
+  control: ProjectExportControl,
 ): Promise<ControlledProjectExportResult> {
   const plan = deps.planFileNames
     ? deps.planFileNames(documents)
@@ -209,10 +193,9 @@ async function executeProjectExport(
   let processed = 0;
   let stopped = false;
   let manifestIssue: ProjectExportManifestIssue | undefined;
-  const current = () => !control || control.current();
+  const current = () => control.current();
   const sourceCurrent = (ref: LibraryDocumentRef): boolean | Promise<boolean> => {
     if (!current()) return false;
-    if (!control) return true;
     const pending = control.pendingSourceCheck?.(ref);
     if (pending) return pending.then(() => sourceCurrent(ref));
     if (!control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
@@ -233,7 +216,7 @@ async function executeProjectExport(
       if (ref && !prepared.has(entry)) prepared.set(entry, prepare(ref));
     }
   };
-  const publish = (entry: BatchExportPlanEntry | null) => control?.progress({
+  const publish = (entry: BatchExportPlanEntry | null) => control.progress({
     total: documents.length, processed, requested: succeeded, failed: failed.length,
     current: entry ? { id: entry.id, title: entry.title } : null,
   });
@@ -256,7 +239,7 @@ async function executeProjectExport(
       publish(entry);
       if (!current()) { stopped = true; break; }
       const ref = byId.get(entry.id);
-      if (!ref) continue;
+      if (!ref) { processed += 1; continue; }
       const canHandoff = () => sourceCurrent(ref);
 
       let handoffStarted = false;
@@ -326,7 +309,6 @@ async function executeProjectExport(
       }
     } else if (writer?.finish && written.length) {
       const canPublish = async () => {
-        if (!control) return current();
         while (current()) {
           const pending = written.flatMap(entry => {
             const check = control.pendingSourceCheck?.(byId.get(entry.id)!);
