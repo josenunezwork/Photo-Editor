@@ -1713,7 +1713,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-        <input className="focus-ring h-8 w-52 rounded border border-border bg-input px-2 text-[12px] text-primary" disabled={saving} readOnly={Boolean(reproof)}
+        <input className="focus-ring h-8 w-80 max-w-full rounded border border-border bg-input px-2 text-[12px] text-primary" data-project-method-look-name="true" disabled={saving} readOnly={Boolean(reproof)}
           maxLength={80} onChange={event => setLookName(event.currentTarget.value)} value={lookName} />
       </label>
       <button aria-describedby={saveBlocked || proofBusy ? 'project-method-save-help' : undefined} className={PRIMARY}
@@ -1764,7 +1764,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     : view === 'proof' ? COPY.proofTitle : view === 'run' ? COPY.runTitle : null;
   // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
   const backInTitleBar = view === 'review';
-  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={GHOST}
+  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={backInTitleBar ? GHOST : `${GHOST} -ml-2`} data-project-method-back="true"
         disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
         sampleTrial.current?.abort();
         otherReadController.current?.abort();
@@ -2116,7 +2116,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   <span className={`relative grid aspect-square w-full place-items-center overflow-hidden rounded-lg bg-input ${chosen ? 'ring-2 ring-accent' : 'group-hover:ring-1 group-hover:ring-border'}`}>
                     {hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}
                     {unavailable ? <span className="px-1 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span> : null}
-                    {suggestedHere ? <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[11px] text-white">{COPY.suggested}</span> : null}
+                    {suggestedHere ? <span className="absolute bottom-1.5 left-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-secondary shadow-sm" data-project-method-sample-suggested="true">{COPY.suggested}</span> : null}
                     {chosen ? <span aria-hidden="true" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-action text-white"><Check className="h-3 w-3" /></span> : null}
                   </span>
                   <ProjectMethodMiddleName className="text-[11px] text-secondary" name={title} />

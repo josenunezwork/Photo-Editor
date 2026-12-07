@@ -48,7 +48,7 @@ import type { BatchExportAuditContext } from './batchExportAudit';
 import { summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
@@ -697,14 +697,14 @@ export function ProjectBatchExportReviewDialog({
 
         {offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
           <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyWhite}</p>
-          <button type="button" className={SECONDARY}
+          <button type="button" className={SECONDARY_LIFTED} data-export-use-white-png="true"
             onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
             {EXPORT_CODEC_COPY.useWhitePng}
           </button>
         </div> : null}
         {lossyWebp && !offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
           <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyTones}</p>
-          <button type="button" className={SECONDARY}
+          <button type="button" className={SECONDARY_LIFTED}
             onClick={() => setDraft(current => ({ ...current, quality: MAX_BATCH_EXPORT_QUALITY }))}>
             {EXPORT_CODEC_COPY.useLosslessWebp}
           </button>
