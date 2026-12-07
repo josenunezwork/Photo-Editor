@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "381a8d70ed48110b08437c14afcdcc46f8b2bedd",
-  "editorRevision": "381a8d70ed48110b08437c14afcdcc46f8b2bedd",
+  "qualifiedBase": "bb4f2f96b14593686ed5070aa24e56d011709156",
+  "editorRevision": "bb4f2f96b14593686ed5070aa24e56d011709156",
   "files": [
     {
       "path": "index.html",
@@ -706,8 +706,8 @@
     },
     {
       "path": "scripts/check-comment-conventions.ts",
-      "sha256": "7df8e7fcbccdd70ae3538f021b14f2051a3abca7afa8211557e69f90e83a7284",
-      "bytes": 24232
+      "sha256": "32d56954549703c9442a4b6c17a5ccfd5e7c549a66f186411f5eb30fa18400df",
+      "bytes": 24199
     },
     {
       "path": "scripts/check-docs-indexes.ts",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "868126f9024c340d43ad2900aaed52f53e07e57cbfe5a57fbf1bb7beba2a1d31",
-      "bytes": 59253
+      "sha256": "6efb79cd71796bc4cdb549e4b54190a625bd25aa641556c4cf17526195aca11b",
+      "bytes": 59337
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -2960,9 +2960,19 @@
       "bytes": 15526
     },
     {
+      "path": "src/engine/Compositor.lazyBackupTiles.ts",
+      "sha256": "84e234c7a5df4beff30aa5d606573fb2e815642f97e443c7e2eebc741de1239c",
+      "bytes": 4157
+    },
+    {
+      "path": "src/engine/Compositor.shaders.ts",
+      "sha256": "12e4ba0dd3a2a6db68d53f25ac4e3e54d2accc781369e00b95735dbd7eb0090c",
+      "bytes": 22677
+    },
+    {
       "path": "src/engine/Compositor.ts",
-      "sha256": "62a12310ef3196d65f671f89ff581e8fe17dab9b295130d998afa5e8cf6cb7ea",
-      "bytes": 291952
+      "sha256": "c67fe7221c9820d99a31eeca476d8eb11e9a242524d0320427f5add0d1888a1e",
+      "bytes": 265433
     },
     {
       "path": "src/engine/CompositorReadback.ts",
