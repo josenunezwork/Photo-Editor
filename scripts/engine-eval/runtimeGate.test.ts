@@ -10,7 +10,9 @@ import {
   evaluateInsertionReceipts,
   findBlockedVerdictInJson,
   INSERTION_SUBSET_IDS,
+  evaluateLiveGuardRatchet,
   PERSPECTIVE_SUBSET_IDS,
+  runPaidCarrierCassetteReplayCheck,
   runRuntimeGate,
   type DamageRepairReceipt,
   type InsertionReceipt,
@@ -212,4 +214,59 @@ describe('runtime gate live offline checks', () => {
     expect(overBudget.passed).toBe(false);
     expect(overBudget.failures.some(f => f.startsWith('runtime-budget:'))).toBe(true);
   }, 45_000);
+});
+
+describe('live guard ratchet counts', () => {
+  const baseline = { neighbourFailing: 0, failures: { neighbours: [] as string[] } };
+  const floors = { removalCompetition: 2, workerRetry: 1 };
+  const row = (id: string, grid: string, route: string, protectedPixels = 0) => ({ id, grid, route, counts: { protected: protectedPixels, excluded: 0, exterior: 0, alpha: 0, edited: 1 } });
+  const healthy = [
+    row('competition/a', 'preview', 'ok'), row('competition/a', 'keep-2x', 'ok'),
+    row('worker-retry/b', 'preview', 'host:retry-source:donor'),
+  ];
+
+  it('reports the measured cell counts instead of counts copied from the baseline', () => {
+    const result = evaluateLiveGuardRatchet(healthy, baseline, floors);
+    expect(result.counts).toEqual({ neighbourCells: 3, neighbourFailing: 0, removalCompetition: 2, workerRetry: 1 });
+    expect(result.issues).toEqual([]);
+  });
+
+  it('fails on a real failing cell, a new failing cell id, and a guard that stopped executing', () => {
+    expect(evaluateLiveGuardRatchet([...healthy, row('competition/c', 'preview', 'ok', 4)], baseline, floors).issues.join(' ')).toMatch(/neighbourFailing rose from 0 to 1.*neighbours added 1 failing/s);
+    expect(evaluateLiveGuardRatchet(healthy.slice(0, 2), baseline, floors).issues.join(' ')).toMatch(/workerRetry did not execute/);
+    expect(evaluateLiveGuardRatchet(healthy.slice(0, 1), baseline, floors).issues.join(' ')).toMatch(/removalCompetition executions fell from 2 to 1/);
+  });
+});
+
+describe('paid carrier cassette replay check', () => {
+  it('passes on the committed synthetic bank with every verdict pinned, offline', async () => {
+    const check = await runPaidCarrierCassetteReplayCheck();
+    expect(check.reason).toBeNull();
+    expect(check.executed).toMatchObject({ acceptedCassettes: 2, refusedCassettes: 3 });
+    expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
+  }, 30_000);
+
+  it('fails, naming the cassette and the re-record command, when a composition change flips a recorded verdict', async () => {
+    const { composePaidCarrierResult } = await import('../generalImageWorker/composePaidCarrierResult');
+    const stricter = await runPaidCarrierCassetteReplayCheck({ compose: input => {
+      input.checkTrace!.rejectedCheck = 'drift';
+      throw new Error('stricter drift');
+    } });
+    expect(stricter.passed).toBe(false);
+    expect(stricter.reason).toMatch(/verdict changed on 5 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
+    const looser = await runPaidCarrierCassetteReplayCheck({ compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) });
+    expect(looser.reason).toMatch(/alignment-outside-mask-refusal: recorded refused\(alignment-outside-mask\) now replays refused\(-\)/);
+  }, 30_000);
+
+  it('the bank is synthetic and small', async () => {
+    const { readdir, stat } = await import('node:fs/promises');
+    const { PAID_CARRIER_BANK_DIR } = await import('./generatePaidCarrierCassetteBank');
+    let bytes = 0;
+    for (const dir of await readdir(PAID_CARRIER_BANK_DIR, { withFileTypes: true })) {
+      if (!dir.isDirectory()) continue;
+      for (const file of await readdir(join(PAID_CARRIER_BANK_DIR, dir.name))) bytes += (await stat(join(PAID_CARRIER_BANK_DIR, dir.name, file))).size;
+    }
+    expect(bytes).toBeLessThan(500_000);
+    expect(JSON.parse(await readFile(join(PAID_CARRIER_BANK_DIR, 'manifest.json'), 'utf8')).synthetic).toBe(true);
+  });
 });

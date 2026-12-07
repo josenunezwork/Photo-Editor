@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "results": [
+    {
+      "pixels": "replay-result-0.png",
+      "measurements": {
+        "driftDeltaEOutsideBefore": 0.02,
+        "driftDeltaEOutsideAfter": 0.02,
+        "driftCalibrationPixels": 15929,
+        "driftSkipCode": 3,
+        "carrierRegistrationChecked": 1,
+        "removalCheckBandPx": 8,
+        "removalCheckShadowPixels": 286,
+        "registrationExteriorResidual": 0.5046959960454312,
+        "zoneEdgeMembraneSamples": 128,
+        "boundarySpillChecked": 1,
+        "hallucinationChecksRun": 1,
+        "isolatedEdgeComponents": 0,
+        "outsideFeatherMaxDelta": 0,
+        "detailRestorationVersion": 3,
+        "detailSourceFraction": 0,
+        "detailCandidateFraction": 1,
+        "detailGuardVersion": 2,
+        "detailTilesMeasured": 4,
+        "detailRetainedPercentBefore": 2,
+        "detailRetainedPercentAfter": 2,
+        "detailTilesRestored": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "width": 192,
+  "height": 160,
+  "source": "replay-source.png",
+  "mask": "replay-mask.png",
+  "softZone": "replay-soft-zone.png",
+  "prompt": "Remove the dark mark.",
+  "patchKind": "remove",
+  "cropOnly": true,
+  "targetRects": null
+}

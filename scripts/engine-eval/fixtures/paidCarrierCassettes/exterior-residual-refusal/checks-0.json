@@ -1,0 +1,35 @@
+{
+  "outcome": "The result did not line up with your photo. [check exterior-residual: residual=18.98, limit=10]",
+  "patchKind": "remove",
+  "regionalPatch": true,
+  "focus": {
+    "x": 16,
+    "y": 16,
+    "width": 160,
+    "height": 128
+  },
+  "carrierRegistration": null,
+  "checks": {
+    "checkBandPx": 8,
+    "checkShadowPixels": 286,
+    "preRegReRegistered": 0,
+    "preRegShiftX": 0,
+    "preRegShiftY": 0,
+    "preRegScale": 1,
+    "preRegLossBefore": 0.4916666666666663,
+    "preRegLossAfter": 0.4916666666666663,
+    "preRegAnchors": 120,
+    "driftDeltaEOutsideBefore": 0.03,
+    "driftDeltaEOutsideAfter": 0.03,
+    "driftCalibrationPixels": 15929,
+    "driftSkipCode": 3,
+    "alignOk": 1,
+    "alignShiftX": 0,
+    "alignShiftY": 0,
+    "alignFlatBand": 0,
+    "alignBandMeanResidual": 6.869345238095238,
+    "alignTexturedMeanResidual": 0.5208333333333334,
+    "exteriorResidual": 18.976767177456935,
+    "rejectedCheck": "exterior-residual"
+  }
+}
