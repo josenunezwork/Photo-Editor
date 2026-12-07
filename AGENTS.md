@@ -1,8 +1,9 @@
 # GIMPshop Web — what no check can hold for you
 
 Mechanical rules live in checks: run `npm run verify:quick` after each change. Landings run fast
-checks before merge and the full `npm run gate` on main after; R3 changes (spending, consent,
-credentials, what leaves the device, stored data) keep the full gate before merge (ADR 0219). A red check means fix the change, never the check, test or
+checks before merge and the full `npm run gate` on main after; changes touching spending, consent,
+recipients, credentials, what leaves the device, deleting data, hosted code or a changed default keep
+the full gate before merge and land one at a time (docs/adr/0219-draft-adr-land-first-verify-on-main.md). A red check means fix the change, never the check, test or
 budget. Playbooks: docs/agents/README.md. Batch image work: read automation-agent-kit/AGENT_RULES.md
 in full first.
 
@@ -12,7 +13,9 @@ in full first.
 2. On-device work uploads nothing. A photo or words go to a provider only by the person's
    explicit, visible choice, within their spending limit. Analytics, recents, history, recovery
    data and file handles never leave the device.
-3. A model may not do more than a person may.
+3. A model may not do more than a person may. The automation surface is closed and typed: no generic
+   command-string, shell, browser, file or script authority. New agent authority or any consent-model
+   change writes its ADR in the same change, saying what may now happen and what still may not.
 4. Credentials never ship in a bundle, never reach browser code as `VITE_*`, never appear in logs
    or committed files.
 5. Adjustments stay non-destructive nodes; only paint, crop and flatten write pixels, via History.
@@ -24,6 +27,8 @@ in full first.
 ## Owner's word only
 Pushing; deleting a person's stored data; changing what leaves the device by default; spending money.
 The image service default is in ADR 0181 (docs/adr/0181-paid-image-generation-default.md).
+Hosted, Supabase, billing and Cloud-backup work: read docs/DATABASE_ARCHITECTURE.md and
+docs/HOSTED_DEPLOYMENT.md first.
 
 ## How decisions are made
 - A draft previews; Keep applies at full size (ADR 0106). An engine result is keepable on
@@ -54,7 +59,7 @@ The image service default is in ADR 0181 (docs/adr/0181-paid-image-generation-de
 - Lanes report their decisions; the integrator numbers ADRs and writes CHANGELOG [Unreleased]
   (what a person would notice) and PLAN.
 - One writer per checkout; parallel work gets its own worktree; copy (never symlink) node_modules.
-  In a shared tree never `git stash`, `git checkout -- <file>`, `git reset --hard` or `git add -A`;
+  In a shared tree never `git stash`, `git checkout -- <file>`, `git restore`, `git reset --hard` or `git add -A`;
   never rewrite `baseline-green-*`, `release-*` or `gate-green` tags.
 
 ## Before you stop

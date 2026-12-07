@@ -68,7 +68,7 @@ were seen to open. A difference of 1 point or less counts as no difference.
     the rest was never opened.
   - Bundle-audit procedure: the bundle budget check and its failure text carry it; the root keeps the boot-byte
     question.
-  - Automation-contract prose: the manifest, pin and boundary contract tests enforce it.
+  - Automation-contract prose: kept as one line in AGENTS.md rule 3 (closed, typed surface; ADR with any new authority); details in docs/ARCHITECTURE.md and docs/AUTOMATION.md.
 - The recurring failures now explain themselves:
   - The `OP_SPATIAL_CLASS` exhaustiveness test names the unclassified op and the file and table to add it to.
   - The command catalog pin names the new command id and the `PINNED_EDITOR_COMMANDS` array to add it to.
