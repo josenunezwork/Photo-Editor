@@ -3,7 +3,7 @@ import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { clearRecoverySession, saveTiledRecoverySession, type TiledRecoverySaveStatus } from '@/lib/platform/sessionRecovery';
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { keepOfferedCheckpointUntilTabIsProtected, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 
 vi.mock('@/lib/platform/sessionRecovery', () => ({ clearRecoverySession: vi.fn(), saveTiledRecoverySession: vi.fn() }));
 function tab(id: string, dirty = true): DocumentTabSession {
@@ -88,5 +88,50 @@ describe('per-tab checkpoint confirmation', () => {
     });
     expect(await run(tabs)).toEqual({ ok: true, saved: 0, failed: [] });
     expect(clearRecoverySession).toHaveBeenCalledWith('First');
+  });
+});
+
+// Restoring used to delete the offered checkpoint at once, seconds before the restored tab had
+// stored one of its own: a second crash in that gap left no copy of the recovered work anywhere.
+describe('the checkpoint a tab was restored from', () => {
+  it.each(['failed', 'quota', 'superseded', 'limit', 'unavailable'] as const)('is kept while the restored tab\'s own write is %s, then deleted once after it is stored', async value => {
+    const clearOffered = vi.fn();
+    const tabs = [tab('Restored-' + value)];
+    keepOfferedCheckpointUntilTabIsProtected(tabs[0]!.id, clearOffered);
+    expect(clearOffered).not.toHaveBeenCalled();
+    vi.mocked(saveTiledRecoverySession).mockResolvedValueOnce(status(value));
+    await run(tabs);
+    expect(clearOffered).not.toHaveBeenCalled();
+    vi.mocked(saveTiledRecoverySession).mockResolvedValue(status('saved'));
+    await run(tabs);
+    expect(clearOffered).toHaveBeenCalledOnce();
+    await run(tabs);
+    expect(clearOffered).toHaveBeenCalledOnce();
+  });
+  it('is kept when the restored document changed during its first write', async () => {
+    const clearOffered = vi.fn();
+    const tabs = [tab('Restored-edited')];
+    keepOfferedCheckpointUntilTabIsProtected(tabs[0]!.id, clearOffered);
+    vi.mocked(saveTiledRecoverySession).mockImplementationOnce(async () => { tabs[0] = tab('Restored-edited'); return status('saved'); });
+    await run(tabs);
+    expect(clearOffered).not.toHaveBeenCalled();
+  });
+  it('is kept while a project Keep holds the editor, and while a thrown write leaves the tab unprotected', async () => {
+    const clearOffered = vi.fn();
+    const tabs = [tab('Restored-thrown')];
+    keepOfferedCheckpointUntilTabIsProtected(tabs[0]!.id, clearOffered);
+    vi.mocked(saveTiledRecoverySession).mockRejectedValueOnce(new Error('write'));
+    await run(tabs);
+    expect(clearOffered).not.toHaveBeenCalled();
+  });
+  it('is deleted once the restored tab holds no unsaved work or was closed', async () => {
+    const saved = vi.fn();
+    const closed = vi.fn();
+    keepOfferedCheckpointUntilTabIsProtected('Restored-then-saved', saved);
+    keepOfferedCheckpointUntilTabIsProtected('Restored-then-closed', closed);
+    await run([tab('Restored-then-saved', false)]);
+    expect(saved).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledOnce();
+    expect(saveTiledRecoverySession).not.toHaveBeenCalled();
   });
 });
