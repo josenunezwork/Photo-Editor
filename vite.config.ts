@@ -900,6 +900,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },

@@ -235,7 +235,7 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
     {/* A disclosure button, not a nested <details>: More Options is itself the one <details> Ask has. */}
     {view.brief?.clauses.length ? <div className="rounded border border-border bg-panel">
       <button type="button" aria-expanded={understoodOpen} aria-controls={understoodId} onClick={() => setUnderstoodOpen(open => !open)}
-        className="focus-ring flex min-h-11 w-full items-center px-3 py-3 text-left text-[12px] font-medium">{ASK_COPY.interpretation}</button>
+        className="focus-ring flex min-h-7 w-full items-center px-3 py-1 text-left text-[12px] font-medium leading-4 [@media(pointer:coarse)]:min-h-11">{ASK_COPY.interpretation}</button>
       <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 border-t border-border p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
         <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]} · {ASK_ASSESSMENT_COPY[clause.assessment]}</p>
       </li>)}</ul>

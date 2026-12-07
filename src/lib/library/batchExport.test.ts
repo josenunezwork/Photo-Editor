@@ -6,7 +6,6 @@ import {
   planUniqueExportNames,
   projectExportTone,
   runControlledProjectExport,
-  runProjectExport,
   summarizeProjectExport,
   type BatchExportSummary,
   type ProjectExportDeps,
@@ -14,6 +13,12 @@ import {
 } from './batchExport';
 import { batchExportFirstFailureDetail } from './batchExportCopy';
 import type { LibraryDocumentRef } from './types';
+
+/** An export nobody stops or edits underneath: every handoff stays current. */
+const runProjectExport = async (documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps) =>
+  (await runControlledProjectExport(documents, deps, {
+    current: () => true, sourceCurrent: () => true, sourceChangedReason: 'changed', progress: () => {},
+  })).summary;
 
 function docRef(overrides: Partial<LibraryDocumentRef> & { id: string; title: string }): LibraryDocumentRef {
   return {
@@ -330,4 +335,49 @@ it('keeps the resolved original suffix after a linked item gets a saved snapshot
   const replacedHeadPng = new File(['upgraded-png'], 'Photo.png', { type: 'image/png' });
   await runProjectExport([replaced], { resolveFile: async () => replacedHeadPng, download });
   expect(download).toHaveBeenLastCalledWith(replacedHeadPng, 'Photo.png');
+});
+
+it('reports no ZIP photo as written when the run fails before the ZIP is published', async () => {
+  const documents = ['a', 'b', 'c'].map(id => docRef({ id, title: id }));
+  const finish = vi.fn(async () => true);
+  let published = 0;
+  const result = await runControlledProjectExport(documents, {
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: { kind: 'zip', open: async () => ({ write: async () => true, finish }) },
+  }, {
+    current: () => true, sourceCurrent: () => true, sourceChangedReason: 'Source changed',
+    // Two calls per photo; the fourth is the one after the second photo was staged.
+    progress: () => { published += 1; if (published === 4) throw new Error('The view failed.'); },
+  });
+  expect(finish).not.toHaveBeenCalled();
+  expect(result.delivery?.written).toEqual([]);
+  expect(result.summary).toMatchObject({ total: 3, succeeded: 0 });
+  expect(result.summary.failed.map(failure => failure.id).sort()).toEqual(['a', 'b', 'c']);
+  expect(result.unrequested).toBe(0);
+});
+
+it('counts a planned id with no document as processed, so a ZIP quota stop skips only what follows', async () => {
+  const documents = ['a', 'b', 'c'].map(id => docRef({ id, title: id }));
+  const names = ['ghost', 'a', 'b', 'c'].map(id => ({ id, title: id, fileName: `${id}.png` }));
+  const written: string[] = [];
+  const result = await runControlledProjectExport(documents, {
+    planFileNames: () => names,
+    resolveFile: async ref => new File([ref.id], ref.title),
+    delivery: {
+      kind: 'zip',
+      open: async () => ({
+        write: async (_file, name) => {
+          if (name === 'b.png') throw new DOMException('full', 'QuotaExceededError');
+          written.push(name);
+          return true;
+        },
+        finish: async () => true,
+      }),
+    },
+  }, { current: () => true, sourceCurrent: () => true, sourceChangedReason: 'changed', progress: () => {} });
+  expect(written).toEqual(['a.png']);
+  // b failed on the quota; only c, which never started, is skipped (not b a second time).
+  expect(result.delivery?.skipped.map(item => item.id)).toEqual(['c']);
+  expect(result.summary.failed.map(item => item.id).sort()).toEqual(['a', 'b']);
+  expect(result.processed).toBe(3);
 });

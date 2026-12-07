@@ -6,6 +6,16 @@ export type ExportResize =
   | { mode: 'pixels'; width: number; height: number };
 export type ExportPreset = 'web' | 'full-quality';
 
+const INVALID_SIZE = 'Choose a positive export size in pixels.';
+
+/** Output size for an explicit resize, else for the plain scale factor; a scale that is not a positive finite number is refused, never clamped to 1x1. */
+export function exportOutputDimensions(width: number, height: number, options: Pick<EncodeOptions, 'resize' | 'scale'>): { width: number; height: number } {
+  if (options.resize) return exportResizeDimensions(width, height, options.resize);
+  const scale = options.scale ?? 1;
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error(INVALID_SIZE);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
 export function exportResizeDimensions(width: number, height: number, resize: ExportResize): { width: number; height: number } {
   const scale = resize.mode === 'long-edge' ? resize.value / Math.max(width, height)
     : resize.mode === 'percent' ? resize.value / 100 : 1;
@@ -13,7 +23,7 @@ export function exportResizeDimensions(width: number, height: number, resize: Ex
     : { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
   if (!Number.isFinite(result.width) || !Number.isFinite(result.height) || result.width < 1 || result.height < 1
     || !Number.isSafeInteger(result.width) || !Number.isSafeInteger(result.height)
-    || !Number.isFinite(scale) || scale <= 0) throw new Error('Choose a positive export size in pixels.');
+    || !Number.isFinite(scale) || scale <= 0) throw new Error(INVALID_SIZE);
   return result;
 }
 

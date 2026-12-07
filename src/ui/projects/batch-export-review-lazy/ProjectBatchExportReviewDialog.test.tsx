@@ -9,10 +9,10 @@ import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
   lookBatchExportSettings,
-  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   writeRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';

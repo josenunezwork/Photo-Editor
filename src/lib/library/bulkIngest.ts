@@ -1140,9 +1140,9 @@ export async function readLinkedLayeredFileComposite(file: File): Promise<PixelB
   }
   if (kind === 'raster' && hasForeignImageExtension(file.name)
     && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
-    const { decodeHeic } = await import('@/lib/image/foreignImageDecode');
-    const { width, height, data } = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
-    return { width, height, data };
+    // Converted to sRGB from the file's colour profile, as the editor open path does.
+    const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
+    return decodeForeignImageToSrgbPixels(file);
   }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;

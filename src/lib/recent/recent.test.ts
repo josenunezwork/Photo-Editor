@@ -64,6 +64,19 @@ describe('recent-file persistence', () => {
     ]);
   });
 
+  it('collapses duplicate (name, kind) entries on load, keeping the newest-listed one', () => {
+    globalThis.localStorage.setItem(
+      RECENT_FILES_KEY,
+      JSON.stringify([
+        { name: 'a.png', kind: 'image', timestamp: 30 },
+        { name: 'b.png', kind: 'image', timestamp: 20 },
+        { name: 'a.png', kind: 'image', timestamp: 10 },
+      ]),
+    );
+
+    expect(loadRecentFiles().map((entry) => entry.id)).toEqual(['image:a.png', 'image:b.png']);
+  });
+
   it('keeps a stable id when the same file is re-remembered', () => {
     const first = rememberRecentFile({ name: 'portrait.png', kind: 'image' });
     const firstId = first[0].id;

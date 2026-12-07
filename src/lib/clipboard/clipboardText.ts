@@ -43,6 +43,9 @@ function legacyCopyText(text: string): boolean {
     return false;
   }
 
+  // Selecting the textarea steals focus; hand it back so a copy fired from the
+  // canvas or a field does not leave the next keystroke going nowhere.
+  const previous = document.activeElement as { focus?: () => void } | null;
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', '');
@@ -57,6 +60,7 @@ function legacyCopyText(text: string): boolean {
     return document.execCommand('copy');
   } finally {
     document.body.removeChild(textarea);
+    previous?.focus?.();
   }
 }
 

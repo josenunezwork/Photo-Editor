@@ -1,30 +1,15 @@
 {
-  "base": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
-  "accepted": "fe451d82e8827f17b70bc1ec1291aa5600992033c03d0b73c3de423075e6a7d4",
+  "base": "785184c24802c085416a26749c9ff1e29885c17d10110cfcac6825c19b242d47",
+  "accepted": "5ed1d19d7ba9eb06883fcb56b786b4ecce922a16d53c607291d06256f4a563a7",
   "declarations": [
     {
-      "lane": "cq-image-io",
+      "lane": "f-subjectfill",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/selection/subjectBackgroundFill.ts",
+        "src/lib/selection/groundedContactShadow.ts"
       ],
       "kind": "equivalent",
-      "reason": "Refactor only: the three copies of the untransformed-PNG decode, the two <img> loaders and the five file-name derivations become one helper each. Same branch conditions, same decoder calls and options, same bytes; src/lib/image tests unchanged and green."
-    },
-    {
-      "lane": "cq-library-b",
-      "files": [
-        "src/lib/library/projectPhotoBrandRaster.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Refactor only: the OffscreenCanvas and DOM-canvas branches share one readback2dContext helper that picks the canvas; the same draw and getImageData run on the same pixels, and the function still returns null when no 2D context is available. No pixel, threshold or ordering change, so no saved Look can change."
-    },
-    {
-      "lane": "cq-model",
-      "files": [
-        "src/model/Selection.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The five inline empty-selection constructions in the combine paths now call one helper with the same body (same zero buffer, null bounds, feather 0, uniform outside block summary); no mask value, bound or summary changes."
+      "reason": "Refactor only. buildRebuiltShadowField moves unchanged from subjectBackgroundFill.ts into groundedContactShadow.ts (re-exported from its old home). The two kept-sweep-shadow loops share one per-pixel ratio helper with the same operations in the same order; byte-to-coverage and half-mask conversions become plain loops with the same arithmetic; the per-pixel background triple reuses one Float64Array. The six-real-photo sha256 test in subjectBackgroundFill.test.ts (replace and frame, rgba and shadow footprint) and the rebuilt-shadow tests pass unchanged."
     }
   ],
   "legacyIdentity": []

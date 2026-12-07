@@ -814,6 +814,15 @@ describe('ExportDialog', () => {
     }
   });
 
+  it('keeps the preset row wrappable and the size fields on one label column for narrow windows', () => {
+    renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('label')!;
+    expect(presetRow.className).toContain('flex-wrap');
+    const edgeColumn = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).closest('label')!.parentElement!;
+    expect(edgeColumn.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
+    expect(edgeColumn.querySelectorAll('label')).toHaveLength(2);
+  });
+
   it('saves an edited long edge as a pixel cap on differently sized photos', async () => {
     const user = userEvent.setup({ delay: null });
     const first = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
@@ -2287,7 +2296,7 @@ describe('Export for Web in Essentials', () => {
 
   const moreOptions = () => screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL });
   const form = () => screen.getByRole('dialog').getAttribute('data-export-form');
-  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .truncate')?.textContent;
+  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .line-clamp-2')?.textContent;
 
   it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
     const user = userEvent.setup({ delay: null });

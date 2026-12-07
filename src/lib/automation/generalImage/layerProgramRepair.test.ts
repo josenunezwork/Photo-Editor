@@ -1267,3 +1267,40 @@ describe('flat touch-up over a removal (watch)', () => {
     expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => null })).not.toMatchObject({ action: 'touch-up-over' });
   });
 });
+
+describe('removal residue is not painted flat (watch, editor)', () => {
+  const layer = { id: 'l-cable', kind: 'patch', where: { part: 'cable' }, source: { inpaint: 'lama' }, detail: 'none' } as const;
+  const program = { intent: [{ id: 'i', layerId: 'l-cable', say: 'Remove the cable.' }], queries: [], reframe: null, attempts: [], steerEpoch: 0,
+    pre: [layer], post: [] } as unknown as LayerProgram;
+  const box = { left: 4000, top: 4000, right: 6000, bottom: 6000 };
+  const unavailableSources = new Set(['source:inpaint:donor', 'source:inpaint:lama']);
+
+  it('escalates an unremoved fragment (edit-effect) instead of stamping a match-ring square, while a small seam still gets one', () => {
+    const plug: Doubt = { layerId: 'l-cable', primitive: 'edit-effect', about: 'what', box, from: 'review', gating: true, repairable: true,
+      note: 'The USB-A plug was not removed.' };
+    const step = nextRepairWithContext(program, plug, { unavailableSources, removalCoverage: () => 0.2 });
+    expect(step).not.toMatchObject({ action: 'touch-up-over' });
+    expect(JSON.stringify(step)).not.toContain('match-ring');
+    const seam: Doubt = { ...plug, primitive: 'seam', note: 'Flat seam.' };
+    expect(nextRepairWithContext(program, seam, { unavailableSources, removalCoverage: () => 0.2 }))
+      .toMatchObject({ action: 'touch-up-over', patch: { source: { fill: 'match-ring' } } });
+  });
+
+  it('drops the replaced layer\'s over touch-ups when a generative source replaces it, and keeps them for a local replacement', () => {
+    const touchUp = { id: 'l-cable_over_1', kind: 'patch', where: { part: 'l-cable_touchup_1' }, over: 'l-cable', source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const nested = { ...touchUp, id: 'l-cable_over_1_over_2', over: 'l-cable_over_1' } as const;
+    const sibling = { id: 'l-tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } } as const;
+    const withTouchUp = { ...program, pre: [layer, touchUp, nested, sibling], intent: [...program.intent,
+      { id: 'intent-l-cable_over_1', layerId: 'l-cable_over_1', say: 'Plug remains.' },
+      { id: 'intent-nested', layerId: 'l-cable_over_1_over_2', say: 'Edge remains.' },
+      { id: 'i-tone', layerId: 'l-tone', say: 'Brighten.' }] } as unknown as LayerProgram;
+    const attempt = { attemptId: 'paid', layerId: 'l-cable', rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied' } as const;
+    const paid = spliceLayerProgramRepair(withTouchUp, 'l-cable',
+      [{ ...layer, source: { generative: { kind: 'remove', prompt: 'Remove the plug.', refs: [] } } }], [], null, attempt);
+    expect(paid.pre.map(item => item.id)).toEqual(['l-cable', 'l-tone']);
+    expect(paid.intent.map(item => item.layerId)).toEqual(['l-cable', 'l-tone']);
+    const local = spliceLayerProgramRepair(withTouchUp, 'l-cable', [{ ...layer, source: { inpaint: 'donor' } }], [], null,
+      { ...attempt, rung: 'model:repair-layer', sourceKind: 'source:inpaint:donor' });
+    expect(local.pre.map(item => item.id)).toEqual(['l-cable', 'l-cable_over_1', 'l-cable_over_1_over_2', 'l-tone']);
+  });
+});

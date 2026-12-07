@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { selectionAdjustSummary } from './selectionAdjust';
 
 const bounds = { h: 40, w: 80, x: 12, y: 10 };
@@ -22,7 +24,7 @@ describe('selectionAdjustSummary', () => {
       kind: 'grow',
       radius: 12,
       selectionBounds: bounds,
-    })).toBe('100 × 64 px at x 0, y 0');
+    })).toBe('100 × 62 px at x 0, y 0');
   });
 
   it('summarizes shrink bounds and possible empty output', () => {
@@ -76,5 +78,42 @@ describe('selectionAdjustSummary', () => {
       radius: 0,
       selectionBounds: bounds,
     })).toBe('Empty selection');
+  });
+
+  it('reports the bounds growSelection really produces when the selection sits near the top-left edge', () => {
+    const width = 60, height = 50;
+    for (const start of [{ x: 3, y: 2 }, { x: 0, y: 0 }, { x: 40, y: 30 }]) {
+      const data = new Float32Array(width * height);
+      for (let y = start.y; y < start.y + 10; y += 1) data.fill(1, y * width + start.x, y * width + start.x + 12);
+      const source = createSelectionFromNormalizedMask(width, height, data);
+      const grown = growSelection(source, 8).bounds!;
+      expect(selectionAdjustSummary({
+        documentHeight: height, documentWidth: width, kind: 'grow', radius: 8, selectionBounds: source.bounds,
+      })).toBe(dimensionText(grown.w, grown.h) + ' at x ' + grown.x.toString() + ', y ' + grown.y.toString());
+    }
+  });
+
+  it('keeps a shrink summary on the edges the edge-locked shrink does not move', () => {
+    const width = 60, height = 50;
+    const rects = [
+      { x: 0, y: 0, w: width, h: height },
+      { x: 0, y: 10, w: 30, h: 20 },
+      { x: 20, y: 0, w: 40, h: 50 },
+      { x: 35, y: 28, w: 25, h: 22 },
+      { x: 10, y: 10, w: 30, h: 20 },
+    ];
+    for (const rect of rects) {
+      const data = new Float32Array(width * height);
+      for (let y = rect.y; y < rect.y + rect.h; y += 1) data.fill(1, y * width + rect.x, y * width + rect.x + rect.w);
+      const source = createSelectionFromNormalizedMask(width, height, data);
+      for (const radius of [4, 14]) {
+        const shrunk = shrinkSelection(source, radius, true).bounds;
+        expect(selectionAdjustSummary({
+          documentHeight: height, documentWidth: width, kind: 'shrink', radius, selectionBounds: source.bounds,
+        }), JSON.stringify({ rect, radius })).toBe(shrunk
+          ? dimensionText(shrunk.w, shrunk.h) + ' at x ' + shrunk.x.toString() + ', y ' + shrunk.y.toString()
+          : 'May empty the selection');
+      }
+    }
   });
 });

@@ -16,7 +16,7 @@
  * Pure, no GPU. Alpha preserved.
  */
 
-import type { RgbaImage } from './rgbaImage';
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface StippleOptions {
   /** Max long edge of the working resolution for relaxation. Default 360. */
@@ -31,7 +31,6 @@ export interface StippleOptions {
   seed?: number;
 }
 
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 const MAX_POINTS = 6000;
 
 function mulberry32(seed: number): () => number {

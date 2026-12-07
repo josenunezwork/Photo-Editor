@@ -624,6 +624,30 @@ describe('renderVectorToPixels without a DOM', () => {
 describe('renderVectorToPixels coverage bounds', () => {
   afterEach(removeCanvasStub);
 
+  it('hands back the canvas read-back itself instead of a second full-size copy', () => {
+    installCanvasStub();
+    const host = (globalThis as unknown as { document: { createElement: () => { getContext: () => { getImageData: (...args: number[]) => { data: Uint8ClampedArray } } } } }).document;
+    const createElement = host.createElement;
+    const readBacks: Uint8ClampedArray[] = [];
+    host.createElement = () => {
+      const canvas = createElement();
+      const context = canvas.getContext();
+      const getImageData = context.getImageData;
+      context.getImageData = (...args) => {
+        const image = getImageData(...args);
+        readBacks.push(image.data);
+        return image;
+      };
+      return canvas;
+    };
+
+    const pixels = renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 2, y: 2, w: 4, h: 4 })), 8, 8);
+
+    expect(readBacks).toHaveLength(1);
+    expect(pixels).toBe(readBacks[0]);
+    expect(coveredPixels(pixels)).toBeGreaterThan(0);
+  });
+
   it('fills a rect to within a few percent of its analytic area', () => {
     installCanvasStub();
     const pixels = renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 20, y: 20, w: 40, h: 40 })), 80, 80);

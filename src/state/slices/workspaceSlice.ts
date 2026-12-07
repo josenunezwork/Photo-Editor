@@ -225,6 +225,11 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   moveAutoSelect: 'layer', selectionMode: 'replace', marqueeShape: 'rectangle', marqueeAspectRatio: 'free', marqueeStyle: 'normal', marqueeFixedWidth: 200, marqueeFixedHeight: 200, lassoMode: 'freehand', magneticContrast: 50, magneticSampleMerged: true, featherRadius: 0, wandThreshold: 15, wandCriterion: 'composite', wandContiguous: true, wandDiagonal: false, wandSampleMerged: false, wandAntialias: true, wandFeather: 0, wandPreview: true, brushSize: 48, brushHardness: 80, brushOpacity: 100, brushFlow: 35, brushSpacing: 10, brushSmoothing: 0, brushTipId: null, brushTipAngle: 0, brushTipFollowDirection: false, eraserTipId: null, eraserTipAngle: 0, eraserTipFollowDirection: false, symmetryMode: 'off', symmetrySegments: 6, symmetryMirror: false, cloneAligned: false, cloneSampleMerged: false, cloneSourceArmed: false, healAutomatic: true, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50, spongeMode: 'saturate', spongeRate: 50, blurSharpenMode: 'blur', blurSharpenRate: 50, smudgeRate: 50, liquifyMode: 'push', liquifySize: 120, liquifyStrength: 50, paintBlendMode: 'normal', bucketThreshold: 15, bucketCriterion: 'composite', bucketContiguous: true, bucketDiagonal: false, bucketSampleMerged: false, bucketAntialias: true, fillOpacity: 100, gradientShape: 'linear', gradientColorMode: 'fg-bg', gradientBlendSpace: 'perceptual', gradientDither: true, gradientReverse: false, gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })), pickerTarget: 'foreground', pickerSampleMerged: true, pickerSampleSize: 1, textAlign: 'left', textBold: true, textContent: 'New text', textFontFamily: DEFAULT_TEXT_FONT_FAMILY, textFontSize: 48, textItalic: false, textLetterSpacing: 0, textLineHeight: 1.25, shapeKind: 'rect', shapeSides: 5, shapeCornerRadius: 0, vectorFillEnabled: true, vectorStrokeEnabled: false, vectorStrokeWidth: 4, cropAspectRatio: 'free',
 };
 
+/** Object-valued options (gradient stops) compare by identity: a fresh array is always a change. */
+function toolOptionsChange(current: ToolOptionsState, options: Partial<ToolOptionsState>): boolean {
+  return (Object.keys(options) as (keyof ToolOptionsState)[]).some((key) => !Object.is(current[key], options[key]));
+}
+
 function recentColorsWith(colors: string[], color: string): string[] {
   const normalized = normalizeHexColor(color);
   return normalized ? [normalized, ...colors.filter((entry) => entry !== normalized)].slice(0, MAX_RECENT_COLORS) : colors;
@@ -321,7 +326,8 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
         return DEFAULT_COLORS;
       });
     },
-    updateToolOptions: (options) => set((state) => ({ toolOptions: { ...state.toolOptions, ...options },
+    updateToolOptions: (options) => set((state) => ({
+      toolOptions: toolOptionsChange(state.toolOptions, options) ? { ...state.toolOptions, ...options } : state.toolOptions,
       ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false } : {}) })),
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),

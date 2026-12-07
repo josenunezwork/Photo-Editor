@@ -878,6 +878,7 @@ describe('evaluateBundleBudget', () => {
       'src/ui/projects/families-lazy/',
       'src/ui/projects/catalogue-check-lazy/',
       'src/lib/library/batchExportSettings.',
+      'src/lib/library/batchExportNamePlanner.',
       // `f2882f3d` gave Library maintenance its own `library-maintenance` chunk
       // and banned it from the boot set, so an empty Hub boot no longer parses
       // it. It stays install-precached — a deferred parse, not an on-demand

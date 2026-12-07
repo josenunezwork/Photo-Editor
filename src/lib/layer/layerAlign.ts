@@ -94,9 +94,10 @@ const ALIGN_X_PLACEMENT: Partial<Record<LayerAlignKind, AxisPlacement>> = { left
 const ALIGN_Y_PLACEMENT: Partial<Record<LayerAlignKind, AxisPlacement>> = { top: 'start', 'vertical-center': 'center', bottom: 'end' };
 
 function placedLayerOffset(layer: Layer, bounds: LayerAlignBounds, x: AxisPlacement | undefined, y: AxisPlacement | undefined): Point {
+  // Only a placed axis is rounded; an axis the caller did not name keeps its exact offset.
   return {
-    x: Math.round(x ? placeOnAxis(x, bounds.x, bounds.w, layer.size.w) : layer.offset.x),
-    y: Math.round(y ? placeOnAxis(y, bounds.y, bounds.h, layer.size.h) : layer.offset.y),
+    x: x ? Math.round(placeOnAxis(x, bounds.x, bounds.w, layer.size.w)) : layer.offset.x,
+    y: y ? Math.round(placeOnAxis(y, bounds.y, bounds.h, layer.size.h)) : layer.offset.y,
   };
 }
 

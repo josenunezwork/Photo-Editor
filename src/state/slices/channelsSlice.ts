@@ -49,6 +49,10 @@ export interface ChannelsSlice {
   resetChannels(): void;
 }
 
+function sameChannelFlags(left: ChannelView, right: ChannelView): boolean {
+  return left.red === right.red && left.green === right.green && left.blue === right.blue && left.alpha === right.alpha;
+}
+
 export interface ChannelsSlicePorts<State extends ChannelsSliceState> {
   set: SetState<State>;
   get: () => State;
@@ -72,10 +76,7 @@ export function createChannelsSlice<State extends ChannelsSliceState>(
       // Compare the RESULT, not the one flag. Returning early on `view[channel] === visible` would
       // make "show Red" a no-op while alpha is being inspected — red's flag is already true, so the
       // guard would fire before the exclusivity rule could clear alpha.
-      if (
-        next.red === view.red && next.green === view.green
-        && next.blue === view.blue && next.alpha === view.alpha
-      ) {
+      if (sameChannelFlags(next, view)) {
         return;
       }
 
@@ -92,13 +93,16 @@ export function createChannelsSlice<State extends ChannelsSliceState>(
         // Alpha is not editable here, so selecting it only changes what you are looking at. Leaving
         // the paint target alone avoids re-aiming the brush. Retaining the colour flags lets the
         // Alpha eyeball restore the view that was visible before coverage inspection.
-        ports.set({ channelView: { ...ports.get().channelView, alpha: true } });
+        const view = ports.get().channelView;
+        if (!view.alpha) ports.set({ channelView: { ...view, alpha: true } });
         return;
       }
 
+      const flags = { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' };
+      const { channelTarget, channelView } = ports.get();
       ports.set({
-        channelTarget: { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' },
-        channelView: { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' },
+        channelTarget: sameChannelFlags(channelTarget, flags) ? channelTarget : { ...flags },
+        channelView: sameChannelFlags(channelView, flags) ? channelView : { ...flags },
       });
     },
 

@@ -1,5 +1,5 @@
 import { assertSourceFrame } from './paidCarrierFrameCheck';
-import { archivePaidProviderInputs, archivePaidProviderResponse } from './paidResponseArchive';
+import { archivePaidProviderInputs, archivePaidProviderResponse, paidCarrierDiagnostics } from './paidResponseArchive';
 import { runWorkerRaster } from './computePool';
 import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiNoImageActualCost, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
 import { createHash } from 'node:crypto';
@@ -1383,6 +1383,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       if (!stillBound()) throw bindingFailure();
       // Once usage is parsed from the provider response, Stop or any local decode/post-processing failure
       // must still settle that parsed receipt and evidence instead of falling back to an unconfirmed hold.
+      const diagnostics = paidCarrierDiagnostics();
       try {
         return await runWorkerRaster(signal, async () => {
           const regionalPatch = cropOnly ? true : undefined;
@@ -1426,12 +1427,31 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               ? carrierRegistration.pixels
               : (returnMapping ? mapGeminiFullFrame(decoded, returnMapping) : carrierWindow(decoded, width, height, canvas, x, y));
             const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
-            const composed = composePaidCarrierResult({
+            const checkTrace: Record<string, number | string> | undefined = diagnostics ? {} : undefined;
+            if (diagnostics) {
+              diagnostics.plane('target-source', target.width, target.height, target.source);
+              if (target.mask) diagnostics.plane('target-mask', target.width, target.height, target.mask);
+              diagnostics.plane('frame', target.width, target.height, frame);
+              if (registrationReference) diagnostics.plane('registration-reference', target.width, target.height, registrationReference);
+            }
+            const recordChecks = (outcome: string) => diagnostics?.checks({
+              outcome, patchKind: resolvedPatchKind ?? null, regionalPatch: Boolean(regionalPatch), focus: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height } : null,
+              carrierRegistration: carrierRegistration ? { ...carrierRegistration, pixels: undefined } : null, checks: checkTrace,
+            });
+            let composed: ReturnType<typeof composePaidCarrierResult>;
+            try {
+              composed = composePaidCarrierResult({
               frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), driftMode: options.driftMode, regionalPatch,
               registrationReference,
               carrierRegistration,
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },
+              ...(checkTrace ? { checkTrace } : {}),
             });
+            } catch (error) {
+              recordChecks(error instanceof Error ? error.message : 'failed');
+              throw error;
+            }
+            recordChecks('accepted');
             const output = composed.pixels;
             const pixels = encodeGeneralImagePixels(width, height, output);
             if (!pixels) {
@@ -1464,6 +1484,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         throw wrapPostResponseError(error);
       } finally {
         preparedSource.fill(0);
+        await diagnostics?.flush();
       }
   }
   return Object.freeze({
