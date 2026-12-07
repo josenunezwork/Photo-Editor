@@ -16,7 +16,7 @@
  * Output is white edges on black. Pure, deterministic, no GPU. Alpha preserved.
  */
 
-import type { RgbaImage } from './rgbaImage';
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface CannyOptions {
   /** Gaussian smoothing sigma. Clamped >= 0.3. Default 1.2. */
@@ -26,8 +26,6 @@ export interface CannyOptions {
   /** Low threshold as a fraction of the high threshold. Default 0.4. */
   lowRatio?: number;
 }
-
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 
 function gaussianKernel(sigma: number): Float64Array {
   const radius = Math.max(1, Math.ceil(sigma * 3));

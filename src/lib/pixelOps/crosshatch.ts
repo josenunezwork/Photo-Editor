@@ -11,7 +11,7 @@
  * Pure, deterministic, no GPU. Alpha preserved.
  */
 
-import type { RgbaImage } from './rgbaImage';
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface CrosshatchOptions {
   /** Line spacing in px. Clamped >= 2. Default 5. */
@@ -23,7 +23,6 @@ export interface CrosshatchOptions {
   thresholds?: number[];
 }
 
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 // Classic engraving hatch angles, applied in order as tone darkens.
 const ANGLES = [
   (45 * Math.PI) / 180,

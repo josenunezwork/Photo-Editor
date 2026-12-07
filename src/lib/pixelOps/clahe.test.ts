@@ -134,3 +134,24 @@ describe('clahe', () => {
     }
   });
 });
+
+describe('clahe hidden RGB under alpha 0', () => {
+  // Left half: opaque ramp. Right half: alpha 0 carrying arbitrary hidden RGB.
+  const build = (hidden: number): RgbaImage =>
+    makeImage(32, 16, (x, y) => (x < 16 ? [40 + x * 8 + y, 60 + x * 6, 90 + y * 4, 255] : [hidden, hidden, hidden, 0]));
+
+  it('does not let the hidden colour change visible pixels, and leaves it untouched', () => {
+    const run = (i: RgbaImage) => clahe(i, { tilesX: 2, tilesY: 2 });
+    const a = run(build(255));
+    const b = run(build(0));
+    for (let p = 0; p < 32 * 16; p += 1) {
+      const i = p * 4;
+      if (a.data[i + 3] === 0) {
+        expect([a.data[i], a.data[i + 1], a.data[i + 2]]).toEqual([255, 255, 255]);
+        expect([b.data[i], b.data[i + 1], b.data[i + 2]]).toEqual([0, 0, 0]);
+      } else {
+        expect(Array.from(a.data.slice(i, i + 4))).toEqual(Array.from(b.data.slice(i, i + 4)));
+      }
+    }
+  });
+});

@@ -101,6 +101,8 @@ function lerp(a: number, b: number, t: number): number {
 
 /**
  * Apply CLAHE to an RGBA image. Returns a new image; the input is not mutated.
+ * Alpha-aware like the sibling ops: alpha-0 pixels neither feed the tile histograms nor
+ * change; fully-opaque layers are byte-identical.
  */
 export function clahe(img: RgbaImage, options: ClaheOptions = {}): RgbaImage {
   const { width, height, data } = img;
@@ -129,6 +131,8 @@ export function clahe(img: RgbaImage, options: ClaheOptions = {}): RgbaImage {
       for (let y = y0; y < y1; y += 1) {
         for (let x = x0; x < x1; x += 1) {
           const i = (y * width + x) * 4;
+          // Hidden RGB under alpha 0 is not part of the picture: keep it out of the tone curve.
+          if (data[i + 3] === 0) continue;
           hist[lumaBin(data[i], data[i + 1], data[i + 2])] += 1;
           n += 1;
         }
@@ -158,6 +162,7 @@ export function clahe(img: RgbaImage, options: ClaheOptions = {}): RgbaImage {
       const fx = gx - tx0;
 
       const i = (y * width + x) * 4;
+      if (data[i + 3] === 0) continue; // leave fully-transparent pixels' RGB as found
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
