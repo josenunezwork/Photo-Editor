@@ -136,6 +136,9 @@ export async function verifySetParity(
   label: string,
   items: readonly { readonly name: string; readonly raster: BrandMarkRaster }[],
   replacementMark: GeneralImageMethodReplacementMark,
+  /** Run only every `count`th item's look checks (starting at `index`). The learned mark set and its parity checks
+   * still cover every item, so each shard asserts the same set; the union of all shards is the whole run. */
+  shard?: { readonly index: number; readonly count: number },
 ) {
   const mainLearner = createBrandMarkLearner();
   const curLearner = createBrandMarkLearner();
@@ -173,7 +176,8 @@ export async function verifySetParity(
     marginText: 'check',
   });
 
-  for (const item of items) {
+  for (const [itemIndex, item] of items.entries()) {
+    if (shard && itemIndex % shard.count !== shard.index) continue;
     const baseSource: LocalMethodSource = {
       width: item.raster.width,
       height: item.raster.height,

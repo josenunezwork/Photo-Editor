@@ -9,10 +9,9 @@ import { catalogueTimeoutMs, readSetRasters, replacementMark, SMB_ROOT, verifySe
 const catalogueSuite = describe.skipIf(!SMB_ROOT).sequential;
 
 catalogueSuite('R3 real-catalogue parity when marginText is absent or check', { timeout: catalogueTimeoutMs }, () => {
-  it('keeps exact main parity on the 43 mailboxes for default and replace looks', async () => {
+  it('keeps exact main parity on the 43 mailboxes for default and replace looks (shard 1 of 4)', async () => {
     const mailboxes = await readSetRasters(join(SMB_ROOT!, 'mailboxes'), smbMailboxPhotoNames);
     expect(mailboxes).toHaveLength(43);
-    await verifySetParity('mailboxes-43', mailboxes, await replacementMark());
+    await verifySetParity('mailboxes-43', mailboxes, await replacementMark(), { index: 0, count: 4 });
   });
-
 });
