@@ -38,6 +38,13 @@ describe('textLayerCss', () => {
     expect(textLayerCssSelector('***')).toBe('.gimpshop-text');
   });
 
+  it('never starts a selector with a digit, which CSS would reject', () => {
+    // `.2024-sale` is not a valid class selector, so a pasted rule would match nothing.
+    expect(textLayerCssSelector('2024 Sale')).toBe('.gimpshop-text-2024-sale');
+    expect(textLayerCssClassName('2024 Sale')).toBe('gimpshop-text-2024-sale');
+    expect(textLayerCssSelector('-- 9 lives')).toBe('.gimpshop-text-9-lives');
+  });
+
   it('labels text handoff previews by format', () => {
     expect(textLayerHandoffDetail('text', 'Editable headline text')).toBe('literal content');
     expect(textLayerHandoffDetail('html-css', 'Editable headline text')).toBe('.editable-headline-text');
