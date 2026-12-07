@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7edd610c0b8458b359701a4fc1c3a7068e1fc6cd",
-  "editorRevision": "7edd610c0b8458b359701a4fc1c3a7068e1fc6cd",
+  "qualifiedBase": "3a3e83b93cc7575208251ef97011329a9810883a",
+  "editorRevision": "3a3e83b93cc7575208251ef97011329a9810883a",
   "files": [
     {
       "path": "index.html",
@@ -716,8 +716,8 @@
     },
     {
       "path": "scripts/check-docs.ts",
-      "sha256": "1636f63f3a5f4f5b19c78959fdd834ca48224546c9457c9b53bdb8e428fdfd7d",
-      "bytes": 54239
+      "sha256": "7825f491033e098dc7c8ef0b92bfeaa54b008ff1637ef49dfccdf53c93ba6a03",
+      "bytes": 55723
     },
     {
       "path": "scripts/check-hosted-readiness.ts",
@@ -3386,8 +3386,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "0b135ba00db2abcef95f294629dcaa55d142ef467b10c2c71e5c20b9b486788c",
-      "bytes": 12260
+      "sha256": "4e2350330e88bf8c30ea2141cbdd9392f01128abde35114eede33dce424ea05d",
+      "bytes": 12217
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
@@ -3401,8 +3401,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentKit.ts",
-      "sha256": "effcf7a7bc3d0c26ff64589fe963262b7296e3c5f57b0d798bb366421f7f141d",
-      "bytes": 51842
+      "sha256": "45ed56023bcb655ae7e287fce6103198f612cd701a47417ce8cbfd0e38519b68",
+      "bytes": 51559
     },
     {
       "path": "src/lib/automation/agent/agentObservationContractV2.ts",

@@ -217,3 +217,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0208 | [Draft ADR: file compatibility corpus and bench](0208-draft-adr-file-compatibility-corpus-and-bench.md) |
 | 0209 | [Draft: lint and contract enforcement of four layering rules](0209-draft-lint-and-contract-enforcement-of-four-layering-rules.md) |
 | 0210 | [One real-GPU compile check for every shader, and destructive git denied for Claude agents](0210-one-real-gpu-compile-check-for-every-shader-and-destructive.md) |
+| 0211 | [Draft: instruction-doc enforcement in docs:check](0211-draft-instruction-doc-enforcement-in-docs-check.md) |
