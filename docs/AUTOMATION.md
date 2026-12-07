@@ -61,7 +61,7 @@ pack. Choose fresh output children beneath an existing private output parent;
 PNG bytes separately from time/path-bearing reports. These synthetic inputs prove
 CLI operation and repeatability, not photograph quality.
 
-The [measured CLI proof](agents/agent-cli-batch-proof.md) records exact commands,
+The [measured CLI proof](evidence/agent-cli-batch-proof.md) records exact commands,
 wall times, image hashes, metadata differences and verification limits.
 
 The generator checks this checkout's `package.json`: it advertises the

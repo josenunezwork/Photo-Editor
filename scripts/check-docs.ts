@@ -525,6 +525,7 @@ for (const { name: screenshot, manual } of docsScreenshotManualHomes) {
 // digests remain an attestation; this gate does not pretend to reconstruct
 // those historical source blobs.
 await assertDirectoryShape('docs/evidence', {
+  'agent-cli-batch-proof.md': 'file',
   'agent-run-live-gemini-evaluation.md': 'file',
   'agent-run-live-gemini-ledger.md': 'file',
   'agent-ux-a11y-audit.md': 'file',
