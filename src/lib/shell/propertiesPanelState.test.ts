@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   layerPositionDisabledReason,
-  layerRotationDegrees,
-  layerRotationRadians,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
   rasterizeVectorLayerDisabledReason,
@@ -108,18 +106,5 @@ describe('pixelLayerFitDisabledReason', () => {
 
     expect(pixelLayerFitDisabledReason(layer, 'canvas', false)).toBeNull();
     expect(pixelLayerFitDisabledReason(layer, 'selection', true)).toBeNull();
-  });
-});
-
-describe('layer rotation helpers', () => {
-  it('formats radians as one-decimal degrees for Properties input', () => {
-    expect(layerRotationDegrees(Math.PI / 6)).toBe(30);
-    expect(layerRotationDegrees(Math.PI / 7)).toBe(25.7);
-    expect(layerRotationDegrees(Number.NaN)).toBe(0);
-  });
-
-  it('converts degree input back to radians for the layer model', () => {
-    expect(layerRotationRadians(45)).toBeCloseTo(Math.PI / 4);
-    expect(layerRotationRadians(-90)).toBeCloseTo(-Math.PI / 2);
   });
 });

@@ -45,7 +45,7 @@ import {
   type PerfStats,
 } from '@/lib/platform/perfStats';
 
-import { getBlendModeDefinition } from './blendModes';
+import { getBlendModeDefinition, paintBlendModeIndex } from './blendModes';
 import {
   planIncrementalComposite,
   unionDirtyState,
@@ -55,7 +55,7 @@ import {
 import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
-import { histogramFromPixels, paintBlendModeIndex } from './histogram';
+import { histogramFromPixels } from './histogram';
 import {
   ResourceManager,
   type LayerResourceSnapshot,

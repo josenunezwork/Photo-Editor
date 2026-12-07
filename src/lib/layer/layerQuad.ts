@@ -163,7 +163,7 @@ export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad; 
   } : {}) };
 
   return layer.quad
-    ? { ...moved, quad: translateLayerQuad(layer.quad, offset.x - layer.offset.x, offset.y - layer.offset.y) }
+    ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) }
     : moved;
 }
 

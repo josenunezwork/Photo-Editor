@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  isBatchCliImageFileName, isRasterImageFileName, isTiffFileName, isTiffSignature, RASTER_IMAGE_EXTENSIONS,
+  isBatchCliImageFileName, isRasterImageFileName, isTiffSignature, RASTER_IMAGE_EXTENSIONS,
 } from './openableImageFile';
 
 describe('shared single-image predicate', () => {
@@ -18,9 +18,7 @@ describe('shared single-image predicate', () => {
     expect(isRasterImageFileName(name)).toBe(false);
   });
 
-  it('names TIFF by extension and by signature', () => {
-    expect(isTiffFileName('x.TIFF')).toBe(true);
-    expect(isTiffFileName('x.jpg')).toBe(false);
+  it('names TIFF by signature', () => {
     expect(isTiffSignature(new Uint8Array([0x49, 0x49, 0x2a, 0x00]))).toBe(true);
     expect(isTiffSignature(new Uint8Array([0x4d, 0x4d, 0x00, 0x2a]))).toBe(true);
     expect(isTiffSignature(new Uint8Array([0x49, 0x49, 0x2b, 0x00]))).toBe(false);

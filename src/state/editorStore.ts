@@ -4375,6 +4375,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const sourceResourceBridge = get().resourceBridge;
       const isolationToken = get().acquireDocumentIsolation(source.document.id, { mode: 'permissive' });
       let result: T | undefined;
+      // A flag, not `workError` truthiness: a reasonless rejection must not resolve as success.
+      let workFailed = false;
       let workError: unknown;
       const cleanupErrors: unknown[] = [];
 
@@ -4392,6 +4394,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         });
         result = await work();
       } catch (error) {
+        workFailed = true;
         workError = error;
       } finally {
         let inverseRollbackFailed = false;
@@ -4581,10 +4584,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
       }
 
-      if (workError && cleanupErrors.length > 0) {
+      if (workFailed && cleanupErrors.length > 0) {
         throw new CleanupAggregateError([workError, ...cleanupErrors], 'Automation variant failed and cleanup was incomplete.');
       }
-      if (workError) throw workError;
+      if (workFailed) throw workError;
       if (cleanupErrors.length > 0) {
         throw new CleanupAggregateError(cleanupErrors, 'Automation variant cleanup was incomplete.');
       }

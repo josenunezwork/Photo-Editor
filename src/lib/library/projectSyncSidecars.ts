@@ -79,6 +79,10 @@ function rawProjectSyncConsentV1(rows: ProjectSyncRows, projectId: string): unkn
   return rows.values.find((value) => isRecord(value) && isProjectSyncConsentKeyV1(value.id, projectId));
 }
 
+function readProjectSyncConsentV1(rows: ProjectSyncRows, projectId: string): ProjectSyncConsentV1 | null {
+  return parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, projectId), projectId);
+}
+
 function isProjectSyncOperationKeyV2(value: unknown, projectId?: string): boolean {
   return Array.isArray(value) && value.length === 2 && value[0] === 'project-sync-operation-v2'
     && typeof value[1] === 'string' && (projectId === undefined || value[1] === projectId);
@@ -101,8 +105,9 @@ function parseProjectSyncOperationV2(value: unknown, projectId?: string): Projec
   return value as unknown as ProjectSyncOperationV2;
 }
 
-function rawProjectSyncOperationV2(rows: ProjectSyncRows, projectId: string): unknown {
-  return rows.values.find((value) => isRecord(value) && isProjectSyncOperationKeyV2(value.id, projectId));
+function readProjectSyncOperationV2(rows: ProjectSyncRows, projectId: string): ProjectSyncOperationV2 | null {
+  const raw = rows.values.find((value) => isRecord(value) && isProjectSyncOperationKeyV2(value.id, projectId));
+  return parseProjectSyncOperationV2(raw, projectId);
 }
 
 function parseProjectSyncWriteReplayV2(value: unknown, projectId: string): ProjectSyncWriteReplayV2 | null {
@@ -225,7 +230,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
     return port.transact((rows) => {
       const authority = authorityFromRowsV1(rows, accountId, projectId);
       if (authority.status !== 'local-only' || authority.reason !== 'disabled') return null;
-      const consent = parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, projectId), projectId);
+      const consent = readProjectSyncConsentV1(rows, projectId);
       const incarnation = port.projectIncarnation(rows, projectId);
       if (!consent || incarnation !== consent.projectIncarnation) return null;
       return {
@@ -303,7 +308,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
       } else if (fence !== null) {
         const project = rows.projects.find((candidate) => candidate.id === projectId);
         if (!project) return { status: 'missing' };
-        const consent = parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, projectId), projectId);
+        const consent = readProjectSyncConsentV1(rows, projectId);
         const incarnation = port.projectIncarnation(rows, projectId);
         if (!consent || consent.enabled || consent.boundUserId !== fence.boundUserId
           || consent.projectIncarnation !== fence.projectIncarnation
@@ -315,7 +320,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
       } else if (rows.unreadableLinkedProjects?.has(projectId) || rows.projects.some((project) => project.id === projectId)) {
         return { status: 'conflict', reason: 'disabled' };
       }
-      const existing = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+      const existing = readProjectSyncOperationV2(rows, projectId);
       const projectIncarnation = fence?.projectIncarnation ?? null;
       const consentEpoch = fence?.consentEpoch ?? null;
       if (existing && existing.boundUserId === accountId
@@ -342,7 +347,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
   async function clearOperation(projectId: string, accountId: string, operationId: string): Promise<boolean> {
     if (!UUID_V1.test(accountId) || !UUID_V1.test(operationId)) return false;
     return port.transact((rows, store) => {
-      const operation = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+      const operation = readProjectSyncOperationV2(rows, projectId);
       if (!operation || operation.operationId !== operationId) return false;
       if (operation.boundUserId !== accountId) return false;
       store.delete(port.operationKey(projectId));
@@ -353,7 +358,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
 
   async function readWriteReplay(accountId: string, projectId: string): Promise<ProjectSyncWriteReplayV2 | null> {
     return port.transact((rows) => {
-      const operation = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+      const operation = readProjectSyncOperationV2(rows, projectId);
       const replay = parseProjectSyncWriteReplayV2(
         rows.values.find((value) => isRecord(value) && Array.isArray(value.id)
           && value.id[0] === 'project-sync-write-replay-v2' && value.id[1] === projectId),
@@ -371,7 +376,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
 
   async function readOperation(accountId: string, projectId: string): Promise<ProjectSyncOperationV2 | null> {
     return port.transact((rows) => {
-      const operation = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+      const operation = readProjectSyncOperationV2(rows, projectId);
       return operation?.boundUserId === accountId ? operation : null;
     });
   }
@@ -404,7 +409,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
     return port.transact((rows, store) => {
       const project = rows.projects.find((candidate) => candidate.id === fence.projectId);
       if (!project) return { status: 'missing' };
-      const consent = parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, fence.projectId), fence.projectId);
+      const consent = readProjectSyncConsentV1(rows, fence.projectId);
       const incarnation = port.projectIncarnation(rows, fence.projectId);
       if (!consent) return { status: 'conflict', project, reason: 'malformed-consent' };
       if (consent.enabled || consent.boundUserId !== fence.boundUserId
@@ -433,9 +438,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
       const conflict = conflictForFenceV1(rows, fence);
       if (conflict) return conflict;
       const project = rows.projects.find((candidate) => candidate.id === fence.projectId) as LibraryProject;
-      const authority = parseProjectSyncConsentV1(
-        rawProjectSyncConsentV1(rows, fence.projectId), fence.projectId,
-      ) as ProjectSyncConsentV1;
+      const authority = readProjectSyncConsentV1(rows, fence.projectId) as ProjectSyncConsentV1;
       const next = { ...project, sync: nextSync };
       port.assertProjectStorable(next);
       if (sameProjectSyncMetaV1(project.sync, nextSync)) return { status: 'no-op', project, authority };
@@ -498,9 +501,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
     if (conflict) return conflict;
     return {
       project: rows.projects.find((candidate) => candidate.id === fence.projectId) as LibraryProject,
-      authority: parseProjectSyncConsentV1(
-        rawProjectSyncConsentV1(rows, fence.projectId), fence.projectId,
-      ) as ProjectSyncConsentV1,
+      authority: readProjectSyncConsentV1(rows, fence.projectId) as ProjectSyncConsentV1,
     };
   }
 

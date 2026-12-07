@@ -5,7 +5,6 @@ import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { BrushSample } from './brush';
 import {
   MAX_RADIAL_SYMMETRY_SEGMENTS,
-  mirrorImageCount,
   mirrorPoints,
   mirrorSourceSamples,
   normalizeRadialSymmetrySegments,
@@ -170,18 +169,13 @@ describe('normalizeRadialSymmetrySegments', () => {
   });
 });
 
-describe('mirrorImageCount', () => {
-  it('matches the length of mirrorPoints for every mode', () => {
-    const axis = { cx: 10, cy: 10 };
-    for (const mode of ['off', 'vertical', 'horizontal', 'both', 'radial'] as SymmetryMode[]) {
-      expect(mirrorImageCount(mode)).toBe(mirrorPoints({ x: 3, y: 4 }, mode, axis).length);
-    }
-  });
-
+describe('mirrorPoints radial orbit size', () => {
   it('counts the optional reflected radial orbit and guards N <= 1 as off', () => {
-    expect(mirrorImageCount('radial', { mirror: false, segments: 8 })).toBe(7);
-    expect(mirrorImageCount('radial', { mirror: true, segments: 8 })).toBe(15);
-    expect(mirrorImageCount('radial', { mirror: true, segments: 1 })).toBe(0);
+    const axis = { cx: 10, cy: 10 };
+    const point = { x: 3, y: 4 };
+    expect(mirrorPoints(point, 'radial', axis, { mirror: false, segments: 8 })).toHaveLength(7);
+    expect(mirrorPoints(point, 'radial', axis, { mirror: true, segments: 8 })).toHaveLength(15);
+    expect(mirrorPoints(point, 'radial', axis, { mirror: true, segments: 1 })).toHaveLength(0);
   });
 });
 

@@ -259,6 +259,71 @@ describe('WandSelectWorkerHost and worker session', () => {
       expect(recovered.uploadedSourceBytes).toBe(24 * 16 * 4);
     }
   });
+
+  it('runs a newer request that supersedes an occupied worker instead of cancelling both', async () => {
+    const workers: FakeWorker[] = [];
+    const host = new WandSelectWorkerHost(() => {
+      const worker = new FakeWorker();
+      worker.manualMode = workers.length === 0;
+      workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    const image = makeTestImage(24, 16);
+    const input = (identity: ReturnType<WandSelectWorkerHost['nextIdentity']>) => ({
+      identity,
+      sourceKey: 'sel-layer-3',
+      sourcePixels: image,
+      expectedWidth: 24,
+      expectedHeight: 16,
+      operation: {
+        kind: 'color-range' as const,
+        reference: { r: 210, g: 40, b: 50, a: 255 },
+        antialias: false,
+        criterion: 'composite' as const,
+        threshold: 12,
+        featherRadius: 0,
+        buildBlockSummary: false,
+      },
+    });
+
+    const older = host.run(input(host.nextIdentity('doc-1', 1)));
+    const newer = host.run(input(host.nextIdentity('doc-1', 1)));
+
+    expect((await older).kind).toBe('cancelled');
+    const outcome = await newer;
+    expect(outcome.kind).toBe('ok');
+    expect(workers[0]?.terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+  });
+
+  it('leaves the occupied job running when a stale request arrives', async () => {
+    const host = new WandSelectWorkerHost(() => new FakeWorker() as unknown as Worker);
+    const image = makeTestImage(8, 8);
+    const input = (identity: ReturnType<WandSelectWorkerHost['nextIdentity']>) => ({
+      identity,
+      sourceKey: 'sel-layer-4',
+      sourcePixels: image,
+      expectedWidth: 8,
+      expectedHeight: 8,
+      operation: {
+        kind: 'color-range' as const,
+        reference: { r: 210, g: 40, b: 50, a: 255 },
+        antialias: false,
+        criterion: 'composite' as const,
+        threshold: 12,
+        featherRadius: 0,
+        buildBlockSummary: false,
+      },
+    });
+
+    const staleIdentity = host.nextIdentity('doc-1', 1);
+    host.cancel('reset');
+    const current = host.run(input(host.nextIdentity('doc-1', 1)));
+    const stale = await host.run(input(staleIdentity));
+
+    expect(stale.kind).toBe('cancelled');
+    expect((await current).kind).toBe('ok');
+  });
 });
 
 describe('computeReducedWandPreview and selectionBlockSummary', () => {

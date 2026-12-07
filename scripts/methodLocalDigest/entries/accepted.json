@@ -415,7 +415,7 @@
     {
       "file": "src/lib/library/projectPhotoBrandRaster.ts",
       "row": "8a5599b7f911f1d0cf598121b47c110b25da79b5e572d9a06904dbcb152c907e",
-      "accepted": "158d58392b59dae371f4ec8d9021b101464386fbc7203ad67d9aad7ec691efbb"
+      "accepted": "02df7302a23dcfd83862c96b441d23b81ff961e80ff547c630bea596f271e0d5"
     },
     {
       "file": "src/lib/library/projectPhotoPrep.worker.ts",
@@ -480,7 +480,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63",
-      "accepted": "41e9aa00be2db889c980a133c60d760d89bb6241527d2b8551a232a79eca25ff"
+      "accepted": "2cf0ce38beb37f7f28c17e75bd2dea0ce5c8452b1b9b0a0a9aeb7a357a07f351"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -690,7 +690,7 @@
     {
       "file": "src/model/Selection.ts",
       "row": "99148d8c5a62cada2090e388edd3deded1d85fef69b055c821bea158e4f6aee5",
-      "accepted": "99148d8c5a62cada2090e388edd3deded1d85fef69b055c821bea158e4f6aee5"
+      "accepted": "84577ec2bb892c7d4d565e1891a5f77fb4a6b5bb45cb3781b01a22dee9d3a50f"
     },
     {
       "file": "src/model/selectionBlockSummary.ts",

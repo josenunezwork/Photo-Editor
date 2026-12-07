@@ -56,7 +56,7 @@ import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { useRovingResultSection } from './useRovingResultSection';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { downscaleRgba, rgbaFitStyle, RgbaView, type RgbaPixels } from './RgbaView';
+import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
 import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
@@ -132,24 +132,16 @@ function OriginalThumbnail({ photo, title, label }: {
   const { source: stored, pending } = useLibraryThumbnail(cached ? null : value);
   const source = cached ?? stored;
   const waiting = !source && Boolean(value) && pending;
-  const chip = label ? <span aria-hidden="true" className={FRAME_LABEL}>{label}</span> : null;
-  // A photo of known size gets a box of its own shape, so the label sits on the photo and not on the band above it.
-  const sized = source && photo && photo.width > 0 && photo.height > 0;
   return (
     <span className={FRAME}>
-      {sized ? (
-        <span className="relative max-h-full max-w-full" data-need-check-photo-box="true" style={rgbaFitStyle(photo)}>
-          <img alt={title} className="absolute inset-0 h-full w-full object-contain" src={source} />
-          {chip}
-        </span>
-      ) : source ? (
+      {source ? (
         <img alt={title} className="h-full w-full object-contain" src={source} />
       ) : (
         <span className="px-2 text-center text-[11px] text-secondary">
           {waiting ? COPY.processing : COPY.samplePreviewUnavailable}
         </span>
       )}
-      {sized ? null : chip}
+      {label ? <span aria-hidden="true" className={FRAME_LABEL}>{label}</span> : null}
     </span>
   );
 }

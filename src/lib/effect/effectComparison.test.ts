@@ -12,7 +12,6 @@ import {
   effectComparisonSliderValueText,
   effectComparisonSplitFromKey,
   effectComparisonSplitFromPointer,
-  effectComparisonStatusMeta,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
   normalizeEffectComparisonSplit,
@@ -383,16 +382,6 @@ describe('effect comparison metadata', () => {
     });
   });
 
-  it('describes split and momentary Before status without reporting inactive state', () => {
-    const summary = effectComparisonSummary(documentWith([]));
-    expect(effectComparisonStatusMeta({ enabled: false, peek: false, split: 0.5, summary })).toBeNull();
-    expect(effectComparisonStatusMeta({ enabled: true, peek: false, split: 0.375, summary })).toMatchObject({
-      label: 'Compare 38%',
-    });
-    expect(effectComparisonStatusMeta({ enabled: true, peek: true, split: 0.375, summary })).toMatchObject({
-      label: 'Before effects',
-    });
-  });
 });
 
 describe('effectComparisonCaptureKey', () => {
