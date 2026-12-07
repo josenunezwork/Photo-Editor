@@ -238,4 +238,57 @@ describe('OpExecutor effected-layer cache', () => {
     expect(destroyed).toEqual(['4000x3000']);
     expect([...stub.layerCache.keys()]).toEqual(['layer-a']);
   });
+
+  it('releases the stack result and a fresh cache framebuffer when storing the result faults', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const result = { texture: { width: 400, height: 300 }, framebuffer: { label: 'pool-lease' } };
+    stub.applyEffects.mockReturnValueOnce(result as never);
+    stub.copyInto.mockImplementationOnce(() => {
+      throw new Error('copy program failed');
+    });
+
+    expect(() => applyLayerEffects.call(stub, 'layer-a', { width: 400, height: 300 }, [enabledEffect('a')], 1))
+      .toThrow('copy program failed');
+    // The pool lease goes back, and the framebuffer allocated for an entry that never landed is not orphaned.
+    expect(stub.release.mock.calls).toEqual([[result]]);
+    expect(destroyed).toEqual(['400x300']);
+    expect(stub.layerCache.size).toBe(0);
+  });
+
+  it('destroys the recycled framebuffer when storing the result faults', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+
+    applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
+    applyLayerEffects.call(stub, 'layer-b', size, [enabledEffect('b')], 1);
+    stub.copyInto.mockImplementationOnce(() => {
+      throw new Error('copy program failed');
+    });
+
+    expect(() => applyLayerEffects.call(stub, 'layer-c', size, [enabledEffect('c')], 1)).toThrow('copy program failed');
+    // layer-b left the map to make room; only this path can still free its framebuffer.
+    expect(destroyed).toEqual(['4000x3000']);
+    expect([...stub.layerCache.keys()]).toEqual(['layer-a']);
+    expect(stub.release).toHaveBeenCalledTimes(3);
+  });
+
+  it('makes the resident entry miss after a faulted in-place overwrite', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 400, height: 300 };
+
+    const first = applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
+    stub.copyInto.mockImplementationOnce(() => {
+      throw new Error('copy program failed');
+    });
+    expect(() => applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 2)).toThrow('copy program failed');
+    expect(destroyed).toEqual([]);
+
+    // Revision 1 must not be answered from a framebuffer a failed revision-2 write may have touched.
+    expect(applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1)).toBe(first);
+    expect(stub.applyEffects).toHaveBeenCalledTimes(3);
+    expect(stub.createFramebuffer).toHaveBeenCalledTimes(1);
+  });
 });
