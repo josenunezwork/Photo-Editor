@@ -32,7 +32,7 @@ import { gridText } from '@/lib/shell/copyFormat';
 //   2. Ruler chrome                                  — Two strip canvases paint ticks so pan and zoom touch no DOM tick nodes.
 // Search for "── N." to jump.
 
-const RULER_TOP_HEIGHT = 24;
+export const RULER_TOP_HEIGHT = 24;
 // ── 1. Vector, picker and guide painters ──────────────────────────────────
 
 export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
@@ -264,7 +264,7 @@ export function guidePositionAnnouncement(guide: Guide): string {
   return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels.';
 }
 
-const RULER_LEFT_WIDTH = 28;
+export const RULER_LEFT_WIDTH = 28;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────

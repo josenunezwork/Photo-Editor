@@ -1,0 +1,192 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronsLeftRight } from 'lucide-react';
+import type { Document } from '@/model/Document';
+import { AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE } from '@/lib/shell/shortcutBoundaries';
+import { useEditorStore } from '@/state/editorStore';
+import {
+  SPLIT_COMPARE_DRAG_SLOP_PX, SPLIT_COMPARE_HANDLE, splitCompareBeforeClip, splitCompareFractionAt, splitCompareHandleLeft,
+  splitCompareKeyFraction, splitCompareLabels, splitComparePhotoRect, splitCompareRelease, splitCompareToggle,
+  splitCompareVisibleSpan, splitCompareX,
+} from './resultSplitGeometry';
+import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlayPainters';
+import { RESULT_SPLIT_COMPARE_COPY as COPY } from './resultSplitCompareCopy';
+
+const CANVAS_AREA_ID = 'canvas-workspace';
+/** A press on the handle glides the divider to its place; a drag and a view change never wait for it. */
+const SETTLE_MS = 180;
+const SETTLE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+
+/** The photo without the result, as a picture of the whole photo. The caller owns `image` and may close it once replaced. */
+export interface ResultSplitCompareBefore {
+  readonly image: ImageBitmap;
+  readonly width: number;
+  readonly height: number;
+  /** True while the picture still shows the photo as it is. Asked once, when the picture is handed over. */
+  isCurrent(): boolean;
+}
+
+interface AcceptedPicture {
+  readonly before: ResultSplitCompareBefore;
+  /** The photo the picture was read from; a different object means the photo has changed since. */
+  readonly document: Document;
+}
+
+function reducedMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
+function useCanvasArea(): Readonly<{ host: HTMLElement | null; width: number; height: number }> {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => { setHost(globalThis.document.getElementById(CANVAS_AREA_ID)); }, []);
+  useLayoutEffect(() => {
+    if (!host) return undefined;
+    const measure = () => setSize(previous => previous.width === host.clientWidth && previous.height === host.clientHeight
+      ? previous : { width: host.clientWidth, height: host.clientHeight });
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [host]);
+  return { host, ...size };
+}
+
+/**
+ * The canvas is the reply: a divider on the photo itself, with the photo as it was on its left and the result on its
+ * right. It rests at the photo's left edge, so nothing covers the result until the person drags it, presses it, or
+ * moves it with the arrow keys.
+ *
+ * Display only. The result side is the live canvas; the before side is one picture, drawn once when it is handed over
+ * and then only re-placed and clipped in CSS, so dragging, zooming and panning read nothing back from the GPU. Only
+ * the handle takes the pointer; everywhere else the photo stays the active tool's.
+ */
+export function ResultSplitCompare({ before, paused = false }: Readonly<{
+  before: ResultSplitCompareBefore | null;
+  /** Another before view owns the photo for now (Before is held, or the arrival wipe is playing). */
+  paused?: boolean;
+}>) {
+  const area = useCanvasArea();
+  const document = useEditorStore(state => state.document);
+  const viewport = useEditorStore(state => state.viewport);
+  const showRulers = useEditorStore(state => state.showRulers);
+  const [accepted, setAccepted] = useState<AcceptedPicture | null>(null);
+  const [fraction, setFraction] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drag = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!before) { setAccepted(null); return; }
+    const live = useEditorStore.getState().document;
+    if (live && before.isCurrent()) setAccepted({ before, document: live });
+  }, [before]);
+
+  const picture = accepted && document !== null && accepted.document === document ? accepted.before : null;
+  const photo = document ? splitComparePhotoRect(viewport, document) : null;
+  const span = photo && area.host
+    ? splitCompareVisibleSpan(photo, area, showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : undefined) : null;
+  const showing = picture !== null && span !== null && !paused;
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!showing || !canvas || !picture) return;
+    try {
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('no 2D context');
+      context.drawImage(picture.image, 0, 0, picture.width, picture.height);
+    } catch {
+      // The picture was closed or cannot be drawn: offer nothing rather than a blank Before.
+      setAccepted(current => current?.before === picture ? null : current);
+    }
+  }, [picture, showing]);
+
+  useEffect(() => {
+    if (!settling) return undefined;
+    const timer = window.setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [settling, fraction]);
+  // A hold or a lost photo ends any drag in flight.
+  useEffect(() => { if (!showing) { drag.current = null; setDragging(false); } }, [showing]);
+
+  if (!showing || !photo || !span || !area.host) return null;
+
+  const x = splitCompareX(span, fraction);
+  const open = fraction > 0;
+  const labels = splitCompareLabels(span, x);
+  const glide = (properties: string): CSSProperties => settling && !dragging
+    ? { transition: properties.split(' ').map(property => `${property} ${String(SETTLE_MS)}ms ${SETTLE_EASING}`).join(', ') } : {};
+  const settleTo = (next: number) => { setSettling(!reducedMotion()); setFraction(next); };
+  const pointerFraction = (clientX: number) => splitCompareFractionAt(span, clientX - area.host!.getBoundingClientRect().left);
+
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button > 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture; release still ends the drag. */ }
+    event.currentTarget.focus({ preventScroll: true });
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, moved: false };
+    setSettling(false);
+    setDragging(true);
+  };
+  const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    if (!current.moved && Math.abs(event.clientX - current.startX) < SPLIT_COMPARE_DRAG_SLOP_PX) return;
+    current.moved = true;
+    setFraction(pointerFraction(event.clientX));
+  };
+  const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+    if (current.moved) setFraction(splitCompareRelease(span, pointerFraction(event.clientX)));
+    else settleTo(splitCompareToggle(fraction));
+  };
+  const pointerLost = () => { drag.current = null; setDragging(false); };
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
+    let next: number | null;
+    if (event.key === 'Enter' || event.key === ' ') next = event.repeat ? fraction : splitCompareToggle(fraction);
+    else if (event.key === 'Escape') next = open ? 0 : null;
+    else next = splitCompareKeyFraction(fraction, event.key, event.shiftKey);
+    if (next === null) return;
+    // The divider's own keys: an arrow must not nudge a layer, nor Escape discard the result it is comparing.
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') settleTo(next);
+    else { setSettling(false); setFraction(next); }
+  };
+
+  const percent = Math.round(fraction * 100);
+  const labelClass = 'pointer-events-none absolute select-none whitespace-nowrap rounded bg-black/70 px-2 py-1 text-[11px] font-medium leading-4 text-white';
+  const boundary = { [AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE]: 'true' };
+  return createPortal(<section aria-label={COPY.region} data-result-split-compare={open ? 'open' : 'rest'} {...boundary}
+    className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+    <canvas ref={canvasRef} aria-hidden="true" data-result-split-compare-before="true" className="pointer-events-none absolute select-none"
+      style={{ left: photo.left, top: photo.top, width: photo.width, height: photo.height, clipPath: splitCompareBeforeClip(photo, x),
+        // Past 100% the canvas shows the photo's own pixels as squares; a smoothed Before beside them would read as a softer photo.
+        imageRendering: viewport.zoom > 1 ? 'pixelated' : undefined, ...glide('clip-path') }} />
+    {open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+      style={{ left: x - 1, top: span.top, height: span.height, ...glide('left') }} /> : null}
+    {open && labels.before ? <span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
+      style={{ right: area.width - x + 8, top: span.top + 8, ...glide('right') }}>{COPY.before}</span> : null}
+    {open && labels.after ? <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
+      style={{ left: x + 8, top: span.top + 8, ...glide('left') }}>{COPY.after}</span> : null}
+    <div role="slider" tabIndex={0} aria-label={COPY.handle} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+      aria-valuetext={percent <= 0 ? COPY.valueRest : percent >= 100 ? COPY.valueAll : COPY.value(percent)} title={COPY.handleTitle}
+      data-result-split-compare-handle={dragging ? 'dragging' : 'idle'}
+      className="focus-ring pointer-events-auto absolute flex cursor-ew-resize touch-none select-none items-center justify-center rounded-full border border-border floating-material text-primary shadow-lg shadow-black/30 hover:bg-hover [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-['']"
+      style={{ left: splitCompareHandleLeft(span, x), top: span.top + (span.height - SPLIT_COMPARE_HANDLE.height) / 2,
+        width: SPLIT_COMPARE_HANDLE.width, height: SPLIT_COMPARE_HANDLE.height, ...glide('left') }}
+      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerLost} onLostPointerCapture={pointerLost}
+      onKeyDown={keyDown} onContextMenu={event => event.preventDefault()}>
+      <ChevronsLeftRight aria-hidden="true" size={14} strokeWidth={2} />
+    </div>
+  </section>, area.host);
+}
