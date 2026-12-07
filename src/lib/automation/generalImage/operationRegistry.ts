@@ -175,6 +175,12 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
     executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
     description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
   },
+  'repair-compression': {
+    parameters: {},
+    measurements: ['compression-artefacts', 'outside-artefact-exact'],
+    executor: 'device', available: () => true,
+    description: 'Repair JPEG compression artefacts (8×8 blockiness, ringing beside edges, blurred colour edges) without inventing detail. Use for requests to fix compression, JPEG artefacts, blockiness or pixelation, or as a first clean-up before other edits. Use a pre patch on whole-photo with detail="none" and params={}. Pixels with no measured artefact stay exact.',
+  },
 } as const satisfies Record<string, OperationDefinition>;
 
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
