@@ -70,6 +70,7 @@ import {
   discardFreshProjectDocumentSnapshotV1,
   saveProjectDocumentSnapshotAtIdV1,
   type AuthoritativeSavedProjectDocumentSnapshot,
+  type ProjectSnapshotHashScope,
 } from './projectDocuments';
 import { isValidImportedSourceFilename } from './projectPhotoHead';
 import { pixelsToLibraryThumbnail } from './thumbnailSizing';
@@ -215,6 +216,8 @@ export async function ingestFilesToProject(
   const skipped: { name: string; reason: string }[] = [];
   const pending: PendingRef[] = [];
   const existingIndex = buildExistingPhotoCandidateIndex(opts.existingDocuments);
+  // Stored pixel hashes are listed once for the whole batch, not once per photo.
+  const hashScope: ProjectSnapshotHashScope = {};
   const readCurrentDocuments = () => (deps.readProjectDocuments ?? readCurrentProjectDocuments)(projectId);
   let added = 0;
   let alreadyInProject = 0;
@@ -297,7 +300,7 @@ export async function ingestFilesToProject(
   const pool = createOrderedReadPool<IngestOutcome>(
     total,
     poolSize,
-    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode),
+    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope),
     () => opts.signal?.aborted === true,
   );
   let consumed = 0;
@@ -396,6 +399,7 @@ async function ingestOne(
   existingIndex: ExistingPhotoCandidateIndex | null,
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
   decodeWorker: ImageWorkerDecoder,
+  hashScope: ProjectSnapshotHashScope,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -418,7 +422,7 @@ async function ingestOne(
 
   return source.handle
     ? ingestAsHandle(source, source.handle, kind, decodeWorker, sourceByteHash, predecodedMeta)
-    : ingestAsSnapshot(source, kind, sourceByteHash, decodeWorker);
+    : ingestAsSnapshot(source, kind, hashScope, sourceByteHash, decodeWorker);
 }
 
 /**
@@ -464,6 +468,7 @@ async function ingestAsHandle(
 async function ingestAsSnapshot(
   source: IngestSource,
   kind: IngestKind,
+  hashScope: ProjectSnapshotHashScope,
   sourceByteHash?: string,
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
@@ -487,7 +492,7 @@ async function ingestAsSnapshot(
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
     readMaskPixels: snap.readMaskPixels,
-  }, createId('library-doc'));
+  }, createId('library-doc'), hashScope);
 
   const importedSnapshot: LibraryImportedSnapshotProvenance | undefined =
     sourceByteHash !== undefined
@@ -544,8 +549,11 @@ export interface SavedIngestFileSnapshot {
   readonly sourceByteHash?: string;
 }
 
-/** Captures a linked project file into a fresh snapshot when upgrading or archiving its head. */
-export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFileSnapshot> {
+/**
+ * Captures a linked project file into a fresh snapshot when upgrading or archiving its head. A caller
+ * saving many files passes one `hashScope` for all of them.
+ */
+export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnapshotHashScope): Promise<SavedIngestFileSnapshot> {
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
   const sourceByteHash = await computeSourceByteHash(file);
@@ -557,7 +565,7 @@ export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFil
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
     readMaskPixels: snap.readMaskPixels,
-  }, createId('library-doc'));
+  }, createId('library-doc'), hashScope);
   return {
     receipt,
     width: snap.document.width,
