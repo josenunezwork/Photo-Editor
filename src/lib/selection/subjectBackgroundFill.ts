@@ -87,6 +87,15 @@ export interface FramedSubjectResult {
 }
 
 const ALPHA_SNAP = 1e-6;
+/** Squared linear-light distance the local product and backdrop colours must differ by before a rim pixel is re-measured. */
+const RIM_MIN_CONTRAST = 0.025;
+/** Largest squared linear-light distance from the product-to-backdrop mix line at which a rim pixel still reads as a mix. */
+const RIM_MAX_RESIDUAL = 0.004;
+/**
+ * Squared linear-light distance between the old backdrop and the new background below which leftover
+ * backdrop on a rim is invisible: a neutral backdrop of about sRGB 246 or lighter under a white background.
+ */
+const RIM_MIN_BACKDROP_CHANGE = 0.02;
 const SHADOW_FOOTPRINT_MIN = 0.005;
 
 function smoothstep(edge0: number, edge1: number, value: number): number {
@@ -143,6 +152,45 @@ function lumaDropAgainstSweep(rgba: Uint8Array, p: number, bPix: Float64Array): 
   const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
   const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
   return bLum > pLum ? bLum - pLum : 0;
+}
+
+/**
+ * Depth, in source pixels, of the rim band whose coverage is re-measured from colour. Mattes are
+ * made on a working grid of at most 768 px a side and upsampled, so the band is about one and a
+ * half working pixels: the matte's positional slack. On eight 1 MP shop photos a band of 2 px left
+ * less backdrop and changed fewer product pixels than 3 px.
+ */
+function subjectRimDepth(width: number, height: number): number {
+  return Math.max(2, Math.min(8, Math.min(width, height) / 500));
+}
+
+/**
+ * Squared distance from each pixel inside the matte's half-coverage outline to the nearest pixel
+ * outside it: `0` outside, `255` deeper than `rimDepth`. Only the band is visited, so a 12 MP matte
+ * costs a scan and not a full distance transform.
+ */
+function subjectRimDepthSq(width: number, height: number, subjectAlpha: Uint8Array, rimDepth: number): Uint8Array {
+  const depthSq = new Uint8Array(width * height);
+  for (let i = 0; i < depthSq.length; i += 1) if (subjectAlpha[i]! >= 128) depthSq[i] = 255;
+  const radius = Math.floor(rimDepth), limitSq = rimDepth * rimDepth;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (depthSq[i] !== 0) continue;
+      const beside = (x > 0 && subjectAlpha[i - 1]! >= 128) || (x + 1 < width && subjectAlpha[i + 1]! >= 128)
+        || (y > 0 && subjectAlpha[i - width]! >= 128) || (y + 1 < height && subjectAlpha[i + width]! >= 128);
+      if (!beside) continue;
+      const y0 = Math.max(0, y - radius), y1 = Math.min(height - 1, y + radius);
+      const x0 = Math.max(0, x - radius), x1 = Math.min(width - 1, x + radius);
+      for (let ny = y0; ny <= y1; ny += 1) {
+        for (let nx = x0; nx <= x1; nx += 1) {
+          const d = (nx - x) * (nx - x) + (ny - y) * (ny - y), j = ny * width + nx;
+          if (d <= limitSq && d < depthSq[j]!) depthSq[j] = d;
+        }
+      }
+    }
+  }
+  return depthSq;
 }
 
 const COMPASS_DIRS = [
@@ -272,11 +320,105 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
+  // A matte is placed on a coarser grid than the photo, so its outline can sit a pixel or two outside
+  // the real edge. Those pixels are opaque in the matte yet hold backdrop: unseen where the new
+  // background matches the old one, a pale stepped rim where it does not (a grey backdrop made white).
+  // There, coverage in the rim band is re-measured from colour before the unmix. It is only ever
+  // lowered, so a shadow or reflection outside the matte cannot be pulled in.
+  let reach = search;
+  let rimLowered: Uint8Array | null = null;
+  if (!interiorMatte && !refractiveTrimap) {
+    const rimDepth = subjectRimDepth(width, height), rimLimitSq = rimDepth * rimDepth;
+    reach = search + Math.ceil(rimDepth);
+    const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth);
+    const rim: number[] = [], measured: number[] = [];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        if (subjectAlpha[i] === 0 || depthSq[i]! > rimLimitSq) continue;
+        if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
+        if (glassFactor && glassFactor[i]! > 0) continue;
+        const slot = rim.push(i) - 1;
+        measured[slot] = alpha[i]!;
+        // The product colour comes from behind the band and the backdrop colour from outside the matte.
+        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0;
+        for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
+          const [ux, uy] = COMPASS_DIRS[dIdx]!;
+          const stepSq = ux * ux + uy * uy;
+          for (let step = 1; step <= reach; step += 1) {
+            const d = step * step * stepSq;
+            if (d >= bestCore && d >= bestBg) break;
+            const nx = x + ux * step, ny = y + uy * step;
+            if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+            const j = ny * width + nx, sa = subjectAlpha[j]!;
+            if (sa === 255 && depthSq[j]! > rimLimitSq) { if (d < bestCore) { bestCore = d; core = j; } }
+            else if (sa === 0 && d < bestBg) { bestBg = d; bg = j; bgDir = dIdx; }
+          }
+        }
+        if (core < 0 || (bg < 0 && !sweep)) continue;
+        // The first pixel outside a matte is often itself a blend; read the backdrop up to two pixels further out.
+        for (let extra = 0; bg >= 0 && extra < 2; extra += 1) {
+          const nx = bg % width + COMPASS_DIRS[bgDir]![0], ny = Math.floor(bg / width) + COMPASS_DIRS[bgDir]![1];
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height || subjectAlpha[ny * width + nx] !== 0) break;
+          bg = ny * width + nx;
+        }
+        if (sweep) {
+          const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
+          const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
+          sampleStudioSweepAt(sweep, wx, wy, bPix);
+          for (let c = 0; c < 3; c += 1) bgArr[c] = SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[c]!)))]!;
+        } else {
+          for (let c = 0; c < 3; c += 1) bgArr[c] = SRGB8_TO_LINEAR[rgba[bg * 4 + c]!]!;
+        }
+        let projection = 0, contrast = 0, residual = 0, visible = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const direction = SRGB8_TO_LINEAR[rgba[core * 4 + c]!]! - bgArr[c]!;
+          const observed = SRGB8_TO_LINEAR[rgba[i * 4 + c]!]! - bgArr[c]!;
+          contrast += direction * direction;
+          projection += observed * direction;
+          residual += observed * observed;
+          visible += (bgArr[c]! - targetLin[c]!) ** 2;
+        }
+        // Backdrop left on a rim cannot be seen against a new background of the same colour, and
+        // those photos keep the matte's coverage exactly.
+        if (visible <= RIM_MIN_BACKDROP_CHANGE) continue;
+        // Only a pixel that reads as a mix of the local product and backdrop colours is re-measured;
+        // a rim with a colour of its own (a highlight, a label edge) keeps the matte's coverage.
+        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= RIM_MAX_RESIDUAL) continue;
+        measured[slot] = Math.min(measured[slot]!, Math.max(0, Math.min(1, projection / contrast)));
+      }
+    }
+    // From the outside in: a pixel inside the outline may be as clear as its clearest neighbour nearer
+    // the backdrop and no clearer, so a light bevel behind an opaque edge is never read as backdrop.
+    const order = rim.map((_, slot) => slot).sort((a, b) => depthSq[rim[a]!]! - depthSq[rim[b]!]!);
+    for (const slot of order) {
+      const i = rim[slot]!, depth = depthSq[i]!;
+      let floor = 0;
+      if (depth > 0) {
+        floor = 1;
+        const x = i % width, y = (i - x) / width;
+        for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
+          const nx = x + COMPASS_DIRS[dIdx]![0], ny = y + COMPASS_DIRS[dIdx]![1];
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const j = ny * width + nx;
+          // A neighbour the matte itself drew soft says nothing about backdrop; one outside the outline or re-measured does.
+          if (depthSq[j]! < depth && alpha[j]! < floor && (depthSq[j] === 0 || (rimLowered !== null && rimLowered[j] === 1))) floor = alpha[j]!;
+        }
+      }
+      const a = Math.max(measured[slot]!, floor);
+      if (a < alpha[i]!) {
+        alpha[i] = a < ALPHA_SNAP ? 0 : a;
+        (rimLowered ??= new Uint8Array(n))[i] = 1;
+      }
+    }
+  }
+
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
-      if (saCenter === 0 || (interiorMatte ? interiorMatte[i]! > edgeWidth * edgeWidth : saCenter === 255)) continue;
+      const lowered = rimLowered !== null && rimLowered[i] === 1;
+      if (saCenter === 0 || (interiorMatte ? interiorMatte[i]! > edgeWidth * edgeWidth : saCenter === 255 && !lowered)) continue;
       if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
       if (refractiveTrimap && glassFactor?.[i] === 1) continue;
       let a = alpha[i]!;
@@ -286,13 +428,14 @@ export function decontaminateSubjectForeground(input: {
       for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
         const [ux, uy] = COMPASS_DIRS[dIdx]!;
         const stepSq = ux * ux + uy * uy;
-        for (let step = 1; step <= search; step += 1) {
+        // A re-measured rim pixel sits deeper in the matte, so its backdrop sample is further away.
+        for (let step = 1, steps = lowered ? reach : search; step <= steps; step += 1) {
           const d = step * step * stepSq;
           if (d >= bestCoreDist && d >= bestBgDist) break;
           const nx = x + ux * step, ny = y + uy * step;
           if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
           const j = ny * width + nx, sa = subjectAlpha[j]!;
-          if ((interiorMatte ? interiorMatte[j]! > edgeWidth * edgeWidth : sa === 255) && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
+          if ((interiorMatte ? interiorMatte[j]! > edgeWidth * edgeWidth : sa === 255 && !(rimLowered !== null && rimLowered[j] === 1)) && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
           else if (sa === 0 && d < bestBgDist) { bestBgDist = d; nearestBg = j; }
         }
       }
