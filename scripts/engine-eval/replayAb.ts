@@ -86,6 +86,8 @@ export interface BankCapture {
   readonly id: string;
   /** Resolved capture directory (holds `runs/<runKey>.json` and the files it names). */
   readonly dir: string;
+  /** The capture's run inside a shared bank directory (its id); null when the capture has a directory of its own. */
+  readonly runKey: string | null;
   readonly family: string;
   readonly sourceSha256: string;
   readonly engineRevision: string | null;
@@ -98,7 +100,9 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 /**
  * Reads `<bank>/manifest.json` (an array, or `{ captures: [...] }`). Per entry: `captureId` (or `id`),
- * `sourceSha256`, `split`, and optionally `dir`, `taskFamily`, `engineRevision`, `truthFile`.
+ * `sourceSha256`, `split`, and optionally `taskFamily`, `engineRevision`, `truthFile`, `dir`.
+ * Without `dir` the capture is the run `<bank>/runs/<captureId>.json` of the shared bank directory;
+ * with it, the capture is a receipt directory of its own under the bank.
  * An entry without a valid split is treated as check, so its per-item results are never shown.
  */
 export async function loadCaptureBank(
@@ -123,14 +127,15 @@ export async function loadCaptureBank(
     // One photo in both splits would leak check results into tuning.
     if ((splitByPhoto.get(sourceSha256) ?? split) !== split) throw new Error(`Source photo of ${id} appears in both splits.`);
     splitByPhoto.set(sourceSha256, split);
-    const dir = await replayAbPath(resolve(bank, text(entry.dir) ?? id));
-    if (dir === bank || !dir.startsWith(bank + sep)) throw new Error(`Bank capture ${id} resolves outside the bank.`);
+    const own = text(entry.dir);
+    const dir = own ? await replayAbPath(resolve(bank, own)) : bank;
+    if (own && (dir === bank || !dir.startsWith(bank + sep))) throw new Error(`Bank capture ${id} resolves outside the bank.`);
     const truth = text(entry.truthFile);
     const truthFile = truth ? await replayAbPath(resolve(dir, truth)) : null;
     if (truthFile && !truthFile.startsWith(dir + sep)) throw new Error(`Truth of ${id} resolves outside its capture.`);
     const revision = text(entry.engineRevision);
     captures.push({
-      id, dir, sourceSha256, split, truthFile,
+      id, dir, sourceSha256, split, truthFile, runKey: own ? null : id,
       family: text(entry.taskFamily) ?? text(entry.family) ?? 'unknown',
       engineRevision: revision && /^[a-f0-9]{7,40}$/i.test(revision) ? revision : null,
     });
@@ -150,7 +155,7 @@ export type ArmResults = ReadonlyMap<string, ReplayAbArmOutcome>;
  * the capture stays in the denominator.
  */
 export async function replayCapturesInProcess(input: {
-  readonly captures: readonly Pick<BankCapture, 'id' | 'dir'>[];
+  readonly captures: readonly Pick<BankCapture, 'id' | 'dir' | 'runKey'>[];
   readonly worker: GeneralImageWorkerPort;
   readonly outDir: string;
   readonly dockerImageId: string;
@@ -169,13 +174,16 @@ export async function replayCapturesInProcess(input: {
       const report = await solver.rehearseFrozenSolver({
         captureDir: capture.dir, worker: input.worker, dockerImageId: input.dockerImageId, memory: input.memory,
         ranking: 'source', outDir, signal: input.signal, hooks: input.hooks,
+        ...(capture.runKey ? { only: [capture.runKey] } : {}),
       });
       await input.afterCapture?.(capture.id);
-      if (!report.cases.length) throw new Error('The capture holds no replayable run.');
+      // The solver's `only` also matches task ids; the capture is exactly its own run.
+      const cases = capture.runKey ? report.cases.filter(item => item.runKey === capture.runKey) : report.cases;
+      if (!cases.length) throw new Error('The capture holds no replayable run.');
       results.set(capture.id, {
         status: 'ok',
-        digest: solver.frozenReplayDigestSummary(report),
-        runs: report.cases.map(item => ({
+        digest: solver.frozenReplayDigestSummary({ ...report, cases }),
+        runs: cases.map(item => ({
           runKey: item.runKey, sha256: item.sha256, width: item.width, height: item.height, file: join(outDir, `${item.runKey}.png`),
         })),
         wallMs: Math.round(performance.now() - start),
@@ -195,7 +203,7 @@ export async function replayCapturesInProcess(input: {
 }
 
 interface ArmWorkerPlan {
-  readonly captures: readonly Pick<BankCapture, 'id' | 'dir'>[];
+  readonly captures: readonly Pick<BankCapture, 'id' | 'dir' | 'runKey'>[];
   readonly outDir: string;
   readonly resultFile: string;
   readonly dockerImageId: string;
@@ -333,7 +341,7 @@ async function runArmChildren(input: {
     const temp = await mkdtemp(join(await realpath(tmpdir()), `gimpshop-replay-ab-${input.name}-`));
     const planFile = join(input.outDir, `plan-${shard}.json`);
     const plan: ArmWorkerPlan = {
-      captures: captures.map(({ id, dir }) => ({ id, dir })), outDir: join(input.outDir, 'results'),
+      captures: captures.map(({ id, dir, runKey }) => ({ id, dir, runKey })), outDir: join(input.outDir, 'results'),
       resultFile: join(input.outDir, `result-${shard}.json`), dockerImageId: input.imageId,
       dockerContext: input.dockerContext, memory: input.memory,
     };
@@ -498,7 +506,7 @@ export async function measureChangedCapture(input: {
       await mkdir(input.cropDir, { recursive: true, mode: 0o700 });
       const [a, b] = [cropRgba(images.A, box), cropRgba(images.B, box)];
       for (const [order, image] of [['AB', sideBySide(a, b)], ['BA', sideBySide(b, a)]] as const) {
-        const file = join(input.cropDir, `${input.capture.id}.${runA.runKey}.${order}.png`);
+        const file = join(input.cropDir, `${input.capture.runKey ? input.capture.id : `${input.capture.id}.${runA.runKey}`}.${order}.png`);
         await writePngRgba(file, image);
         cropFiles.push(file);
       }

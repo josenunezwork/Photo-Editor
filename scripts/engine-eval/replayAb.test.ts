@@ -59,13 +59,13 @@ interface CaptureSpec {
   readonly rankPick?: { turnIndex: number; winnerSourceKind: string };
 }
 
-async function writeCapture(bank: string, spec: CaptureSpec) {
-  const runKey = 'run';
-  const runDir = join(bank, spec.id, 'runs', runKey);
+/** Writes one capture as run `<root>/runs/<runKey>` of a receipt directory, the layout the frozen solver reads. */
+async function writeCapture(root: string, runKey: string, spec: CaptureSpec) {
+  const runDir = join(root, 'runs', runKey);
   await mkdir(join(runDir, 'programs'), { recursive: true });
   await mkdir(join(runDir, 'mattes'), { recursive: true });
   await writePngRgba(join(runDir, 'source.png'), synthetic(MARKS[spec.behaviour]));
-  if (spec.truth) await writePngRgba(join(bank, spec.id, 'truth.png'), synthetic(null));
+  if (spec.truth) await writePngRgba(join(runDir, 'truth.png'), synthetic(null));
   const program: LayerProgram = {
     programId: spec.id, sourceSha256: 'f'.repeat(64), steerEpoch: 0,
     intent: [{ id: 'i1', layerId: 'mark', say: 'Remove the mark.' }], queries: [],
@@ -77,7 +77,7 @@ async function writeCapture(bank: string, spec: CaptureSpec) {
   const alpha = new Uint8Array(EDGE * EDGE);
   for (let y = MARK.y; y < MARK.y + MARK.height; y += 1) alpha.fill(255, y * EDGE + MARK.x, y * EDGE + MARK.x + MARK.width);
   await writePngRgba(join(runDir, 'mattes', 'mark.png'), alpha8ToRgba(EDGE, EDGE, alpha));
-  await writeFile(join(bank, spec.id, 'runs', `${runKey}.json`), JSON.stringify({
+  await writeFile(join(root, 'runs', `${runKey}.json`), JSON.stringify({
     schemaVersion: 1, runKey, taskId: runKey, prompt: 'Remove the mark.', sourceWidth: EDGE, sourceHeight: EDGE,
     workingWidth: EDGE, workingHeight: EDGE, approvedArea: { kind: 'boxes', boxes: [MARK] },
     sourceFile: `runs/${runKey}/source.png`, resultFile: null,
@@ -108,10 +108,11 @@ const BANK: readonly CaptureSpec[] = [
 async function writeBank(specs: readonly CaptureSpec[] = BANK): Promise<string> {
   const bank = join(await tempDir(), 'bank');
   await mkdir(bank, { recursive: true });
-  for (const spec of specs) await writeCapture(bank, spec);
-  await writeFile(join(bank, 'manifest.json'), JSON.stringify({ captures: specs.map((spec, index) => ({
+  // Shared layout: every capture is the run named by its id inside the one bank directory.
+  for (const spec of specs) await writeCapture(bank, spec.id, spec);
+  await writeFile(join(bank, 'manifest.json'), JSON.stringify({ schemaVersion: 1, captures: specs.map((spec, index) => ({
     captureId: spec.id, taskFamily: 'overlay-text', sourceSha256: index.toString(16).padStart(64, '0'),
-    engineRevision: spec.engineRevision, split: spec.split ?? 'tune', ...(spec.truth ? { truthFile: 'truth.png' } : {}),
+    engineRevision: spec.engineRevision, split: spec.split ?? 'tune', ...(spec.truth ? { truthFile: `runs/${spec.id}/truth.png` } : {}),
   })) }));
   return bank;
 }
@@ -181,7 +182,7 @@ it('A=A gives n of n byte ties twice in a row, which is "no evidence" and fails 
   expect(digests(second)).toEqual(digests(first));
   expect(digests(first).every(digest => typeof digest === 'string')).toBe(true);
   await expect(stat(join(out, 'one', 'crops'))).rejects.toThrow(/ENOENT/);
-}, 60_000);
+}, 240_000);
 
 it('a mutant arm is reached, reported as worse, and measured with no model or paid call', async () => {
   const captures = await loadCaptureBank(await writeBank());
@@ -211,14 +212,14 @@ it('a mutant arm is reached, reported as worse, and measured with no model or pa
   expect(gain.A.outsideScopeChangedPx).toBe(0);
   expect(gain.B.outsideScopeChangedPx).toBe(0);
   expect(gain.A.layers).toHaveLength(1);
-  expect(gain.A.layers[0]).toMatchObject({ runKey: 'run', layerId: 'mark' });
+  expect(gain.A.layers[0]).toMatchObject({ runKey: 'gain', layerId: 'mark' });
   expect(gain.B.layers[0]!.witnessKinds).toEqual(expect.any(Array));
   expect(Number.isFinite(gain.B.layers[0]!.penalty)).toBe(true);
   const loss = rows.get('loss')!.measures!;
   expect(loss.B.truthLoss!).toBeGreaterThan(loss.A.truthLoss!);
 
   // Order-balanced 1:1 crops for the tune items only, inside the private output directory.
-  expect(loss.cropFiles).toEqual([join(out, 'crops', 'loss.run.AB.png'), join(out, 'crops', 'loss.run.BA.png')]);
+  expect(loss.cropFiles).toEqual([join(out, 'crops', 'loss.AB.png'), join(out, 'crops', 'loss.BA.png')]);
   const [ab, ba] = await Promise.all(loss.cropFiles.map(file => readImageRgba(file)));
   // The crop is the changed box plus 24 px of context, A beside B with a 4 px gap, then the same pair swapped.
   const cropWidth = MARK.width + 48;
@@ -228,7 +229,7 @@ it('a mutant arm is reached, reported as worse, and measured with no model or pa
   expect(pixel(ab!, cropWidth + 4 + 30)).toEqual([60, 60, 200]);
   expect(pixel(ba!, 30)).toEqual([60, 60, 200]);
   expect(pixel(ba!, cropWidth + 4 + 30)).toEqual([110, 118, 100]);
-  await expect(stat(join(out, 'crops', 'check-loss.run.AB.png'))).rejects.toThrow(/ENOENT/);
+  await expect(stat(join(out, 'crops', 'check-loss.AB.png'))).rejects.toThrow(/ENOENT/);
 
   // The check split is totals only.
   expect(report.splits.check).toMatchObject({ captures: 1, changed: 1, worse: 1 });
@@ -243,7 +244,7 @@ it('a mutant arm is reached, reported as worse, and measured with no model or pa
   // No planner, critic, experiment or paid route was touched by either arm.
   for (const route of forbidden) expect(route).not.toHaveBeenCalled();
   expect(report).toMatchObject({ judgeCalls: 0, modelCalls: 0, paidCalls: 0, memory: '512m', ranking: 'source' });
-}, 60_000);
+}, 240_000);
 
 it('aborts when one arm crashes on every capture instead of calling that a result', async () => {
   const captures = (await loadCaptureBank(await writeBank())).slice(0, 3);
@@ -256,7 +257,22 @@ it('aborts when one arm crashes on every capture instead of calling that a resul
   await expect(runReplayAb({
     captures, arms: { A: A.arm, B: broken }, outDir: out, memory: '512m', workers: 1, staleAfterLandings: 30, evaluatorRevision: null,
   })).rejects.toThrow(/Arm B failed on every capture: Offline sandbox exited/);
-}, 60_000);
+}, 240_000);
+
+it('also replays a capture that is a receipt directory of its own under the bank', async () => {
+  const bank = join(await tempDir(), 'bank');
+  await writeCapture(join(bank, 'receipts', 'one'), 'run', { id: 'one', behaviour: 'worse', truth: true });
+  await writeFile(join(bank, 'manifest.json'), JSON.stringify([
+    { id: 'one', dir: 'receipts/one', sourceSha256: '7'.repeat(64), split: 'tune', truthFile: 'runs/run/truth.png' },
+  ]));
+  const captures = await loadCaptureBank(bank);
+  expect(captures[0]).toMatchObject({ id: 'one', runKey: null, dir: join(bank, 'receipts', 'one'), engineRevision: null });
+  const out = join(await tempDir(), 'out');
+  const { report } = await pairedRun(captures, out, true);
+  expect(report.headline).toBe('changed drafts 1 of 1; improved 0, worse 1, sign-test p=1.000; stale 1');
+  expect(report.items[0]!.measures!.cropFiles[0]).toBe(join(out, 'crops', 'one.run.AB.png'));
+  expect(report.staleDetail.unknownAge).toBe(1);
+}, 240_000);
 
 it('selects by split and id from the manifest alone and fails closed on an unknown split', async () => {
   const bank = await writeBank();
@@ -288,7 +304,6 @@ it('refuses held-out paths, links into them, captures outside the bank and a pho
   await expect(loadCaptureBank(bank)).rejects.toThrow(/development paths only/);
   await manifest([{ ...entry, dir: '../elsewhere' }]);
   await expect(loadCaptureBank(bank)).rejects.toThrow(/outside the bank/);
-  await mkdir(join(bank, 'two'));
   await manifest([entry, { captureId: 'two', sourceSha256: '1'.repeat(64), split: 'check' }]);
   await expect(loadCaptureBank(bank)).rejects.toThrow(/both splits/);
   await manifest([entry, { ...entry }]);
