@@ -148,8 +148,9 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
 }
 
 /**
- * Captures the compositor once, then makes smaller local PNG derivatives only
- * if that usual 192px capture cannot fit. The source never leaves the browser;
+ * Captures the compositor once, then makes smaller local derivatives (WebP,
+ * else PNG) only if that capture (192px from the editor's save paths) cannot
+ * fit. The source never leaves the browser;
  * this is intentionally separate from the WebGL capture to avoid re-rendering
  * the document for every fallback edge.
  */
