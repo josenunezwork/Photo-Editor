@@ -9,9 +9,11 @@ import { hash } from './identity';
 import { redecode } from '../marketplaceBatch/exportImage';
 import type { Manifest } from './report';
 
+// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
+const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000) {
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
 }
@@ -69,7 +71,7 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
     expect(repeated.adjustments[row.imageId]).toEqual(tonePlan.adjustments[row.imageId]);
     expect(row.outputs.map(output => output.sha256)).toEqual(before.outputs.map(output => output.sha256));
   }
-}, 120_000);
+}, 120_000 * loadScale);
 
 it('applies the approved baseline only to matching listing roles and views and reports a clamped size', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-baseline-'));
@@ -104,7 +106,7 @@ it('applies the approved baseline only to matching listing roles and views and r
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 55_000);
+}, 55_000 * loadScale);
 
 it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved crop variants safely with baseline $withBaseline', async ({ withBaseline }) => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-approved-crop-'));
@@ -218,4 +220,4 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 370_000);
+}, 370_000 * loadScale);

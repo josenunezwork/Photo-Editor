@@ -8,9 +8,11 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../graphicsPack/decode';
 import type { Manifest } from './report';
 
+// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
+const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000) {
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
 }
@@ -85,5 +87,5 @@ it.each([
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 260_000);
+}, 260_000 * loadScale);
 

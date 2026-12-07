@@ -9,9 +9,11 @@ import { decodeSource } from '../graphicsPack/decode';
 import { hash } from './identity';
 import type { Manifest } from './report';
 
+// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
+const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000) {
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
 }
@@ -101,7 +103,7 @@ it('stamps the centred fallback when only the linked crop fails proportional mar
     expect(changed).toBeGreaterThan(0);
     expect(productWrites).toBe(0);
   });
-}, 120_000);
+}, 120_000 * loadScale);
 
 it.each([false, true])('reports one clearance hold on an obstructed fallback with baseline %s', async withBaseline => {
   await withPlantedCatalogue(plantedMark(40, 20), async (run, sourceSha256) => {
@@ -124,7 +126,7 @@ it.each([false, true])('reports one clearance hold on an obstructed fallback wit
         : { stage: 'qc', reason: 'crop-anchor:mark-clearance', blocking: true },
     ]);
   });
-}, 120_000);
+}, 120_000 * loadScale);
 
 it('holds a proportional mark when the product touches only its four-pixel clearance pad', async () => {
   await withPlantedCatalogue(plantedMark(40, 20), async run => {
@@ -138,7 +140,7 @@ it('holds a proportional mark when the product touches only its four-pixel clear
       { stage: 'mark', reason: 'mark-clearance', blocking: true },
     ]);
   });
-}, 120_000);
+}, 120_000 * loadScale);
 
 it.each(['editor', 'marketplace-cpu'])('renders a 1.06 MP proportional master admitted by %s preflight', async separation => {
   const mark = plantedMark(1250, 850);
@@ -152,4 +154,4 @@ it.each(['editor', 'marketplace-cpu'])('renders a 1.06 MP proportional master ad
     });
     expect(row.exceptions).toEqual([]);
   });
-}, 120_000);
+}, 120_000 * loadScale);
