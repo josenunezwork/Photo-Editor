@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "52d80feacf99f8e5585d247e85b13547dd595f4d",
-  "editorRevision": "52d80feacf99f8e5585d247e85b13547dd595f4d",
+  "qualifiedBase": "ff7eb28e8a1eb9075c7188636baa55fcc0596072",
+  "editorRevision": "ff7eb28e8a1eb9075c7188636baa55fcc0596072",
   "files": [
     {
       "path": "index.html",
@@ -5536,8 +5536,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "417ab873edde82e48629ba780cfb4a969c01ef80c1170b0a1b1551052a46444b",
-      "bytes": 137475
+      "sha256": "c97e257af5fa8bb159b4bf73138e14d7e4c94e2a5d798cdf4daa803d6770828e",
+      "bytes": 137568
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5631,8 +5631,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacement.ts",
-      "sha256": "fff1b4462a01ac91fa348ed75ad5ae2614011eb77a27c317ad0db0172e211e4b",
-      "bytes": 71896
+      "sha256": "4057d07de1dfcb9968d26330b3e04cf8d7adbaea271f2b9dd9f175b219b720ba",
+      "bytes": 75569
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacementCopy.ts",
@@ -6381,8 +6381,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "d13bed06d2d6030c5e495f6d8cc2b7f185c135c368da1b232344158616f044f0",
-      "bytes": 53668
+      "sha256": "971ae2c801136b094571183096a71377cbeaa7b1195bb4e05965ad63338bd108",
+      "bytes": 54026
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
@@ -6396,8 +6396,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "d983e0fc8cac5f75daef9239f063bb553a786b522476bbe39dbdf4afcca3d9a8",
-      "bytes": 60774
+      "sha256": "c9e5bf9c3dea925dcc77eafad9704ee849a9b67ed764c2831a3b1e80e5f3508e",
+      "bytes": 62528
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
@@ -6451,8 +6451,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalDraftSignals.ts",
-      "sha256": "cd92d5ab42f990df4c5334010df47a8ca0d8f4e4198da8b8d8ae95ee9d59436d",
-      "bytes": 25593
+      "sha256": "d39ccfb9cafb1f7223a3fe14bd7ebcda8d704d5225d259b4ae6760ad7fbe2a71",
+      "bytes": 33542
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
