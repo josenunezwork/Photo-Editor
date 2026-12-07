@@ -989,7 +989,12 @@ export function createGeneralImageProgramTask<RequestToken>(
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
       const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
-      const isUntypedRemoval = patchKind === undefined && (isRemovalRequest(prompt) || isRemovalRequest(activeGoal));
+      // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed
+      // removal repairs (remove, clean-plate, surgical-repair) stay crop-only regardless.
+      const explicitImageModel = /^(?:(?:can|could|would) you\s+)?(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu
+        .test(activeGoal.trim());
+      const isUntypedRemoval = patchKind === undefined && !explicitImageModel
+        && (isRemovalRequest(prompt) || isRemovalRequest(activeGoal));
       if (!cropOnly && (isRemovalRepairKind || isUntypedRemoval)) {
         throw new SourceUnavailableError(
           'source:generative',

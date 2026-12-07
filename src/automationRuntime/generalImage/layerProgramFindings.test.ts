@@ -73,7 +73,8 @@ describe('tried rungs across re-reviews (sneaker)', () => {
       pre: [{ id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } }], post: [] } as unknown as LayerProgram;
     const first = findings.identify({ state: 'partial', doubts: [{ layerId: 's1', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'red circular halo' }] }, [], program);
     findings.recordRung(first.doubts[0]!, 'host:retry-source:inpaint:donor');
-    const second = findings.identify({ state: 'partial', doubts: [{ layerId: 's1', primitive: 'surface', about: 'what', box: { left: 1, top: 1, right: 9, bottom: 9 }, from: 'review', gating: true, note: 'a red ring remains around the box' }] }, first.doubts, program);
+    // Rungs carry only between findings of the same kind and place: both unboxed here (narrower carry, review round 3).
+    const second = findings.identify({ state: 'partial', doubts: [{ layerId: 's1', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'a red ring remains around the box' }] }, first.doubts, program);
     expect(second.doubts[0]!.findingId).not.toBe(first.doubts[0]!.findingId);
     expect([...findings.tried(second.doubts[0]!)]).toContain('host:retry-source:inpaint:donor');
   });

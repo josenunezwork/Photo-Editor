@@ -910,8 +910,29 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
   let seamPairs = 0;
   let surroundSum = 0;
   let surroundPairs = 0;
+  // An exterior pixel that already differs from its surround (hardware, a fringe, another object) is structure the
+  // draft did not make; a step against it is not a seam.
+  const exteriorIsSurround = (o: number) => {
+    const x = o % width;
+    const bx = Math.floor(x / WITNESS_BLOCK_PX), by = Math.floor((o - x) / width / WITNESS_BLOCK_PX);
+    const at = o * 4;
+    let seen = false;
+    // Same neighbourhood search as the halo test: the closest surround model among the 3x3 blocks.
+    for (let ny = Math.max(0, by - 1); ny <= Math.min(bh - 1, by + 1); ny += 1) {
+      for (let nx = Math.max(0, bx - 1); nx <= Math.min(bw - 1, bx + 1); nx += 1) {
+        const model = farModel[ny * bw + nx];
+        if (!model) continue;
+        seen = true;
+        const dev = Math.max(Math.abs(before.data[at]! - model.median[0]!), Math.abs(before.data[at + 1]! - model.median[1]!),
+          Math.abs(before.data[at + 2]! - model.median[2]!));
+        if (dev <= Math.max(WITNESS_HALO_MIN_DEVIATION, 3 * model.spread + 10)) return true;
+      }
+    }
+    return !seen;
+  };
   const pair = (i: number, j: number) => {
     if (mask[i] !== mask[j]) {
+      if (!exteriorIsSurround(mask[i] ? j : i)) return;
       seamSum += Math.abs(lumaDraft[i]! - lumaDraft[j]!);
       seamPairs += 1;
     } else if (!mask[i] && dOut[i]! >= 2 && dOut[j]! >= 2 && dOut[i]! <= surroundRadius && dOut[j]! <= surroundRadius) {

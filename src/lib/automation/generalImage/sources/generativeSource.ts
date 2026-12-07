@@ -14,7 +14,6 @@ import {
   type PaidPatchPromptOptions,
 } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
-import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
 
@@ -120,12 +119,8 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
     if (explicitKind !== undefined && !isPaidPatchKind(explicitKind)) {
       throw new TypeError(`Unsupported paid patch prompt kind: ${String(explicitKind)}`);
     }
-    if (explicitKind === undefined && !paidMark && isRemovalRequest(source.generative.prompt)) {
-      throw new SourceUnavailableError(
-        'generative',
-        'An untyped generative source cannot run full-frame for a removal.',
-      );
-    }
+    // The full-frame removal lock lives at dispatch (generalImageProgramTask), where the person's goal and any explicit
+    // authority to use the image model are known; the source prompt alone cannot tell them apart.
     const patchKind: PaidPatchKind | undefined = explicitKind ?? (paidMark ? 'remove' : undefined);
     const cropOnly = Boolean(paidMark || (patchKind !== undefined && REMOVAL_REPAIR_PATCH_KINDS.has(patchKind)));
     let prompt = source.generative.prompt;

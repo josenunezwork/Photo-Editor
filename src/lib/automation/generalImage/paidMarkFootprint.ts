@@ -171,6 +171,8 @@ export const REMOVAL_ZONE_HALO_PX = 16;
 export const REMOVAL_ZONE_PRODUCT_ERODE_NATIVE_PX = 2;
 export const REMOVAL_ZONE_MIN_ANCHOR_PX = 24;
 export const REMOVAL_ZONE_ANCHOR_FRACTION = 0.22;
+/** Below the whole-photo coverage threshold (0.9), so a removal zone never turns a regional call into a whole-photo one. */
+export const REMOVAL_ZONE_MAX_FRAME_FRACTION = 0.8;
 
 export interface RemovalZoneInput {
   /** Full working-frame grid that every mask below shares. */
@@ -305,6 +307,15 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
       if (!nearInteriorSide) zone[i] = 255;
     }
   }
+  // A regional call stays regional: when the grown zone would cover most of the frame (a large target on a small
+  // photo), the zone falls back to the target and its shadow without halo or relight growth.
+  let zoneCount = 0;
+  for (let i = 0; i < count; i++) if (zone[i]) zoneCount++;
+  let grownPx = relightPx;
+  if (zoneCount > REMOVAL_ZONE_MAX_FRAME_FRACTION * count) {
+    grownPx = 0;
+    for (let i = 0; i < count; i++) zone[i] = seed[i] && !protect[i] ? 255 : 0;
+  }
   const crop = (mask: Uint8Array, on: (value: number) => boolean) => {
     const out = new Uint8Array(roi.width * roi.height);
     for (let y = 0; y < roi.height; y++) {
@@ -315,7 +326,7 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
     return out;
   };
   return Object.freeze({
-    roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(relightPx > 0 ? { relightPx } : {}),
+    roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(grownPx > 0 ? { relightPx: grownPx } : {}),
     core: crop(core, value => value > 0),
     zone: crop(zone, value => value > 0),
     protect: crop(protect, value => value > 0),
