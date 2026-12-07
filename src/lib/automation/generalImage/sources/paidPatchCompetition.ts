@@ -1,7 +1,6 @@
 import type { CandidateRankerFn, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
-import { buildCandidateContactSheet } from '@/lib/automation/generalImage/reviewContract';
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import {
   evaluateGeneratedVsLocalDraft,
@@ -61,18 +60,6 @@ export function measuredRemovalNeedsPaidPatch({ before, incumbent, matte, core, 
   return (broken[0]! >= 3 && broken[1]! >= 3) || (broken[2]! >= 3 && broken[3]! >= 3);
 }
 
-function amplifiedPatchDifference(a: Raster, b: Raster, roi: PixelRect): Raster {
-  const { width, height } = roi;
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const from = ((roi.y + y) * a.width + roi.x + x) * 4;
-    const to = (y * width + x) * 4;
-    for (let c = 0; c < 3; c++) data[to + c] = Math.min(255, 4 * Math.abs(a.data[from + c]! - b.data[from + c]!));
-    data[to + 3] = 255;
-  }
-  return { width, height, data };
-}
-
 export interface PaidPatchShowdown {
   readonly before: Raster;
   readonly incumbent: Raster;
@@ -84,13 +71,17 @@ export interface PaidPatchShowdown {
   readonly taskKind?: GeneratedDraftTaskKind;
   readonly landmarks?: readonly PixelRect[];
   readonly registrationQuality?: EvaluateGeneratedVsLocalInput['registrationQuality'];
+  /** Ignored: selection is decided at $0 on truth-free signals; kept so existing callers compile. */
   readonly rank?: CandidateRankerFn;
   readonly signal: AbortSignal;
 }
 
-/** A paid repair has to measurably beat the local result on truth-free signals, and win visual rank when attached. */
+/**
+ * A paid repair wins only when its integrity checks pass and its truth-free quality beats the
+ * local draft by the selection margin. No visual ranker is asked; `rankCalls` is always 0.
+ */
 export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<{ winner: 'paid' | 'local'; rankCalls: number }>> {
-  const { before, incumbent, paid, core, layerId, intent, landmarks, registrationQuality, rank, signal } = input;
+  const { before, incumbent, paid, core, landmarks, registrationQuality, signal } = input;
   const { roi, alpha } = input.matte;
   if (signal.aborted) return { winner: 'local', rankCalls: 0 };
   // The grounded band's cells may all be editable once the measured mark footprint is completed.
@@ -108,31 +99,5 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
     landmarks,
     ...(registrationQuality ? { registrationQuality } : {}),
   });
-  if (selection.winner !== 'paid') return { winner: 'local', rankCalls: 0 };
-  if (!rank) return { winner: 'paid', rankCalls: 0 };
-  const localScore = selection.localCandidateScore;
-  const paidScore = selection.paidCandidateScore;
-
-  const candidates = [{ raster: incumbent, score: localScore }, { raster: paid, score: paidScore }];
-  let wins = 0, rankCalls = 0;
-  for (const paidIndex of [1, 0]) {
-    if (signal.aborted) return { winner: 'local', rankCalls };
-    const ordered = (paidIndex === 1 ? candidates : [...candidates].reverse()).map(({ raster, score }, index) => ({
-      raster, score, label: index === 0 ? 'A' as const : 'B' as const,
-    }));
-    const sheet = buildCandidateContactSheet({ before, matte, candidates: ordered.map(c => ({ id: c.label, label: c.label, raster: c.raster })) });
-    try {
-      rankCalls++;
-      const decision = await rank({
-        layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect,
-        amplifiedDifference: amplifiedPatchDifference(incumbent, paid, sheet.cropRoi),
-        candidates: ordered.map(c => ({ candidateId: c.label, label: c.label, sourceKind: 'patch', measuredScore: c.score.compositeScore, summary: c.score.summary })),
-      });
-      const expected = ordered[paidIndex]!.label;
-      if (decision?.winner === expected && !decision.rejected?.includes(expected)) wins++;
-    } catch {
-      // Local stays keepable if comparison is unavailable.
-    }
-  }
-  return { winner: wins === 2 && !signal.aborted ? 'paid' : 'local', rankCalls };
+  return { winner: selection.winner === 'paid' && !signal.aborted ? 'paid' : 'local', rankCalls: 0 };
 }
