@@ -13,6 +13,12 @@ import { IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_VERSION, evaluateIdentityGate, 
 
 export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; readonly failed?: boolean }
 export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, maxPersonArea: 1.0, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
+/**
+ * A bare face or hand hit is not a person: watch dials, clock hands and packaging art score 0.94 as a "face". A part
+ * counts only when it sits on a detected person, or when a face alone fills this much of the frame (a close-up portrait
+ * where the person search itself missed).
+ */
+export const DELIVERY_GATE_PART_ANCHOR = Object.freeze({ minPersonOverlap: 0.3, closeUpFaceAreaFraction: 0.15 });
 export class DeliveryGateUnavailableError extends Error {
   constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
 }
@@ -28,6 +34,18 @@ function iou(a: Uint8Array, b: Uint8Array): number {
   let intersection = 0, union = 0;
   for (let i = 0; i < a.length; i++) { if (a[i] && b[i]) intersection++; if (a[i] || b[i]) union++; }
   return union ? intersection / union : 0;
+}
+
+/** A face or hand mask is protected only when a detected person contains it, or as a close-up face (see DELIVERY_GATE_PART_ANCHOR). */
+function isAnchoredPart(part: Mask, text: string | undefined, instances: readonly Instance[], pixels: number): boolean {
+  if (text === undefined || !/\b(face|hand)\b/i.test(text)) return true;
+  for (const person of instances) {
+    if (person.kind !== 'person') continue;
+    let inside = 0;
+    for (let i = 0; i < part.mask.length; i++) if (part.mask[i] && person.mask[i]) inside++;
+    if (inside >= part.area * DELIVERY_GATE_PART_ANCHOR.minPersonOverlap) return true;
+  }
+  return /\bface\b/i.test(text) && part.area >= DELIVERY_GATE_PART_ANCHOR.closeUpFaceAreaFraction * pixels;
 }
 
 /** Source masks stay private to the service; failed preparations never become reusable entries. */
@@ -78,7 +96,7 @@ export class GeneralImageDeliveryGateCache {
         if (batch && batch.length !== queries.length) throw new DeliveryGateUnavailableError();
         let batchIndex = 0;
         let personCount = 0;
-        for (const { kind, queries, limit } of groups) {
+        for (const { kind, queries, limit, texts: [text] } of groups) {
           const admitted: Mask[] = [];
           for (const query of queries) {
             signal.throwIfAborted();
@@ -108,7 +126,8 @@ export class GeneralImageDeliveryGateCache {
             });
           }
           const kept: Mask[] = [];
-          for (const mask of admitted.sort((a, b) => a.area - b.area)) {
+          const anchored = kind === 'product' || text === 'person' ? admitted : admitted.filter(part => isAnchoredPart(part, text, instances, width * height));
+          for (const mask of anchored.sort((a, b) => a.area - b.area)) {
             if (kept.some(prior => iou(mask.mask, prior.mask) > DELIVERY_GATE_ADMISSION.dedupeIou)) continue;
             kept.push(mask);
             if (kept.length === limit) break;
