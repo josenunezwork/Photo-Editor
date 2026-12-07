@@ -189,6 +189,37 @@ export function geminiRegionalMaskImageNeeded(kind: PaidPatchKind | undefined, m
   return target.components !== 1 || target.fill < GEMINI_MASK_FREE_MIN_BOX_FILL;
 }
 
+/**
+ * True when a protected pixel (non-zero in the single-channel `protect` plane) lies inside `box` grown by `padPx`: a
+ * mask-free brief anchors on the area around the target, so protected content there needs the mask image to stay put.
+ */
+export function geminiProtectNearBox(protect: Uint8Array, width: number, height: number, box: MaskBox, padPx: number): boolean {
+  if (protect.length !== width * height) return true;
+  const x0 = Math.max(0, box.x - padPx), x1 = Math.min(width, box.x + box.width + padPx);
+  const y0 = Math.max(0, box.y - padPx), y1 = Math.min(height, box.y + box.height + padPx);
+  for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) if (protect[y * width + x]) return true;
+  return false;
+}
+
+/** Protected pixels within this many crop pixels of the core's box keep the mask image (the box would reach them). */
+export const GEMINI_MASK_FREE_PROTECT_PAD_PX = 24;
+
+/**
+ * The mask-image gate read on the soft zone's core (the defect itself, crop grid) instead of the sent zone, whose relight
+ * band (~80 px) fattens a thin or diagonal target until it fills its box and the mask image is dropped. Also keeps the mask
+ * image when protected pixels lie in or near the core's box. `box` anchors the mask-free brief.
+ */
+export function geminiRegionalCoreGate(kind: PaidPatchKind | undefined, core: Uint8Array, protectedPixels: Uint8Array | null, width: number, height: number): Readonly<{ maskImageNeeded: boolean; box: MaskBox | null }> {
+  if (core.length !== width * height) return { maskImageNeeded: true, box: null };
+  const rgba = new Uint8Array(core.length * 4);
+  for (let i = 0; i < core.length; i += 1) if (core[i]) rgba[i * 4 + 3] = 255;
+  const target = geminiRegionalMaskTarget(rgba, width, height, 3);
+  const box = target.box;
+  const maskImageNeeded = kind === undefined || !GEMINI_MASK_FREE_PATCH_KINDS.has(kind) || target.components !== 1 || target.fill < GEMINI_MASK_FREE_MIN_BOX_FILL
+    || box === null || (protectedPixels !== null && geminiProtectNearBox(protectedPixels, width, height, box, GEMINI_MASK_FREE_PROTECT_PAD_PX));
+  return { maskImageNeeded, box };
+}
+
 /** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
 export function geminiMaskBox(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): Readonly<{ x: number; y: number; width: number; height: number }> | null {
   let minX = width, minY = height, maxX = -1, maxY = -1;
@@ -205,14 +236,25 @@ export function geminiMaskBox(mask: Uint8Array, width: number, height: number, c
 const MASK_TARGET_RE = /Inside the white (?:patch )?mask of Image 2, /u;
 const UNMASKED_PIXELS_RE = /\bunmasked pixels\b/gu;
 const UNMASKED_SURROUND_RE = /\bunmasked surround\b/gu;
+const WHAT_IS_MARKED_RE = /\bwhat is marked\b/gu;
+
+/** Where a box sits in its frame, in words: one of nine thirds (a pixel box read as a rectangle to clear invites erasing neighbours). */
+export function geminiFrameLocation(box: MaskBox, frameWidth: number, frameHeight: number): string {
+  const third = (centre: number, size: number) => (centre < size / 3 ? 0 : centre < (2 * size) / 3 ? 1 : 2);
+  const column = third(box.x + box.width / 2, frameWidth), row = third(box.y + box.height / 2, frameHeight);
+  if (row === 1 && column === 1) return 'centre';
+  const vertical = ['upper', '', 'lower'][row]!, horizontal = ['left', '', 'right'][column]!;
+  return `${vertical && horizontal ? `${vertical}-${horizontal}` : vertical || horizontal} part`;
+}
 
 /**
- * Rewrites a mask-referencing paid brief (remove, clean-plate, paste-harmonize templates) to anchor the edit on a pixel box
- * of Image 1 instead of the absent mask image. Returns null when the brief does not carry the expected template phrase,
- * so the caller keeps the mask rather than send an instruction that points at nothing.
+ * Rewrites a mask-referencing paid brief (remove, clean-plate, paste-harmonize templates) to anchor the edit on the one
+ * defect of Image 1 instead of the absent mask image, named by its place in the frame rather than a pixel box (a box reads
+ * as permission to clear everything inside it, neighbours included). Returns null when the brief does not carry the
+ * expected template phrase, so the caller keeps the mask rather than send an instruction that points at nothing.
  */
-export function geminiMaskFreeBrief(brief: string, box: Readonly<{ x: number; y: number; width: number; height: number }>): string | null {
+export function geminiMaskFreeBrief(brief: string, box: MaskBox, frameWidth: number, frameHeight: number): string | null {
   if (!MASK_TARGET_RE.test(brief)) return null;
-  const area = `Inside the marked area at x ${String(box.x)}–${String(box.x + box.width)}, y ${String(box.y)}–${String(box.y + box.height)} px of Image 1 (the defect this crop is centred on), `;
-  return brief.replace(MASK_TARGET_RE, area).replace(UNMASKED_PIXELS_RE, 'pixels outside that area').replace(UNMASKED_SURROUND_RE, 'surround');
+  const area = `On the single defect in the ${geminiFrameLocation(box, frameWidth, frameHeight)} of Image 1, leaving every neighbouring object exactly as it is, `;
+  return brief.replace(MASK_TARGET_RE, area).replace(WHAT_IS_MARKED_RE, 'that defect').replace(UNMASKED_PIXELS_RE, 'pixels outside that defect').replace(UNMASKED_SURROUND_RE, 'surround');
 }
