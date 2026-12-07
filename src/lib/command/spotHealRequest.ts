@@ -3,11 +3,11 @@ import { stripConversationalEdgesV1 } from './requestNormalizer';
 const RETOUCH_REMOVE_VERB_RE = /^(?:remove|erase|delete|retouch|clean\s+up|get\s+rid\s+of|take\s+off|wipe(?:\s+out)?)\s+/iu;
 const RETOUCH_REMOVE_TARGET_RE = /\b(?:text|lettering|words|promo(?:tional)?|watermark|watermarks|stamp|stamps|logo|logos|badge|badges|emblem|emblems|label|labels|mark|marks|object|objects)\b/iu;
 
-const SMALL_DEFECT_RE = /^(?:(?:the|this|these|those|a|all|some|small|tiny|dark|pale|light|visible|sensor)\s+)*(?:spots?|blemish(?:es)?|dust(?:\s+(?:spots?|specks?))?|mold|mould|scuffs?|chips?)$/u;
+const SMALL_DEFECT_RE = /^(?:(?:the|this|these|those|a|all|some|small|tiny|dark|pale|light|visible|sensor)\s+)*(?:spots?|blemish(?:es)?|dust(?:\s+(?:spots?|specks?))?|specks?|mold|mould|scuffs?|chips?|scratch(?:es)?|dents?|dings?|gouges?|cracks?|stains?|creases?|scrapes?|smudges?|nicks?)$/u;
 
 /** Ask needs a person's points before it can repair these small defects. */
 export function isSpotHealRequest(words: string): boolean {
-  const request = /^(?:remove|erase|heal|clean(?:\s+up)?)\s+(.+)$/u.exec(stripConversationalEdgesV1(words));
+  const request = /^(?:remove|erase|heal|clean(?:\s+up)?|fix|repair|retouch|touch\s+up|buff\s+out|patch(?:\s+up)?|smooth\s+out|fill\s+in|get\s+rid\s+of|take\s+out|spot[- ]?(?:clean|heal|fix))\s+(.+)$/u.exec(stripConversationalEdgesV1(words));
   if (!request) return false;
   const [, defects, surface] = /^(.+?)(?:\s+(?:off|from|on|in)\s+(.+))?$/u.exec(request[1]!)!;
   if (surface && /[,;.!?&]|\b(?:and|then|also|but|while)\b/u.test(surface)) return false;

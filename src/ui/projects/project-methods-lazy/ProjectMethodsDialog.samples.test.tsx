@@ -13,6 +13,7 @@ import { successorProjectMethod, type ProjectSampleTrial } from './projectMethod
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { programMemoryStorageKeyForProject } from '@/lib/automation/generalImage/programMemoryStorage';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 
@@ -1276,4 +1277,15 @@ it('shows Repeat a Saved Edit when the project has a remembered edit', async () 
   mocks.remembered.mockReturnValue([{ roleProgram: { description: 'x' } }]);
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   expect(await screen.findByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
+});
+
+it('shows Repeat a Saved Edit on first paint when a remembered edit is stored, so the step does not shift', async () => {
+  stubPickerChecks();
+  mocks.remembered.mockReturnValue([{ roleProgram: { description: 'x' } }]);
+  const key = programMemoryStorageKeyForProject(project.id, project.createdAt);
+  localStorage.setItem(key, '{}');
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+    expect(screen.getByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
+  } finally { localStorage.removeItem(key); }
 });

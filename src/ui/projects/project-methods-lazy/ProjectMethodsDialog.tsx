@@ -2,6 +2,7 @@ import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check } from 'lucide-react';
 import { ProjectRoleMethods } from './ProjectRoleMethods';
+import { programMemoryStorageKeyForProject } from '@/lib/automation/generalImage/programMemoryStorage';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { gridArrowIndex } from '@/ui/projects/projectGridViewState';
@@ -407,7 +408,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   // Both stores are read through the role runner, which shares the image task's code; it loads on demand so
   // the Project Methods closure stays free of it. Re-read when the step changes: remembered edits live outside React.
   const [hasSavedRoleMethods, setHasSavedRoleMethods] = useState(false);
-  const [hasRememberedEdits, setHasRememberedEdits] = useState(false);
+  // The remembered-edit key is a plain localStorage entry, so its presence is known on first paint and the button
+  // does not push the step down a moment later; the on-demand read below then confirms it.
+  const [hasRememberedEdits, setHasRememberedEdits] = useState(() => {
+    try { return globalThis.localStorage?.getItem(programMemoryStorageKeyForProject(project.id, project.createdAt)) != null; } catch { return false; }
+  });
   const hasRoleEdits = hasSavedRoleMethods || hasRememberedEdits;
   useEffect(() => {
     let active = true;
