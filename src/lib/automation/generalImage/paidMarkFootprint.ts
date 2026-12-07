@@ -166,3 +166,120 @@ export function registerPaidMarkSource(source: Source, scope: ScopedPaidMark): v
 export function paidMarkSourceScope(source: Source): ScopedPaidMark | undefined {
   return admittedPaidMarks.get(source);
 }
+
+export const REMOVAL_ZONE_HALO_PX = 16;
+export const REMOVAL_ZONE_PRODUCT_ERODE_NATIVE_PX = 2;
+export const REMOVAL_ZONE_MIN_ANCHOR_PX = 24;
+export const REMOVAL_ZONE_ANCHOR_FRACTION = 0.22;
+
+export interface RemovalZoneInput {
+  /** Full working-frame grid that every mask below shares. */
+  readonly width: number;
+  readonly height: number;
+  /** The grounded target (stroke, sticker, object matte). */
+  readonly core: Uint8Array;
+  /** A locally measured cast shadow of the target, if any. */
+  readonly castShadow?: Uint8Array | null;
+  /** Halo dilation in working pixels (default 16). */
+  readonly haloPx?: number;
+  /** The solid product; it is eroded by 2 native pixels so its antialiased rim stays repairable. */
+  readonly solidProduct?: Uint8Array | null;
+  /** Native pixels per working pixel; converts the product erosion to the working grid (default 1). */
+  readonly nativeScale?: number;
+  /** On-product plaques, locks and text: never eroded, never written. */
+  readonly plaques?: Uint8Array | null;
+  /** Person marks: never eroded, never written. */
+  readonly people?: Uint8Array | null;
+  /** Textured anchor margin around the zone in the provider crop (default max(24 px, 22% of the zone's long side)). */
+  readonly anchorPx?: number;
+}
+
+/**
+ * The soft edit zone of a paid regional edit, cropped to the provider ROI.
+ * `zone = (core ∪ castShadow) ⊕ halo − protect`; `core` and `protect` are ROI-local too.
+ */
+export interface PaidRemovalZone {
+  /** Crop sent to the provider, on the working frame: the whole zone plus the anchor margin. */
+  readonly roi: PixelRect;
+  readonly frameSize: Readonly<{ width: number; height: number }>;
+  readonly core: Uint8Array;
+  readonly zone: Uint8Array;
+  readonly protect: Uint8Array;
+  /** Tight bounds of `zone` on the working frame. */
+  readonly bounds: PixelRect;
+  readonly haloPx: number;
+}
+
+function erodeSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  if (radius <= 0) return Uint8Array.from(mask, value => value ? 1 : 0);
+  const grown = dilateSquare(Uint8Array.from(mask, value => value ? 0 : 1), width, height, radius);
+  return Uint8Array.from(grown, (value, i) => mask[i] && !value ? 1 : 0);
+}
+
+/** Builds the paid edit zone so the halo ring and cast shadow outside a tight matte are replaced too. */
+export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | null {
+  const { width, height, core, castShadow, solidProduct, plaques, people } = input;
+  const count = width * height;
+  const haloPx = Math.max(0, Math.round(input.haloPx ?? REMOVAL_ZONE_HALO_PX));
+  const nativeScale = Math.max(1, input.nativeScale ?? 1);
+  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1
+    || [core, castShadow, solidProduct, plaques, people].some(mask => mask && mask.length !== count)) {
+    throw new RangeError('Removal zone masks must share the working frame grid.');
+  }
+  const seed = Uint8Array.from(core, (value, i) => value || castShadow?.[i] ? 1 : 0);
+  const grown = dilateSquare(seed, width, height, haloPx);
+  const productCore = solidProduct
+    ? erodeSquare(solidProduct, width, height, Math.round(REMOVAL_ZONE_PRODUCT_ERODE_NATIVE_PX / nativeScale)) : null;
+  const protect = new Uint8Array(count);
+  const zone = new Uint8Array(count);
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let i = 0; i < count; i++) {
+    if (productCore?.[i] || plaques?.[i] || people?.[i]) protect[i] = 255;
+    else if (grown[i]) {
+      zone[i] = 255;
+      const x = i % width, y = (i - x) / width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  const bounds = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  const anchor = Math.max(0, Math.round(input.anchorPx
+    ?? Math.max(REMOVAL_ZONE_MIN_ANCHOR_PX, REMOVAL_ZONE_ANCHOR_FRACTION * Math.max(bounds.width, bounds.height))));
+  const x0 = Math.max(0, minX - anchor), y0 = Math.max(0, minY - anchor);
+  const roi = { x: x0, y: y0,
+    width: Math.min(width, maxX + 1 + anchor) - x0, height: Math.min(height, maxY + 1 + anchor) - y0 };
+  const crop = (mask: Uint8Array, on: (value: number) => boolean) => {
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      for (let x = 0; x < roi.width; x++) {
+        if (on(mask[(roi.y + y) * width + roi.x + x]!)) out[y * roi.width + x] = 255;
+      }
+    }
+    return out;
+  };
+  return Object.freeze({
+    roi, frameSize: Object.freeze({ width, height }), bounds, haloPx,
+    core: crop(core, value => value > 0),
+    zone: crop(zone, value => value > 0),
+    protect: crop(protect, value => value > 0),
+  });
+}
+
+const admittedRemovalZones = new WeakMap<Source, PaidRemovalZone>();
+
+/**
+ * Admits the zone as the paid write footprint: the pixel lock allows writes in `zone` and, because
+ * `zone` excludes `protect`, never on protected pixels. Keep re-applies both at native size.
+ */
+export function registerPaidRemovalZone(source: Source, zone: PaidRemovalZone): void {
+  registerPaidMarkSource(source, { roi: zone.roi, alpha: zone.zone });
+  admittedRemovalZones.set(source, zone);
+}
+
+/** The zone a paid Source was admitted with; the flow passes it to Keep and to the carrier blend's soft zone. */
+export function paidRemovalZone(source: Source): PaidRemovalZone | undefined {
+  return admittedRemovalZones.get(source);
+}
