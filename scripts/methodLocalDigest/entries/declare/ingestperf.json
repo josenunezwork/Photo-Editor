@@ -1,6 +1,0 @@
-{
-  "lane": "ingestperf",
-  "files": ["src/lib/library/projectDocuments.ts"],
-  "kind": "equivalent",
-  "reason": "Adds an optional per-batch hash scope to saveProjectDocumentSnapshotAtIdV1: the stored pixel-hash list is read once per import batch instead of once per photo. Without a scope the save path is unchanged. The list only decides whether a pixel resource is compressed and written or reused; a stale entry is detected before reservation and the save lists again. Stored records, resource refs and pixels are identical, so no saved Look can produce different output."
-}

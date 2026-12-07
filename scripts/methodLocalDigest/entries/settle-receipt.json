@@ -1,22 +1,22 @@
 {
-  "base": "495f67dfdf032c62564552731cf2836c6351e64de70971d463e761c26b0d9ed1",
-  "accepted": "fcc13ad8dacb9c5634791c5ba33f0eb8d62491ff27c7a5f594c521215e721993",
+  "base": "fcc13ad8dacb9c5634791c5ba33f0eb8d62491ff27c7a5f594c521215e721993",
+  "accepted": "21822aa9c16e5f71f1901b801b5478b62cf8a0d3fa82d037adf2798168d5d212",
   "declarations": [
     {
-      "lane": "consistfail",
+      "lane": "edfollow",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSam.ts"
+        "src/lib/image/open.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A photo the classical finder measures as a busy scene, refused only for finder reasons (more-than-one-product, no-subject, not-separated, subject-prompt-not-found, model-unsure, edge-disagreement, segmenter/object model unavailable), is now held as not-separated on the busy-scene route so it is reported as a busy background. Same photos are held; no route, admission, matte or written output changes. Hold reason text for those photos changes."
+      "kind": "equivalent",
+      "reason": "Only the failure path changed: a rejected provenance read now closes the decoded bitmap before rethrowing, and the provenance promise gets a no-op catch. A successful open returns the same pixels as before, so no saved Look can change."
     },
     {
-      "lane": "greyfringe",
+      "lane": "ingestperf",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Background replacement now re-measures coverage in the matte's rim band from colour when the photo's backdrop differs visibly from the Look's background (a grey or off-white backdrop made white). Rim pixels that read as backdrop lose coverage, so a saved Look's output pixels and matte change on those photos; photos whose backdrop already matches the background keep the matte's coverage."
+      "kind": "equivalent",
+      "reason": "Adds an optional per-batch hash scope to saveProjectDocumentSnapshotAtIdV1: the stored pixel-hash list is read once per import batch instead of once per photo. Without a scope the save path is unchanged. The list only decides whether a pixel resource is compressed and written or reused; a stale entry is detected before reservation and the save lists again. Stored records, resource refs and pixels are identical, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []

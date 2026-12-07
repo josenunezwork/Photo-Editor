@@ -275,7 +275,7 @@
     {
       "file": "src/lib/library/projectDocuments.ts",
       "row": "89b6e04bb5c1172e214f1158e8af085e598baeb728650398e74221db7ae74c0f",
-      "accepted": "89b6e04bb5c1172e214f1158e8af085e598baeb728650398e74221db7ae74c0f"
+      "accepted": "574f086832aa01b2cbecd9bbcb58ad2673f46809eadab652ac8626f1e948cd4f"
     },
     {
       "file": "src/lib/library/projectPhotoHead.ts",
@@ -460,7 +460,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "15b9040ba9b30c5c3de4acecc8a5e1546355dd872781ec1ad25eaa01f6b596eb",
-      "accepted": "15b9040ba9b30c5c3de4acecc8a5e1546355dd872781ec1ad25eaa01f6b596eb"
+      "accepted": "33b2c44e4655c3f77b74ecb58bda90f1ed4fb6c389bf5334b98dae722629802e"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
