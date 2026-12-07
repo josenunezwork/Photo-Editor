@@ -35,6 +35,7 @@ import { isRecord } from '@/lib/guards';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
+import { TOOLKIT_INSPECT_FORMAT, parseToolkitInspect } from './toolkitInspect';
 import { createQualificationCanvasStub } from './qualification/harness';
 import { Sam31Runner } from './sam31Runner';
 import { createGeneralImageWorkerService } from './service';
@@ -187,14 +188,14 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
     // What the model answered, kept beside the timeline: a refused proposal otherwise shows only as a failed turn.
     if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, previews: previewMetadata(init?.body), text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
-    if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 200), asked: refusedRequest(init?.body) });
+    if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 4000), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;
   const source = await pngAsset(options.image, 'source'), mask = options.mask ? await pngAsset(options.mask, 'mask') : null;
   if (mask && (mask.width !== source.width || mask.height !== source.height)) throw new Error('--mask must have the image dimensions.');
   // The named helpers are advertised only for the toolkit image, identified by the id Docker reports for the tag.
   const toolkit = options.toolkitImage
-    ? { image: options.toolkitImage, pythonToolQualification: { imageId: (await exec('docker', ['--host', `unix://${options.dockerSocket}`, 'inspect', '--format', '{{.Id}}', options.toolkitImage])).stdout.trim(), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } }
+    ? await (async () => { const { imageId, inpaintRegion } = parseToolkitInspect((await exec('docker', ['--host', `unix://${options.dockerSocket}`, 'image', 'inspect', '--format', TOOLKIT_INSPECT_FORMAT, options.toolkitImage!])).stdout); return { image: options.toolkitImage!, pythonToolQualification: { imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, ...(inpaintRegion ? { inpaintRegion } : {}) } }; })()
     : {};
   const spawnDocker: GeneralImageSpawn = (command, args) => {
     const startMs = ms(), child = nodeSpawn(command, [...args], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: '/dev/null', LANG: 'C' } });
@@ -266,6 +267,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       modelCalls: view.modelCalls, ...liveTaskSpend(view, options), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
+      diagnostics: { regionalRepairTrace: view.regionalRepairTrace ?? null, programAttempts: view.layerProgram?.attempts ?? null, workerSourceOutcomes: view.workerSourceOutcomes ?? null, fringeGrowth: view.fringeGrowth ?? null, failureCause: (view as { failureCause?: unknown }).failureCause ?? null, imageRouteAvailable: controller.imageRouteAvailable?.() ?? null },
     };
     await writeFile(join(options.out, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
