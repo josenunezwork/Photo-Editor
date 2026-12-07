@@ -161,6 +161,65 @@ async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralIma
   return { id, name: id === 'source' ? 'Photo' : 'Mask', role: id, ...encoded };
 }
 
+/**
+ * What grounding saw, kept beside the receipt: each scene text query with its masks (PNG per mask, box and score),
+ * and each image the paid provider returned. A missed target otherwise leaves no trace of which step dropped it.
+ */
+async function keepGroundingEvidence(
+  out: string, route: string, body: unknown, text: string, diagnostics: { evidence: unknown[]; images: number },
+): Promise<void> {
+  try {
+    if (route === 'sam/scene-query' && typeof body === 'string') {
+      const asked = JSON.parse(body) as Record<string, unknown>;
+      const reply = JSON.parse(text) as { masks?: { alpha8Base64?: string; width?: number; height?: number; score?: number; label?: string; unreliable?: true }[] };
+      const index = diagnostics.evidence.length;
+      const masks = [];
+      for (const [maskIndex, mask] of (reply.masks ?? []).entries()) {
+        const { width = 0, height = 0 } = mask;
+        const alpha = typeof mask.alpha8Base64 === 'string' ? Buffer.from(mask.alpha8Base64, 'base64') : null;
+        if (!alpha || alpha.length !== width * height) continue;
+        let left = width, top = height, right = -1, bottom = -1, area = 0;
+        const rgba = new Uint8Array(width * height * 4);
+        for (let i = 0; i < alpha.length; i++) {
+          const value = alpha[i]!;
+          rgba.set([value, value, value, 255], i * 4);
+          if (value < 128) continue;
+          area++;
+          const x = i % width, y = (i - x) / width;
+          left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+        }
+        const file = `sam-${String(index)}-${String(maskIndex)}.png`;
+        await writeFile(join(out, file), encodeRgba8Png({ width, height, data: rgba }));
+        masks.push({ file, score: mask.score, label: mask.label ?? null, unreliable: mask.unreliable === true, area, box: area ? { left, top, right, bottom } : null });
+      }
+      diagnostics.evidence.push({ index, kind: asked.kind, text: asked.text ?? null, box: asked.box ?? null, masks });
+      return;
+    }
+    if (!route.startsWith('/v1beta/') || !text.includes('"data"')) return;
+    // Image providers answer with base64 under `data` (generateContent parts, interactions outputs); the request's
+    // `text` entries are the compiled prompt the provider saw.
+    const walk = (value: unknown, visit: (record: Record<string, unknown>) => void): void => {
+      if (Array.isArray(value)) for (const item of value) walk(item, visit);
+      else if (isRecord(value)) { visit(value); for (const item of Object.values(value)) walk(item, visit); }
+    };
+    const prompts: string[] = [];
+    if (typeof body === 'string') walk(JSON.parse(body), record => { if (typeof record.text === 'string') prompts.push(record.text); });
+    const images: { data: string; mime: string }[] = [];
+    walk(JSON.parse(text), record => {
+      const mime = [record.mimeType, record.mime_type].find(value => typeof value === 'string') as string | undefined;
+      if (typeof record.data === 'string' && record.data.length > 1000) images.push({ data: record.data, mime: mime ?? '' });
+    });
+    const files = [];
+    for (const image of images) {
+      diagnostics.images++;
+      const file = `provider-image-${String(diagnostics.images)}.${image.mime.includes('jpeg') ? 'jpg' : 'png'}`;
+      await writeFile(join(out, file), Buffer.from(image.data, 'base64'));
+      files.push(file);
+    }
+    diagnostics.evidence.push({ provider: route, prompts, files });
+  } catch { /* diagnostics never stop a task */ }
+}
+
 async function runLiveTask(args: readonly string[]): Promise<void> {
   const options = liveTaskOptions(args), planner = generalImageLauncherBackendConfiguration(args);
   liveTaskImageServiceCheck(options, planner);
@@ -168,6 +227,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   await mkdir(options.out, { recursive: true });
   // The timeline clock starts now; steps before the task (status, warmup) have negative times.
   const timeline: LiveTimelineEvent[] = [], providerOutputs: { startMs: number; previews: string[]; text: string }[] = [];
+  const diagnostics = { evidence: [] as unknown[], images: 0 };
   let timelineZero = Date.now();
   const ms = (): number => Date.now() - timelineZero;
   const original = globalThis.fetch;
@@ -188,6 +248,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
     // What the model answered, kept beside the timeline: a refused proposal otherwise shows only as a failed turn.
     if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, previews: previewMetadata(init?.body), text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
+    await keepGroundingEvidence(options.out, route, init?.body, text, diagnostics);
     if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 4000), asked: refusedRequest(init?.body) });
     return response;
   }) as typeof fetch;
@@ -259,7 +320,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       const key = JSON.stringify([layers, program.attempts.length, snapshot.selectedCandidateId, snapshot.candidates.length]);
       if (key === lastProgramKey) return;
       lastProgramKey = key;
-      programs.push({ seconds: at(), selectedCandidateId: snapshot.selectedCandidateId ?? null, candidates: snapshot.candidates.length, layers, attempts: program.attempts.length });
+      programs.push({ seconds: at(), selectedCandidateId: snapshot.selectedCandidateId ?? null, candidates: snapshot.candidates.length, layers, queries: program.queries, attempts: program.attempts.length });
     });
     if (options.prewarmPhoto && !await controller.prewarmPhoto?.(source, new AbortController().signal)) throw new Error('Photo warmup did not complete.');
     const started = Date.now(); taskStartedAt = started;
@@ -287,6 +348,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const wallMs = Date.now() - started, inTask = timeline.filter(event => event.endMs > 0).sort((a, b) => a.startMs - b.startMs);
     await writeFile(join(options.out, 'model-outputs.json'), JSON.stringify(providerOutputs, null, 2) + '\n');
     await writeFile(join(options.out, 'programs.json'), JSON.stringify(programs, null, 2) + '\n');
+    await writeFile(join(options.out, 'grounding-evidence.json'), JSON.stringify(diagnostics.evidence, null, 2) + '\n');
     await writeFile(join(options.out, 'timeline.json'), JSON.stringify({ wallMs, ...liveTimelineGaps(inTask, wallMs), events: inTask, setupEvents: timeline.filter(event => event.endMs <= 0) }, null, 2) + '\n');
     process.stdout.write(JSON.stringify({ ...receipt, steps: steps.length }) + '\n');
     controller.dispose();
