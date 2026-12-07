@@ -12,7 +12,6 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
-import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -38,9 +37,6 @@ import {
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
 
-vi.mock('./generalImageOriginalReferenceIntake', () => ({
-  generalImageOriginalReferenceIntake: vi.fn(async () => null),
-}));
 
 beforeEach(() => {
   localStorage.clear();
@@ -116,7 +112,14 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     }
 
     // 2. Every declared UI component in the table must render GeneralImagePaidHoldDisclosure with its registered entry id.
+    //    'make-three' and 'try-more' are retired: no controller implements continueWithThreeOptions / tryThreeMore since
+    //    the paid best-of-N was removed, so no UI may offer them; their registry rows stay until the shared table drops them.
+    const retiredEntries = new Set<string>(['make-three', 'try-more']);
     for (const entry of GENERAL_IMAGE_PAID_ENTRY_POINTS) {
+      if (retiredEntries.has(entry.id)) {
+        expect(readFileSync(join(UI_DIR, entry.component), 'utf8')).not.toMatch(new RegExp(`entry=["']${entry.id}["']`));
+        continue;
+      }
       const source = readFileSync(join(UI_DIR, entry.component), 'utf8');
       expect(source).toContain('GeneralImagePaidHoldDisclosure');
       expect(source).toMatch(new RegExp(`entry=["']${entry.id}["']`));
@@ -228,34 +231,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       />,
     );
     expect(answerContainer.querySelector('[data-general-image-paid-hold="answer"]')?.textContent).toBe(oneImageHold);
-    cleanup();
-
-    // Try 3 more in GeneralImageCandidateFilmstrip (both compact and full)
-    const dummyCandidate = {
-      id: 'c-1',
-      pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' },
-      summary: 'Opt 1',
-      measurement: { changedPixels: 1, totalPixels: 1, maxOutsideMaskDelta: 0, meanAbsoluteDelta: 10, opaquePixels: 1 },
-      hardChecks: 'passed' as const,
-      review: 'unreviewed' as const,
-      reviewSummary: '',
-      reviewRevision: 0,
-      requirementIds: [],
-      metRequirementIds: [],
-    };
-    const { container: filmContainer } = render(
-      <GeneralImageCandidateFilmstrip
-        compact={false}
-        candidates={[dummyCandidate]}
-        selectedId="c-1"
-        busy={false}
-        onSelect={vi.fn()}
-        onTryMore={vi.fn()}
-        cost={1_500_000}
-        canTryMore
-      />,
-    );
-    expect(filmContainer.querySelector('[data-general-image-paid-hold="try-more"]')?.textContent).toBe(threeImageHold);
     cleanup();
 
     // Send card (GeneralImageSendCard): single money line derived from describePendingPaidAction + remaining allowance + optional typical cost.
@@ -404,7 +379,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         keep: vi.fn(async () => ({ status: 'invalid' as const })),
         proceed: vi.fn(async () => undefined),
         continueAssignment: vi.fn(async () => undefined),
-        continueWithThreeOptions: vi.fn(async () => undefined),
         clearUnconfirmedHold: vi.fn(async () => true),
         setAssignmentAllowance: vi.fn(async () => true),
         resetUnreadableSpendLedger: vi.fn(async () => true),
@@ -528,7 +502,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       keep: vi.fn(async () => ({ status: 'invalid' as const })),
       proceed: vi.fn(async () => undefined),
       continueAssignment: vi.fn(async () => undefined),
-      continueWithThreeOptions: vi.fn(async () => undefined),
       clearUnconfirmedHold: vi.fn(async () => true),
       setAssignmentAllowance: vi.fn(async () => true),
       resetUnreadableSpendLedger: vi.fn(async () => true),

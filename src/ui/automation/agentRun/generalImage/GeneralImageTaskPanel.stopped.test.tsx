@@ -26,9 +26,6 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
-vi.mock('./generalImageOriginalReferenceIntake', () => ({
-  generalImageOriginalReferenceIntake: vi.fn(async () => null),
-}));
 
 const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
 const sourceAsset: GeneralImageAsset = { id: 'source', name: 'lockers.webp', role: 'source', ...sourcePixels };
@@ -342,7 +339,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(task.controller.clearUnconfirmedHold).toHaveBeenCalledExactlyOnceWith('res-unconfirmed-1', 'asg-1');
   });
 
-  it('Ruling 4: after a 3-option run is stopped, Start Again discloses 1 image ($1.50) and Make 3 Options is its own explicit button disclosing 3 images ($4.50)', async () => {
+  it('Ruling 4: after a 3-option run is stopped, Start Again discloses 1 image ($1.50) and no retired three-option control is offered', async () => {
     const task = await startPaidTask();
     act(() => {
       task.setView({
@@ -367,11 +364,10 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
 
     const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
     expect(card.textContent).toContain('1 image · up to $1.50 held');
-    const makeThree = card.querySelector<HTMLButtonElement>('[data-general-image-make-three-options="true"]')!;
-    expect(makeThree).toBeTruthy();
-    expect(card.textContent).toContain('3 images · up to $4.50 held');
-    // Default $2.00 allowance has $1.859 left < $4.50, so Make 3 Options is disabled while Start Again (1 image, $1.50) is enabled!
-    expect(makeThree.disabled).toBe(true);
+    // The paid best-of-three path was retired; even a controller that still exposes the method gets no button or 3-image hold.
+    expect(card.querySelector('[data-general-image-make-three-options="true"]')).toBeNull();
+    expect(card.querySelector('[data-general-image-paid-hold="make-three"]')).toBeNull();
+    expect(card.textContent).not.toContain('3 images');
     const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
     expect(startAgain.disabled).toBe(false);
     fireEvent.click(startAgain);
