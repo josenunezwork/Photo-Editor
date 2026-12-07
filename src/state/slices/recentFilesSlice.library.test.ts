@@ -10,7 +10,7 @@ vi.mock('@/lib/recent/recent', async (importOriginal) => ({
 }));
 
 import { useLibraryStore } from '@/state/libraryStore';
-import type { RecentAsset } from '@/lib/library/libraryDb';
+import type { RecentAsset } from '@/lib/library/types';
 
 import { createRecentFilesSlice, type RecentFilesSliceState } from './recentFilesSlice';
 

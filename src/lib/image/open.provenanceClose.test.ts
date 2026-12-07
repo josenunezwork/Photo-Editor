@@ -18,7 +18,7 @@ describe('openImageFile with a converted original', () => {
     const closed = vi.fn();
     class FakeBitmap { width = 1; height = 1; close = closed; }
     vi.stubGlobal('ImageBitmap', FakeBitmap);
-    const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8ClampedArray([1, 2, 3, 255]) });
+    const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) });
     const converted = new File([uint8ArrayToArrayBuffer(png)], 'photo.png', { type: 'image/png' });
     decodable.file = converted;
     const picked = new File([new Uint8Array([1])], 'photo.heic', { type: 'image/heic' });
