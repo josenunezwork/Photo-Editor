@@ -163,6 +163,7 @@ import type {
   LayerRenderCache,
   LayerRenderCacheEntry,
   NextRepairFn,
+  NormRect,
   PartAtlas,
   PartRef,
   RankCropsFn,
@@ -1267,6 +1268,68 @@ function regionalRepairDetail(instruction: string): string {
   return instruction.replace(/[.!?;\s]+/gu, ' ').trim().slice(0, 320);
 }
 
+/** Which route takes a removal layer's pass-1 draft, read once per draft. */
+type Pass1WitnessRoute = 'none' | 'witness' | 'clean-plate' | 'review' | 'sham' | 'runner';
+const PASS1_WITNESS_ROUTE_REASON: Readonly<Record<Pass1WitnessRoute, string>> = {
+  none: 'The local draft shows no removal defect.',
+  witness: 'The flagged draft takes the one regional call now.',
+  'clean-plate': 'The clean-plate pass weighs this layer.',
+  review: 'A flagged draft goes to review; the finding route takes the paid call.',
+  sham: 'The local draft left its matte unedited; it goes to review.',
+  runner: 'A checked local alternative shows no removal defect; it goes to review.',
+};
+const BRIEF_NEIGHBOUR_KINDS = new Set(['product', 'hardware', 'label', 'logo', 'product-subpart']);
+
+function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): void {
+  if (!expr) return;
+  if ('part' in expr || 'pick' in expr) out.push(expr);
+  else if ('union' in expr) expr.union.forEach(item => collectMatteParts(item, out));
+  else if ('intersect' in expr) expr.intersect.forEach(item => collectMatteParts(item, out));
+  else if ('minus' in expr) collectMatteParts(expr.minus[0], out);
+  else if ('ring' in expr) collectMatteParts(expr.ring, out);
+  else if ('holesOf' in expr) collectMatteParts(expr.holesOf, out);
+}
+
+/**
+ * The paid `remove` detail for a witness escalation: one positive clause naming the grounded target noun and the
+ * neighbours it must leave alone (the layer's protected parts, then reliable product parts touching the target), never
+ * a reviewer's prose about what went wrong.
+ */
+export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene): string {
+  const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
+  const clean = (text: string) => text.replace(/["“”.!?;:]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 60);
+  const partOf = (ref: PartRef) =>
+    scene.parts.find(part => ('part' in ref ? part.id === ref.part : part.pick === ref.pick));
+  const nounOf = (ref: PartRef): string | null => {
+    const query = 'part' in ref ? program.queries.find(item => item.id === ref.part)?.query : undefined;
+    if (query?.kind === 'find') return clean(query.noun) || null;
+    if (query?.kind === 'mark-stroke') return 'mark';
+    const label = partOf(ref)?.label;
+    return label ? clean(label) || null : null;
+  };
+  const targets: Array<PartRef> = [];
+  collectMatteParts(layer?.where, targets);
+  const targetNouns = [...new Set(targets.map(nounOf).filter((noun): noun is string => noun !== null))].slice(0, 2);
+  const target = targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
+    : 'the removed object';
+  const protectedRefs: Array<PartRef> = [];
+  collectMatteParts(layer?.protect, protectedRefs);
+  const targetParts = targets.map(partOf).filter(part => part !== undefined);
+  const touches = (box: NormRect) => targetParts.some(({ box: t }) => {
+    const mx = (t.right - t.left) * 0.25, my = (t.bottom - t.top) * 0.25;
+    return box.left < t.right + mx && box.right > t.left - mx && box.top < t.bottom + my && box.bottom > t.top - my;
+  });
+  const targetIds = new Set(targetParts.map(part => part.id));
+  const neighbours = [...new Set([
+    ...protectedRefs.map(nounOf),
+    ...scene.parts.filter(part => part.reliable && BRIEF_NEIGHBOUR_KINDS.has(part.kind) && !targetIds.has(part.id) && touches(part.box))
+      .map(part => clean(part.label) || null),
+  ].filter((noun): noun is string => noun !== null && !targetNouns.includes(noun)))].slice(0, 3);
+  const keep = neighbours.length
+    ? `, keeping ${neighbours.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(', ')} unchanged` : '';
+  return `the surrounding surface continuing where ${target} was${keep}`;
+}
+
 function admitsInitialGenerativeSource(goal: string): boolean {
   const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
   // An explicit request to use the image model carries authority beyond its availability.
@@ -2296,6 +2359,41 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   ): Readonly<{ escalate: boolean; reason: string }> | null => {
     const defects = removalDraftDefects(active, layerId, draft);
     return defects ? shouldEscalateRemoval(defects) : null;
+  };
+  /**
+   * Whether the draft changed at least 16 pixels inside the layer matte. A draft that left the matte as it was is a
+   * sham: the witness reads the untouched object as a defect, but there is no local attempt for a paid call to beat.
+   */
+  const removalDraftEditedMatte = (active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult): boolean => {
+    const patch = draft.retainedPatches.find(item => item.layerId === layerId);
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    if (!patch || layer?.kind !== 'patch') return false;
+    const raster = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    if (raster.width !== workingSource.width || raster.height !== workingSource.height) return false;
+    const { roi, alpha } = patch;
+    let edited = 0;
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      if (alpha[y * roi.width + x]! < 128) continue;
+      const at = ((y + roi.y) * raster.width + x + roi.x) * 4;
+      if (raster.data[at] !== workingSource.data[at] || raster.data[at + 1] !== workingSource.data[at + 1]
+        || raster.data[at + 2] !== workingSource.data[at + 2]) {
+        if (++edited >= 16) return true;
+      }
+    }
+    return false;
+  };
+  /** Whether a checked local alternative for the layer, different from the draft, measures clean under the witness. */
+  const localRunnerPassesWitness = (active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult): boolean => {
+    const patch = draft.retainedPatches.find(item => item.layerId === layerId);
+    if (!patch) return false;
+    const incumbent = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    return (localRemovalRunners.get(layerId) ?? []).some(raster => {
+      if (raster.width !== incumbent.width || raster.height !== incumbent.height) return false;
+      const data = sliceDestinationRoi(raster, patch.roi), current = sliceDestinationRoi(incumbent, patch.roi);
+      if (data.every((byte, index) => byte === current[index])) return false;
+      const defects = removalDraftDefects(active, layerId, draft, raster);
+      return defects !== null && !shouldEscalateRemoval(defects).escalate;
+    });
   };
   const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
     witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
@@ -4005,26 +4103,53 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             continue;
           }
         }
-        // Witness trace: right after a local removal draft, record the witness verdict for each removal layer. A flagged
-        // draft reaches the one regional call through the review-finding route (regionalAfterFreeTurn) or the
-        // clean-plate pass below; the trace says which, or why neither can run yet.
-        if (!candidateWasPaid && !evaluatingRepair && input.onRegionalRepairTrace) {
-          const blocking = [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
-            activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
-            grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && !witnessTargetExempt(activeProgram) && 'unconfirmed target']
-            .filter(Boolean).join(', ');
+        // Pass-1 witness route: a removal draft the deterministic witness flags takes the one regional call now, before
+        // any critic review or repair turn. The clean-plate pass below keeps the layers it weighs. A draft the witness
+        // calls clean, a draft that left its matte unedited, or a layer with a checked local runner-up the witness
+        // calls clean stays local; every dispatch gate (consent, service, capacity, spent, people, feasibility) applies.
+        const pass1Blocking = [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
+          activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
+          grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && !witnessTargetExempt(activeProgram) && 'unconfirmed target']
+          .filter(Boolean).join(', ');
+        const pass1Witness = new Map<string, Readonly<{ witness: ReturnType<typeof removalDraftWitness>; route: Pass1WitnessRoute }>>();
+        if (!candidateWasPaid && !evaluatingRepair) {
           for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
             if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) continue;
             const witness = removalDraftWitness(activeProgram, layer.id, execution);
             const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true
               && (('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))
                 || attemptedRemovalUnmix.has(layer.id));
-            input.onRegionalRepairTrace(Object.freeze({ route: 'witness' as const, layerId: layer.id, admitted: false, gate: null,
-              stage: 'pass-1' as const, witness: describeWitness(witness),
-              reason: blocking ? `Paid rescue cannot run yet: ${blocking}.`
-                : !witness?.escalate ? 'The local draft shows no removal defect.'
-                  : coveredByPass1 ? 'The clean-plate pass weighs this layer.' : 'A flagged draft goes to review; the finding route takes the paid call.' }));
+            const route: Pass1WitnessRoute = pass1Blocking || witness?.escalate !== true ? 'none'
+              : coveredByPass1 ? 'clean-plate'
+                : surgery?.layerId === layer.id ? 'review'
+                  : !removalDraftEditedMatte(activeProgram, layer.id, execution) ? 'sham'
+                    : localRunnerPassesWitness(activeProgram, layer.id, execution) ? 'runner' : 'witness';
+            pass1Witness.set(layer.id, { witness, route });
           }
+        }
+        // Witness trace: right after a local removal draft, record the witness verdict for each removal layer and which
+        // route takes a flagged draft (the witness route, the clean-plate pass, or review), or why none can run yet.
+        if (input.onRegionalRepairTrace) {
+          for (const [layerId, { witness, route }] of pass1Witness) {
+            input.onRegionalRepairTrace(Object.freeze({ route: 'witness' as const, layerId, admitted: false, gate: null,
+              stage: 'pass-1' as const, witness: describeWitness(witness),
+              reason: pass1Blocking ? `Paid rescue cannot run yet: ${pass1Blocking}.`
+                : !witness?.escalate ? 'The local draft shows no removal defect.'
+                  : PASS1_WITNESS_ROUTE_REASON[route] }));
+          }
+        }
+        let witnessDispatched = false;
+        for (const [layerId, { route }] of pass1Witness) {
+          if (route !== 'witness') continue;
+          witnessDispatched = await dispatchRegionalRepair('witness', activeProgram, layerId,
+            regionalRemovalBrief(activeProgram, layerId, scene), execution);
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (witnessDispatched) break;
+        }
+        if (witnessDispatched) {
+          onProgram?.(program);
+          continue;
         }
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
