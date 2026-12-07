@@ -42,7 +42,11 @@ same name. `openImageFile` and the place probe then treat it like any PNG. Prove
 original file's name, type and bytes.
 
 - HEIC/HEIF: `libheif-js` (libheif, LGPL-3.0, WebAssembly). Not AGPL. Lazy chunk, about 0.7 MB
-  gzip; loaded only when a HEIC file is opened.
+  gzip; loaded only when a HEIC file is opened. The file's primary image is decoded; an embedded ICC
+  profile (Display P3 on iPhone photos) is carried into the PNG as `iCCP` so the open path converts
+  it to sRGB; an `nclx`-only wide-gamut file is still read as sRGB. `.hif` (camera HEIF) is admitted.
+  `tests/fixtures/formats/heic-display-p3.heic` (unit tests only, not in the scorer's list) is
+  `sips -s format heic png-display-p3.png`.
 - TIFF: the editor's own on-demand decoder (`src/lib/image/tiffDecoder.ts`, no dependency),
   routed by signature in `openImageFile`. First page; orientation applied; CMYK by the naive
   device conversion; an embedded ICC profile is reported as not applied.
