@@ -98,7 +98,7 @@ const node = (type: AdjustmentNode['type'], params: AdjustmentNode['params'] = {
 
 describe('OpExecutor pool leases under a faulting GPU step', () => {
   it.each(OP_DEFINITIONS.map((definition) => definition.type))('%s hands back every lease', (type) => {
-    const params = type === '3d-lut' ? { assetId: 'asset', digest: 'digest' } : {};
+    const params: AdjustmentNode['params'] = type === '3d-lut' ? { assetId: 'asset', digest: 'digest' } : {};
     const faults = expectEveryFaultReleasesItsLeases((harness) => harness.executor.applyEffects(source(harness), [node(type, params)], 96, 64));
     expect(faults).toBeGreaterThan(0);
   });
