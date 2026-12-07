@@ -100,7 +100,9 @@ describe('export preset inventory edits', () => {
   });
 
   it('asks for review before replacing a name case-insensitively, then replaces only the witnessed record', () => {
-    const draft = { background: 'white', format: 'png', previewBackdrop: 'white', quality: 0.5, sizes: [{ scale: 1, suffix: '' }] } as const;
+    const draft: Parameters<typeof createExportWorkspacePreset>[1] = {
+      background: 'white', format: 'png', previewBackdrop: 'white', quality: 0.5, sizes: [{ scale: 1, suffix: '' }],
+    };
     const first = scoped(draft, 'social set');
     editExportPresetInventory({ type: 'save', candidate: first });
     const second = scoped({ ...draft, quality: 0.82 }, 'Social Set');
