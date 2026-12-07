@@ -16,7 +16,7 @@ function mount(extra: { imageRouteAvailable?: boolean; imageRouteNote?: string |
 describe('Ask route offer reason line', () => {
   const reasons = Object.entries(ASK_IMAGE_ROUTE_BLOCKED_COPY).flatMap(([blocker, note]): [string, string][] => note === null ? [] : [[blocker, note]]);
 
-  it.each(reasons)('shows %s as one plain line and no Place in a Scene or Remove button', (_blocker, note) => {
+  it.each(reasons)('shows %s as one plain line and no Remove button', (_blocker, note) => {
     mount({ imageRouteAvailable: false, imageRouteNote: note });
     const lines = document.querySelectorAll('[data-ask-engine-note]');
     expect(lines).toHaveLength(1);
