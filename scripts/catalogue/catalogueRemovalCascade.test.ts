@@ -18,6 +18,7 @@ import * as engine from './cohortMaskEngine';
 import * as spend from './generatedCleanPlateSpend';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
 import * as plate from './generatedCleanPlate';
+import * as batchService from '../generalImageWorker/geminiBatchImageService';
 
 const execute = promisify(execFile);
 const pixel: Raster = { width: 1, height: 1, data: Uint8Array.of(10, 20, 30, 255) };
@@ -69,6 +70,8 @@ it.each([
   [['--paid', '--spend-cap', '0.05'], 'require --class-cascade'],
   [['--no-paid'], 'require --class-cascade'],
   [['--class-cascade', '--no-paid', '--spend-cap', '0.05'], 'cannot be combined'],
+  [['--paid-batch'], 'requires --class-cascade'],
+  [['--class-cascade', '--paid-batch', '--no-paid'], 'cannot be combined'],
   [['--class-cascade', '--paid', '--spend-cap', '3.001'], 'spend cap must be within'],
   [['--class-cascade', '--spend-cap', '3.001'], 'spend cap must be within'],
 ])('keeps paid admission capped and tied to the cascade for %j', async (flags, error) => {
@@ -132,7 +135,7 @@ it('reaches the native catalogue runner with registered cases and preserves all 
   }
 }, 75_000);
 
-it('holds an opaque plate, publishes a native sibling and sends only the remaining full-size failure to the stubbed carrier', async () => {
+async function routesFixture() {
   await mkdir('.tmp', { recursive: true });
   const base = await mkdtemp(join(process.cwd(), '.tmp', 'class-cascade-routes-'));
   const input = join(base, 'input'), out = join(base, 'out'), census = join(base, 'census.json');
@@ -243,6 +246,11 @@ it('holds an opaque plate, publishes a native sibling and sends only the remaini
     return { ...ledger, generate: reserve };
   });
   const finish = vi.spyOn(plate, 'finishCleanPlate');
+  return { base, input, out, census, helper, run, close, send, reserve, finish, draft, width, height, sibling, localFailure };
+}
+
+it('holds an opaque plate, publishes a native sibling and sends only the remaining full-size failure to the stubbed carrier', async () => {
+  const { base, input, out, census, helper, run, close, send, reserve, finish, draft, width, height, sibling, localFailure } = await routesFixture();
   try {
     await mkdir(input);
     await writeFile(census, '[]');
@@ -292,6 +300,75 @@ cascade_candidate(out, row, dict(decision, candidateSha256=candidate_hash))
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
+}, 75_000);
+
+const batchUsage = { promptTokenCount: 1165, candidatesTokenCount: 1372, totalTokenCount: 2537,
+  promptTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }, { modality: 'TEXT', tokenCount: 45 }],
+  candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }] };
+const batchRunner = (state: 'succeeded' | 'failed') => ({ run: vi.fn(async (spec: batchService.BatchJobSpec): Promise<batchService.BatchJobOutcome> => {
+  if (state !== 'succeeded') return { state, jobName: 'batches/test', latencyMs: 4 };
+  const rows = (await readFile(spec.jsonlPath, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
+  return { state, jobName: 'batches/test', latencyMs: 4, results: rows.map(row => {
+    const source = row.request.contents[0].parts.find((part: { inlineData?: unknown }) => part.inlineData).inlineData;
+    return { key: row.key, response: { candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: source }] } }], usageMetadata: batchUsage } };
+  }) };
+}) });
+
+async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, paidBatch = true) {
+  const fixture = await routesFixture();
+  const { base, input, out, census, send, reserve, finish } = fixture;
+  const ensure = vi.spyOn(batchService, 'createAiKeysBatchRunner');
+  try {
+    await mkdir(input);
+    await writeFile(census, '[]');
+    const summary = await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test', cap,
+      paidBatch ? { paidBatch: true, batchRunner: runner } : {});
+    const report = JSON.parse(await readFile(join(out, 'cohort-removal.json'), 'utf8'));
+    const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
+    const calls = { send: send.mock.calls.length, reserve: reserve.mock.calls.length, runner: runner?.run.mock.calls.length ?? 0,
+      defaultRunner: ensure.mock.calls.length, finish: finish.mock.calls.length };
+    return { summary, report, route, calls, requests: await readFile(join(out, 'batch-requests.jsonl'), 'utf8').catch(() => '') };
+  } finally {
+    vi.restoreAllMocks();
+    await rm(base, { recursive: true, force: true });
+  }
+}
+
+it('batches the paid clean plate: one job, half-rate settlement from usage, result composed by the unchanged path, no synchronous call', async () => {
+  const runner = batchRunner('succeeded');
+  const { summary, report, route, calls, requests } = await batchRun(runner, '0.50');
+  expect(calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 1 });
+  expect(summary).toMatchObject({ providerRequests: 1, spend: { settledMicros: 21_454, openReservedMicros: 0 } });
+  // The stub returns the unedited carrier, so the audit rightly holds it; what matters is that the unchanged path ran on it.
+  expect(report.rows[2].routing).toMatchObject({ status: 'review', reason: 'shop-ready-review', attempts: { 'clean-plate': {
+    accepted: false, evidence: { spend: { micros: 21_454, status: 'actual', jobName: 'batches/test' }, finish: { gridsFinished: 2 } } } } });
+  expect(route.paidBatch).toMatchObject({ state: 'succeeded', jobName: 'batches/test' });
+  expect(requests.split('\n').filter(Boolean)).toHaveLength(1);
+}, 75_000);
+
+it('keeps the on-device result and pays nothing when the batch job fails, never calling the provider synchronously', async () => {
+  const runner = batchRunner('failed');
+  const { summary, report, calls } = await batchRun(runner, '0.50');
+  expect(calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 0 });
+  expect(summary).toMatchObject({ spend: { settledMicros: 0, openReservedMicros: 0 } });
+  expect(report.rows[2].routing).toMatchObject({ status: 'review', selected: null, reason: 'clean-plate-batch-failed',
+    attempts: { cohort: expect.anything(), 'clean-plate': { reason: 'clean-plate-batch-failed' } } });
+  expect(report.rows[2].approvedForRelease).toBe(false);
+}, 75_000);
+
+it('trims a batch the remaining cap cannot hold: nothing is submitted and the cap is not touched', async () => {
+  const runner = batchRunner('succeeded');
+  const { summary, report, calls } = await batchRun(runner, '0.00001');
+  expect(calls).toEqual({ send: 0, reserve: 0, runner: 0, defaultRunner: 0, finish: 0 });
+  expect(summary).toMatchObject({ providerRequests: 0, spend: { settledMicros: 0, openReservedMicros: 0 } });
+  expect(report.rows[2].routing).toMatchObject({ status: 'review', attempts: { 'clean-plate': { reason: 'clean-plate-reservation-denied' } } });
+}, 75_000);
+
+it('makes zero batch calls by default: the synchronous paid path runs and no batch object is built', async () => {
+  const runner = batchRunner('succeeded');
+  const { summary, calls } = await batchRun(runner, '0.50', false);
+  expect(calls).toEqual({ send: 1, reserve: 1, runner: 0, defaultRunner: 0, finish: 1 });
+  expect(summary).toMatchObject({ providerRequests: 1, spend: { settledMicros: 20_000 } });
 }, 75_000);
 
 it.each([
