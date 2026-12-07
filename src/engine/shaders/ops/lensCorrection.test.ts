@@ -10,7 +10,7 @@ import { lensCorrectionFragmentShader } from './distort';
  * plus source pins that make the GLSL and the mirror diverge loudly instead of quietly.
  *
  * It does NOT prove the shader compiles or that sampling/blending behave — those still
- * need the in-browser pass of `docs/agents/gpu-op-recipe.md` Step 5.
+ * need an in-browser pass.
  */
 
 interface LensCorrectionParams {

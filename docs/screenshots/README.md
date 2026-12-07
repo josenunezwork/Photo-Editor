@@ -65,7 +65,7 @@ fixed synthetic Agent Run fixture, after explicit live and remote-content admiss
 [`docs/evidence/live-gemini/`](../evidence/live-gemini/). Their opt-in capture path preserves the default live suite's
 artifact-free posture and adds a visible-text leak scan, exact source selection, proposal-before-approval assertion,
 native mutation witness, and Ledger receipt. See the
-[live Gemini evaluation playbook](../agents/agent-run-live-gemini-evaluation.md) and
+[live Gemini evaluation playbook](../evidence/agent-run-live-gemini-evaluation.md) and
 [evidence ledger](../evidence/agent-run-live-gemini-ledger.md).
 
 Do not replace a deterministic atlas image with a live-provider observation. A model-backed frame can document one

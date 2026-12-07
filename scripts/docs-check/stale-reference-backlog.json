@@ -1,7 +1,4 @@
 {
-  "AGENTS.md": [
-    "anchor docs/agents/conventions.md#comment-conventions"
-  ],
   "docs/adr/0004-agent-runs.md": [
     "anchor docs/AUTOMATION.md#bounded-local-agent-runs-v2-surface",
     "npm-run automation:agent-gemini-browser-eval"
@@ -61,11 +58,6 @@
   "docs/adr/0174-local-finishing-preserves-photo-details.md": [
     "path scripts/generalImageWorker/pythonToolCatalog.ts"
   ],
-  "docs/agents/agent-run-live-gemini-evaluation.md": [
-    "npm-run automation:agent-gemini-browser-eval",
-    "path scripts/agent-run-live-browser-eval.ts",
-    "path tests/e2e/agent-run-live-fixtures.ts"
-  ],
   "docs/CAPABILITY_MATRIX.md": [
     "anchor #bounded-local-agent-run",
     "anchor #how-to-read-agent-run-availability-and-authority",
@@ -86,6 +78,10 @@
     "anchor docs/engine-loop/ledger.md#L1581",
     "anchor docs/engine-loop/ledger.md#L1714",
     "anchor docs/engine-loop/ledger.md#L63"
+  ],
+  "docs/evidence/agent-run-live-gemini-evaluation.md": [
+    "path scripts/agent-run-live-browser-eval.ts",
+    "path tests/e2e/agent-run-live-fixtures.ts"
   ],
   "docs/plan/04-improvement-i200-i399.md": [
     "path src/lib/commandAliases.ts",
@@ -129,7 +125,6 @@
     "path src/lib/zoomSlider.ts"
   ],
   "docs/plan/07-imp-rounds-1-47-and-agent-run.md": [
-    "path docs/generated/agent-parity.md",
     "path src/lib/errorLog.ts",
     "path src/lib/errors.ts",
     "path src/lib/fsAccess.ts",
@@ -162,7 +157,6 @@
     "path scripts/ci-browser-proof.ts"
   ],
   "docs/plan/17-comment-audit-2026-09-16.md": [
-    "path docs/plan/17-bundle-fence-history.md",
     "path src/ui/automation/AgentRunWorkspace.tsx",
     "path src/ui/automation/agentRun/AgentRunWorkspace.tsx"
   ],

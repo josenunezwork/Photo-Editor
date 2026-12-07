@@ -37,6 +37,17 @@ export function npmRunChecked(file: string): boolean {
     && !NPM_RUN_EXEMPT_PREFIXES.some((prefix) => file.startsWith(prefix));
 }
 
+/**
+ * Dated records. They may name a document that was later retired (the 2026-12-06 playbook prune deleted several);
+ * rewriting the record would falsify it. Their source-file citations are still checked.
+ */
+export const HISTORICAL_RECORD_PREFIXES = ['docs/plan/', 'docs/adr/', 'docs/evidence/', '.codex/'] as const;
+
+export function retiredDocumentCitationAllowed(file: string, path: string): boolean {
+  return path.startsWith('docs/') && path.endsWith('.md')
+    && HISTORICAL_RECORD_PREFIXES.some((prefix) => file.startsWith(prefix));
+}
+
 export const REPO_PATH_PATTERN = /^(src|scripts|tests|docs)\/\S+\.(ts|tsx|mjs|md|json)$/u;
 /** Placeholder or glob characters mark a pattern, not a concrete path. */
 const PATH_PLACEHOLDER = /[*<>{}$…[\]|]/u;
@@ -207,7 +218,7 @@ export function referenceViolations(
       violations.push({ file, kind, key });
     };
     for (const path of backtickedRepoPaths(markdown)) {
-      if (!context.trackedFiles.has(path)) add('path', `path ${path}`);
+      if (!context.trackedFiles.has(path) && !retiredDocumentCitationAllowed(file, path)) add('path', `path ${path}`);
     }
     if (pathsOnly) continue;
     for (const { target, fragment } of anchorReferences(file, markdown)) {

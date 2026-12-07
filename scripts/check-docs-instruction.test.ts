@@ -100,6 +100,25 @@ describe('paths and npm scripts', () => {
       '.codex/README.md path src/gone.ts',
     ]);
   });
+
+  it('lets a dated record cite a retired document, but not a live guide or a retired source file', () => {
+    const context = { trackedFiles: new Set<string>(), scripts: new Set<string>(), readMarkdown: () => undefined };
+    const cites = '`docs/agents/retired.md` `src/gone.ts`';
+    const violations = referenceViolations(
+      ['docs/adr/0001-x.md', 'docs/plan/old.md', 'docs/evidence/run.md', 'docs/README.md', 'AGENTS.md']
+        .map((file) => ({ file, markdown: cites })),
+      context,
+    );
+    expect(violations.map(({ file, key }) => `${file} ${key}`)).toEqual([
+      'docs/adr/0001-x.md path src/gone.ts',
+      'docs/plan/old.md path src/gone.ts',
+      'docs/evidence/run.md path src/gone.ts',
+      'docs/README.md path docs/agents/retired.md',
+      'docs/README.md path src/gone.ts',
+      'AGENTS.md path docs/agents/retired.md',
+      'AGENTS.md path src/gone.ts',
+    ]);
+  });
 });
 
 describe('stale-reference backlog', () => {

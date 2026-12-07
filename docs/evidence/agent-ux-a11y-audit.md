@@ -611,7 +611,7 @@ top of this section cannot be probed synthetically anyway.
    // is no second mechanism underneath. It holds only because React's
    // root-delegated onKeyDown runs before a window-bound listener. Moving
    // this to capture phase inverts that order and silently arms every slider
-   // arrow in the app. See docs/agents/agent-ux-a11y-audit.md F21.
+   // arrow in the app. See docs/evidence/agent-ux-a11y-audit.md F21.
    ```
 
    One copy only — and integration has already applied it. See the note above.
