@@ -33,6 +33,7 @@
     "clsx": "Conditional class-name composition for Tailwind.",
     "fflate": "Client-side ZIP and deflate for exports and project files.",
     "jpeg-js": "Pure-JavaScript JPEG codec for workers and Node scripts without a canvas.",
+    "libheif-js": "Lazy HEIC and HEIF decoding, imported on demand only when such a file is opened; LGPL-3.0, used unmodified.",
     "lucide-react": "Icon set.",
     "react": "UI framework.",
     "react-dom": "React DOM renderer.",
