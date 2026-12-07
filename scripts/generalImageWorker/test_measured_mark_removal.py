@@ -710,6 +710,113 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertEqual(count, 0)
         np.testing.assert_array_equal(work, marked)
 
+    @staticmethod
+    def _panel_with_lock_and_serial(h=184, w=220):
+        # Neutral panel with a seam, a dark metallic lock and an engraved serial that cross the banner edge.
+        y, x = np.indices((h, w))
+        base = np.zeros((h, w, 3), dtype=np.float32)
+        base[:] = (152, 154, 158)
+        base += (y[..., None] - h / 2) * 0.15
+        base[(x >= 90) & (x < 130) & (y >= 50) & (y < 135)] = (58, 60, 66)
+        base[(x >= 106) & (x < 114) & (y >= 85) & (y < 105)] = (18, 18, 20)
+        for i, x_start in enumerate(range(150, 200, 7)):
+            base[(x >= x_start) & (x < x_start + 3) & (y >= 80 + (i % 2) * 4) & (y < 100)] = (90, 92, 96)
+        base[:, 40:42] = (110, 112, 116)
+        base += np.random.default_rng(5).normal(0, 1.5, size=base.shape)
+        source = np.full((h, w, 4), 255, dtype=np.uint8)
+        source[..., :3] = np.clip(np.rint(base), 0, 255)
+        return source
+
+    def _banner_mask(self):
+        self.mask = np.zeros((184, 220), dtype=bool)
+        self.mask[64:120, 30:200] = True
+        return self.mask
+
+    def _occluder(self, marked):
+        # (flat-colour occluder evidence, substrate seen through it)
+        rgb = marked[..., :3]
+        distance = ndimage.distance_transform_edt(~self.mask)
+        samples = rgb[(distance > 0) & (distance <= 24)]
+        return (removal._removal_has_occluder(rgb, self.mask, samples, distance=distance),
+                removal._removal_substrate_transmits(rgb, self.mask, distance))
+
+    def test_dense_translucent_red_ink_over_a_lock_is_unmixed_not_sent_to_the_inpainter(self):
+        source = self._panel_with_lock_and_serial()
+        mask = self._banner_mask()
+        marked = source.copy()
+        marked[mask, :3] = np.clip(np.rint(0.35 * source[mask, :3] + 0.65 * np.array([210, 28, 28])), 0, 255)
+        # The flat-colour test alone still sees a covering mark; the substrate seen through it exempts it.
+        self.assertEqual(self._occluder(marked), (True, True))
+
+        def inpaint(_source, _mask):
+            raise AssertionError("translucent ink must not reach the inpainter")
+
+        result = self.run_edit(marked, lama=inpaint)
+        self.assertEqual(result["measurements"]["removalMethod"], 2)
+        self.assertEqual(result["measurements"]["translucentInkEvidence"], 1)
+        self.assertAlmostEqual(result["measurements"]["overlayAlpha"], 0.65, delta=0.04)
+        error = np.abs(result["pixels"][mask, :3].astype(float) - source[mask, :3])
+        self.assertLess(error.mean(), 6)
+        keyhole = np.zeros_like(mask)
+        keyhole[85:105, 106:114] = True
+        self.assertLess(np.abs(result["pixels"][keyhole, :3].astype(float) - source[keyhole, :3]).mean(), 6)
+
+    def test_opaque_stickers_over_the_same_lock_stay_occluders(self):
+        source = self._panel_with_lock_and_serial()
+        mask = self._banner_mask()
+        flat = source.copy()
+        flat[mask, :3] = (210, 28, 28)
+        printed = flat.copy()
+        printed[85:88, 60:170, :3] = (42, 230, 165)
+        # A sticker whose mask is drawn 1-6 px loose keeps real substrate in the inner band.
+        loose = []
+        for margin in (1, 2, 3, 6):
+            sticker = source.copy()
+            sticker[64 + margin:120 - margin, 30 + margin:200 - margin, :3] = (210, 28, 28)
+            loose.append((f"loose{margin}", sticker))
+        # A glossy opaque sticker: smooth sheen, no substrate edges carried through.
+        y, x = np.indices(mask.shape)
+        glossy = flat.copy()
+        sheen = np.clip(40 - np.hypot(y - 80, x - 90) * 0.6, 0, 40)
+        glossy[mask, :3] = np.clip(np.array([210, 28, 28]) + sheen[mask, None], 0, 255)
+        for name, marked in [("flat", flat), ("printed", printed), ("glossy", glossy), *loose]:
+            with self.subTest(name):
+                self.assertEqual(self._occluder(marked), (True, False))
+                calls = []
+
+                def inpaint(_source, _mask):
+                    calls.append(1)
+                    return {"pixels": source, "measurements": {}}
+
+                result = self.run_edit(marked, lama=inpaint)
+                self.assertEqual(result["measurements"]["removalMethod"], 3)
+                self.assertNotIn("translucentInkEvidence", result["measurements"])
+                self.assertEqual(len(calls), 1)
+
+    def test_transmission_without_a_working_unmix_falls_back_to_the_inpainter(self):
+        source = self._panel_with_lock_and_serial()
+        mask = self._banner_mask()
+        marked = source.copy()
+        marked[mask, :3] = np.clip(np.rint(0.35 * source[mask, :3] + 0.65 * np.array([210, 28, 28])), 0, 255)
+        refused = {"pixels": marked, "measurements": {"isTranslucent": False, "samplePairs": 0, "fitMae": 99,
+                                                      "changedPixels": 0, "overlayAlpha": 0}}
+        calls = []
+
+        def inpaint(_source, _mask):
+            calls.append(1)
+            return {"pixels": source, "measurements": {}}
+
+        permission = np.zeros_like(marked)
+        permission[mask, 3] = 255
+        with patch.multiple(removal, create=True, unmix_overlay_text=lambda *a, **k: refused,
+                            refine_overlay_residue=refine_overlay_residue,
+                            recover_refused_overlay=lambda *a, **k: None,
+                            inpaint_local_region=inpaint, _MEASURED_REMOVAL_INPAINT_QUALIFIED=True,
+                            _MEASURED_REMOVAL_VENT_GUARD=False):
+            result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
+        self.assertEqual(result["measurements"]["removalMethod"], 3)
+        self.assertEqual(len(calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
