@@ -1380,6 +1380,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageFailureCardCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageFollowupCauseCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodCompatibilityCopy.ts': ['agent-image-task', 'agent-run'],
