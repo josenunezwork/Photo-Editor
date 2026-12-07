@@ -11,7 +11,8 @@ import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
 export interface OpenedImage {
@@ -163,7 +164,9 @@ async function openImageFileInternal(
   const request = { file, ...target, preview: false };
   const workerSurface = await (options.decodeSurface
     ? options.decodeSurface(request, sourceBytes)
-    : (options.decodeWorker ?? decodeImageInWorker)(request));
+    : (options.decodeWorker ?? decodeImageInWorker)(request))
+    // TIFF has no browser decoder below, so without a worker it decodes on this thread.
+    ?? (isTiffSignature(sourceBytes) ? await decodeTiffOnThisThread(request, sourceBytes) : null);
   if (workerSurface) {
     return {
       ...workerSurface, width: target.width, height: target.height,
@@ -572,7 +575,17 @@ function closeBitmap(source: TexImageSource): void {
   }
 }
 
+async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
+  const { decodeImageSurface } = await import('./decodeImageSurface');
+  return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
+}
+
 async function probeImageDimensions(file: File): Promise<{ width: number; height: number }> {
+  // `<img>` cannot decode TIFF; its header gives the displayed size (Orientation applied).
+  if (typeof file.slice === 'function' && file.size >= 8 && isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+    const { readTiffDimensions } = await import('./tiffDecoder');
+    return readTiffDimensions(new Uint8Array(await file.arrayBuffer()));
+  }
   const url = URL.createObjectURL(file);
 
   try {
