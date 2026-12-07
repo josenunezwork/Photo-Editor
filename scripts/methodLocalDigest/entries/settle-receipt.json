@@ -1,14 +1,16 @@
 {
-  "base": "fe451d82e8827f17b70bc1ec1291aa5600992033c03d0b73c3de423075e6a7d4",
-  "accepted": "6b1e128eb6be264c5951cc820b1bfd8072cca19156ea73c20d113430b9f48b30",
+  "base": "6b1e128eb6be264c5951cc820b1bfd8072cca19156ea73c20d113430b9f48b30",
+  "accepted": "785184c24802c085416a26749c9ff1e29885c17d10110cfcac6825c19b242d47",
   "declarations": [
     {
-      "lane": "heicicc",
+      "lane": "f-imageopen",
       "files": [
-        "src/lib/image/colorProfile.ts"
+        "src/lib/image/open.ts",
+        "src/lib/image/pngDecoder.ts",
+        "src/lib/image/decodeImageSurface.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the display name of an embedded ICC v4 profile changes (its localized description is now read instead of falling back to the container label). Profile bytes, fingerprint, colour space and every pixel path are untouched, so no saved Look can produce different output or holds."
+      "reason": "No photo that opened before decodes to different pixels, size or metadata. open.ts: the three copies of the opened-image result, the two document builders and the three upload try/finally blocks become one helper each with the same decoder calls and options; the only behaviour changes are on inputs that failed before (a HEIC file under a .jpg/.png/.webp name on the progressive path now opens through the existing HEIC conversion; a preview bitmap is closed when the file read fails). pngDecoder.ts: a PNG whose image data cannot inflate to its declared size was already rejected after allocation and is now rejected before it. decodeImageSurface.ts: isAvif reads the same ftyp brands through a shared helper."
     }
   ],
   "legacyIdentity": []

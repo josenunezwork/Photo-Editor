@@ -455,7 +455,7 @@
     {
       "file": "src/lib/image/decodeImageSurface.ts",
       "row": "5fd9e3f097067ae1412ef893380ffba2613e3f47a0bb3b23d6895f820ebca57f",
-      "accepted": "674d746f7a7e48a1edc1d8c4c63217092ca579409487615315e45f119009f7bc"
+      "accepted": "1453eb2a4f626b46d6cd8d2ac68036af1226ba1fff3be29b381fc3413556a361"
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
@@ -480,12 +480,12 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63",
-      "accepted": "2cf0ce38beb37f7f28c17e75bd2dea0ce5c8452b1b9b0a0a9aeb7a357a07f351"
+      "accepted": "15b9040ba9b30c5c3de4acecc8a5e1546355dd872781ec1ad25eaa01f6b596eb"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
       "row": "e8c1f83442a45befb1f85b6314391ff20cc0d0d3af5fbae842eae17344f95752",
-      "accepted": "e8c1f83442a45befb1f85b6314391ff20cc0d0d3af5fbae842eae17344f95752"
+      "accepted": "745027ad419e5b799c7afb98205a694b709892ba273dfc484020e4170c8d67c5"
     },
     {
       "file": "src/lib/image/plainPng.ts",

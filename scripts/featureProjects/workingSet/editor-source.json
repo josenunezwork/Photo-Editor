@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ce7f0a1fc5074f1faf6c1df029ed6ca2165c7d78",
-  "editorRevision": "ce7f0a1fc5074f1faf6c1df029ed6ca2165c7d78",
+  "qualifiedBase": "f24175dbce23912d14bc314c78fe987e21b964d6",
+  "editorRevision": "f24175dbce23912d14bc314c78fe987e21b964d6",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "625cdb276db322a3105d2993780f0304acb92b6c706402a5112c0661ab8bbc68",
-      "bytes": 59140
+      "sha256": "868126f9024c340d43ad2900aaed52f53e07e57cbfe5a57fbf1bb7beba2a1d31",
+      "bytes": 59253
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -8406,8 +8406,8 @@
     },
     {
       "path": "src/lib/image/decodeImageSurface.ts",
-      "sha256": "674d746f7a7e48a1edc1d8c4c63217092ca579409487615315e45f119009f7bc",
-      "bytes": 5315
+      "sha256": "1453eb2a4f626b46d6cd8d2ac68036af1226ba1fff3be29b381fc3413556a361",
+      "bytes": 5032
     },
     {
       "path": "src/lib/image/decodeWorkerClient.ts",
@@ -8426,8 +8426,8 @@
     },
     {
       "path": "src/lib/image/downsamplePixelBuffer.ts",
-      "sha256": "31b432561ccf3be6eed5d50deac2725abc948a55c7f792c4e1bedc2792852a95",
-      "bytes": 2918
+      "sha256": "383341e0f5603932bf7d138e80b37a0779c33b8ca451849ddd534d4439ea1f68",
+      "bytes": 3008
     },
     {
       "path": "src/lib/image/encodedDimensions.ts",
@@ -8476,13 +8476,13 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "2cf0ce38beb37f7f28c17e75bd2dea0ce5c8452b1b9b0a0a9aeb7a357a07f351",
-      "bytes": 27386
+      "sha256": "15b9040ba9b30c5c3de4acecc8a5e1546355dd872781ec1ad25eaa01f6b596eb",
+      "bytes": 27829
     },
     {
       "path": "src/lib/image/openableImageFile.ts",
-      "sha256": "f0ae7f4210a563a92ccc53a0c1390e35e83e64b6c54219fe87518559b89ae713",
-      "bytes": 2520
+      "sha256": "cf22056653d053a287e01429c5bdae8a7ad88db306319d0c5a25d1393071a248",
+      "bytes": 3294
     },
     {
       "path": "src/lib/image/plainPng.ts",
@@ -8491,8 +8491,8 @@
     },
     {
       "path": "src/lib/image/pngDecoder.ts",
-      "sha256": "e8c1f83442a45befb1f85b6314391ff20cc0d0d3af5fbae842eae17344f95752",
-      "bytes": 19174
+      "sha256": "745027ad419e5b799c7afb98205a694b709892ba273dfc484020e4170c8d67c5",
+      "bytes": 19644
     },
     {
       "path": "src/lib/image/sample.ts",
@@ -10016,8 +10016,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "0054ad02b9a6e1fcf313dbec6c0ae1093e4b5f471af5fb9d3970a55514eee7a1",
-      "bytes": 58203
+      "sha256": "53e0aa14047accd5a5ebc31171437ca2a4f1139b8f013b2c88cf0d910babe652",
+      "bytes": 26104
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -10061,8 +10061,8 @@
     },
     {
       "path": "src/lib/shell/navigator.ts",
-      "sha256": "f61807eef5737a6d64d4a123c38949e05fc9f50206cfbd85a7a56a146225c1f0",
-      "bytes": 13399
+      "sha256": "2ecb5b480df45afe65b047ae36143ad1e9e921b967e7d878cd3b1a3380701181",
+      "bytes": 13505
     },
     {
       "path": "src/lib/shell/opSearch.ts",
@@ -10076,8 +10076,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "d0103d280b02773962ffaea05e1d61dceb54490dac7ed66e7610a11c817ea24c",
-      "bytes": 24685
+      "sha256": "432ca89486ff71b46b6c3216933925a650703f34df2f4b699e652b79dae6415e",
+      "bytes": 24558
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -10135,6 +10135,21 @@
       "bytes": 2352
     },
     {
+      "path": "src/lib/shell/shortcutBoundaries.ts",
+      "sha256": "424f3571623f95410edce187e288f76bdfe234c598e4db76fdf516374b067c84",
+      "bytes": 11271
+    },
+    {
+      "path": "src/lib/shell/shortcutHelp.ts",
+      "sha256": "56f6d75002365dd7b207fa3cdb9269c8fc67ea414d2409cb1a3361fe8cf68a02",
+      "bytes": 17499
+    },
+    {
+      "path": "src/lib/shell/shortcutLabels.ts",
+      "sha256": "e5f51936d474a308b8f160aa50fc474c191521462c5fa19892235961ca3081ae",
+      "bytes": 5115
+    },
+    {
       "path": "src/lib/shell/statusBar.ts",
       "sha256": "7466aef1c4825fcad9f2af8e529f7f609d672935b06eacbbabcc4af8ab45e8e0",
       "bytes": 12368
@@ -10186,8 +10201,8 @@
     },
     {
       "path": "src/lib/shell/viewportZoom.ts",
-      "sha256": "296026efddcffea47c44563a2031c0a65f81a2a33d7d00afc592a7017012b171",
-      "bytes": 3548
+      "sha256": "7ef227f032161f13c8efc16c6def850930d69fefe96422829e55d9050a1cd07f",
+      "bytes": 3980
     },
     {
       "path": "src/lib/shell/viewportZoomNavigation.ts",
