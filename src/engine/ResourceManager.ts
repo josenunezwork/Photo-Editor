@@ -253,8 +253,7 @@ export class ResourceManager {
         format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
       }) };
       try {
-        if (page.mask) next.mask = new Texture(this.gl, { width: page.mask.width, height: page.mask.height,
-          internalFormat: this.gl.RGBA8, format: this.gl.RGBA, type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE });
+        if (page.mask) next.mask = this.createRgba8Texture(page.mask.width, page.mask.height);
         await page.restore((kind, tile) => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,
           kind === 'layer' ? 'resource-color' : 'resource-mask', [tile]));
         if (this.pagingSuspended || this.gl.isContextLost() || this.pagedResources.get(id) !== page) throw new Error('The photo changed while loading its local page.');
@@ -342,10 +341,7 @@ export class ResourceManager {
   /** Mask history keeps the drawable's RGBA8 storage so retained tiles can replay exactly. */
   createMaskBackupTexture(resourceId: string, width: number, height: number): Texture {
     this.dispose(resourceId);
-    const texture = new Texture(this.gl, {
-      width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    const texture = this.createRgba8Texture(width, height);
     this.resources.set(resourceId, { texture });
     return texture;
   }
@@ -416,19 +412,16 @@ export class ResourceManager {
       throw new Error(`Cannot create mask for missing layer resource "${layerId}".`);
     }
 
-    this.bumpMaskGeneration(layerId);
+    // Allocate first: a failed allocation must leave the layer on its live mask, not on a deleted handle.
+    const mask = this.createRgba8Texture(width, height);
+    try {
+      this.bumpMaskGeneration(layerId);
+    } catch (error) {
+      mask.destroy();
+      throw error;
+    }
 
     resource.mask?.destroy();
-    const mask = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
-
     resource.mask = mask;
     return mask;
   }
@@ -444,6 +437,16 @@ export class ResourceManager {
 
   // ── 3. Tile Replay and Selection ───────────────────────────────────────────
 
+  /**
+   * Stroke backups are ordinary transient resources, while the restore target
+   * may be a mask attachment: a mask read names its own layer as the source,
+   * and any other source id is a backup texture. Mask backups are allocated as
+   * RGBA8 by `createMaskBackupTexture`, so before and after tiles share one storage.
+   */
+  private drawableTexture(layerId: string, kind: 'layer' | 'mask', sourceId: string): Texture | null {
+    return kind === 'mask' && sourceId === layerId ? this.getMask(layerId) : this.getTexture(sourceId);
+  }
+
   captureDrawableTiles(
     layerId: string,
     kind: 'layer' | 'mask',
@@ -451,14 +454,9 @@ export class ResourceManager {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ): RawTextureTileSnapshot[] {
-    // Stroke backups are ordinary transient resources, while the restore target
-    // may be a mask attachment. Mask backups are allocated as RGBA8 by
-    // `createMaskBackupTexture`, so before and after tiles share one storage.
-    const texture = kind === 'mask' && sourceId === layerId
-      ? this.getMask(layerId)
-      : this.getTexture(sourceId);
+    const texture = this.drawableTexture(layerId, kind, sourceId);
     if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
-    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects, options);
+    return captureRawTextureTiles(this.gl, texture, drawableSnapshotRole(kind), rects, options);
   }
 
   captureDrawableTilePair(
@@ -469,12 +467,8 @@ export class ResourceManager {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ): { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] } {
-    const beforeTex = kind === 'mask' && beforeSourceId === layerId
-      ? this.getMask(layerId)
-      : this.getTexture(beforeSourceId);
-    const afterTex = kind === 'mask' && afterSourceId === layerId
-      ? this.getMask(layerId)
-      : this.getTexture(afterSourceId);
+    const beforeTex = this.drawableTexture(layerId, kind, beforeSourceId);
+    const afterTex = this.drawableTexture(layerId, kind, afterSourceId);
     if (!beforeTex || !afterTex) {
       throw new Error('Cannot capture raster history tiles from a missing drawable.');
     }
@@ -482,7 +476,7 @@ export class ResourceManager {
       this.gl,
       beforeTex,
       afterTex,
-      kind === 'mask' ? 'resource-mask' : 'resource-color',
+      drawableSnapshotRole(kind),
       rects,
       options,
     );
@@ -496,12 +490,8 @@ export class ResourceManager {
     rects: readonly { x: number; y: number; width: number; height: number }[],
     options?: CaptureRawTextureTilesOptions,
   ): AsyncRawTextureTilePairCapture | null {
-    const beforeTex = kind === 'mask' && beforeSourceId === layerId
-      ? this.getMask(layerId)
-      : this.getTexture(beforeSourceId);
-    const afterTex = kind === 'mask' && afterSourceId === layerId
-      ? this.getMask(layerId)
-      : this.getTexture(afterSourceId);
+    const beforeTex = this.drawableTexture(layerId, kind, beforeSourceId);
+    const afterTex = this.drawableTexture(layerId, kind, afterSourceId);
     if (!beforeTex || !afterTex) {
       return null;
     }
@@ -509,7 +499,7 @@ export class ResourceManager {
       this.gl,
       beforeTex,
       afterTex,
-      kind === 'mask' ? 'resource-mask' : 'resource-color',
+      drawableSnapshotRole(kind),
       rects,
       options,
     );
@@ -519,7 +509,7 @@ export class ResourceManager {
     const texture = kind === 'mask' ? this.getMask(layerId) : this.getTexture(layerId);
     if (!texture) throw new Error('Cannot restore raster history tiles to a missing drawable.');
     if (kind === 'mask') this.bumpMaskGeneration(layerId);
-    restoreRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', tiles);
+    restoreRawTextureTiles(this.gl, texture, drawableSnapshotRole(kind), tiles);
   }
 
   restoreDrawableTilesChecked(
@@ -530,7 +520,7 @@ export class ResourceManager {
   ): void {
     const texture = kind === 'mask' ? this.getMask(layerId) : this.getTexture(layerId);
     if (!texture) throw new Error('Cannot restore raster history tiles to a missing drawable.');
-    const role = kind === 'mask' ? 'resource-mask' : 'resource-color';
+    const role = drawableSnapshotRole(kind);
     const rects = expectedCurrent.map((tile) => ({ x: tile.x, y: tile.y, width: tile.width, height: tile.height }));
     // Validate both sets and read the whole preflight state before the first write.
     const live = captureRawTextureTiles(this.gl, texture, role, rects, {
@@ -585,15 +575,7 @@ export class ResourceManager {
     const pixels = maskToRgba8(data, topDown ? width : undefined);
 
     if (!resource.mask || resource.mask.width !== width || resource.mask.height !== height) {
-      const mask = new Texture(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      const mask = this.createRgba8Texture(width, height);
       try {
         mask.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
         this.bumpMaskGeneration(layerId);
@@ -624,12 +606,14 @@ export class ResourceManager {
       || this.selection.height !== height
       || this.selection.internalFormat !== this.selectionInternalFormat()
     ) {
-      this.selection?.destroy();
-      this.selection = new Texture(this.gl, {
-      ...this.selectionTextureOptions(width, height),
+      // Allocate first: the compositor samples `selection` until it is replaced.
+      const next = new Texture(this.gl, {
+        ...this.selectionTextureOptions(width, height),
         filter: this.gl.NEAREST,
         wrap: this.gl.CLAMP_TO_EDGE,
       });
+      this.selection?.destroy();
+      this.selection = next;
     }
 
     this.uploadSelection(this.selection, data);
@@ -668,13 +652,9 @@ export class ResourceManager {
   restoreLayerResourceSnapshot(snapshot: LayerResourceSnapshot, maxBytes: number): void {
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     assertValidLayerResourceSnapshot(snapshot, checkedLimit);
-    this.assertSnapshotFitsContext(snapshot.source);
-    this.assertSnapshotStorageCompatible(snapshot.source, this.formats.internalFormat);
-
-    if (snapshot.mask) {
-      this.assertSnapshotFitsContext(snapshot.mask);
-      this.assertSnapshotStorageCompatible(snapshot.mask, this.gl.RGBA8);
-    }
+    // A texture installed beside a local page would be overwritten, undeleted, by the next hydration.
+    this.assertResourceResident(snapshot.id);
+    this.assertLayerSnapshotRestorable(snapshot);
 
     const next = this.createRestoredLayerResources(snapshot, checkedLimit);
     const previous = this.resources.get(snapshot.id);
@@ -692,13 +672,8 @@ export class ResourceManager {
   restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): string {
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     const checkedSnapshot = normalizeAgentLayerResourceSnapshot(snapshot, checkedLimit);
-    this.assertSnapshotFitsContext(checkedSnapshot.source);
-    this.assertSnapshotStorageCompatible(checkedSnapshot.source, this.formats.internalFormat);
-
-    if (checkedSnapshot.mask) {
-      this.assertSnapshotFitsContext(checkedSnapshot.mask);
-      this.assertSnapshotStorageCompatible(checkedSnapshot.mask, this.gl.RGBA8);
-    }
+    this.assertResourceResident(checkedSnapshot.id);
+    this.assertLayerSnapshotRestorable(checkedSnapshot);
 
     const next = this.createRestoredLayerResources(checkedSnapshot, checkedLimit);
     const previous = this.resources.get(checkedSnapshot.id);
@@ -741,12 +716,7 @@ export class ResourceManager {
   layerResourceSnapshotMatchesChecked(snapshot: LayerResourceSnapshot, maxBytes: number): boolean {
     const limit = validateRawSnapshotByteLimit(maxBytes);
     const checked = normalizeAgentLayerResourceSnapshot(snapshot, limit);
-    this.assertSnapshotFitsContext(checked.source);
-    this.assertSnapshotStorageCompatible(checked.source, this.formats.internalFormat);
-    if (checked.mask) {
-      this.assertSnapshotFitsContext(checked.mask);
-      this.assertSnapshotStorageCompatible(checked.mask, this.gl.RGBA8);
-    }
+    this.assertLayerSnapshotRestorable(checked);
     const resource = this.resources.get(checked.id);
     if (!resource || !!resource.mask !== !!checked.mask) return false;
     const source = resource.texture, mask = resource.mask;
@@ -930,32 +900,7 @@ export class ResourceManager {
   captureSnapshot(maxBytes: number, options: { readonly residentOnly?: boolean } = {}): ResourceManagerSnapshot {
     if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-    let byteLength = 0;
-
-    for (const resource of this.resources.values()) {
-      byteLength = addSnapshotByteLength(
-        byteLength,
-        textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource'),
-        checkedLimit,
-      );
-
-      if (resource.mask) {
-        byteLength = addSnapshotByteLength(
-          byteLength,
-          textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
-          checkedLimit,
-        );
-      }
-    }
-
-    if (this.selection) {
-      byteLength = addSnapshotByteLength(
-        byteLength,
-        textureSnapshotByteLength(this.gl, this.selection, checkedLimit, 'Selection mask'),
-        checkedLimit,
-      );
-    }
-
+    const byteLength = this.residentSnapshotByteLength(checkedLimit);
     const resources: LayerResourceSnapshot[] = [];
 
     for (const [id, resource] of this.resources) {
@@ -991,7 +936,7 @@ export class ResourceManager {
   ): Promise<ResourceManagerSnapshot> {
     if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-    let byteLength = 0;
+    const byteLength = this.residentSnapshotByteLength(checkedLimit);
 
     const initialEntries: Array<{
       readonly id: string;
@@ -1002,18 +947,6 @@ export class ResourceManager {
     }> = [];
 
     for (const [id, resource] of this.resources) {
-      byteLength = addSnapshotByteLength(
-        byteLength,
-        textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource'),
-        checkedLimit,
-      );
-      if (resource.mask) {
-        byteLength = addSnapshotByteLength(
-          byteLength,
-          textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
-          checkedLimit,
-        );
-      }
       initialEntries.push({
         id,
         texture: resource.texture,
@@ -1025,13 +958,6 @@ export class ResourceManager {
 
     const initialSelection = this.selection;
     const initialSelectionGen = initialSelection?.storageMutationGeneration;
-    if (initialSelection) {
-      byteLength = addSnapshotByteLength(
-        byteLength,
-        textureSnapshotByteLength(this.gl, initialSelection, checkedLimit, 'Selection mask'),
-        checkedLimit,
-      );
-    }
 
     const stillMatches = () => {
       if (this.resources.size !== initialEntries.length || this.selection !== initialSelection) return false;
@@ -1073,13 +999,7 @@ export class ResourceManager {
     assertValidResourceManagerSnapshot(snapshot, checkedLimit);
 
     for (const resource of snapshot.resources) {
-      this.assertSnapshotFitsContext(resource.source);
-      this.assertSnapshotStorageCompatible(resource.source, this.formats.internalFormat);
-
-      if (resource.mask) {
-        this.assertSnapshotFitsContext(resource.mask);
-        this.assertSnapshotStorageCompatible(resource.mask, this.gl.RGBA8);
-      }
+      this.assertLayerSnapshotRestorable(resource);
     }
 
     if (snapshot.selection) {
@@ -1185,6 +1105,40 @@ export class ResourceManager {
     this.selection = null;
   }
 
+  /**
+   * Bytes a checkpoint of every resident texture and the selection would hold.
+   * Refuses an aggregate over the limit here, before the first readback allocates.
+   */
+  private residentSnapshotByteLength(checkedLimit: number): number {
+    let byteLength = 0;
+
+    for (const resource of this.resources.values()) {
+      byteLength = addSnapshotByteLength(
+        byteLength,
+        textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Layer resource'),
+        checkedLimit,
+      );
+
+      if (resource.mask) {
+        byteLength = addSnapshotByteLength(
+          byteLength,
+          textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Layer mask'),
+          checkedLimit,
+        );
+      }
+    }
+
+    if (this.selection) {
+      byteLength = addSnapshotByteLength(
+        byteLength,
+        textureSnapshotByteLength(this.gl, this.selection, checkedLimit, 'Selection mask'),
+        checkedLimit,
+      );
+    }
+
+    return byteLength;
+  }
+
   private bumpMaskGeneration(layerId: string): void {
     if (this.nextMaskGeneration >= Number.MAX_SAFE_INTEGER) throw new Error('Mask resource generation exhausted.');
     this.nextMaskGeneration += 1;
@@ -1222,6 +1176,17 @@ export class ResourceManager {
     }
   }
 
+  /** A layer snapshot's source and mask must both fit this context and match its storage precision exactly. */
+  private assertLayerSnapshotRestorable(snapshot: LayerResourceSnapshot): void {
+    this.assertSnapshotFitsContext(snapshot.source);
+    this.assertSnapshotStorageCompatible(snapshot.source, this.formats.internalFormat);
+
+    if (snapshot.mask) {
+      this.assertSnapshotFitsContext(snapshot.mask);
+      this.assertSnapshotStorageCompatible(snapshot.mask, this.gl.RGBA8);
+    }
+  }
+
   private assertSelectionSnapshotStorageCompatible(snapshot: RawTextureSnapshot): void {
     // Version-1 resource snapshots stored selections as RGBA8. Retain that
     // carrier verbatim on restore; the next live selection update migrates it
@@ -1249,6 +1214,19 @@ export class ResourceManager {
       mask?.destroy();
       throw error;
     }
+  }
+
+  /** The storage every layer mask, mask backup and legacy selection snapshot uses. */
+  private createRgba8Texture(width: number, height: number): Texture {
+    return new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
   }
 
   private createRestoredTexture(snapshot: RawTextureSnapshot, internalFormat: number, type: number): Texture {
@@ -1280,15 +1258,7 @@ export class ResourceManager {
 
   private createRestoredSelectionTexture(snapshot: RawTextureSnapshot): Texture {
     if (snapshot.storage === 'rgba8') {
-      return new Texture(this.gl, {
-        width: snapshot.width,
-        height: snapshot.height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      return this.createRgba8Texture(snapshot.width, snapshot.height);
     }
     return new Texture(this.gl, {
       ...this.selectionTextureOptions(snapshot.width, snapshot.height),
@@ -1298,20 +1268,13 @@ export class ResourceManager {
   }
 
   private uploadSelection(texture: Texture, data: Float32Array): void {
-    if (texture.internalFormat === this.gl.R16F) {
-      const previousUnpackAlignment = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number;
-      try {
-        this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
-        texture.uploadPixels(float32ToHalf(data), this.gl.RED, this.gl.HALF_FLOAT);
-      } finally {
-        this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
-      }
-      return;
-    }
+    const float = texture.internalFormat === this.gl.R16F;
     const previousUnpackAlignment = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number;
     try {
+      // Single-channel rows of odd width are not four-byte aligned.
       this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
-      texture.uploadPixels(maskToR8(data), this.gl.RED, this.gl.UNSIGNED_BYTE);
+      if (float) texture.uploadPixels(float32ToHalf(data), this.gl.RED, this.gl.HALF_FLOAT);
+      else texture.uploadPixels(maskToR8(data), this.gl.RED, this.gl.UNSIGNED_BYTE);
     } finally {
       this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
     }
@@ -1322,6 +1285,10 @@ export class ResourceManager {
 
 function textureSnapshotRoleForResource(isMask: boolean): RawTextureSnapshotRole {
   return isMask ? 'resource-mask' : 'resource-color';
+}
+
+function drawableSnapshotRole(kind: 'layer' | 'mask'): 'resource-mask' | 'resource-color' {
+  return kind === 'mask' ? 'resource-mask' : 'resource-color';
 }
 
 function textureSnapshotByteLength(
