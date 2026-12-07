@@ -14,12 +14,15 @@
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
  * (role, route, model, tokens), provider request, worker route, segmentation call and Docker command, and the idle
  * gaps between them, in milliseconds since the task started. `paid-responses/` keeps each paid return's raw bytes, the
- * planes its checks read and every check's measurement (`checks-*.json`).
+ * planes its checks read and every check's measurement (`checks-*.json`). `runs/live-task.json` with `runs/live-task/`
+ * is the replay capture (turn programs, mattes, atlas metadata, rank picks, source and result): the same layout a
+ * scored run leaves, so the frozen solver can replay the task later with no model call. Held-out paths get no capture.
  *
  * `--port <n>` serves this process's worker on another port, so a live task can run beside a running engine on 48732:
  * the editor's client only pairs with 48732, so the tool's own requests are redirected, and its containers carry their
  * own label so neither worker reconciles the other's away.
  */
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -33,6 +36,10 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperime
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { isRecord } from '@/lib/guards';
+import {
+  assertCaptureDevelopmentPath, createFrozenReplayRecorder, engineRevisionStamp, layerProgramContractDigest,
+  LIVE_TASK_CAPTURE_RUN_KEY, writeLiveTaskReplayCapture, type FrozenReplayRecorder,
+} from '../engine-eval/frozenCapture';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
@@ -90,6 +97,26 @@ export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxIma
 
 /** The raw provider outputs of a live task live under its own receipt directory, never in the repository. */
 export function liveTaskPaidArchive(out: string): string { return join(out, 'paid-responses'); }
+
+/**
+ * The recorder for this task's replay capture, or null with the reason when the photo or the receipt directory is
+ * held-out data (by name or through a symlink): such a task runs as usual and leaves no capture.
+ */
+export async function liveTaskReplayRecorder(
+  options: Pick<LiveTaskOptions, 'image' | 'out'>, source: Readonly<{ width: number; height: number; rgba: Uint8Array }>,
+): Promise<Readonly<{ recorder: FrozenReplayRecorder; refused: null } | { recorder: null; refused: string }>> {
+  try {
+    await assertCaptureDevelopmentPath(options.image);
+    await assertCaptureDevelopmentPath(options.out);
+  } catch (error) { return { recorder: null, refused: error instanceof Error ? error.message : 'refused' }; }
+  return {
+    refused: null,
+    recorder: createFrozenReplayRecorder({
+      runKey: LIVE_TASK_CAPTURE_RUN_KEY, workingWidth: source.width, workingHeight: source.height,
+      workingSourceSha256: createHash('sha256').update(source.rgba).digest('hex'),
+    }),
+  };
+}
 
 /** Private ports reconcile only their own containers; the default port retains the normal worker namespace. */
 export function liveTaskWorkerNamespace(port: number): string | undefined { return port === WORKER_PORT ? undefined : `live-task-${String(port)}`; }
@@ -295,10 +322,12 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   // (`paid-responses/call-*/`), so a refused patch can be replayed at $0. The archive refuses held-out paths.
   const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task');
   const propose = backend.propose.bind(backend);
+  let plannerModel: string | null = null;
   backend.propose = async (request, signal, deadlineAt) => {
     const startMs = ms();
     try {
       const result = await propose(request, signal, deadlineAt);
+      if (request.role === 'planner') plannerModel ??= result.receipt.model;
       timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), model: result.receipt.model, reservedMicros: result.receipt.reservedMicros, usage: result.receipt.usage, decision: result.proposal.kind });
       return result;
     } catch (error) { timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), error: error instanceof Error ? error.name : 'other' }); throw error; }
@@ -311,13 +340,22 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.
     if (sam31) { const from = Date.now(); while (sam31.snapshot().state !== 'ready' && Date.now() - from < 180_000) await new Promise(resolve => setTimeout(resolve, 500)); if (sam31.snapshot().state !== 'ready') throw new Error('Segmentation did not become ready.'); }
     // The client pairs only with 48732; the fetch above carries its requests to this worker's own port.
-    const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${workerOrigin}#${token}`), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
+    // The capture only observes: model turns at the client port, mattes through the production resolver.
+    const sourceRgba = decodeGeneralImagePixels(source);
+    const capture = sourceRgba ? await liveTaskReplayRecorder(options, { width: source.width, height: source.height, rgba: sourceRgba }) : { recorder: null, refused: 'source pixels unreadable' };
+    const recorder = capture.recorder;
+    const client = createGeneralImageWorkerClient(`${workerOrigin}#${token}`);
+    const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
+      createTaskId: () => 'live-task',
+      ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
+    });
     let firstCandidateSeconds: number | null = null;
     // Each distinct program the task held, with the candidate it showed: which layer source made which draft.
     const programs: unknown[] = []; let lastProgramKey = '';
     const watch = controller.subscribe(() => {
       const snapshot = controller.getSnapshot();
       if (firstCandidateSeconds === null && snapshot.candidates.length > 0) firstCandidateSeconds = at();
+      recorder?.observeView(snapshot);
       const program = snapshot.layerProgram;
       if (!program) return;
       const layers = [...program.pre, ...program.post].map(layer => layer.kind === 'patch'
@@ -343,7 +381,22 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     }
     const bytes = delivered ? decodeGeneralImagePixels(delivered.pixels) : null;
     if (delivered && bytes) await writeFile(join(options.out, 'result.png'), encodeRgba8Png({ width: delivered.pixels.width, height: delivered.pixels.height, data: bytes }));
+    // A capture fault never fails the task: the receipt says why there is none.
+    let replayCapture: string | null = null, replayCaptureSkipped: string | null = capture.refused;
+    if (recorder && sourceRgba) {
+      try {
+        replayCapture = await writeLiveTaskReplayCapture({
+          out: options.out, recorder, view, goal: options.goal, deliveredPixels: delivered?.pixels ?? null,
+          source: { width: source.width, height: source.height, data: sourceRgba },
+          result: delivered && bytes ? { width: delivered.pixels.width, height: delivered.pixels.height, data: bytes } : null,
+          plannerProvider: planner.plannerProvider, plannerModel, engineRevision: await engineRevisionStamp(),
+          contractDigest: layerProgramContractDigest(GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION), capturedAt: new Date().toISOString(),
+        });
+        if (!replayCapture) replayCaptureSkipped = 'the task held no LayerProgram';
+      } catch (error) { replayCaptureSkipped = error instanceof Error ? error.message : 'capture failed'; }
+    }
     const receipt = {
+      replayCapture, replayCaptureSkipped,
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
       modelCalls: view.modelCalls, ...liveTaskSpend(view, options), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
