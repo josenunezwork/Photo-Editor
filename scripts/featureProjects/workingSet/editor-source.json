@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "35a6d50ffbadc25768c00c046c559ac7951d4425",
-  "editorRevision": "35a6d50ffbadc25768c00c046c559ac7951d4425",
+  "qualifiedBase": "03c51cf1da9e67cabb294ed15609d9883664d6a9",
+  "editorRevision": "03c51cf1da9e67cabb294ed15609d9883664d6a9",
   "files": [
     {
       "path": "index.html",
@@ -6401,8 +6401,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "c9e5bf9c3dea925dcc77eafad9704ee849a9b67ed764c2831a3b1e80e5f3508e",
-      "bytes": 62528
+      "sha256": "2218accce9451fcef72ff81b58e3f6d7b0a7b9422715fc92d20714ba631d7e2b",
+      "bytes": 64772
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
@@ -6436,8 +6436,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
-      "sha256": "27423b63f9adaee3dd1ebf7e492f96142ab88064410508dcc9420d071ef57ead",
-      "bytes": 15009
+      "sha256": "c4342d12144ba73fcb3c45d35b5be00c92f2e97c63018e5b468eba127a659400",
+      "bytes": 15190
     },
     {
       "path": "src/lib/automation/generalImage/sources/outerMarkInk.ts",
