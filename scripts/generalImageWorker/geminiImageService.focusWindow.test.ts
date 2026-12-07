@@ -5,7 +5,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { compositeWithInwardMaskLock } from '@/lib/automation/generalImage/pixelLock';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
 import * as jpegDecode from './geminiJpegDecode';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, GEMINI_SURGICAL_FOCUS_LIMITS, measureGeminiFocusWindowAnchors, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
@@ -59,7 +59,6 @@ describe('Gemini focus window service option', () => {
   it('refuses the focus window on carriers that bind the whole target, and unknown modes', () => {
     const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, focusWindow: 'auto' as const };
     expect(() => createGeminiImageService(options)).toThrow('focus window');
-    expect(() => createGeminiOriginalReferenceImageService(options)).toThrow('focus window');
     expect(() => createExperimentalGeminiFullFrameImageService({ ...options, focusWindow: 'always' as 'auto' })).toThrow('focus window');
   });
 });
