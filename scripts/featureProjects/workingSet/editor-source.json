@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d2778d709cd49edeea7900fe349a94c07a488428",
-  "editorRevision": "d2778d709cd49edeea7900fe349a94c07a488428",
+  "qualifiedBase": "5014972021aadb181b5965556154b33c3ebadb0a",
+  "editorRevision": "5014972021aadb181b5965556154b33c3ebadb0a",
   "files": [
     {
       "path": "index.html",
@@ -10,13 +10,13 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a",
-      "bytes": 264478
+      "sha256": "946317a32d5623a1b6e345e66736f1d2f68d403254f1e419b0e5db128136802f",
+      "bytes": 264861
     },
     {
       "path": "package.json",
-      "sha256": "21aed6041c6049127dd7afc7e72722de1590bf084c9ab4720b09f18a4067ac89",
-      "bytes": 1429,
+      "sha256": "992f6490ce4d88ed04c4e3643e01071e4676b581dd346cd0df2305be519f6b6a",
+      "bytes": 1452,
       "projection": "ordered-non-scripts-v1"
     },
     {
@@ -8440,6 +8440,16 @@
       "bytes": 12830
     },
     {
+      "path": "src/lib/image/foreignImageDecode.ts",
+      "sha256": "87704ef09bd96b031fb5ca7fb0279765ba35196d3fdd1fdb91c72038215c3207",
+      "bytes": 3225
+    },
+    {
+      "path": "src/lib/image/foreignImageFormat.ts",
+      "sha256": "db6a9ebf8ff9ab698de86823061e8448351656a06615471801de2d76e52eefca",
+      "bytes": 2280
+    },
+    {
       "path": "src/lib/image/fullResolution.ts",
       "sha256": "7b65c9080956fe4cdbe7643134306d2d1fba2082889f60f9fc1b32c4cda60ce8",
       "bytes": 1473
@@ -8451,8 +8461,8 @@
     },
     {
       "path": "src/lib/image/imageFileSupport.ts",
-      "sha256": "5f068348a16d5ebf22ff2f84f48d205e2a19b537cc4ffd0cc557bb4d8d50fa73",
-      "bytes": 202
+      "sha256": "a8ee2da7de7b1250f05d124a6c806a16aa09829e49f95dd6ff55b3b2bf4c421b",
+      "bytes": 305
     },
     {
       "path": "src/lib/image/imageOpenCopy.ts",
@@ -8461,8 +8471,8 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "cd1f1cf108339fa98f4a4fcbd36793554bd14de1cb965f1df6199a32866d6378",
-      "bytes": 26995
+      "sha256": "41e9aa00be2db889c980a133c60d760d89bb6241527d2b8551a232a79eca25ff",
+      "bytes": 27511
     },
     {
       "path": "src/lib/image/openableImageFile.ts",
@@ -10748,6 +10758,11 @@
       "path": "src/types/jpeg-js-decoder.d.ts",
       "sha256": "0bbf40b0214f463d8c2dbe7b18b1f0a314bd24ff260cf88f1e3d061c94e7befe",
       "bytes": 302
+    },
+    {
+      "path": "src/types/libheif-js.d.ts",
+      "sha256": "f094b5bb49e1d7a04203efd3c63b161b48ce611a954bf93cdc5dcfdf1336dc20",
+      "bytes": 230
     },
     {
       "path": "src/types/pako-internals.d.ts",
@@ -13236,8 +13251,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/openImportCopy.ts",
-      "sha256": "36aef7d0f86aa8beed2318fb5246bfbafb5670e254815049bdc8db2aa0d24957",
-      "bytes": 1628
+      "sha256": "4efd91944ad1a96c890b2d6bb63f660b98ff98b0387cd05ac86a0c8d13d66989",
+      "bytes": 1817
     },
     {
       "path": "src/ui/canvas/hooks/projectSaveCopy.ts",

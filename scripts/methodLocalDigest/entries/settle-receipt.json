@@ -1,14 +1,14 @@
 {
-  "base": "d08148c653a6b3d14007238bbffc5d8a3c8d46fc6e087bce4c2d7a626d5b0bf4",
-  "accepted": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
+  "base": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
+  "accepted": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
   "declarations": [
     {
-      "lane": "catclosure",
+      "lane": "formats1",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/image/open.ts"
       ],
       "kind": "equivalent",
-      "reason": "downsamplePixelBuffer moved to a pure leaf module and re-exported unchanged; same function, same output."
+      "reason": "Adds a lazy HEIC decode branch before the existing open path; every other file, including TIFF through its own decoder, takes the same path and produces the same pixels."
     }
   ],
   "legacyIdentity": []

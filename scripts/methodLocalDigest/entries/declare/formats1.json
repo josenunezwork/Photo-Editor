@@ -1,6 +1,0 @@
-{
-  "lane": "formats1",
-  "files": ["src/lib/image/open.ts"],
-  "kind": "equivalent",
-  "reason": "Adds a lazy HEIC decode branch before the existing open path; every other file, including TIFF through its own decoder, takes the same path and produces the same pixels."
-}

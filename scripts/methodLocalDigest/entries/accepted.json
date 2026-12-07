@@ -480,7 +480,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63",
-      "accepted": "cd1f1cf108339fa98f4a4fcbd36793554bd14de1cb965f1df6199a32866d6378"
+      "accepted": "41e9aa00be2db889c980a133c60d760d89bb6241527d2b8551a232a79eca25ff"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
