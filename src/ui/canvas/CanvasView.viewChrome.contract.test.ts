@@ -52,8 +52,8 @@ describe('canvas bottom-right view bar', () => {
   it('names the Actual size control with the 100% it prints, keeping the shared label inside it', () => {
     const bar = bottomControlsBar();
     const control = bar.slice(
-      bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="top">'),
-      bar.indexOf('</Tooltip>', bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="top">')),
+      bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="bottom">'),
+      bar.indexOf('</Tooltip>', bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="bottom">')),
     );
 
     // WCAG 2.5.3: the accessible name has to contain the visible text, or

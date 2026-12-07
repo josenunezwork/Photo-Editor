@@ -4,7 +4,7 @@ import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/p
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligible, type AskStarterTileRoom } from './AskStartingPoints';
+import { ASK_STARTER_TILE_CLASS, AskStarterTileFace, AskStartingPoints, askStarterAvailableInArea, askSubjectStartersEligible, type AskStarterTileRoom } from './AskStartingPoints';
 import { ASK_COPY, ASK_ENGINE_STARTERS, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -115,7 +115,7 @@ it('omits the invitation when returning starting points after a request', () => 
   expect(screen.getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
 });
 
-it('renders one two-column grid of photo tiles, extends it in place, and keeps text starters as chips', () => {
+it('renders one three-column grid of photo tiles, extends it in place, and keeps text starters as chips', () => {
   const rooms = new Map<string, AskStarterTileRoom>();
   const tileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     rooms.set(starter.id, room);
@@ -135,7 +135,8 @@ it('renders one two-column grid of photo tiles, extends it in place, and keeps t
   );
 
   const grid = document.querySelector('[data-ask-starter-tiles="recommended"]')!;
-  expect(grid.className).toContain('grid-cols-[repeat(2,8rem)]');
+  // Three fluid columns fill the panel; two fixed 128 px columns left a dead strip beside them.
+  expect(grid.className).toContain('grid-cols-3');
   expect(grid.childElementCount).toBe(6);
   // One of each kind leads, then the catalogue order fills the six.
   expect(tileLabels().slice(0, 3)).toEqual(['enhance', 'golden-hour', 'vignette'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label));
@@ -158,16 +159,25 @@ it('renders one two-column grid of photo tiles, extends it in place, and keeps t
   expect(order.at(-1)).toBe(ASK_STARTING_POINTS_COPY.moreStartingPoints);
 });
 
-it('shows four tiles when the window is shorter than 820 px', () => {
+it('shows the same six tiles in a short window, because two rows of three fit at 1280 x 720', () => {
   const matchMedia = vi.fn((query: string) => ({ matches: query.includes('max-height'), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('matchMedia', matchMedia);
   try {
     render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} />);
-    expect(tileLabels()).toHaveLength(4);
-    expect(matchMedia).toHaveBeenCalledWith('(max-height: 819.98px)');
+    expect(tileLabels()).toHaveLength(6);
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('fills each tile edge to edge with the look and sizes it from its column', () => {
+  render(<><AskStarterTileFace label="Golden hour" lookUrl="data:image/jpeg;base64,GOLDEN" /><button type="button" className={ASK_STARTER_TILE_CLASS}>x</button></>);
+  const thumb = document.querySelector('[data-ask-starter-thumb="ready"]')!;
+  expect(thumb.className).toContain('aspect-square');
+  expect(thumb.className).toContain('w-full');
+  expect(thumb.querySelector('img')!.className).toContain('object-cover');
+  expect(screen.getByRole('button', { name: 'x' }).className).toContain('w-full');
+  expect(screen.getByText('Golden hour').className).toContain('truncate');
 });
 
 it('leaves out looks that cannot preview, and on a blank canvas shows only the sentence and what Ask can do', () => {

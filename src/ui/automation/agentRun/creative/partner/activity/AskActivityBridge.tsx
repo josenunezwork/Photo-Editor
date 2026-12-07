@@ -75,8 +75,8 @@ export function AskActivityBridge({ assignment, savedSeries, savedReadState, onO
     setRefusal(null); controller.stop(target.id);
   };
   return <>
-    <ActivityPanel cards={cards} savedReadState={savedReadState}
+    <ActivityPanel embedded cards={cards} savedReadState={savedReadState}
       reviewUnavailableReasonsByKey={projection.reviewUnavailableReasonsByKey} onOpenReview={openReview} onStop={stop} />
-    {refusal ? <p role="status" className="px-3 text-[12px] leading-5 text-secondary">{refusal}</p> : null}
+    {refusal ? <p role="status" className="text-[12px] leading-5 text-secondary">{refusal}</p> : null}
   </>;
 }

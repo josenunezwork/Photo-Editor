@@ -167,10 +167,10 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       onWheel={(event) => event.stopPropagation()}
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
-      <TooltipIconButton className="ml-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
+      <TooltipIconButton className="ml-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="bottom" size="sm" tooltip={zoomOutMeta.tooltip}>
         <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
-      <Tooltip content={zoomInputMeta.tooltip} side="top">
+      <Tooltip content={zoomInputMeta.tooltip} side="bottom">
         <div
           aria-disabled={!document || undefined}
           aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
@@ -201,11 +201,11 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
           </span>
         </div>
       </Tooltip>
-      <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
+      <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="bottom" size="sm" tooltip={zoomInMeta.tooltip}>
         <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
+      <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="bottom" size="sm" tooltip={fitMeta.tooltip}>
         <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
       {/*
@@ -216,7 +216,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
         meanings inside one viewport. The percentage is the only label in this
         bar a user does not have to guess.
       */}
-      <Tooltip content={actualSizeMeta.tooltip} side="top">
+      <Tooltip content={actualSizeMeta.tooltip} side="bottom">
         <button
           aria-label={actualSizeMeta.label}
           className="focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
@@ -244,7 +244,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
             toggleCompareEffects();
           }
         }}
-        side="top"
+        side="bottom"
         size="sm"
         tooltip={compareEffectsPeek
           ? 'Showing Before effects. Release \\ to return to After.'
@@ -252,11 +252,11 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       >
         <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
-      <TooltipIconButton active={showRulers} className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', showRulers && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
+      <TooltipIconButton active={showRulers} className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', showRulers && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="bottom" size="sm" tooltip={rulersMeta.tooltip}>
         <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
-      <TooltipIconButton active={showPixelGrid} className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', showPixelGrid && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
+      <TooltipIconButton active={showPixelGrid} className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', showPixelGrid && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="bottom" size="sm" tooltip={pixelGridMeta.tooltip}>
         <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
       {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}

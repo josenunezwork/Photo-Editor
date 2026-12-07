@@ -10,6 +10,7 @@ export const EXPORT_FLOW_COPY = {
   samplePreview: 'Encoded region at actual pixels',
   regionEstimate: 'Estimated from encoded sample tiles; the final file size may differ.',
   presets: 'Export preset',
+  presetPlaceholder: 'Choose a preset',
   lastUsed: 'Last used',
   modifiedPreset: 'Modified settings',
   savePreset: 'Save Preset Changes',

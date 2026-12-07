@@ -2462,6 +2462,7 @@ export function MenuBar() {
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => actions?.replaceContentsFilePicker(),
           },
+          { label: '-' },
           { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
           // Each sample tour item replaces the open document with a fetched
           // sample, so they carry File's external class explicitly rather than
@@ -2471,6 +2472,7 @@ export function MenuBar() {
             sideEffect: 'external' as const,
             onSelect: () => openSampleTourCommand(item),
           })),
+          { label: '-' },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
@@ -2498,6 +2500,7 @@ export function MenuBar() {
             sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
             sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
+          { label: '-' },
           {
             label: 'Layered Interchange',
             children: [
@@ -2518,6 +2521,7 @@ export function MenuBar() {
             disabled: !hasDocument,
             onSelect: openExportDialog,
           },
+          { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
             label: 'Copy to Clipboard',
