@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { regionalAfterFreeTurnAllowed, removalHighPassStd, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
+import { regionalAfterFreeTurnAllowed, removalHighPassStd, removalTargetNoun, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
 import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 
@@ -431,4 +431,36 @@ it('a dark grain fill that draws a light object\'s silhouette does not beat a pa
   let paidInside = 0;
   for (let i = 0; i < mask.length; i++) if (mask[i] && raster.data[i * 4]! >= 110) paidInside++;
   expect(paidInside).toBe(mask.filter(Boolean).length);
+});
+
+it('the regional removal prompt names the grounded target instead of the critic sentence that says it remains', async () => {
+  // Live 2026-12-07 (watch, long goal): the finding sentence went to the image model as "with no trace of The white
+  // charging cable and both plugs remain clearly visible as ... ghosts", and the model redrew both plugs.
+  const note = 'The white charging cable and both plugs remain clearly visible as translucent, wood-textured ghosts instead of being removed';
+  const ctx = setup();
+  const residue: Doubt = { ...finding, note };
+  await runLayerProgramFlow({
+    ...ctx.input,
+    review: async () => (ctx.dispatches.length === 0 ? { state: 'partial', doubts: [residue] } : { state: 'clean', doubts: [] }),
+    propose: async context => context.mode === 'plan'
+      ? { ...plan, queries: [{ id: 's1', query: { kind: 'find', noun: 'white charging cable and plug', count: 'all' } }] }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
+  });
+  expect(ctx.dispatches).toHaveLength(1);
+  const source = ctx.dispatches[0]!.source;
+  const prompt = 'generative' in source ? source.generative.prompt : '';
+  expect(prompt).toBe('the surface under the white charging cable and plug');
+  expect(prompt).not.toMatch(/\b(?:remain|visible|ghosts?)\b/iu);
+});
+
+it('a removal target built from several grounded parts names each one, and never an excluded part', () => {
+  const program = { queries: [
+    { id: 'cable', query: { kind: 'find', noun: 'white charging cable', count: 'all' } },
+    { id: 'plugs', query: { kind: 'find', noun: 'USB plugs', count: 'all' } },
+    { id: 'watch', query: { kind: 'find', noun: 'watch', count: 'one' } },
+  ] } as unknown as LayerProgram;
+  const layer = (where: Layer['where']) => ({ ...removal, where });
+  expect(removalTargetNoun(program, layer({ union: [{ part: 'cable' }, { part: 'plugs' }] }))).toBe('white charging cable and USB plugs');
+  expect(removalTargetNoun(program, layer({ minus: [{ part: 'cable' }, { part: 'watch' }] }))).toBe('white charging cable');
+  expect(removalTargetNoun(program, layer({ part: 'unknown' }))).toBeNull();
 });

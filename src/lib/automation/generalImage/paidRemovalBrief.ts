@@ -15,7 +15,7 @@ export interface PaidRemovalBriefFields {
 
 const MAX_KEEP = 3;
 const MAX_LABEL_CHARS = 40;
-const FALLBACK_TARGET = 'marked object';
+export const PAID_REMOVAL_FALLBACK_TARGET = 'marked object';
 /** Part kinds that are removal targets or the frame itself, never neighbours to keep. */
 const NOT_NEIGHBOURS: ReadonlySet<string> = new Set(['backdrop', 'mark', 'text', 'interior-hole']);
 
@@ -59,7 +59,7 @@ export function paidRemovalBriefFields(input: Readonly<{
 }>): PaidRemovalBriefFields {
   const { where, parts, roi, working } = input;
   const targets = targetPartRefs(where, parts);
-  const target = parts.filter(part => targets.has(part.id)).map(part => cleanLabel(part.label)).find(Boolean) ?? FALLBACK_TARGET;
+  const target = parts.filter(part => targets.has(part.id)).map(part => cleanLabel(part.label)).find(Boolean) ?? PAID_REMOVAL_FALLBACK_TARGET;
   const grow = Math.ceil(Math.max(roi.width, roi.height) / 2);
   const x0 = Math.max(0, roi.x - grow), y0 = Math.max(0, roi.y - grow);
   const x1 = Math.min(working.width, roi.x + roi.width + grow), y1 = Math.min(working.height, roi.y + roi.height + grow);
