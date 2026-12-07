@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { nonLocalMeans, type NlmImage } from './nlm';
+import { nonLocalMeans } from './nlm';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): NlmImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -23,7 +24,7 @@ function makeImage(
   return { width, height, data };
 }
 
-function mseFrom(img: NlmImage, truth: (x: number, y: number) => [number, number, number]): number {
+function mseFrom(img: RgbaImage, truth: (x: number, y: number) => [number, number, number]): number {
   let acc = 0;
   for (let y = 0; y < img.height; y += 1) {
     for (let x = 0; x < img.width; x += 1) {

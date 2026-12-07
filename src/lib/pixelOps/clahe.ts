@@ -14,11 +14,7 @@
  * deterministic, no GPU.
  */
 
-export interface ClaheImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface ClaheOptions {
   /** Tile grid columns. Default 8. */
@@ -106,9 +102,9 @@ function lerp(a: number, b: number, t: number): number {
 /**
  * Apply CLAHE to an RGBA image. Returns a new image; the input is not mutated.
  */
-export function clahe(img: ClaheImage, options: ClaheOptions = {}): ClaheImage {
+export function clahe(img: RgbaImage, options: ClaheOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: ClaheImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 1 || height < 1) return out;
 
   const tilesX = Math.max(1, Math.min(width, Math.floor(options.tilesX ?? 8)));

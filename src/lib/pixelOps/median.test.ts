@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { medianFilter, type MedianImage } from './median';
+import { medianFilter } from './median';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): MedianImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {

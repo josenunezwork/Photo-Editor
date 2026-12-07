@@ -8,7 +8,7 @@ import {
   focusStackWeights,
 } from './focusStack';
 import { MergeInputError, gaussianBlurPlane, laplacian3x3, lumaPlane } from './imagePyramid';
-import type { CarveImage } from '@/lib/seamCarving';
+import type { RgbaImage } from './rgbaImage';
 
 const WIDTH = 64;
 const HEIGHT = 64;
@@ -17,7 +17,7 @@ function makeImage(
   fill: (x: number, y: number) => readonly [number, number, number, number],
   width = WIDTH,
   height = HEIGHT,
-): CarveImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
 
   for (let y = 0; y < height; y += 1) {
@@ -55,7 +55,7 @@ const BACK = makeImage((x, y) => {
 });
 
 /** Mean |Laplacian| over a window — a scalar stand-in for "how sharp is this region". */
-function regionSharpness(image: CarveImage, x0: number, x1: number): number {
+function regionSharpness(image: RgbaImage, x0: number, x1: number): number {
   const response = laplacian3x3(lumaPlane(image)).data;
   let total = 0;
   let count = 0;
@@ -125,7 +125,7 @@ describe('focusStackWeights', () => {
   });
 
   it('excludes transparent pixels from the argmax and zeroes their weight', () => {
-    const holed: CarveImage = { width: WIDTH, height: HEIGHT, data: new Uint8ClampedArray(FRONT.data) };
+    const holed: RgbaImage = { width: WIDTH, height: HEIGHT, data: new Uint8ClampedArray(FRONT.data) };
     for (let y = 0; y < HEIGHT; y += 1) {
       for (let x = 0; x < 16; x += 1) {
         holed.data[(y * WIDTH + x) * 4 + 3] = 0;
@@ -164,8 +164,8 @@ describe('focusStack', () => {
   it('keeps opaque inputs opaque and preserves a shared transparent hole', () => {
     expect(stacked.data[3]).toBe(255);
 
-    const hole = (base: CarveImage): CarveImage => {
-      const copy: CarveImage = { width: base.width, height: base.height, data: new Uint8ClampedArray(base.data) };
+    const hole = (base: RgbaImage): RgbaImage => {
+      const copy: RgbaImage = { width: base.width, height: base.height, data: new Uint8ClampedArray(base.data) };
       for (let y = 0; y < 8; y += 1) {
         for (let x = 0; x < 8; x += 1) {
           copy.data[(y * copy.width + x) * 4 + 3] = 0;

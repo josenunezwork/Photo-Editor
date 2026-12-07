@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
-import { subjectSelectionMode } from '@/lib/selection/subjectSelectionMode';
+import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -84,7 +84,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     if (ports.current.editIsActive()) { ports.current.notify(SUBJECT_SELECTION_COPY.busy); return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy }; }
     closeReview();
     const state = useEditorStore.getState(), document = state.document;
-    const combineMode = mode ?? subjectSelectionMode(modifiers.current, state.toolOptions.selectionMode);
+    const combineMode = mode ?? resolveModifierCombineMode(modifiers.current, state.toolOptions.selectionMode);
     const abort = new AbortController(); active.current = abort;
     controller.current?.pause();
     const endBusy = beginBusy(() => abort.abort(), SUBJECT_SELECTION_COPY.progress);

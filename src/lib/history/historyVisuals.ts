@@ -143,8 +143,16 @@ export class HistoryThumbnailCache {
     this.scheduled?.cancel();
     this.scheduled = null;
     if (this.automaticCaptureKey) {
-      this.pending.get(this.automaticCaptureKey)?.abort();
+      const key = this.automaticCaptureKey;
       this.automaticCaptureKey = null;
+      const controller = this.pending.get(key);
+      // The settled promise ignores an aborted controller, so the entry must go here or the
+      // state reads 'pending' forever and `request` refuses it when it becomes current again.
+      if (controller) {
+        controller.abort();
+        this.pending.delete(key);
+        this.onChange();
+      }
     }
   }
 

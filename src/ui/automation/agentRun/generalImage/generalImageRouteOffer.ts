@@ -11,7 +11,7 @@ export const FRESH_SEND_IMAGE_ALLOWANCE_MICROS = 2_000_000;
 
 /**
  * `unknown`: no paired engine has described itself yet, so nothing can be said either way.
- * `consent-declined`: paid images are on in Preferences, but the last request this tab sent turned them off.
+ * `consent-declined`: Preferences holds no choice, and the last request this tab sent turned paid images off.
  */
 export type GeneralImageRouteOfferBlocker = GeneralImageImageRouteBlocker | 'consent-declined' | 'unknown';
 
@@ -34,13 +34,15 @@ export function readGeneralImageRouteOfferBlocker(input: GeneralImageRouteOfferI
   const { worker, setup } = input;
   if (!input.connected || worker === null) return 'unknown';
   const service = worker.imageService ?? null;
-  const declined = setup !== null && !setup.allowImageServices && setup.imageServiceChoiceUnset !== true;
+  // As on the Send card, an explicit Preferences choice outranks what the last request remembered, so a remembered
+  // refusal counts only while Preferences holds no choice.
+  const declined = input.paidImageChoice === null && setup !== null && !setup.allowImageServices && setup.imageServiceChoiceUnset !== true;
   const allowed = input.paidImageChoice !== false && !declined;
   // A remembered grant counts only for the service it named (`provider / model`, as the setup form stores it);
   // otherwise a fresh Send offers the default allowance.
   const remembered = setup?.allowImageServices === true && service !== null && setup.imageServiceName === `${service.provider} / ${service.model}`;
   const allowance = !allowed ? 0 : remembered ? setup.maxImageCostMicros : FRESH_SEND_IMAGE_ALLOWANCE_MICROS;
-  if (input.paidImageChoice !== false && declined) return 'consent-declined';
+  if (declined) return 'consent-declined';
   return readImageRouteBlocker({
     imageService: service,
     serviceAvailability: generalImageServiceAvailability({

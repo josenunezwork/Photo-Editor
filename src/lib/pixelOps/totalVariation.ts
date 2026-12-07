@@ -19,11 +19,7 @@
  * preserved. Pure, deterministic, no GPU.
  */
 
-export interface TVImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface TVOptions {
   /** Smoothing strength λ: higher = flatter/more cartoon. Clamped > 0. Default 14. */
@@ -86,9 +82,9 @@ function denoiseChannel(
  * Apply ROF total-variation denoising. Returns a new image; the input is not
  * mutated and alpha is preserved.
  */
-export function totalVariationDenoise(img: TVImage, options: TVOptions = {}): TVImage {
+export function totalVariationDenoise(img: RgbaImage, options: TVOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: TVImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   let lambda = options.lambda ?? 14;

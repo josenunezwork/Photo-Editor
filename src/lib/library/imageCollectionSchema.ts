@@ -30,7 +30,6 @@ function keyParts(key: unknown): readonly string[] | null {
 }
 export const imageCollectionProjectIdFromKey = (key: unknown): string | null => keyParts(key)?.[1] ?? null;
 export const imageCollectionIdFromKey = (key: unknown): string | null => keyParts(key)?.[2] ?? null;
-export const imageCollectionMemberIdFromKey = (key: unknown): string | null => keyParts(key)?.[3] ?? null;
 export function isOpaqueImageCollectionHandle(value: unknown): value is FileSystemHandle {
   return typeof FileSystemHandle !== 'undefined' && value instanceof FileSystemHandle;
 }

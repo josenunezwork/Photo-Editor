@@ -7,9 +7,9 @@ import type { BlendMode } from '@/model/types';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
-  INITIAL_LAYER_BLEND_PREVIEW_REVISION,
+  INITIAL_TRANSIENT_RENDER_REVISION,
   layerBlendPreviewMatches,
-  nextLayerBlendPreviewRevision,
+  nextTransientRenderRevision,
   type LayerBlendPreview,
 } from './layerBlendPreview';
 
@@ -54,12 +54,12 @@ function previewFor(
 
 describe('layer blend preview revisions', () => {
   it('starts at -2, decreases monotonically, and never emits the reserved -1 revision', () => {
-    const first = nextLayerBlendPreviewRevision(INITIAL_LAYER_BLEND_PREVIEW_REVISION);
-    const second = nextLayerBlendPreviewRevision(first);
-    const third = nextLayerBlendPreviewRevision(second);
+    const first = nextTransientRenderRevision(INITIAL_TRANSIENT_RENDER_REVISION);
+    const second = nextTransientRenderRevision(first);
+    const third = nextTransientRenderRevision(second);
 
     expect([first, second, third]).toEqual([-2, -3, -4]);
-    expect(first).toBeLessThan(INITIAL_LAYER_BLEND_PREVIEW_REVISION);
+    expect(first).toBeLessThan(INITIAL_TRANSIENT_RENDER_REVISION);
     expect(second).toBeLessThan(first);
     expect(third).toBeLessThan(second);
     expect([first, second, third]).not.toContain(-1);
@@ -67,9 +67,9 @@ describe('layer blend preview revisions', () => {
   });
 
   it('recovers invalid or exhausted counters at the first safe transient revision', () => {
-    expect(nextLayerBlendPreviewRevision(Number.NaN)).toBe(-2);
-    expect(nextLayerBlendPreviewRevision(0)).toBe(-2);
-    expect(nextLayerBlendPreviewRevision(Number.MIN_SAFE_INTEGER)).toBe(-2);
+    expect(nextTransientRenderRevision(Number.NaN)).toBe(-2);
+    expect(nextTransientRenderRevision(0)).toBe(-2);
+    expect(nextTransientRenderRevision(Number.MIN_SAFE_INTEGER)).toBe(-2);
   });
 });
 
