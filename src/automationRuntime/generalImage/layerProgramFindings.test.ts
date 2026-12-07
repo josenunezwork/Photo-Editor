@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Doubt, LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger } from './layerProgramFindings';
 
@@ -64,4 +64,30 @@ it('reserves carried finding ids before inferring identities for newly reported 
   const verdict = ledger.identify({ state: 'look', doubts: [fresh, seam] }, [seam], program);
   expect(verdict.doubts[0]?.findingId).not.toBe(seam.findingId);
   expect(verdict.doubts[1]?.findingId).toBe(seam.findingId);
+});
+
+describe('tried rungs across re-reviews (sneaker)', () => {
+  it('carries tried rungs to a re-worded finding on the same layer and defect kind', () => {
+    const findings = createFindingLedger();
+    const program = { intent: [], queries: [], reframe: null, attempts: [], steerEpoch: 0,
+      pre: [{ id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } }], post: [] } as unknown as LayerProgram;
+    const first = findings.identify({ state: 'partial', doubts: [{ layerId: 's1', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'red circular halo' }] }, [], program);
+    findings.recordRung(first.doubts[0]!, 'host:retry-source:inpaint:donor');
+    const second = findings.identify({ state: 'partial', doubts: [{ layerId: 's1', primitive: 'surface', about: 'what', box: { left: 1, top: 1, right: 9, bottom: 9 }, from: 'review', gating: true, note: 'a red ring remains around the box' }] }, first.doubts, program);
+    expect(second.doubts[0]!.findingId).not.toBe(first.doubts[0]!.findingId);
+    expect([...findings.tried(second.doubts[0]!)]).toContain('host:retry-source:inpaint:donor');
+  });
+});
+
+it('a different open finding on the same layer does not inherit another finding\'s tried rungs', () => {
+  const findings = createFindingLedger();
+  const program = { intent: [], queries: [], reframe: null, attempts: [], steerEpoch: 0,
+    pre: [{ id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } }], post: [] } as unknown as LayerProgram;
+  const blotch = (note: string, left: number): Doubt => ({ layerId: 's1', primitive: 'surface', about: 'what',
+    box: { left, top: 1000, right: left + 1000, bottom: 2000 }, from: 'review', gating: true, note });
+  const first = findings.identify({ state: 'partial', doubts: [blotch('grey blotch left', 1000)] }, [], program);
+  findings.recordRung(first.doubts[0]!, 'host:touch-up-over');
+  const second = findings.identify({ state: 'partial', doubts: [blotch('grey blotch left', 1000), blotch('dark blotch right', 7000)] }, first.doubts, program);
+  expect(second.doubts[0]!.findingId).toBe(first.doubts[0]!.findingId);
+  expect([...findings.tried(second.doubts[1]!)]).toEqual([]);
 });

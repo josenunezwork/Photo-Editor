@@ -123,10 +123,12 @@ import {
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
   type PaidRescueTraceEvent,
+  type RegionalRepairTraceEvent,
 } from '@/lib/automation/generalImage/types';
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
+import { regionalImageCallCeilingMicros } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -216,6 +218,8 @@ export interface GeneralImageProgramSession {
   backdropRgb: Rgb | null;
   cache: LayerRenderCache;
   paidPatchCache?: PaidPatchCache;
+  /** Removal layers that already used their one paid call this session (see LayerProgramFlowInput.spentPaidRemovals). */
+  spentPaidRemovals?: Set<string>;
   feasibilityHold?: FeasibilityApproval;
   feasibilityOverride?: FeasibilityApproval;
   feasibilityCounts?: { reached: number; classP: number; classE: number; classH: number };
@@ -287,8 +291,7 @@ export interface GeneralImageFrameHandoff {
 }
 
 const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
-const REGIONAL_1K_RESERVATION_MICROS = 150_000;
-const REGIONAL_2K_RESERVATION_MICROS = 200_000;
+const WORKER_SOURCE_OUTCOME_LIMIT = 32;
 
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
@@ -322,6 +325,8 @@ interface ProgramTaskPorts<RequestToken> {
   readonly live: (run: number) => boolean;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
   readonly imageServiceCapacity: (regional?: boolean) => boolean;
+  /** The one decision for a regional image call (consent, service, full per-call ceiling); null when open. */
+  readonly imageRouteBlocker?: () => import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker | null;
   readonly waitBeforeReview: (run: number, current: () => boolean) => Promise<boolean>;
   readonly beginRequest: (kind: 'image-edit', extra: { reservedMicros: number }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
@@ -442,6 +447,17 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
 /** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
 function personInstruction(goal: string): string {
   return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
+}
+
+/**
+ * Follow-up wording that asks to repair the existing removal rather than edit something new. It never admits a
+ * full-frame source: the flow sends at most one regional call on the existing removal layer's registered matte.
+ */
+export function requestsRemovalRepair(text: string): boolean {
+  // The whole instruction must be the repair: no second clause, no other edit verb, no new object.
+  const request = text.trim().replace(/[.!]+$/u, '').replace(/^please\s+/iu, '');
+  return /^(?:preserve|restore|keep|match|rebuild|reconstruct)\s+(?:the\s+)?(?:surrounding|underlying)\s+(?:surface\s+)?(?:texture|grain|surface)$/iu.test(request)
+    || /^(?:clean\s+up|fix|tidy\s+up)\s+(?:the\s+)?(?:removal|removed\s+area|leftovers?|residue|remnants?|traces?)(?:\s+(?:left\s+)?(?:behind|from\s+the\s+removal))?$/iu.test(request);
 }
 
 function explicitlyRequestsImageSynthesis(goal: string): boolean {
@@ -916,6 +932,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
     let paidRescueTrace: readonly PaidRescueTraceEvent[] | undefined;
+    let regionalRepairTrace: readonly RegionalRepairTraceEvent[] | undefined;
     activeSession.pendingGrounding = undefined;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
@@ -924,10 +941,12 @@ export function createGeneralImageProgramTask<RequestToken>(
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
     // ── 2. Source dispatch ────────────────────────────────────────────
     const canUseImageService = () => status.imageService !== null && ports.imageServiceCapacity(true);
+    // imageServiceCapacity(true) shrinks the price ceiling to the remainder; a regional call needs its full ceiling.
+    const regionalRouteOpen = () => status.imageService !== null
+      && (ports.imageRouteBlocker ? ports.imageRouteBlocker() === null : ports.imageServiceCapacity(true));
     const regional2K = status.imageService?.provider === 'gemini' && /-2k-/u.test(status.imageService.executionRevision);
     const regionalCeiling = () => Math.min(
-      status.imageService?.maxCostMicrosPerCall ?? 0,
-      regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS,
+      status.imageService ? regionalImageCallCeilingMicros(status.imageService) : 0,
       ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
       captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
     );
@@ -1194,6 +1213,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       signal,
       upscale: upscaleReframe,
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
+      onWorkerSourceOutcome: outcome => {
+        if (!current()) return;
+        ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome, summary: outcome.summary.slice(0, 300) })]
+          .slice(-WORKER_SOURCE_OUTCOME_LIMIT)) });
+      },
       dispatchGenerativeSource,
     });
 
@@ -2056,6 +2080,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     let flowOutcome;
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
+      if (current() && ports.view().regionalRepairTrace) ports.set({ regionalRepairTrace: undefined });
+      if (current() && ports.view().workerSourceOutcomes) ports.set({ workerSourceOutcomes: undefined });
+      if (current() && ports.view().fringeGrowth) ports.set({ fringeGrowth: undefined });
       flowOutcome = await runLayerProgramFlow({
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
@@ -2079,6 +2106,15 @@ export function createGeneralImageProgramTask<RequestToken>(
         prewarm: activeSession.prewarm,
         imageServicesAllowed: canUseImageService(),
         initialGenerativeAdmission: canDispatchInitialGenerative,
+        // readImageRouteBlocker decides consent, availability and the full regional per-call ceiling.
+        regionalRepairInstruction: steerDirection && regionalRouteOpen() && requestsRemovalRepair(steerDirection) ? steerDirection : null,
+        spentPaidRemovals: activeSession.spentPaidRemovals ??= new Set(),
+        onFringeGrowth: growth => { if (current()) ports.set({ fringeGrowth: Object.freeze(growth.map(item => Object.freeze({ ...item }))) }); },
+        onRegionalRepairTrace: event => {
+          if (!current() || activeSession.steerEpoch !== flowEpoch) return;
+          regionalRepairTrace = Object.freeze([...(regionalRepairTrace ?? []), event].slice(-PAID_RESCUE_TRACE_LIMIT));
+          ports.set({ regionalRepairTrace });
+        },
         paidPatchCache,
         paidPatchRecipient,
         onPaidRescueTrace: event => {
@@ -2132,7 +2168,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             requireProtection, writePermissionMask ?? userPermissionMask);
           if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
         },
-        hasImageServiceCapacity: canUseImageService,
+        hasImageServiceCapacity: regionalRouteOpen,
         hasPaidComparisonCapacity: () => {
           const budget = ports.modelTurns.budgetFields(false);
           return ports.remainingTaskMs() >= REGIONAL_PAID_HEADROOM_MS
