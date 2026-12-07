@@ -7,7 +7,7 @@ import { GeneralImageFollowups } from './GeneralImageFollowups';
 
 afterEach(cleanup);
 it.each([COPY.kept, COPY.closed])('after Undo, retires only the historical kept notice (%s)', notice => {
-  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice, goal: 'Make it warmer', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000 }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
+  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice, goal: 'Make it warmer', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
   const rendered = render(<GeneralImageFollowups session={session} />);
   expect(screen.getByText(notice)).toBeTruthy();
   expect(screen.getByText(COPY.cost('$0.70', '$0.30'))).toBeTruthy();
@@ -23,7 +23,7 @@ it.each([
   ['Make the red shoes look polished', COPY.detail],
 ])('suggests a refinement of the edit for %s', (goal, suggestion) => {
   const send = vi.fn(async () => {});
-  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal, remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000 }), preview: () => null, pixels: () => null, send, select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
+  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal, remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true }), preview: () => null, pixels: () => null, send, select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
   render(<GeneralImageFollowups session={session} />);
   fireEvent.click(screen.getByRole('button', { name: suggestion }));
   expect(send).toHaveBeenCalledWith(suggestion);
@@ -31,7 +31,7 @@ it.each([
 
 it('keeps textual refinement available and hides unsupported strength for a retained frame', () => {
   const send = vi.fn(async () => {});
-  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal: 'Frame the subject', remainingModelCostMicros: 0, remainingImageCostMicros: 0 }), preview: () => null, pixels: () => null, send, select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
+  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal: 'Frame the subject', remainingModelCostMicros: 0, remainingImageCostMicros: 0, imageRouteAvailable: true }), preview: () => null, pixels: () => null, send, select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
   render(<GeneralImageFollowups session={session} framed />);
   expect(screen.queryByRole('slider')).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.less })).toBeNull();
@@ -40,7 +40,7 @@ it('keeps textual refinement available and hides unsupported strength for a reta
 });
 
 function steps(count: number, selected: number, overrides: Partial<Followups> = {}): Followups {
-  return { snapshot: () => ({ count, selected, strength: 1, busy: false, notice: null, goal: 'Make the red shoes look polished', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000 }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn(), ...overrides };
+  return { snapshot: () => ({ count, selected, strength: 1, busy: false, notice: null, goal: 'Make the red shoes look polished', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn(), ...overrides };
 }
 
 it('hides the step strip and Undo on a lone first step and keeps the paid-hold line before the remaining chips', () => {
@@ -83,4 +83,23 @@ it('keeps the step strip and Undo once there are two steps', () => {
   expect(select).toHaveBeenCalledExactlyOnceWith(1);
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
   expect(send).toHaveBeenCalledExactlyOnceWith(COPY.undo);
+});
+
+it.each([
+  ['absent', undefined],
+  ['false', false],
+] as const)('shows no image-service fix offer while the engine route signal is %s', (_label, imageRouteAvailable) => {
+  const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, ...imageRouteAvailable === undefined ? {} : { imageRouteAvailable } };
+  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
+  for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
+  expect(document.querySelector('[data-general-image-paid-hold="followup-chips"]')).toBeNull();
+  expect(screen.queryByText(/If the image service runs/u)).toBeNull();
+  expect(screen.getByRole('group', { name: COPY.steps })).toBeTruthy();
+});
+
+it('offers the image-service fixes once the engine says the route is available', () => {
+  const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true };
+  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
+  expect(screen.getByRole('button', { name: COPY.removal })).toBeTruthy();
+  expect(screen.getByText(/If the image service runs/u)).toBeTruthy();
 });

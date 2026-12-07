@@ -198,7 +198,7 @@ describe('Ask controlled continuity and admission', () => {
     const view = render(<AskExperience {...props({ view: refused, draft: { text: 'Remove the background', context: refused.inputContext }, onSendToEngine })} />);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.sendToEngine }));
     expect(onSendToEngine).toHaveBeenCalledExactlyOnceWith('Remove the background');
-    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn() })} />);
+    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn(), imageRouteAvailable: true })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
     expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
@@ -209,13 +209,18 @@ describe('Ask controlled continuity and admission', () => {
     const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
     const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''));
-    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange })} />);
+    const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
     expect(onOpenEngineStarter).toHaveBeenCalledExactlyOnceWith(ASK_IMAGE_STARTERS[0]!.text);
     expect(onDraftChange).not.toHaveBeenCalled();
-    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
+    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    // Without the engine's word that the image route is available, Place in a Scene… and Remove… are dead ends: hidden.
+    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
+    expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
+    view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: false })} />);
+    expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
     // Without an engine handoff, this surface offers only on-device starting points.
     view.rerender(<AskExperience {...props({ view: empty, onDraftChange })} />);
     expect(labels()).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
@@ -1088,6 +1093,27 @@ it.each([false, true])('makes opposing directions answerable over the current ph
   expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: ASK_COPY.coolerAnswer.words, context: base.inputContext }));
   expect(screen.queryByRole('button', { name: ASK_COPY.keep }) !== null).toBe(retained);
   expect(onOpenEngine).not.toHaveBeenCalled();
+});
+
+it('names each change of a several-part request and offers no unrelated preset (showcase item 6)', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const text = 'warm golden hour glow with a soft vignette';
+  const clause = { ...checked.brief!.clauses[0]!, clauseId: 'several', wording: text, support: 'needs-clarification' as const, assessment: 'unserved' as const, operation: null };
+  const base = creativeAssignmentViewFixtureV1();
+  const portra = { id: 'editor.preset.look.portra-soft', title: 'Apply Portra Soft Look', group: 'Look Presets', keywords: 'warm golden hour glow soft vignette film', enabled: true, run: vi.fn() };
+  const onInput = vi.fn();
+  render(<AskExperience {...props({
+    view: { ...base, brief: { ...checked.brief!, originalText: text, clauses: [clause] }, refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } },
+    messages: [{ id: 'several-1', role: 'user', text }], onInput, editorCommands: [portra], getEditorCommands: () => [portra],
+  })} />);
+  const question = document.querySelector('[data-ask-question="true"]')!.textContent!;
+  expect(question).toContain(ASK_COPY.partsQuestion(['warm golden hour glow', 'a soft vignette'], ['Golden hour', 'Vignette']));
+  expect(question).not.toContain(ASK_COPY.clarification(text));
+  expect(screen.queryByRole('button', { name: portra.title })).toBeNull();
+  const actions = document.querySelector('[data-ask-clarification-actions="true"]') as HTMLElement;
+  expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ASK_COPY.partsBoth(2), 'Golden hour', 'Vignette', ASK_COPY.writeReply]);
+  fireEvent.click(within(actions).getByRole('button', { name: ASK_COPY.partsBoth(2) }));
+  expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'golden hour and vignette', context: base.inputContext }));
 });
 
 it('shows one disconnected-engine reply, announces it once, and waits for the connect click', async () => {

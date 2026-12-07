@@ -1,9 +1,15 @@
 import { generalImageModelMoney } from './generalImageSetupCopy';
-import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
+
+/**
+ * The engine's word on whether a further image-service pass can run for this request. Until the follow-up snapshot
+ * carries it (optional today), the paid fix offers stay hidden: an offer the engine has not admitted is a dead end.
+ */
+export type GeneralImageFollowupOfferState = GeneralImageFollowupState & { readonly imageRouteAvailable?: boolean };
 
 export function GeneralImageFollowups({
   session,
@@ -11,8 +17,9 @@ export function GeneralImageFollowups({
   paidHoldSummary = null,
   framed = false,
 }: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; framed?: boolean }>) {
-  const state = session.snapshot();
+  const state: GeneralImageFollowupOfferState = session.snapshot();
   if (!state.count) return null;
+  const routeOffered = state.imageRouteAvailable === true;
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
     : /\b(replace|change|swap)\b[^.!?;]*\bbackground\b/iu.test(state.goal) ? COPY.background
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;
@@ -33,11 +40,13 @@ export function GeneralImageFollowups({
     {strengthAvailable ? <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
       <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0} onChange={event => void session.strength(Number(event.target.value) / 100)} />
     </label> : null}
-    <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
-    <div className="grid grid-cols-2 gap-1">
-      {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
-    </div>
-    <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}</p>
+    {routeOffered ? <>
+      <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
+      <div className="grid grid-cols-2 gap-1">
+        {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
+      </div>
+      <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}</p>
+    </> : null}
     {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}
   </section>;
 }

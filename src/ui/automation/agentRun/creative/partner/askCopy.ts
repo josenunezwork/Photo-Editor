@@ -149,6 +149,10 @@ export const ASK_COPY = Object.freeze({
   constraintQuestion: (words: readonly string[]) => words.length > 0
     ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
     : 'Which requirement should this draft follow?',
+  partsQuestion: (parts: readonly string[], starters: readonly string[]) => `This asks for ${parts.length.toString()} changes: ${parts.map(part => `“${part}”`).join(', ')}. ${starters.length === 0
+    ? 'Say each one in a few words, one at a time.'
+    : starters.length === parts.length ? `Quick edits can make them as ${starters.join(' and ')}.` : `Quick edits can make ${starters.join(' and ')}; say the rest in a few words.`}`,
+  partsBoth: (count: number) => count === 2 ? 'Do Both' : `Do All ${count.toString()}`,
   temperatureQuestion: 'Would you like the photo warmer or cooler?',
   warmerAnswer: { label: 'Warmer', words: 'Make it warmer' },
   coolerAnswer: { label: 'Cooler', words: 'Make it cooler' },
@@ -465,8 +469,8 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
 
 /**
  * Requests only the image service can serve (GIA-ASK decision 3): offered beside the engine's own starters only while
- * the engine is connected and the person's remembered setup lets the image service edit the photo. Each leaves the
- * cursor where the person names the scene or the thing to remove.
+ * the engine is connected and says the image route is available. Each leaves the cursor where the person names the
+ * scene or the thing to remove.
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
