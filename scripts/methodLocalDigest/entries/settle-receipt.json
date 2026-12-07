@@ -1,14 +1,17 @@
 {
-  "base": "da296f2d291e8db54a0d65852f9f1e0d50a81d499be66ac1c4a59c6a8fdd1a31",
-  "accepted": "c3ef80fc6a72f75e5052e9d8486063690fd9b9431f2be837520fb576288d78aa",
+  "base": "c3ef80fc6a72f75e5052e9d8486063690fd9b9431f2be837520fb576288d78aa",
+  "accepted": "d08148c653a6b3d14007238bbffc5d8a3c8d46fc6e087bce4c2d7a626d5b0bf4",
   "declarations": [
     {
-      "lane": "stage-canonical",
+      "lane": "compat-r1",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/image/decodeImageSurface.ts",
+        "src/lib/image/open.ts",
+        "scripts/catalogue/methodRun.ts",
+        "src/lib/image/colorProfile.ts"
       ],
       "kind": "equivalent",
-      "reason": "stageMethodCandidate compares the live job plan with the plan it validated using sameCanonicalValue, which returns exactly canonicalJson(a) === canonicalJson(b) (null-like leaves, array holes, stable localeCompare key order with insertion-order ties, enumerable own keys; refuses or throws where canonicalJson throws), instead of building both strings. Proved by a differential test on edge cases and 1800 generated pairs. Same accept/refuse decisions, stored bytes, digests and pixels. The plan is never mutated by production code, so comparing against the live checkedPlan equals comparing against a snapshot."
+      "reason": "Additive branches only. decodeImageSurface: a TIFF-signature branch (TIFF was not decodable before) and, for AVIF only, straight pixels read back from the same sRGB canvas instead of its premultiplied bitmap (identical values for opaque pixels); PNG, JPEG and WebP take the unchanged path. open.ts: a TIFF branch in the <img> dimension probe and a TIFF-only main-thread fallback. methodRun.ts: admission moves to the shared predicate limited to the batch decoder's formats, adding only .jpe (JPEG bytes, previously refused). No saved Look can produce different output or holds on an input it accepted before; the compat bench reports every previously passing file with the same dE2000 as the baseline on both surfaces. colorProfile.ts: a branch only for containers detected as 'unknown' (TIFF) that reports an embedded ICC profile as not applied; PNG, JPEG and WebP profile extraction is unchanged, the returned profile data stays null, and no pixels change."
     }
   ],
   "legacyIdentity": []

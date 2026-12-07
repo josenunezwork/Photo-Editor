@@ -1,4 +1,4 @@
-# Draft ADR: one single-image file list, and an in-repo TIFF decoder
+# ADR 0218 — Draft ADR: one single-image file list, and an in-repo TIFF decoder
 
 Status: draft (lane compat-r1, 2026-12-06)
 
