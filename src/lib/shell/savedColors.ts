@@ -344,15 +344,10 @@ function savedColorSortKey(color: string): { neutral: number; primary: number; s
   return { neutral, primary: hsv.h, secondary: 1 - hsv.s };
 }
 
+/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
 export function loadSavedColors(): string[] {
-  const storage = readStorage();
-
-  if (!storage) {
-    return [];
-  }
-
   try {
-    const raw = storage.getItem(SAVED_COLORS_KEY);
+    const raw = readStorage()?.getItem(SAVED_COLORS_KEY);
     if (!raw) {
       return [];
     }
@@ -364,6 +359,7 @@ export function loadSavedColors(): string[] {
   }
 }
 
+/** Throws when storage refuses the write; callers report the save as unconfirmed rather than lose it silently. */
 export function persistSavedColors(colors: readonly string[]): void {
   const storage = readStorage();
 
