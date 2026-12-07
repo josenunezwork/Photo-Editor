@@ -1,3 +1,4 @@
+import { generalImageMoney } from './generalImageMoney';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
@@ -9,9 +10,10 @@ export function GeneralImageFollowups({
   session,
   keptUndone = false,
   paidHoldSummary = null,
+  imageSpentMicros = null,
   framed = false,
   failureReason = null,
-}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; framed?: boolean; failureReason?: string | null }>) {
+}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean; failureReason?: string | null }>) {
   const state = session.snapshot();
   if (!state.count) return null;
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
@@ -40,7 +42,8 @@ export function GeneralImageFollowups({
     <div className="grid grid-cols-2 gap-1">
       {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
     </div>
-    <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}</p>
+    <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}
+      {imageSpentMicros === null ? null : <span data-general-image-spent="true">{imageSpentMicros > 0 ? ` · ${generalImageMoney(imageSpentMicros)} charged so far` : ' · nothing charged yet'}</span>}</p>
     {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}
   </section>;
 }

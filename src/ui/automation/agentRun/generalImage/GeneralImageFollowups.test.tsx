@@ -95,3 +95,10 @@ it('says why a refinement gave nothing keepable and what to try next', () => {
   expect(screen.getByRole('status').textContent).toBe(COPY.unsupported);
   expect(COPY.unsupported).toContain(COPY.unsupportedNext.split('. ')[1]!);
 });
+
+it.each([[0, 'nothing charged yet'], [120_000, '$0.12 charged so far']])('says what was actually charged beside the image budget (%i)', (spent, phrase) => {
+  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal: 'Make it warmer', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000 }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
+  const { container } = render(<GeneralImageFollowups session={session} imageSpentMicros={spent} />);
+  expect(container.querySelector('[data-general-image-spent]')?.textContent).toContain(phrase);
+  expect(screen.getByText(COPY.cost('$0.70', '$0.30'))).toBeTruthy();
+});

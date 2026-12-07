@@ -280,7 +280,7 @@ describe('image-service allowance and hold policy', () => {
       await waitFor(() => expect(limitInput.value).toBe('$0.50'));
       expect(document.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(SEND_COPY.cropFirstPill);
       expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(SEND_COPY.imageServiceCropRecipient('Gemini'));
-      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 held of $0.50');
+      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 reserved, you pay only what is used · $0.50 left');
       const sendButton = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
       await waitFor(() => expect(sendButton.disabled).toBe(false));
       counters.regionalCapApplied += 1;
