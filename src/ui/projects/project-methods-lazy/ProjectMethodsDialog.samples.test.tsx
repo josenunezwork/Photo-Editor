@@ -870,10 +870,13 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
     const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });
     expect(screen.getByText(COPY.fixSampleRemoveLogoHelp)).toBeTruthy();
     expect(screen.getByText(overlapReason)).toBeTruthy();
+    // The live preview may render one sample first when the step outlasts its debounce; compare the retry
+    // with the Try on Samples call just before it rather than with fixed call positions.
+    const tried = mocks.tryOnSamples.mock.calls.length;
     fireEvent.click(removeBtn);
-    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
-    expect(mocks.tryOnSamples.mock.calls[1]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
-    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(mocks.tryOnSamples.mock.calls[0]![3]);
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(tried + 1));
+    expect(mocks.tryOnSamples.mock.calls[tried]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+    expect(mocks.tryOnSamples.mock.calls[tried]![3]).toEqual(mocks.tryOnSamples.mock.calls[tried - 1]![3]);
     await waitFor(() => expect(screen.queryByRole('button', { name: COPY.fixSampleRemoveLogo })).toBeNull());
   } finally {
     canvas.mockRestore();

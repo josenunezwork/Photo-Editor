@@ -1252,7 +1252,7 @@ it('opens a focused local repeat instead of the studio sample workflow after Kee
   const { project } = await catalogue();
   mount({ project, selectedIds: [], repeatGoal: 'Reduce subject exposure.' });
   const dialog = await screen.findByRole('dialog', { name: ROLE_COPY.heading });
-  expect(within(dialog).getByText(ROLE_COPY.noMatch)).toBeTruthy();
+  expect(await within(dialog).findByText(ROLE_COPY.noMatch)).toBeTruthy();
   expect(within(dialog).queryByRole('button', { name: COPY.continue })).toBeNull();
   expect(within(dialog).getByRole('button', { name: ROLE_COPY.openQueue })).toBeTruthy();
 });
