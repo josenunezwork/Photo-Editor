@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "618fefd0af2cfe44a8bcb34e21513fa860a95f64",
-  "editorRevision": "618fefd0af2cfe44a8bcb34e21513fa860a95f64",
+  "qualifiedBase": "fc1128e9f1d3eea213ab243e1a62855b424940cf",
+  "editorRevision": "fc1128e9f1d3eea213ab243e1a62855b424940cf",
   "files": [
     {
       "path": "index.html",
@@ -1581,8 +1581,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "a9632439dc24639386e2927ff98a370b7d895de283dfd9e7a238fbef5adabf6c",
-      "bytes": 26204
+      "sha256": "a24367ac5ab8169446cad2528dc39614d12370434aad3614863c497b18d92253",
+      "bytes": 30049
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "66746701ce6b824eef26c3b3f31f756085c7f480a179ccea60a12da0c0cb79f9",
-      "bytes": 283169
+      "sha256": "683525f321d34728fb48de780ca40d3d359d566b84d03b75b48041e372f62b00",
+      "bytes": 284829
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6336,8 +6336,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "f56dd04acfa6f72373bfaf9bc2d1c45abb119afe75be9bf7cc9864ce8a4b4703",
-      "bytes": 156894
+      "sha256": "7b45c31bcf1d763644a0422a5eb3e748925b43e4fd2fd52a82daae9a1c44ff3a",
+      "bytes": 159701
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
