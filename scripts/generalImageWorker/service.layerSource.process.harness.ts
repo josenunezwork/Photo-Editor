@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
-import { resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { afterEach, vi } from 'vitest';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
