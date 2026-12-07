@@ -201,6 +201,31 @@ it('tries the texture-capable worker removal before a flat fill when the donor i
   expect(interiorGrain(result.cleanPlate, f.oldMark)).toBeGreaterThan(2 * interiorGrain(flat, f.oldMark) + 1);
 });
 
+it('replaces the whole matte, leaving no inward-ramped rim of the removed object', async () => {
+  const width = 40, height = 40;
+  const roi = { x: 0, y: 0, width, height };
+  const base = new Uint8Array(width * height * 4);
+  const plate = new Uint8Array(width * height * 4);
+  const mark = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x, inside = x >= 10 && x < 30 && y >= 10 && y < 30;
+    const edge = Math.min(x - 10, 29 - x, y - 10, 29 - y);
+    mark[i] = inside ? Math.min(255, 60 + edge * 60) : 0; // soft matte: ramps inward over the first 4 px
+    base.set(inside ? [220, 30, 30, 255] : [60, 60, 60, 255], i * 4);
+    plate.set([60, 60, 60, 255], i * 4);
+  }
+  const source = { width, height, roi, data: base }, textured = { width, height, roi, data: plate };
+  const asset = graphic(), ring = computeRing(mark, width, height, 8);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: source, asset, allowed: new Uint8Array(width * height).fill(255), ring,
+    markReplace: { oldMarkAlpha: mark, localMethod: 'remove-mark' },
+    ctx: { runWorkerMarkRemoval: async () => textured },
+  });
+  let leftover = 0;
+  for (let i = 0; i < mark.length; i++) if (mark[i] && result.cleanPlate.data[i * 4] !== 60) leftover++;
+  expect(leftover).toBe(0);
+});
+
 it('uses the flat ring fill only when the worker texture removal also refuses', async () => {
   const f = grainPlate(0.15), asset = graphic(), ring = computeRing(f.allowed, 160, 128, 8);
   for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);

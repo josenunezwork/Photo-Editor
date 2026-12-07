@@ -130,6 +130,30 @@ function buildEffectiveOldMark(
   return { mask, activePixels, clippedPixels };
 }
 
+/**
+ * Removal writes replace the whole matte: any matte pixel becomes fully replaced (no inward ramp that
+ * leaves the removed object's rim visible) and the blend feathers outward from the matte edge instead.
+ */
+const REMOVAL_OUTWARD_FEATHER_PX = 3;
+function outwardFeatheredMatte(matte: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(matte.length);
+  for (let i = 0; i < matte.length; i++) if (matte[i]! > 0) out[i] = 255;
+  let frontier: number[] = [];
+  for (let i = 0; i < out.length; i++) if (out[i] === 255) frontier.push(i);
+  for (let step = 1; step <= REMOVAL_OUTWARD_FEATHER_PX && frontier.length; step++) {
+    const value = Math.round(255 * (1 - step / (REMOVAL_OUTWARD_FEATHER_PX + 1)));
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % width, y = (i - x) / width;
+      for (const j of [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, y > 0 ? i - width : -1, y + 1 < height ? i + width : -1]) {
+        if (j >= 0 && out[j] === 0) { out[j] = value; next.push(j); }
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
 async function runLocalOldMarkRemoval(
   rgbCrop: RgbCrop,
   oldMark: Uint8Array,
@@ -141,13 +165,14 @@ async function runLocalOldMarkRemoval(
   readonly sourceKind: Extract<MarkReplaceSubstrateSource, 'local-remove-mark' | 'local-donor' | 'local-match-ring'>;
   readonly donorRefused: boolean;
 }> {
+  const removalMatte = outwardFeatheredMatte(oldMark, rgbCrop.width, rgbCrop.height);
   let markRemovalTried = false;
   if (localMethod === 'remove-mark' && ctx.runWorkerMarkRemoval) {
     markRemovalTried = true;
     try {
       const removed = await ctx.runWorkerMarkRemoval({ rgbCrop, alpha: oldMark, ring: oldRing });
       return {
-        cleanPlate: clampCropToMatte(rgbCrop, removed, oldMark, { preserveAlpha: true, linearBlend: true }),
+        cleanPlate: clampCropToMatte(rgbCrop, removed, removalMatte, { preserveAlpha: true, linearBlend: true }),
         sourceKind: 'local-remove-mark',
         donorRefused: false,
       };
@@ -158,7 +183,7 @@ async function runLocalOldMarkRemoval(
   if (localMethod === 'match-ring') {
     const filled = fillMatchRing(rgbCrop, oldMark, oldRing);
     return {
-      cleanPlate: clampCropToMatte(rgbCrop, filled, oldMark, { preserveAlpha: true, linearBlend: true }),
+      cleanPlate: clampCropToMatte(rgbCrop, filled, removalMatte, { preserveAlpha: true, linearBlend: true }),
       sourceKind: 'local-match-ring',
       donorRefused: false,
     };
@@ -172,7 +197,7 @@ async function runLocalOldMarkRemoval(
       { ...ctx, fullPhoto: ctx.fullPhoto ?? rgbCrop },
     );
     return {
-      cleanPlate: clampCropToMatte(rgbCrop, donor, oldMark, { preserveAlpha: true, linearBlend: true }),
+      cleanPlate: clampCropToMatte(rgbCrop, donor, removalMatte, { preserveAlpha: true, linearBlend: true }),
       sourceKind: 'local-donor',
       donorRefused: false,
     };
@@ -183,7 +208,7 @@ async function runLocalOldMarkRemoval(
       try {
         const removed = await ctx.runWorkerMarkRemoval({ rgbCrop, alpha: oldMark, ring: oldRing });
         return {
-          cleanPlate: clampCropToMatte(rgbCrop, removed, oldMark, { preserveAlpha: true, linearBlend: true }),
+          cleanPlate: clampCropToMatte(rgbCrop, removed, removalMatte, { preserveAlpha: true, linearBlend: true }),
           sourceKind: 'local-remove-mark',
           donorRefused: true,
         };
@@ -193,7 +218,7 @@ async function runLocalOldMarkRemoval(
     }
     const filled = fillMatchRing(rgbCrop, oldMark, oldRing);
     return {
-      cleanPlate: clampCropToMatte(rgbCrop, filled, oldMark, { preserveAlpha: true, linearBlend: true }),
+      cleanPlate: clampCropToMatte(rgbCrop, filled, removalMatte, { preserveAlpha: true, linearBlend: true }),
       sourceKind: 'local-match-ring',
       donorRefused: true,
     };
