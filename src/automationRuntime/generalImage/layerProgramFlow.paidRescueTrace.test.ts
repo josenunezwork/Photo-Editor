@@ -286,8 +286,13 @@ it.each(['donor', 'after-unmix-refusal', 'blended'] as const)(
     const shouldCompare = mode !== 'donor';
     const prerequisite = events.find(event => event.kind === 'prerequisites');
     expect(prerequisite?.layers[0]?.membershipSingle).toBe(shouldCompare ? 'member' : 'removal-not-member');
-    expect(events.find(event => event.kind === 'comparison')).toMatchObject({ removalEvidence: shouldCompare, unionEvidence: false });
-    expect(f.dispatch).toHaveBeenCalledTimes(shouldCompare ? 1 : 0);
+    if (shouldCompare) {
+      expect(events.find(event => event.kind === 'comparison')).toMatchObject({ removalEvidence: true, unionEvidence: false });
+    } else {
+      // Not a clean-plate member: the pass-1 witness route takes the flagged donor draft before the clean-plate pass.
+      expect(events.find(event => event.kind === 'comparison')).toBeUndefined();
+    }
+    expect(f.dispatch).toHaveBeenCalledTimes(1);
     expect(rankLayerCandidates.mock.calls.length).toBe(0);
   },
 );
