@@ -787,9 +787,10 @@ export interface RegionalRepairTraceEvent {
   readonly reason: string;
   /**
    * Where the decision was taken: 'pass-1' right after the local draft, 'finding' when a review finding was weighed for
-   * the paid call (admitted false with gate null means the finding did not route to it), absent for the dispatch gates.
+   * the paid call (admitted false with gate null means the finding did not route to it), 'comparison' for the paid-vs-local
+   * decision after the call (admitted = the paid draft won), absent for the dispatch gates.
    */
-  readonly stage?: 'pass-1' | 'finding';
+  readonly stage?: 'pass-1' | 'finding' | 'comparison';
   /** The draft-defect witness on the removal layer: 'escalate: <defects>' or 'clean'. */
   readonly witness?: string;
 }

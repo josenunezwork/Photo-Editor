@@ -78,12 +78,14 @@ export interface PaidPatchShowdown {
 
 /**
  * A paid repair wins only when its integrity checks pass and its truth-free quality beats the
- * local draft by the selection margin. No visual ranker is asked; `rankCalls` is always 0.
+ * local draft by the selection margin, or when the local draft still shows the removed object's
+ * outline and the paid one does not and only the soft quality margin held it back.
+ * No visual ranker is asked; `rankCalls` is always 0.
  */
-export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<{ winner: 'paid' | 'local'; rankCalls: number }>> {
+export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<{ winner: 'paid' | 'local'; rankCalls: number; reason: string }>> {
   const { before, incumbent, paid, core, landmarks, registrationQuality, signal } = input;
   const { roi, alpha } = input.matte;
-  if (signal.aborted) return { winner: 'local', rankCalls: 0 };
+  if (signal.aborted) return { winner: 'local', rankCalls: 0, reason: 'aborted' };
   // The grounded band's cells may all be editable once the measured mark footprint is completed.
   const adjacent = computeRing(alpha, roi.width, roi.height, 1);
   const band = computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX)
@@ -99,5 +101,14 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
     landmarks,
     ...(registrationQuality ? { registrationQuality } : {}),
   });
-  return { winner: selection.winner === 'paid' && !signal.aborted ? 'paid' : 'local', rankCalls: 0 };
+  if (signal.aborted) return { winner: 'local', rankCalls: 0, reason: 'aborted' };
+  if (selection.winner === 'paid') return { winner: 'paid', rankCalls: 0, reason: selection.reason };
+  // The quality score weighs ring colour and grain; a relit surround can cost the paid draft that margin even when
+  // it removed the object the local draft left visible. Only the soft margin is overridden, never a hard rejection.
+  const localContour = selection.local.retainedContour, paidContour = selection.paid.retainedContour;
+  if (selection.reason === 'no-measurable-improvement' && localContour !== null && localContour > MARK_CONTOUR_LIMIT
+    && paidContour !== null && paidContour <= MARK_CONTOUR_LIMIT) {
+    return { winner: 'paid', rankCalls: 0, reason: `object-outline-removed (local ${localContour}, paid ${paidContour})` };
+  }
+  return { winner: 'local', rankCalls: 0, reason: selection.reason };
 }

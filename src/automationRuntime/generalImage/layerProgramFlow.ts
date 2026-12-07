@@ -20,7 +20,7 @@ import {
   registerPaidRemovalZone,
   type PaidRemovalZone,
 } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import {
   evaluateRemovalFloorTrigger,
   measureRemovalDraftDefects,
@@ -3298,22 +3298,38 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const retainedPaid = execution.retainedPatches.find(patch => patch.layerId === evidence.layer.id);
           const composite = keepLocal && retainedPaid
             ? compositePaidPatchOverLocal(evidence.localExecution.raster, retainedPaid.patch, roi, retainedPaid.alpha) : paid;
+          // When the local draft still shows the removed object's outline and the paid draft does not, the local's
+          // "recovered" edges are that outline: the detail-retention veto does not apply to them.
+          const contourOf = (raster: Raster) => evidence.core.length === roi.width * roi.height
+            ? measureRetainedMarkContour({ width: roi.width, height: roi.height, data: sliceDestinationRoi(workingSource, roi) },
+              { width: roi.width, height: roi.height, data: sliceDestinationRoi(raster, roi) }, evidence.core, true) : null;
+          const localContour = contourOf(evidence.incumbent), paidContour = contourOf(composite);
+          const localShowsObject = localContour !== null && localContour > MARK_CONTOUR_LIMIT
+            && paidContour !== null && paidContour <= MARK_CONTOUR_LIMIT;
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
             paid: composite, roi, admittedAlpha: evidence.matte.alpha });
+          const vetoed = detail.vetoed && !localShowsObject;
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
-          const comparison = measured.fastFailed || escapedScope || detail.vetoed
-            ? { winner: 'local' as const, rankCalls: 0 }
+          const comparison = measured.fastFailed || escapedScope || vetoed
+            ? { winner: 'local' as const, rankCalls: 0,
+              reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
             : await paidPatchWins({ ...evidence, paid: composite, layerId: evidence.layer.id,
               taskKind: 'clean-plate',
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
+          if (evidence.regionalRoute) {
+            input.onRegionalRepairTrace?.(Object.freeze({ route: evidence.regionalRoute, layerId: evidence.layer.id,
+              admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
+              reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}, paid ${paidContour ?? 'n/a'}; `
+                + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}.` }));
+          }
           const halted = checkLive(program);
           if (halted) return halted;
           if (comparison.winner === 'local') {
-            const reason = detail.vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
+            const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : 'The paid patch did not improve the checked removal.';
-            if (detail.vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
+            if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             program = restorePaidIncumbent(program, reason);
             continue;
           }
@@ -3891,6 +3907,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (dispatchedByWitness) {
             onProgram?.(program);
             continue;
+          }
+        } else if (!candidateWasPaid && !evaluatingRepair) {
+          const blocking = [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
+            activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
+            grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && 'unconfirmed target']
+            .filter(Boolean).join(', ');
+          for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+            if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) continue;
+            input.onRegionalRepairTrace?.(Object.freeze({ route: 'witness' as const, layerId: layer.id, admitted: false, gate: null,
+              stage: 'pass-1' as const, witness: describeWitness(removalDraftWitness(activeProgram, layer.id, execution)),
+              reason: `The witness route did not run: ${blocking}.` }));
           }
         }
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
