@@ -19,8 +19,7 @@ export function GeneralImageFollowups({
   paidHoldSummary = null,
   imageSpentMicros = null,
   framed = false,
-  failureReason = null,
-}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean; failureReason?: string | null }>) {
+}: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean }>) {
   const state: GeneralImageFollowupOfferState = session.snapshot();
   if (!state.count) return null;
   const routeOffered = state.imageRouteAvailable === true;
@@ -29,10 +28,9 @@ export function GeneralImageFollowups({
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;
   // A pass that gave nothing keepable says why from the engine's closed cause on the snapshot. A closed image route
   // is not helped by rewording, so it gets no "try another way"; an unknown or absent cause adds no reason at all.
-  // `failureReason` is read only for a session whose snapshot carries no cause field.
   const cause = state.failureCause;
   const causeLine = cause === undefined ? null : generalImageFollowupCauseLine(cause);
-  const failedNotice = cause === undefined ? (failureReason ? `${failureReason} ${COPY.unsupportedNext}` : state.notice)
+  const failedNotice = cause === undefined ? state.notice
     : causeLine === null ? state.notice
       : `${causeLine} ${isGeneralImageFollowupRouteCause(cause) ? CAUSE_COPY.stillHere : COPY.unsupportedNext}`;
   const notice = keptUndone && state.notice === COPY.kept ? null : state.notice === COPY.unsupported ? failedNotice : state.notice;
