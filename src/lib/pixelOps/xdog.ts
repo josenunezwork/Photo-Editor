@@ -20,7 +20,7 @@
  * alpha preserved. Pure, deterministic, no GPU.
  */
 
-import type { RgbaImage } from './rgbaImage';
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface XDoGOptions {
   /** Base Gaussian sigma in px (fine scale). Clamped >= 0.3. Default 1.2. */
@@ -34,8 +34,6 @@ export interface XDoGOptions {
   /** tanh ramp slope φ: higher = harder ink edges. Default 12. */
   phi?: number;
 }
-
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 
 /**
  * Build a normalized 1-D Gaussian kernel with radius ceil(3σ).

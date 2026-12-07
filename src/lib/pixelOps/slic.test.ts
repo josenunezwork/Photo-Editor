@@ -73,3 +73,24 @@ describe('slicMosaic', () => {
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
   });
 });
+
+describe('slicMosaic hidden RGB under alpha 0', () => {
+  // Left half: opaque ramp. Right half: alpha 0 carrying arbitrary hidden RGB.
+  const build = (hidden: number): RgbaImage =>
+    makeImage(32, 16, (x, y) => (x < 16 ? [40 + x * 8 + y, 60 + x * 6, 90 + y * 4, 255] : [hidden + x, hidden + y, hidden, 0]));
+
+  it('does not let the hidden colour change visible pixels, and leaves it untouched', () => {
+    const run = (i: RgbaImage) => slicMosaic(i, { regionSize: 8 });
+    const a = run(build(100));
+    const b = run(build(140));
+    for (let p = 0; p < 32 * 16; p += 1) {
+      const i = p * 4;
+      if (a.data[i + 3] === 0) {
+        expect([a.data[i], a.data[i + 1], a.data[i + 2]]).toEqual([100 + (p % 32), 100 + Math.floor(p / 32), 100]);
+        expect([b.data[i], b.data[i + 1], b.data[i + 2]]).toEqual([140 + (p % 32), 140 + Math.floor(p / 32), 140]);
+      } else {
+        expect(Array.from(a.data.slice(i, i + 4))).toEqual(Array.from(b.data.slice(i, i + 4)));
+      }
+    }
+  });
+});
