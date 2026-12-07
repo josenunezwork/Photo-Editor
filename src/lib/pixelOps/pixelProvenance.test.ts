@@ -122,6 +122,18 @@ describe('inspectPixelProvenance', () => {
     expect(sample).toHaveBeenLastCalledWith(document, 0, 0);
   });
 
+  it('keeps the stage cap when the requested cap is not a number', () => {
+    const layers = Array.from({ length: 30 }, (_unused, index) =>
+      createRasterLayer({ id: `layer-${index}`, name: `Layer ${index}`, width: 2, height: 2, opacity: 0.5 }));
+    const document = createDocument({ id: 'doc', name: 'Many layers', width: 2, height: 2, layers });
+
+    const result = inspectPixelProvenance(fakeCompositor(), document, 0, 0, Number.NaN);
+
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') return;
+    expect(result.stageCap).toMatchObject({ limit: 64, evaluated: 64, hit: true });
+  });
+
   /*
     A one-pixel inspection must request one-pixel work. Reading the whole mask
     back to index a single byte allocated a mask-sized CPU buffer and a

@@ -1005,6 +1005,12 @@ describe('OpenRaster file handoff helpers', () => {
     expect(openRasterDownloadName({ name: '  ' })).toBe('Untitled.ora');
   });
 
+  it('names an OpenRaster download by the same rules as a project download', () => {
+    // A space left in front of a stripped `.ora` used to survive into the name.
+    expect(openRasterDownloadName({ name: 'Poster .ora' })).toBe('Poster.ora');
+    expect(openRasterDownloadName({ name: '.ora' })).toBe('Untitled.ora');
+  });
+
   it('leads a warning summary with the most consequential warning, not with a count', () => {
     // E4-6 — the toast said what the warnings were counted as and never what
     // any of them said. `path` is a layer id on export and an XML coordinate on

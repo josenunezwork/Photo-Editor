@@ -764,6 +764,8 @@ export interface IndexedDbTileStoreOptions {
   databaseName?: string;
 }
 
+// ── 4. The IndexedDB store ──────────────────────────────────────────────
+
 /**
  * IndexedDB-backed, content-addressed layer checkpoints. Only tiles whose byte
  * fingerprint changed are rewritten; this is the persistence seam for large
@@ -773,8 +775,6 @@ export interface IndexedDbTileStoreOptions {
  * both ephemeral crash-recovery checkpoints and durable project snapshots
  * without either one purging the other.
  */
-// ── 4. The IndexedDB store ──────────────────────────────────────────────
-
 export class IndexedDbTileStore {
   private readonly databaseName: string;
   private readonly reuseConnection: boolean;

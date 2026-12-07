@@ -1,5 +1,5 @@
 /**
- * The GPU↔CPU Blend If parity harness — the case table, the epsilon model, and the runner.
+ * The GPU↔CPU Blend If parity harness — the case table and the epsilon model.
  *
  * Keep the reference sample table and error model together so they stay
  * aligned with the checked blend-stop positions.
@@ -15,25 +15,18 @@
  * error multiplier, and the epsilon has to name the narrowest ramp the cases actually exercise
  * rather than inherit a number derived without one.
  *
- * Nothing in the application imports this module; it is reached only by the two runners.
+ * Nothing in the application imports this module; only the parity tests and the shader compile
+ * check (`allShaders.browser.test.ts`) read it.
  */
 
+import { srgbToLinear, type Rgb } from '@/engine/blendReference';
 import {
-  blendIfFactorReference,
-  srgbToLinear,
-  type Rgb,
-} from '@/engine/blendReference';
-import { Framebuffer } from '@/engine/gl/framebuffer';
-import { Program } from '@/engine/gl/program';
-import { FullscreenQuad } from '@/engine/gl/quad';
-import {
-  blendIfChannelIndex,
   blendIfRangeStops,
   normalizeBlendIfRange,
   OPEN_BLEND_IF_RANGE,
 } from '@/model/Layer';
 
-import { blendIfGLSL, blendIfUniformsGLSL, colorManagementGLSL, fullscreenVertexShader } from './common';
+import { blendIfGLSL, blendIfUniformsGLSL, colorManagementGLSL } from './common';
 
 /** Largest absolute error from rounding a value in [0, 1] to the nearest binary16. */
 export const OUTPUT_QUANTIZATION = 2 ** -12;
@@ -148,123 +141,3 @@ export const factorFragmentShader = [
   '  outColor = vec4(factor, factor, factor, 1.0);',
   '}',
 ].join('\n');
-
-export function webgl2ForParity(): WebGL2RenderingContext | null {
-  try {
-    // `globalThis.document` rather than the bare global: Node's test environment has no DOM at all,
-    // so a bare reference would throw a ReferenceError instead of returning undefined.
-    const host: Document | undefined = globalThis.document;
-
-    if (!host || typeof host.createElement !== 'function') {
-      return null;
-    }
-
-    const canvas = host.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    const gl = canvas.getContext('webgl2', {
-      alpha: true,
-      antialias: false,
-      depth: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
-      stencil: false,
-    });
-
-    return gl && gl.getExtension('EXT_color_buffer_float') ? gl : null;
-  } catch {
-    return null;
-  }
-}
-
-
-export interface BlendIfMeasurement {
-  readonly label: string;
-  readonly gpu: number;
-  readonly cpu: number;
-  readonly delta: number;
-}
-
-/**
- * Renders every Blend If case through the shipped `blend_if_factor` and returns it beside the CPU
- * reference. Exported so the browser runner drives the same table without duplicating it.
- */
-export function runBlendIfParity(gl: WebGL2RenderingContext): BlendIfMeasurement[] {
-  const program = new Program(gl, fullscreenVertexShader, factorFragmentShader);
-  const quad = new FullscreenQuad(gl);
-  const target = Framebuffer.create(gl, {
-    width: 1,
-    height: 1,
-    internalFormat: gl.RGBA16F,
-    format: gl.RGBA,
-    type: gl.HALF_FLOAT,
-  });
-  const readback = new Float32Array(4);
-  const measurements: BlendIfMeasurement[] = [];
-
-  try {
-    for (const parityCase of FACTOR_CASES) {
-      const layerLinear = toLinear(parityCase.layerSrgb);
-      const baseLinear = toLinear(parityCase.baseSrgb);
-
-      target.bind();
-      program.use();
-      program.setUniform('uHasBlendIf', { kind: 'int', value: 1 });
-      program.setUniform('uBlendIfChannel', { kind: 'int', value: parityCase.channel });
-      program.setUniform('uBlendIfThis', [...parityCase.thisStops]);
-      program.setUniform('uBlendIfUnder', [...parityCase.underStops]);
-      program.setUniform('uLayerRgb', [...layerLinear]);
-      program.setUniform('uBaseRgb', [...baseLinear]);
-      quad.drawFullscreen(program);
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, readback);
-
-      const gpu = readback[0] ?? Number.NaN;
-      const cpu = blendIfFactorReference(parityCase.channel, parityCase.thisStops, parityCase.underStops, baseLinear, layerLinear);
-
-      measurements.push({ cpu, delta: Math.abs(gpu - cpu), gpu, label: parityCase.label });
-    }
-  } finally {
-    target.destroy();
-    quad.destroy();
-    program.destroy();
-  }
-
-  return measurements;
-}
-
-/**
- * The factor with the feature switched off, whatever the stops say. A separate call because it is
- * a different claim from parity: the disabled path must return exactly 1, not approximately 1.
- */
-export function runBlendIfDisabled(gl: WebGL2RenderingContext): number {
-  const program = new Program(gl, fullscreenVertexShader, factorFragmentShader);
-  const quad = new FullscreenQuad(gl);
-  const target = Framebuffer.create(gl, {
-    width: 1,
-    height: 1,
-    internalFormat: gl.RGBA16F,
-    format: gl.RGBA,
-    type: gl.HALF_FLOAT,
-  });
-  const readback = new Float32Array(4);
-
-  try {
-    target.bind();
-    program.use();
-    program.setUniform('uHasBlendIf', { kind: 'int', value: 0 });
-    program.setUniform('uBlendIfChannel', { kind: 'int', value: blendIfChannelIndex('gray') });
-    // Stops that would otherwise exclude everything.
-    program.setUniform('uBlendIfThis', [1, 1, 1, 1]);
-    program.setUniform('uBlendIfUnder', [0, 0, 0, 0]);
-    program.setUniform('uLayerRgb', [0.5, 0.5, 0.5]);
-    program.setUniform('uBaseRgb', [0.5, 0.5, 0.5]);
-    quad.drawFullscreen(program);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, readback);
-
-    return readback[0] ?? Number.NaN;
-  } finally {
-    target.destroy();
-    quad.destroy();
-    program.destroy();
-  }
-}

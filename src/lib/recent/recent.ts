@@ -155,14 +155,7 @@ export function recentFilesOverviewMeta(entries: RecentFileEntry[]): RecentFiles
     return null;
   }
 
-  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
-  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
-  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
-  const kindParts = [
-    imageCount > 0 ? countLabel(imageCount, 'image') : null,
-    projectCount > 0 ? countLabel(projectCount, 'project') : null,
-    exportCount > 0 ? countLabel(exportCount, 'export') : null,
-  ].filter((part): part is string => part !== null);
+  const { kindParts } = recentFileKindCounts(entries);
   const newest = entries.reduce((latest, entry) => (entry.timestamp > latest.timestamp ? entry : latest), entries[0]);
   const countText = countLabel(entries.length, 'recent item');
   const kindBreakdown = formatList(kindParts);
@@ -212,6 +205,25 @@ function countLabel(count: number, singular: string, plural = singular + 's'): s
   return count.toString() + ' ' + (count === 1 ? singular : plural);
 }
 
+/** Per-kind counts plus their non-zero labels, in image, project, export order. */
+function recentFileKindCounts(entries: readonly RecentFileEntry[]): {
+  exportCount: number;
+  imageCount: number;
+  kindParts: string[];
+  projectCount: number;
+} {
+  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
+  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
+  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
+  const kindParts = [
+    imageCount > 0 ? countLabel(imageCount, 'image') : null,
+    projectCount > 0 ? countLabel(projectCount, 'project') : null,
+    exportCount > 0 ? countLabel(exportCount, 'export') : null,
+  ].filter((part): part is string => part !== null);
+
+  return { exportCount, imageCount, kindParts, projectCount };
+}
+
 function formatList(items: string[]): string {
   if (items.length === 0) {
     return '';
@@ -233,14 +245,7 @@ export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFiles
     return null;
   }
 
-  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
-  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
-  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
-  const kindParts = [
-    imageCount > 0 ? countLabel(imageCount, 'image') : null,
-    projectCount > 0 ? countLabel(projectCount, 'project') : null,
-    exportCount > 0 ? countLabel(exportCount, 'export') : null,
-  ].filter((part): part is string => part !== null);
+  const { exportCount, imageCount, kindParts, projectCount } = recentFileKindCounts(entries);
   const kindSentence = kindParts.length > 0 ? ' (' + formatList(kindParts) + ')' : '';
 
   return {

@@ -12,11 +12,7 @@
 
 import { medianCut } from '@/lib/medianCut';
 
-export interface PixelArtImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface PixelArtOptions {
   /** Target long-edge cell count (resolution of the pixel-art grid). Default 96. */
@@ -30,9 +26,9 @@ export interface PixelArtOptions {
  * input is not mutated. Alpha is blockified along with colour (intended for the
  * hard-edged look); a fully-opaque layer stays fully opaque.
  */
-export function pixelArt(img: PixelArtImage, options: PixelArtOptions = {}): PixelArtImage {
+export function pixelArt(img: RgbaImage, options: PixelArtOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: PixelArtImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const target = Math.max(8, Math.floor(options.targetSize ?? 96));

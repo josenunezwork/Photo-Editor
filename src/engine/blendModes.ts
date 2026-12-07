@@ -202,3 +202,19 @@ export const LEGACY_BLEND_MODE_GROUPS = uiOrder
     modes: BLEND_MODES.filter((mode) => mode.family === 'legacy' && mode.group === group),
   }))
   .filter((entry) => entry.modes.length > 0);
+
+/**
+ * The `uBlendMode` index the paint-coverage shaders (Compositor and gpuPaint) read: a brush stroke
+ * blends with multiply (1) or screen (2); every other mode paints its colour straight (0).
+ */
+export function paintBlendModeIndex(mode: BlendMode): number {
+  if (mode === 'multiply') {
+    return 1;
+  }
+
+  if (mode === 'screen') {
+    return 2;
+  }
+
+  return 0;
+}

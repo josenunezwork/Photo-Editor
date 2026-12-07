@@ -99,22 +99,26 @@ function translation(operation: SelectionGeometryOperation): { width: number; he
   return { width, height, offsetX: offset.x, offsetY: offset.y };
 }
 
+/** A crop that rotates or rescales resamples through the layer transform instead of translating. */
+function isResamplingCrop(operation: SelectionGeometryOperation): operation is Extract<SelectionGeometryOperation, { kind: 'crop' }> {
+  return operation.kind === 'crop' && (Boolean(operation.angle) || (operation.scale ?? 1) !== 1);
+}
+
 function outputShape(source: Selection, operation: SelectionGeometryOperation): { width: number; height: number; unchanged: boolean } {
   const shift = translation(operation);
   if (shift) {
-    const bytes = outputByteLength(shift.width, shift.height);
-    void bytes;
+    // Called for its throw: refuse an unallocatable size before any other work.
+    outputByteLength(shift.width, shift.height);
     return {
       width: shift.width,
       height: shift.height,
-      unchanged: !(operation.kind === 'crop' && (operation.angle || (operation.scale ?? 1) !== 1))
+      unchanged: !isResamplingCrop(operation)
         && shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
     };
   }
 
   if (operation.kind === 'scale') {
-    const bytes = outputByteLength(operation.width, operation.height);
-    void bytes;
+    outputByteLength(operation.width, operation.height);
     if (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest') {
       throw new Error('Selection scale sampling must be bilinear or nearest.');
     }
@@ -231,7 +235,7 @@ export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selec
   const expectedBytes = outputByteLength(plan.width, plan.height);
   if (expectedBytes !== plan.outputBytes) throw new Error('Selection geometry plan byte length is inconsistent.');
 
-  if (plan.operation.kind === 'crop' && (plan.operation.angle || (plan.operation.scale ?? 1) !== 1)) {
+  if (isResamplingCrop(plan.operation)) {
     const scale = plan.operation.scale ?? 1;
     const sourceSize = { w: plan.source.width, h: plan.source.height };
     const size = { w: sourceSize.w * scale, h: sourceSize.h * scale };

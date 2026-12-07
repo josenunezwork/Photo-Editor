@@ -8,44 +8,24 @@ export interface ColorContrastSummary {
   rating: ColorContrastRating;
 }
 
-export interface ColorContrastReadoutMeta {
+/** Accessible name and hover text for one contrast control. */
+export interface ColorContrastControlMeta {
   ariaLabel: string;
   tooltip: string;
 }
 
-export interface ColorContrastCopyMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
-export interface ColorContrastCssTokensMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
-export interface ColorContrastSavePairMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
-export interface ReadableForegroundSuggestionMeta {
-  ariaLabel: string;
+export interface ReadableSuggestionMeta extends ColorContrastControlMeta {
   color: string;
   rating: ColorContrastRating;
   ratioText: string;
-  tooltip: string;
-}
-
-export interface ReadableBackgroundSuggestionMeta {
-  ariaLabel: string;
-  color: string;
-  rating: ColorContrastRating;
-  ratioText: string;
-  tooltip: string;
 }
 
 function formatHexForDisplay(hex: string): string | null {
   return normalizeHexColor(hex)?.toUpperCase() ?? null;
+}
+
+function displayColor(hex: string, role: 'foreground' | 'background'): string {
+  return formatHexForDisplay(hex) ?? 'invalid ' + role + ' color';
 }
 
 function contrastRatingDescription(rating: ColorContrastRating): string {
@@ -118,13 +98,16 @@ export function colorContrastSummary(foregroundHex: string, backgroundHex: strin
   };
 }
 
-export function readableForegroundSuggestionMeta(backgroundHex: string): ReadableForegroundSuggestionMeta {
-  const candidates = ['#000000', '#FFFFFF'].map((color) => ({
-    color,
-    summary: colorContrastSummary(color, backgroundHex),
-  }));
-  const best = candidates[0].summary.ratio >= candidates[1].summary.ratio ? candidates[0] : candidates[1];
-  const background = formatHexForDisplay(backgroundHex) ?? 'invalid background color';
+/** Black or white, whichever contrasts more; black wins a tie. */
+function mostReadable(summaryFor: (candidate: string) => ColorContrastSummary): { color: string; summary: ColorContrastSummary } {
+  const black = { color: '#000000', summary: summaryFor('#000000') };
+  const white = { color: '#FFFFFF', summary: summaryFor('#FFFFFF') };
+  return black.summary.ratio >= white.summary.ratio ? black : white;
+}
+
+export function readableForegroundSuggestionMeta(backgroundHex: string): ReadableSuggestionMeta {
+  const best = mostReadable((color) => colorContrastSummary(color, backgroundHex));
+  const background = displayColor(backgroundHex, 'background');
 
   return {
     ariaLabel: 'Set foreground to readable ' + best.color + ' for background ' + background,
@@ -135,13 +118,9 @@ export function readableForegroundSuggestionMeta(backgroundHex: string): Readabl
   };
 }
 
-export function readableBackgroundSuggestionMeta(foregroundHex: string): ReadableBackgroundSuggestionMeta {
-  const candidates = ['#000000', '#FFFFFF'].map((color) => ({
-    color,
-    summary: colorContrastSummary(foregroundHex, color),
-  }));
-  const best = candidates[0].summary.ratio >= candidates[1].summary.ratio ? candidates[0] : candidates[1];
-  const foreground = formatHexForDisplay(foregroundHex) ?? 'invalid foreground color';
+export function readableBackgroundSuggestionMeta(foregroundHex: string): ReadableSuggestionMeta {
+  const best = mostReadable((color) => colorContrastSummary(foregroundHex, color));
+  const foreground = displayColor(foregroundHex, 'foreground');
 
   return {
     ariaLabel: 'Set background to readable ' + best.color + ' for foreground ' + foreground,
@@ -158,9 +137,9 @@ export function colorContrastReadoutMeta(
   backgroundHex: string,
   ratioText: string,
   rating: ColorContrastRating,
-): ColorContrastReadoutMeta {
-  const foreground = formatHexForDisplay(foregroundHex) ?? 'invalid foreground color';
-  const background = formatHexForDisplay(backgroundHex) ?? 'invalid background color';
+): ColorContrastControlMeta {
+  const foreground = displayColor(foregroundHex, 'foreground');
+  const background = displayColor(backgroundHex, 'background');
   const description = contrastRatingDescription(rating);
 
   return {
@@ -177,8 +156,8 @@ export function colorContrastCopyText(
   ratioText: string,
   rating: ColorContrastRating,
 ): string {
-  const foreground = formatHexForDisplay(foregroundHex) ?? 'invalid foreground color';
-  const background = formatHexForDisplay(backgroundHex) ?? 'invalid background color';
+  const foreground = displayColor(foregroundHex, 'foreground');
+  const background = displayColor(backgroundHex, 'background');
 
   return 'FG ' + foreground + ' on BG ' + background + ' - contrast ' + ratioText + ' (' + rating + ')';
 }
@@ -188,9 +167,9 @@ export function colorContrastCopyMeta(
   backgroundHex: string,
   ratioText: string,
   rating: ColorContrastRating,
-): ColorContrastCopyMeta {
-  const foreground = formatHexForDisplay(foregroundHex) ?? 'invalid foreground color';
-  const background = formatHexForDisplay(backgroundHex) ?? 'invalid background color';
+): ColorContrastControlMeta {
+  const foreground = displayColor(foregroundHex, 'foreground');
+  const background = displayColor(backgroundHex, 'background');
 
   return {
     ariaLabel: 'Copy contrast summary for foreground ' + foreground + ' on background ' + background,
@@ -227,9 +206,9 @@ export function colorContrastCssTokensMeta(
   backgroundHex: string,
   ratioText: string,
   rating: ColorContrastRating,
-): ColorContrastCssTokensMeta {
-  const foreground = formatHexForDisplay(foregroundHex) ?? 'invalid foreground color';
-  const background = formatHexForDisplay(backgroundHex) ?? 'invalid background color';
+): ColorContrastControlMeta {
+  const foreground = displayColor(foregroundHex, 'foreground');
+  const background = displayColor(backgroundHex, 'background');
 
   return {
     ariaLabel: 'Copy CSS color tokens for foreground ' + foreground + ' on background ' + background,
@@ -237,9 +216,9 @@ export function colorContrastCssTokensMeta(
   };
 }
 
-export function colorContrastSavePairMeta(foregroundHex: string, backgroundHex: string): ColorContrastSavePairMeta {
-  const foreground = formatHexForDisplay(foregroundHex) ?? 'invalid foreground color';
-  const background = formatHexForDisplay(backgroundHex) ?? 'invalid background color';
+export function colorContrastSavePairMeta(foregroundHex: string, backgroundHex: string): ColorContrastControlMeta {
+  const foreground = displayColor(foregroundHex, 'foreground');
+  const background = displayColor(backgroundHex, 'background');
 
   return {
     ariaLabel: 'Save contrast pair foreground ' + foreground + ' and background ' + background,

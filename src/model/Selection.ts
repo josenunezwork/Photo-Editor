@@ -168,7 +168,11 @@ export function createFullSelection(width: number, height: number): Selection {
 }
 
 export function createEmptySelection(width: number, height: number): Selection {
-  const data = new Float32Array(width * height);
+  return emptySelectionOver(width, height, new Float32Array(width * height));
+}
+
+/** Wraps an all-zero `data` the caller already allocated, so an empty combine result costs no second mask. */
+function emptySelectionOver(width: number, height: number, data: Float32Array): Selection {
   const selection = createSelectionFromNormalizedMask(width, height, data, 0, null);
   attachUniformSelectionBlockSummary(selection, SELECTION_BLOCK_OUTSIDE);
   return selection;
@@ -375,9 +379,7 @@ function combineSelectionMasks(
   if (mode === 'add') {
     const unionWindow = unionSelectionBounds(currentWindow, addOnWindow, width, height);
     if (!unionWindow) {
-      const empty = createSelectionFromNormalizedMask(width, height, result, 0, null);
-      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
-      return empty;
+      return emptySelectionOver(width, height, result);
     }
     if (currentWindow) {
       copyBoundsRows(current.data, result, width, currentWindow);
@@ -412,9 +414,7 @@ function combineSelectionMasks(
 
   if (mode === 'subtract') {
     if (!currentWindow) {
-      const empty = createSelectionFromNormalizedMask(width, height, result, 0, null);
-      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
-      return empty;
+      return emptySelectionOver(width, height, result);
     }
     copyBoundsRows(current.data, result, width, currentWindow);
     const overlap = intersectSelectionBounds(currentWindow, addOnWindow, width, height);
@@ -445,9 +445,7 @@ function combineSelectionMasks(
 
   const activeWindow = intersectSelectionBounds(currentWindow, addOnWindow, width, height);
   if (!activeWindow) {
-    const empty = createSelectionFromNormalizedMask(width, height, result, 0, null);
-    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
-    return empty;
+    return emptySelectionOver(width, height, result);
   }
 
   const xEnd = activeWindow.x + activeWindow.w;
@@ -500,9 +498,7 @@ export function combineSelections(
 
   if (!current) {
     if (mode === 'subtract') {
-      const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
-      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
-      return empty;
+      return createEmptySelection(width, height);
     }
 
     return cloneSelection(addOn);
@@ -528,9 +524,7 @@ export function combineSelectionsOwned(
 
   if (!current) {
     if (mode === 'subtract') {
-      const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), 0, null);
-      attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
-      return empty;
+      return createEmptySelection(width, height);
     }
 
     return addOn;

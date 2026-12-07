@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { equalize, type EqualizeImage } from './equalize';
+import { equalize } from './equalize';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): EqualizeImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -21,7 +22,7 @@ function makeImage(
   return { width, height, data };
 }
 
-function channelRange(img: EqualizeImage, c: number): [number, number] {
+function channelRange(img: RgbaImage, c: number): [number, number] {
   let min = 255;
   let max = 0;
   for (let p = 0; p < img.width * img.height; p += 1) {

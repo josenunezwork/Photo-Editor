@@ -3,6 +3,7 @@ import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 import { autoContrastMap } from '@/lib/autoEnhance';
 import type { HistogramData } from '@/model/Histogram';
 import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
+import { countNoun } from './copyFormat';
 import type { ExperienceMode } from './experienceMode';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { ToolId } from '@/model/EditorValueTypes';
@@ -165,18 +166,12 @@ function sentence(value: string, fallback: string): string {
   return /[.!?]$/.test(normalized) ? normalized : normalized + '.';
 }
 
-function wholeCount(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-}
-
 function countLabel(totalCommands: number): string {
-  const count = wholeCount(totalCommands);
-  return count > 0 ? count.toString() + ' ' + (count === 1 ? 'command' : 'commands') : 'all commands';
+  return Number.isFinite(totalCommands) && totalCommands >= 1 ? countNoun(totalCommands, 'command') : 'all commands';
 }
 
 export function contextualActionBarSuggestionCountLabel(suggestionCount: number): string {
-  const count = wholeCount(suggestionCount);
-  return count.toString() + ' next ' + (count === 1 ? 'action' : 'actions');
+  return countNoun(suggestionCount, 'next action');
 }
 
 export function contextualActionBarVisibilityMeta(

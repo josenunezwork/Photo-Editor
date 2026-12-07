@@ -11,9 +11,10 @@
  * {@link PROJECT_EXPORT_ACTIVITY_LIMIT} attempts (see the pmreceipt ADR draft).
  */
 
+import { createLocalRecordList, isStoredTime, newestRecords } from './localRecordList';
+
 export const PROJECT_EXPORT_ACTIVITY_KEY = 'gimpshop.projectExportActivity.v1';
 export const PROJECT_EXPORT_ACTIVITY_LIMIT = 50;
-const ENVELOPE_VERSION = 1;
 const MAX_COUNT = 1_000_000;
 const RECEIPT_ID = /^[A-Za-z0-9-]{1,64}$/;
 // Library ids are generated tokens; slashes, spaces and other path characters never appear.
@@ -46,9 +47,6 @@ const OUTCOMES: readonly string[] = ['completed', 'stopped', 'unconfirmed'] sati
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT;
 }
-function isTime(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
 
 /** Returns the receipt only when it has exactly the schema's fields with valid values. */
 export function parseProjectExportReceipt(value: unknown): ProjectExportReceipt | null {
@@ -59,7 +57,7 @@ export function parseProjectExportReceipt(value: unknown): ProjectExportReceipt 
   const { id, projectId, projectCreatedAt, at, delivery, total, requested, failed, unrequested, outcome } = record;
   if (typeof id !== 'string' || !RECEIPT_ID.test(id)) return null;
   if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return null;
-  if (!isTime(projectCreatedAt) || !isTime(at)) return null;
+  if (!isStoredTime(projectCreatedAt) || !isStoredTime(at)) return null;
   if (typeof delivery !== 'string' || !DELIVERIES.includes(delivery)) return null;
   if (typeof outcome !== 'string' || !OUTCOMES.includes(outcome)) return null;
   if (!isCount(total) || !isCount(requested) || !isCount(failed) || !isCount(unrequested)) return null;
@@ -78,46 +76,14 @@ export function projectExportReceiptStatus(receipt: ProjectExportReceipt): Proje
   return receipt.requested === 0 ? 'failed' : 'partial';
 }
 
-function storage(): Storage | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-function decode(raw: string | null): readonly ProjectExportReceipt[] {
-  if (!raw) return EMPTY;
-  try {
-    const envelope = JSON.parse(raw) as unknown;
-    if (typeof envelope !== 'object' || envelope === null || Array.isArray(envelope)) return EMPTY;
-    const { version, receipts } = envelope as { version?: unknown; receipts?: unknown };
-    if (version !== ENVELOPE_VERSION || !Array.isArray(receipts)) return EMPTY;
-    const seen = new Set<string>();
-    const valid: ProjectExportReceipt[] = [];
-    for (const entry of receipts) {
-      const receipt = parseProjectExportReceipt(entry);
-      if (!receipt || seen.has(receipt.id)) continue;
-      seen.add(receipt.id);
-      valid.push(receipt);
-    }
-    return valid.sort((a, b) => b.at - a.at).slice(0, PROJECT_EXPORT_ACTIVITY_LIMIT);
-  } catch {
-    return EMPTY;
-  }
-}
-
-const EMPTY: readonly ProjectExportReceipt[] = Object.freeze([]);
-let cache: { raw: string | null; receipts: readonly ProjectExportReceipt[] } = { raw: null, receipts: EMPTY };
-const listeners = new Set<() => void>();
+const activity = createLocalRecordList({
+  key: PROJECT_EXPORT_ACTIVITY_KEY, field: 'receipts', limit: PROJECT_EXPORT_ACTIVITY_LIMIT,
+  parse: parseProjectExportReceipt, identity: receipt => receipt.id,
+});
 
 /** Newest first. Read failures and corrupt or legacy-absent data read as an empty list. */
 export function readProjectExportActivity(): readonly ProjectExportReceipt[] {
-  let raw: string | null = null;
-  try { raw = storage()?.getItem(PROJECT_EXPORT_ACTIVITY_KEY) ?? null; }
-  catch { raw = null; }
-  if (raw !== cache.raw) cache = { raw, receipts: decode(raw) };
-  return cache.receipts;
+  return activity.read();
 }
 
 /**
@@ -130,31 +96,14 @@ export function recordProjectExportReceipt(input: ProjectExportReceipt): boolean
   if (!receipt) return false;
   const existing = readProjectExportActivity();
   if (existing.some(entry => entry.id === receipt.id)) return true;
-  const receipts = [receipt, ...existing].sort((a, b) => b.at - a.at).slice(0, PROJECT_EXPORT_ACTIVITY_LIMIT);
+  const receipts = newestRecords([receipt, ...existing], PROJECT_EXPORT_ACTIVITY_LIMIT);
   if (!receipts.includes(receipt)) return false;
-  try {
-    const target = storage();
-    if (!target) return false;
-    target.setItem(PROJECT_EXPORT_ACTIVITY_KEY, JSON.stringify({ version: ENVELOPE_VERSION, receipts }));
-  } catch {
-    return false;
-  }
-  for (const listener of [...listeners]) listener();
-  return true;
+  return activity.write(receipts);
 }
 
 /** Same-tab changes notify directly; other tabs arrive through the storage event. */
 export function subscribeProjectExportActivity(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === PROJECT_EXPORT_ACTIVITY_KEY) listener();
-  };
-  const target = typeof window === 'undefined' ? null : window;
-  target?.addEventListener('storage', onStorage);
-  return () => {
-    listeners.delete(listener);
-    target?.removeEventListener('storage', onStorage);
-  };
+  return activity.subscribe(listener);
 }
 
 export function newProjectExportReceiptId(): string {

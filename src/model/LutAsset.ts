@@ -27,6 +27,8 @@ export interface LutAsset {
 
 export type DocumentLutAssets = Readonly<Record<string, LutAsset>>;
 
+const INVALID_SHAPE = 'LUT asset shape is invalid.';
+
 export function lutAssetByteLength(asset: LutAsset): number { return asset.size ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT; }
 
 export function isLutAssetId(value: unknown): value is string {
@@ -46,6 +48,7 @@ export function documentLutAssetBytes(assets: DocumentLutAssets): number {
 
 export function assertLutAssetAdmission(assets: DocumentLutAssets, next: LutAsset): void {
   if (!isLutAssetId(next.id)) throw new Error('LUT asset id is invalid.');
+  if (!validAssetShape(next)) throw new Error(INVALID_SHAPE);
   const existing = assets[next.id];
   const sameDigest = Object.values(assets).find((asset) => asset.digest === next.digest);
   if (sameDigest && sameDigest.id !== next.id) return;
@@ -72,7 +75,7 @@ export async function createLutAsset(id: string, cube: CubeLut3D): Promise<LutAs
   const expected = size ** 3 * 3;
   if (data.length !== expected) throw new Error('LUT data length does not match its declared cube size.');
   const digest = await lutPayloadDigest(size, domainMin, domainMax, data);
-  return immutableLutAsset({
+  const asset = immutableLutAsset({
     id,
     digest,
     title: cube.title,
@@ -81,6 +84,10 @@ export async function createLutAsset(id: string, cube: CubeLut3D): Promise<LutAs
     domainMax: Object.freeze(domainMax) as [number, number, number],
     data,
   });
+  // cloneLutAssets drops any shape it cannot hold, so an asset that fails here
+  // would become an empty slot in the document's map rather than an error.
+  if (!validAssetShape(asset)) throw new Error(INVALID_SHAPE);
+  return asset;
 }
 
 export function cloneLutAssets(assets: DocumentLutAssets | null | undefined): DocumentLutAssets {

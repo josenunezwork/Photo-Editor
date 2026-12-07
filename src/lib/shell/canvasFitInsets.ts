@@ -9,10 +9,10 @@ export type InsetCanvasSize = CanvasSize & {
 export interface CanvasSeatRect { left: number; right: number; top: number; bottom: number }
 export const CANVAS_SEAT_GAP = 8;
 /** The bottom-centre seat: 12 px from the canvas edge, at most 640 px wide. */
-export const CANVAS_DRAFT_EDGE = 12;
-export const CANVAS_DRAFT_MAX_WIDTH = 640;
+const CANVAS_DRAFT_EDGE = 12;
+const CANVAS_DRAFT_MAX_WIDTH = 640;
 /** Narrower than this, a gap beside the bottom-row controls cannot hold the bar on one row. */
-export const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
+const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
 
 /** Reserve only visible chrome that crosses this canvas, including portals outside its DOM tree. */
 export function canvasFitInsets(canvas: CanvasSeatRect, top: readonly CanvasSeatRect[], bottom: readonly CanvasSeatRect[]): CanvasFitInsets {

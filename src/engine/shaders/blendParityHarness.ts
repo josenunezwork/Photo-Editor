@@ -1,5 +1,5 @@
 /**
- * The GPU↔CPU blend parity harness: the case table, the epsilon model, and the runner.
+ * The GPU↔CPU blend parity harness: the case table and the epsilon model.
  *
  * Keep the sample table and epsilon model together so a pixel comparison uses
  * the same inputs and bounds as the reference checks.
@@ -35,14 +35,10 @@
 
 import { getBlendModeDefinition } from '@/engine/blendModes';
 import type { BlendModeDefinition } from '@/engine/blendModes';
-import { blendRgbaReference } from '@/engine/blendReference';
 import type { Rgba } from '@/engine/blendReference';
-import { Framebuffer } from '@/engine/gl/framebuffer';
-import { Program } from '@/engine/gl/program';
-import { FullscreenQuad } from '@/engine/gl/quad';
 import type { BlendMode } from '@/model/types';
 import { blendModeGLSL } from './blend';
-import { colorManagementGLSL, fullscreenVertexShader } from './common';
+import { colorManagementGLSL } from './common';
 
 /**
  * Largest absolute error from storing a value in [0, 1] as binary16.
@@ -81,22 +77,6 @@ export const DISPLAY_CODE_VALUE = 1 / 255;
 export const EPSILON_HEADROOM = 1.5;
 
 export const PARITY_EPSILON = 1e-3;
-
-/**
- * The tolerance for one case.
- *
- * `PARITY_EPSILON` is an *absolute* budget built for a result in [0, 1], where it is under half
- * an 8-bit display code value and therefore invisible. binary16's step is not constant, though —
- * it doubles with every binade — and several modes in this table (Addition, Subtract, Grain
- * merge, Linear burn, Linear light) deliberately do not clamp, so a composited value can leave
- * [0, 1]. Scaling by the binade keeps the epsilon meaning exactly what it always meant for every
- * displayable value, instead of widening it globally to accommodate the few that overshoot.
- */
-export function parityTolerance(cpu: Rgba): number {
-  const magnitude = Math.max(1, Math.abs(cpu[0]), Math.abs(cpu[1]), Math.abs(cpu[2]), Math.abs(cpu[3]));
-
-  return PARITY_EPSILON * 2 ** Math.ceil(Math.log2(magnitude));
-}
 
 /**
  * Every mode admitted by the closed-form / no-`safe_div` / no-cliff test in the module doc,
@@ -209,69 +189,6 @@ void main() {
 }
 `;
 
-export interface ParityMeasurement {
-  readonly label: string;
-  readonly gpu: Rgba;
-  readonly cpu: Rgba;
-  readonly maxDelta: number;
-  /** `parityTolerance(cpu)` — carried alongside so a runner cannot quietly apply a different one. */
-  readonly tolerance: number;
-}
-
-/**
- * Renders every parity case through the shipped `blend_rgba` and returns it beside the CPU
- * reference. Exported so a browser-side runner can drive the same table without duplicating it.
- */
-export function runBlendParity(
-  gl: WebGL2RenderingContext,
-  cases: readonly { mode: BlendModeDefinition; sample: ParityCase }[] = BLEND_PARITY_CASES,
-): ParityMeasurement[] {
-  const program = new Program(gl, fullscreenVertexShader, parityFragmentShader);
-  const quad = new FullscreenQuad(gl);
-  const framebuffer = Framebuffer.create(gl, {
-    width: 1,
-    height: 1,
-    internalFormat: gl.RGBA16F,
-    format: gl.RGBA,
-    type: gl.HALF_FLOAT,
-  });
-  const readback = new Float32Array(4);
-  const measurements: ParityMeasurement[] = [];
-
-  try {
-    for (const { mode, sample } of cases) {
-      framebuffer.bind();
-      program.use();
-      program.setUniform('uBaseColor', sample.base);
-      program.setUniform('uLayerColor', sample.layer);
-      program.setUniform('uOpacity', sample.opacity);
-      program.setUniform('uFIndex', { kind: 'int', value: mode.fIndex });
-      program.setUniform('uBlendSpace', { kind: 'int', value: mode.blendSpace });
-      program.setUniform('uCompositeAtop', { kind: 'int', value: mode.compositeAtop ? 1 : 0 });
-      program.setUniform('uLegacyComposite', { kind: 'int', value: mode.family === 'legacy' ? 1 : 0 });
-      program.setUniform('uClampBlend', { kind: 'int', value: mode.clampBlend ? 1 : 0 });
-      quad.drawFullscreen(program);
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, readback);
-
-      const gpu: Rgba = [readback[0]!, readback[1]!, readback[2]!, readback[3]!];
-      const cpu = blendRgbaReference(sample.base, sample.layer, sample.opacity, mode);
-      const maxDelta = Math.max(
-        Math.abs(gpu[0] - cpu[0]),
-        Math.abs(gpu[1] - cpu[1]),
-        Math.abs(gpu[2] - cpu[2]),
-        Math.abs(gpu[3] - cpu[3]),
-      );
-      measurements.push({ label: `${mode.id}: ${sample.label}`, gpu, cpu, maxDelta, tolerance: parityTolerance(cpu) });
-    }
-  } finally {
-    framebuffer.destroy();
-    quad.destroy();
-    program.destroy();
-  }
-
-  return measurements;
-}
-
 /**
  * Extracts one flat `if (fIndex == N) { … }` branch body from `apply_f`, normalized to trimmed
  * non-empty lines. Only single-statement branches are supported — the four modes this canary
@@ -300,34 +217,3 @@ export function applyFBranchBody(fIndex: number): string {
     .filter((line) => line.length > 0)
     .join('\n');
 }
-
-export function webgl2ForParity(): WebGL2RenderingContext | null {
-  try {
-    // `globalThis.document` rather than the bare global: Node's test environment has no DOM at
-    // all, so a bare reference would throw a ReferenceError instead of returning undefined.
-    const host: Document | undefined = globalThis.document;
-
-    if (!host || typeof host.createElement !== 'function') {
-      return null;
-    }
-
-    const canvas = host.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    const gl = canvas.getContext('webgl2', {
-      alpha: true,
-      antialias: false,
-      depth: false,
-      premultipliedAlpha: false,
-      preserveDrawingBuffer: false,
-      stencil: false,
-    });
-
-    // Without EXT_color_buffer_float an RGBA16F target is not color-renderable, and an RGBA8
-    // fallback would quantize the result to 1/255 — coarser than the epsilon being proved.
-    return gl && gl.getExtension('EXT_color_buffer_float') ? gl : null;
-  } catch {
-    return null;
-  }
-}
-

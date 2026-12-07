@@ -20,11 +20,7 @@
  * preserved. Pure, deterministic, no GPU.
  */
 
-export interface AnisotropicImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface AnisotropicOptions {
   /** Diffusion iterations. Clamped >= 1. Default 15. */
@@ -92,9 +88,9 @@ function diffuseChannel(
  * Apply Perona–Malik anisotropic diffusion. Returns a new image; the input is not
  * mutated and alpha is preserved.
  */
-export function anisotropicDiffusion(img: AnisotropicImage, options: AnisotropicOptions = {}): AnisotropicImage {
+export function anisotropicDiffusion(img: RgbaImage, options: AnisotropicOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: AnisotropicImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const iterations = Math.max(1, Math.floor(options.iterations ?? 15));

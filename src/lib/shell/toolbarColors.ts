@@ -71,11 +71,6 @@ export function colorSwatchActionLabel(action: string, color: string): string {
   return hex ? action + ' ' + hex : action;
 }
 
-export function colorSwatchTooltip(label: string, color: string): string {
-  const hex = formatHexForDisplay(color);
-  return label + ' ' + (hex ?? 'invalid color');
-}
-
 export function colorSwatchSelectMeta(sourceLabel: string, color: string, target: ToolbarColorTarget): ColorSwatchSelectMeta {
   const hex = formatHexForDisplay(color);
   const colorText = hex ?? 'invalid color';

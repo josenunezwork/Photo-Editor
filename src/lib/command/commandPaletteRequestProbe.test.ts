@@ -45,6 +45,8 @@ describe('MAGIC2 P1: the palette asks the on-device planner', () => {
     expect(refusing('make it warmer').served).toBe(false);
     const silent = createCommandPaletteRequestProbe({ interpret: interpretCreativeAssignmentLocallyV1, describe: () => null });
     expect(silent('make it warmer').served).toBe(false);
+    const throwingReply = createCommandPaletteRequestProbe({ interpret: interpretCreativeAssignmentLocallyV1, describe: () => { throw new Error('boom'); } });
+    expect(throwingReply('make it warmer')).toEqual({ served: false, text: 'make it warmer' });
   });
 
   it('loads the planner through its own lazy import and sends nothing anywhere', async () => {
