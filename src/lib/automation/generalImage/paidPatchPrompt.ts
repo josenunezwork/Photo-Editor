@@ -278,10 +278,31 @@ export function stripDraftDefectProse(raw: string): string {
   return kept.join(' ').trim();
 }
 
+/** "<surface> with no trace of <target>": the flow's removal detail, which carries the only name of the target. */
+const NAMED_TARGET_RE = /^(.*?)[\s,]*(?:with\s+)?no\s+trace\s+of\s+(.+?)[\s.!?]*$/iu;
+/** A finding sentence ("the cable is still visible ...") rather than a target noun phrase. */
+const NOT_A_NOUN_PHRASE_RE = /\b(?:is|are|was|were|remains?|still|visible|appears?|shows?|left|can|has|have)\b/iu;
+const NAMED_TARGET_MAX_WORDS = 10;
+
+function surfaceOf(text: string): string {
+  return cleanSlot(firstClause(stripDraftDefectProse(text)).replace(/^(?:continue|match|preserve|extend)\s+/iu, ''));
+}
+
+/**
+ * The named target, turned positive: "<surface> continuing unbroken where <target> was" (the task-class wording). Stripping
+ * "no trace of <target>" as draft prose dropped the cable's name and left the model only "what is marked"; mask-free, it
+ * then removed nothing (live check 10). Draft-defect or sentence-shaped targets still drop out.
+ */
+function namedTargetHint(text: string): string | null {
+  const named = NAMED_TARGET_RE.exec(normalizeText(text));
+  const target = named ? cleanSlot(named[2]!) : '';
+  if (!target || DRAFT_DEFECT_RE.test(target) || NOT_A_NOUN_PHRASE_RE.test(target) || target.split(' ').length > NAMED_TARGET_MAX_WORDS) return null;
+  return `${surfaceOf(named![1]!) || 'surrounding surface'} continuing unbroken where ${target} was`;
+}
+
 function surfaceHint(text: string): string {
-  return cleanSlot(firstClause(stripDraftDefectProse(sanitizePositiveDetail(text))).replace(
-    /^(?:continue|match|preserve|extend)\s+/iu, '',
-  ));
+  const sanitized = sanitizePositiveDetail(text);
+  return namedTargetHint(sanitized) ?? surfaceOf(sanitized);
 }
 
 function boundSlot(text: string, available: number): string {
