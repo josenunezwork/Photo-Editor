@@ -1017,6 +1017,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const suggestionChange = removedSuggestions.length === 1 && addedSuggestions.length === 1
     ? COPY.sampleSuggestionChanged(sampleTitle(removedSuggestions[0]!), sampleTitle(addedSuggestions[0]!))
     : removedSuggestions.length ? COPY.sampleSuggestionsChanged(removedSuggestions.length) : null;
+  // A suggestion is dropped only because its check refused it; say which photo and why, so the count never just falls.
+  const droppedReasons = removedSuggestions.flatMap(id => {
+    const exact = exactSubjects?.get(id);
+    const refusal = exact?.subjectRefusal ?? options?.find(option => option.sample.id === id)?.subjectRefusal;
+    const reason = exact === null ? COPY.sampleCheckUnavailable
+      : refusal ? projectMethodReasonText([refusal.reason], refusal.route) : null;
+    return reason ? [COPY.sampleSuggestionDropped(sampleTitle(id), reason)] : [];
+  });
+  const suggestionNotice = [droppedReasons.length && !addedSuggestions.length ? null : suggestionChange, ...droppedReasons.slice(0, 2),
+    ...(droppedReasons.length > 2 ? [COPY.sampleSuggestionsDroppedMore(droppedReasons.length - 2)] : [])].filter(Boolean).join(' ') || null;
+  const tooFewPassed = !selectedSamples && suggested.length < 3 && allChosenChecked && brandMarksReady
+    && currentInventory?.pending.length === 0;
   const checkedSubstitute = substituteId && exactSubjects?.has(substituteId) ? substituteId : undefined;
   const photoDefaults = useMemo(() => projectMethodDefaults(
     sourcePhotos,
@@ -1169,20 +1181,26 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     applyImportedLook(result.look, 'list');
   };
   const acceptedCount = samples.filter(id => decisions.get(id) === 'accepted').length;
-  const allAccepted = !previousTrials.some(id => samples.includes(id)) && trialProgress === null && trials.length === samples.length && samples.length >= 3 && acceptedCount === samples.length;
+  // A sample that failed its checks is left out of the proof and shows under Needs a check after the run; the Look is
+  // proved on the accepted samples alone, which must still be at least 3. A sample the person rejected still blocks.
+  const failedTrialIds = trials.filter(trial => trial.trial?.result.status !== 'checks-passed' && decisions.get(trial.refId) !== 'accepted')
+    .map(trial => trial.refId);
+  const acceptedTrials = trials.filter(trial => decisions.get(trial.refId) === 'accepted');
+  const allAccepted = !previousTrials.some(id => samples.includes(id)) && trialProgress === null && trials.length === samples.length && samples.length >= 3
+    && acceptedCount >= 3 && acceptedCount + samples.filter(id => failedTrialIds.includes(id)).length === samples.length;
   const remaining = trials.filter(trial => trial.trial?.result.status === 'checks-passed' && !decisions.has(trial.refId) && !previousTrials.includes(trial.refId));
 
   useEffect(() => {
     setProof(null);
     if (view !== 'proof' || !version || !allAccepted) return;
     let current = true;
-    void proveProjectMethod(version, {}, trials).then(proved => {
+    void proveProjectMethod(version, {}, trials.filter(trial => decisions.get(trial.refId) === 'accepted')).then(proved => {
       if (!current) return;
       if (proved) setProof({ version, proof: proved.proof });
       else setMessage(COPY.saveRefused);
     });
     return () => { current = false; };
-  }, [view, version, allAccepted, trials]);
+  }, [view, version, allAccepted, trials, decisions]);
 
   const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
     spend: ProjectMethodAuthoringSpend | null = null, kept: readonly ProjectSampleTrial[] = [], previous: readonly string[] = previousTrials) => {
@@ -1359,8 +1377,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     try {
       // Keep the name and the proof bound to the version that is saved and handed to the run.
       const named = name === version.definition.name ? {
-        context: { version, parameters: {}, samples: trials.flatMap(t => t.witness ? [t.witness] : []) }, proof: proof.proof,
-      } : await proveProjectMethod(version, {}, trials, name);
+        context: { version, parameters: {}, samples: acceptedTrials.flatMap(t => t.witness ? [t.witness] : []) }, proof: proof.proof,
+      } : await proveProjectMethod(version, {}, acceptedTrials, name);
       const sourceProjectName = importedLook?.sourceProjectName ?? base?.sourceProjectName;
       const boundCapIds = named?.context.version.definition.schema === 'general-image-method-v6'
         ? (named.context.version.definition.artifact.capabilities ?? []).map(cap => cap.capabilityId)
@@ -1681,7 +1699,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (button.ownerDocument.activeElement === button) proofAcceptedCount.current?.focus({ preventScroll: true });
   };
   const saveBlocked = !lookName.trim() ? COPY.saveNameNeeded : !allAccepted ? COPY.saveAcceptNeeded : !proof ? COPY.saveChecking : null;
-  const proofStatus = saving ? COPY.saving : accepting ? COPY.accepting : message ?? saveBlocked;
+  const leftOutCount = samples.filter(id => failedTrialIds.includes(id)).length;
+  const proofStatus = saving ? COPY.saving : accepting ? COPY.accepting
+    : message ?? saveBlocked ?? (leftOutCount && trialProgress === null ? COPY.failedSamplesLeftOut(leftOutCount) : null);
   const proofFooter = <div className="flex w-full flex-wrap items-end justify-between gap-3">
     <div className="flex flex-wrap items-center gap-3">
       <p className="focus-ring rounded text-[12px] tabular-nums text-primary" ref={proofAcceptedCount} role="status" tabIndex={-1}>{COPY.acceptedCount(acceptedCount, samples.length)}</p>
@@ -1707,9 +1727,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     <div className="grid gap-0.5">
       <p className="text-[11px] tabular-nums text-secondary" data-project-method-sample-readiness="true" id="project-method-sample-readiness" role="status">
         {sampleCheckStatus ?? COPY.sampleCount(samples.length)}
-        {selection && !selection.canTry ? ` ${samples.length > 5 ? COPY.sampleMaximum : COPY.sampleMinimum}` : ''}
+        {selection && !selection.canTry ? ` ${samples.length > 5 ? COPY.sampleMaximum : tooFewPassed ? COPY.sampleTooFewPassed(suggested.length) : COPY.sampleMinimum}` : ''}
         {sampleCheckStatus && !allChosenChecked && !selectedSamples ? ` ${COPY.sampleSuggestionsProvisional}` : ''}
-        {suggestionChange ? ` ${suggestionChange}` : ''}
+        {suggestionNotice ? ` ${suggestionNotice}` : ''}
       </p>
       {usableOptions.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
       {keptTrials.length && version ? <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p> : null}
@@ -2112,7 +2132,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'request' ? <div className={liveStageShown ? 'grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]' : 'contents'}>
-      <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
+      <ProjectMethodRequest project={project} samples={samples} readSource={readSource} readSourceQuietly={readSourceWithoutPrompt}
         settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope || (base && settingsFromTeach))}
         showLogoSettings={Boolean(base && settingsFromTeach)}
         capabilityProofs={reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? base?.versions.at(-1)?.capabilityProofs}

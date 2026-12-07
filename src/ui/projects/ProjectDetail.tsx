@@ -392,6 +392,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const methodsFlowRevision = useRef(0);
   const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
+  // Closing the dialog returns focus to its button; that focus must not reopen the hint over the photos.
+  const methodsHintAfterClose = useRef(false);
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
   // Export Kept / Export Reviewed close Review first. This remembers where the person was so a cancelled export can offer the way back.
   const lastReviewCardBefore = useRef<string | null>(null);
@@ -2141,6 +2143,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
+        methodsHintAfterClose.current = true;
         setMethodsOpen(null);
       }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
         onLooksChanged={onLooksChanged}
@@ -2330,7 +2333,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               </button>
             ) : null}
             {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
-              onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
+              onOpenChange={next => {
+                if (next && methodsHintAfterClose.current) { methodsHintAfterClose.current = false; return; }
+                setMethodsTooltipOpen(methodsOpen ? false : next);
+              }} side="bottom">
               <button
                 aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
@@ -2338,6 +2344,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 className={HEADER_PRIMARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
+                onBlur={() => { methodsHintAfterClose.current = false; }}
+                onPointerEnter={() => { methodsHintAfterClose.current = false; }}
                 onClick={() => {
                   if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
                     setMethodsTooltipOpen(false);

@@ -2176,6 +2176,26 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   await waitFor(() => expect(screen.queryByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeNull());
 });
 
+it('does not leave the Make These Consistent hint open over the grid after its dialog closes', async () => {
+  const user = userEvent.setup();
+  const shown = project('methods-hint-close', ['h1', 'h2', 'h3'].map(id => ({ ...versionedDocument(), id, title: id })));
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown);
+  const methodsButton = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+  await user.click(methodsButton);
+  await screen.findByRole('dialog');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Focus goes back to the button; that return must not open the hint, which would then sit over the photos.
+  await waitFor(() => expect(document.activeElement).toBe(methodsButton));
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(screen.queryByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeNull();
+  // A later hover still shows it.
+  await user.unhover(methodsButton);
+  await user.hover(methodsButton);
+  expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
+});
+
 describe('Project Detail reviewed selection export', () => {
   const copy = BATCH_EXPORT_REVIEW_COPY;
   const originalTabs = useDocumentTabsStore.getState();
