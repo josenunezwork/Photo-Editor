@@ -42,6 +42,6 @@ describe('Try with sample photos', () => {
     await userEvent.setup().click(button);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(FIRST_RUN_COPY.trySamplesFailed, 'error'));
     expect(requestDropProject).not.toHaveBeenCalled();
-    expect(button).not.toBeDisabled();
+    await waitFor(() => expect(button.getAttribute('aria-busy')).toBeNull());
   });
 });
