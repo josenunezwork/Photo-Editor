@@ -348,3 +348,27 @@ describe('review round 3', () => {
     void f;
   });
 });
+
+it('a regional paid repair drops the replaced layer\'s earlier match-ring touch-up and keeps the cleaner paid draft', async () => {
+  // The editor watch run: a flat match-ring touch-up was stamped over the unremoved plug, then the paid repair of the
+  // parent layer kept that square on top of the provider's clean fill and lost the comparison to the local draft.
+  const touchUp: Extract<Layer, { kind: 'patch' }> = { id: 's1_over_1', kind: 'patch', where: { part: 's1' }, over: 's1', detail: 'none', source: { fill: 'match-ring' } };
+  const programs: LayerProgram[] = [];
+  const { input, mask, dispatches } = setup({
+    propose: async context => context.mode === 'plan'
+      ? { ...plan, pre: [removal, touchUp], intent: [...plan.intent, { id: 'i-s1_over_1', layerId: 's1_over_1', say: 'Touch up the plug.' }] }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
+    onProgram: program => { programs.push(program); },
+  });
+  const outcome = await runLayerProgramFlow(input);
+  expect(dispatches).toHaveLength(1);
+  const paidProgram = programs.find(program => [...program.pre, ...program.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source));
+  expect(paidProgram, 'the paid program was published').toBeDefined();
+  expect([...paidProgram!.pre, ...paidProgram!.post].map(layer => layer.id)).not.toContain('s1_over_1');
+  expect(outcome.program?.attempts.some(attempt => attempt.rung === 'source:generative' && attempt.outcome === 'superseded'),
+    JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`))).toBe(false);
+  const raster = finalRaster(outcome)!;
+  let paidInside = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i] && raster.data[i * 4] === 124) paidInside++;
+  expect(paidInside).toBe(mask.filter(Boolean).length);
+});
