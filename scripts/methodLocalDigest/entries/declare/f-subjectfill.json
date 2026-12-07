@@ -1,6 +1,0 @@
-{
-  "lane": "f-subjectfill",
-  "files": ["src/lib/selection/subjectBackgroundFill.ts", "src/lib/selection/groundedContactShadow.ts"],
-  "kind": "equivalent",
-  "reason": "Refactor only. buildRebuiltShadowField moves unchanged from subjectBackgroundFill.ts into groundedContactShadow.ts (re-exported from its old home). The two kept-sweep-shadow loops share one per-pixel ratio helper with the same operations in the same order; byte-to-coverage and half-mask conversions become plain loops with the same arithmetic; the per-pixel background triple reuses one Float64Array. The six-real-photo sha256 test in subjectBackgroundFill.test.ts (replace and frame, rgba and shadow footprint) and the rebuilt-shadow tests pass unchanged."
-}

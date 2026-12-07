@@ -1,16 +1,15 @@
 {
-  "base": "6b1e128eb6be264c5951cc820b1bfd8072cca19156ea73c20d113430b9f48b30",
-  "accepted": "785184c24802c085416a26749c9ff1e29885c17d10110cfcac6825c19b242d47",
+  "base": "785184c24802c085416a26749c9ff1e29885c17d10110cfcac6825c19b242d47",
+  "accepted": "5ed1d19d7ba9eb06883fcb56b786b4ecce922a16d53c607291d06256f4a563a7",
   "declarations": [
     {
-      "lane": "f-imageopen",
+      "lane": "f-subjectfill",
       "files": [
-        "src/lib/image/open.ts",
-        "src/lib/image/pngDecoder.ts",
-        "src/lib/image/decodeImageSurface.ts"
+        "src/lib/selection/subjectBackgroundFill.ts",
+        "src/lib/selection/groundedContactShadow.ts"
       ],
       "kind": "equivalent",
-      "reason": "No photo that opened before decodes to different pixels, size or metadata. open.ts: the three copies of the opened-image result, the two document builders and the three upload try/finally blocks become one helper each with the same decoder calls and options; the only behaviour changes are on inputs that failed before (a HEIC file under a .jpg/.png/.webp name on the progressive path now opens through the existing HEIC conversion; a preview bitmap is closed when the file read fails). pngDecoder.ts: a PNG whose image data cannot inflate to its declared size was already rejected after allocation and is now rejected before it. decodeImageSurface.ts: isAvif reads the same ftyp brands through a shared helper."
+      "reason": "Refactor only. buildRebuiltShadowField moves unchanged from subjectBackgroundFill.ts into groundedContactShadow.ts (re-exported from its old home). The two kept-sweep-shadow loops share one per-pixel ratio helper with the same operations in the same order; byte-to-coverage and half-mask conversions become plain loops with the same arithmetic; the per-pixel background triple reuses one Float64Array. The six-real-photo sha256 test in subjectBackgroundFill.test.ts (replace and frame, rgba and shadow footprint) and the rebuilt-shadow tests pass unchanged."
     }
   ],
   "legacyIdentity": []

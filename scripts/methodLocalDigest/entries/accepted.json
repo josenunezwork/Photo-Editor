@@ -570,12 +570,12 @@
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
       "row": "0b82c25f549542dee3185c81351d562a32b10a3f2c92d89ac0eb0e761afdd829",
-      "accepted": "0b82c25f549542dee3185c81351d562a32b10a3f2c92d89ac0eb0e761afdd829"
+      "accepted": "9ebe47255534c5bfda7bab39b1c8dbfc3942c117b1af95612b68531419cbf5db"
     },
     {
       "file": "src/lib/selection/groundedContactShadow.ts",
       "row": "2320ba2db4eadcbbc90a3b8620fca618b0835f7a2d8c5eae7aca006c43f51ef8",
-      "accepted": "2320ba2db4eadcbbc90a3b8620fca618b0835f7a2d8c5eae7aca006c43f51ef8"
+      "accepted": "76a2279203309803af470cd45b4b4cc36d7ca5bcedd4f6648c8bb26ca8ddab4b"
     },
     {
       "file": "src/tools/select/fuzzy.ts",

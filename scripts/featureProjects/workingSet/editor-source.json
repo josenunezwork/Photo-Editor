@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b04f7ed05898f9721f41bcca791444c705a49457",
-  "editorRevision": "b04f7ed05898f9721f41bcca791444c705a49457",
+  "qualifiedBase": "381a8d70ed48110b08437c14afcdcc46f8b2bedd",
+  "editorRevision": "381a8d70ed48110b08437c14afcdcc46f8b2bedd",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "9d36a4f6defee2568a2826fd17c6ab48dbd327bb42275d1243cb3a78c1ca47a2",
-      "bytes": 94677
+      "sha256": "e31527ba03dac9ffcd1d5be45b40b44b762edaee722fdda4d11b1c1f6e947160",
+      "bytes": 96098
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -1581,8 +1581,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "30487a50d7a2be1a04d1e54a37c108624ea48d692ef3094dc8d0ce5209185723",
-      "bytes": 25564
+      "sha256": "a9632439dc24639386e2927ff98a370b7d895de283dfd9e7a238fbef5adabf6c",
+      "bytes": 26204
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -9711,8 +9711,8 @@
     },
     {
       "path": "src/lib/selection/groundedContactShadow.ts",
-      "sha256": "2320ba2db4eadcbbc90a3b8620fca618b0835f7a2d8c5eae7aca006c43f51ef8",
-      "bytes": 4806
+      "sha256": "76a2279203309803af470cd45b4b4cc36d7ca5bcedd4f6648c8bb26ca8ddab4b",
+      "bytes": 11001
     },
     {
       "path": "src/lib/selection/maskSelection.ts",
@@ -9731,8 +9731,8 @@
     },
     {
       "path": "src/lib/selection/refinementMask.ts",
-      "sha256": "1a00e8b79179a8a0fb05f0cc18d4e38d1ba6958d23568483993aa2849c2ebfeb",
-      "bytes": 3615
+      "sha256": "ce29a33cd31bdfa468edd5087a244040677f8a86dce6418bbbd15818108861e7",
+      "bytes": 3918
     },
     {
       "path": "src/lib/selection/samSelectionEntryCopy.ts",
@@ -9746,13 +9746,13 @@
     },
     {
       "path": "src/lib/selection/selectionAdjust.ts",
-      "sha256": "fb90ec3353a5dc1e265fa23917517ad25f6c732f0dbcbbfd5f3435a08bc0bb94",
-      "bytes": 3005
+      "sha256": "6e4ac232e25ecb5b7086ec2151e59d34707912a12ac8c7e7cf28efe79212e879",
+      "bytes": 3802
     },
     {
       "path": "src/lib/selection/selectionGeometry.ts",
-      "sha256": "7a07b3c50d5784ba62fd67f5b1fc3a6c73591261ac76dd11fa17600255750d05",
-      "bytes": 12118
+      "sha256": "586cc9d300d7d32701edf354ad941088918c3eb8fa2c6a9225a2a2b6d46523bb",
+      "bytes": 12180
     },
     {
       "path": "src/lib/selection/selectionHud.ts",
@@ -9771,8 +9771,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "0b82c25f549542dee3185c81351d562a32b10a3f2c92d89ac0eb0e761afdd829",
-      "bytes": 49577
+      "sha256": "9ebe47255534c5bfda7bab39b1c8dbfc3942c117b1af95612b68531419cbf5db",
+      "bytes": 44445
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
@@ -10311,8 +10311,8 @@
     },
     {
       "path": "src/lib/vector/vector.ts",
-      "sha256": "054dea538657f202d9667fa5e1e0ccbfbae7a865f9e48df9a2ff79cb46f2e94b",
-      "bytes": 28553
+      "sha256": "250b1b9e58a370bdbee30f8146cf957a8e1034acb32e63585a345727e626ce42",
+      "bytes": 28835
     },
     {
       "path": "src/lib/vector/vectorAnchorNudge.ts",
