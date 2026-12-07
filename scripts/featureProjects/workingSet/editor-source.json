@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "57cfbc59dea1e1d5fbedc28a3bd51ba1c03a4568",
-  "editorRevision": "57cfbc59dea1e1d5fbedc28a3bd51ba1c03a4568",
+  "qualifiedBase": "f22496af80aaf1b97ec50f7f0149a60f360ad930",
+  "editorRevision": "f22496af80aaf1b97ec50f7f0149a60f360ad930",
   "files": [
     {
       "path": "index.html",
@@ -1496,23 +1496,23 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiFrameMapping.ts",
-      "sha256": "4c073bafce2dd6231d9044271aebf049e6625f96a092d40a1f840ee9a3250ecd",
-      "bytes": 73122
+      "sha256": "35462eabd7876ddaabb9f9a85531d2982c8b15b5728efdb743c9a35225819f25",
+      "bytes": 73237
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "28926ab39d6e0d705517a1baeb0f2897721d5f269e80d96c0f09d1783b6b7170",
-      "bytes": 91410
+      "sha256": "9d36a4f6defee2568a2826fd17c6ab48dbd327bb42275d1243cb3a78c1ca47a2",
+      "bytes": 94677
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
-      "sha256": "cd7b2b1a1473a45dce699040d2d7946ecf155efd3d7060c4b0f26d2d7483f065",
-      "bytes": 6257
+      "sha256": "869d91f34fe166bbce3aff9e0173b474b46e171d4c78f454df1ce9efb64d3d3f",
+      "bytes": 6580
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecodeWorker.mjs",
-      "sha256": "2d8b7ec4b7bbdf67c51939e3c25821c94da300af2458ef0bda6b898bd62660d7",
-      "bytes": 1044
+      "sha256": "8176e98b1974b9b90897b77058e7bc670896790cd7d767e8e5262fa3be3ed30d",
+      "bytes": 1329
     },
     {
       "path": "scripts/generalImageWorker/geminiProvider.ts",
@@ -1571,8 +1571,8 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
-      "sha256": "424ad4683e1a1a95a71a8d31b918abe3bb335492d697b895eaa3f1acb0852042",
-      "bytes": 28865
+      "sha256": "d279030942e19b84185c059e9b084df56f0360953f085c72d29c113a542aff9f",
+      "bytes": 27885
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",
