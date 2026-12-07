@@ -10,7 +10,7 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
 import { type GeneralImageWorkerBackend } from './service';
-import { size, scene, baseRequest, startService, connect } from './service.layerProgram.process.fixture';
+import { scene, baseRequest, startService, connect } from './service.layerProgram.process.fixture';
 
 describe('worker HTTP LayerProgram contract', () => {
   it.each([false, true])('checks the production target before the calibrated protect-ring review (wrong pick: %s)', async wrongPick => {

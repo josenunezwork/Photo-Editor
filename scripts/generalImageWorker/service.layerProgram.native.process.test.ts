@@ -13,7 +13,7 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createLargeDocumentHost, makeLargeRgba } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
 import { type GeneralImageWorkerBackend } from './service';
-import { size, scene, noPeople, digest, startService, connect } from './service.layerProgram.process.fixture';
+import { scene, noPeople, digest, startService, connect } from './service.layerProgram.process.fixture';
 
 describe('worker HTTP LayerProgram contract', () => {
   it.each([

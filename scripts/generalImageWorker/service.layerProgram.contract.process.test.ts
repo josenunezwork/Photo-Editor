@@ -7,7 +7,7 @@ import { type GeneralImageModelRequest } from '@/lib/automation/generalImage/typ
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
-import { size, scene, startService, connect } from './service.layerProgram.process.fixture';
+import { scene, startService, connect } from './service.layerProgram.process.fixture';
 
 describe('worker HTTP LayerProgram contract', () => {
   it.each(['a repeated overlay finding', 'local admission', 'cannot build', 'render fails', 'Stop', 'deadline', 'delivery veto', 'worse advisory repair', 'advisory review error'] as const)(
