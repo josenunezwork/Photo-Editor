@@ -20,8 +20,23 @@ import type {
   ResolveMatteFn,
 } from './layerProgramTypes';
 
+/** Measured growth of a removal matte over its object's fringe (see `growMatteOverFringe`). */
+export interface FringeGrowthReceipt {
+  readonly grownPx: number;
+  readonly ringResidueBefore: number;
+  readonly ringResidueAfter: number;
+}
+
+/** Reads the fringe growth a scene part recorded, for a resolver outcome: `...fringeGrowthOf(part)`. */
+export function fringeGrowthOf(part: Pick<ScenePart, 'metadata'> | null | undefined): { fringeGrowth?: FringeGrowthReceipt } {
+  const meta = part?.metadata;
+  const grownPx = meta?.fringeGrownPx, before = meta?.fringeRingBefore, after = meta?.fringeRingAfter;
+  if (typeof grownPx !== 'number' || typeof before !== 'number' || typeof after !== 'number') return {};
+  return { fringeGrowth: Object.freeze({ grownPx, ringResidueBefore: before, ringResidueAfter: after }) };
+}
+
 export type GroundedQueryOutcome =
-  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true }>
+  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true; fringeGrowth?: FringeGrowthReceipt }>
   | Readonly<{
       kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string;
       candidates: readonly LayerProgramPointCandidate[];
@@ -43,6 +58,10 @@ export interface PartQueryResolutionContext {
   readonly hasExternalWriteScope?: true;
   readonly nativeMarkRemoval?: true;
   readonly mayAskPerson?: true;
+  /** The query is the primary target of at least one layer, not only a protection. */
+  readonly primaryTarget?: true;
+  /** A primary target of a removal patch (inpaint or remove-mark); a person mask may stand in for it. */
+  readonly removalTarget?: true;
 }
 
 /**
@@ -67,6 +86,8 @@ export interface GroundingResult {
   readonly protectOnlyMissingIds: readonly PartId[];
   readonly nonProtectSkippedLayerIds: readonly string[];
   readonly doubts: readonly Doubt[];
+  /** Removal mattes grown over their fringe, by query id; absent when none grew. */
+  readonly fringeGrowth?: readonly (FringeGrowthReceipt & { readonly id: PartId })[];
 }
 
 function exprReferencesPart(expr: MatteExpr, partId: PartId): boolean {
@@ -225,6 +246,7 @@ export async function groundLayerProgramQueries(
     return scope && 'part' in scope ? [scope.part] : [];
   }));
   const protectOnlyMissingIds: PartId[] = [];
+  const fringeGrowth: (FringeGrowthReceipt & { readonly id: PartId })[] = [];
   const nonProtectSkippedLayerIds = new Set<string>();
   let skipReframe = false;
   for (const entry of program.queries) {
@@ -254,6 +276,9 @@ export async function groundLayerProgramQueries(
       && ('inpaint' in soleTarget.source || ('op' in soleTarget.source
         && ['remove-mark', 'remove-corner-mark'].includes(soleTarget.source.op)))
       && isRemovalRequest(layerGoal ?? intent ?? '');
+    const removalTarget = entry.query.kind === 'find' && !program.reframe && targets.some(layer => layer.kind === 'patch'
+      && !layer.over && ('inpaint' in layer.source || ('op' in layer.source
+        && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))));
     const scope = queryScope(entry.query);
     const cascadeSkipped = scope && 'part' in scope && ungrounded.has(scope.part);
     let outcome = cascadeSkipped
@@ -263,6 +288,8 @@ export async function groundLayerProgramQueries(
         ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
         ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
         ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
+        ...(entry.query.kind === 'find' && targets.length > 0 ? { primaryTarget: true as const } : {}),
+        ...(removalTarget ? { removalTarget: true as const } : {}),
       });
     if (outcome.kind === 'resolved' && atlas && !framed && !scopeIds.has(entry.id)
       && affected.every(layer => !exprReferencesPart(layer.where, entry.id))
@@ -271,6 +298,7 @@ export async function groundLayerProgramQueries(
     }
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
+      if (outcome.fringeGrowth) fringeGrowth.push(Object.freeze({ id: outcome.id, ...outcome.fringeGrowth }));
       if (outcome.unconfirmed) unconfirmedQueryIds.push(outcome.id);
       if (outcome.unconfirmed) for (const layer of affected) unconfirmedLayerIds.add(layer.id);
       continue;
@@ -306,6 +334,7 @@ export async function groundLayerProgramQueries(
     protectOnlyMissingIds: Object.freeze(protectOnlyMissingIds),
     nonProtectSkippedLayerIds: Object.freeze([...nonProtectSkippedLayerIds]),
     doubts: Object.freeze(doubts),
+    ...(fringeGrowth.length ? { fringeGrowth: Object.freeze(fringeGrowth) } : {}),
   });
 }
 
