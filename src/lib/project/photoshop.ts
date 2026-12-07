@@ -79,9 +79,11 @@ export const MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES = 1024 * 1024 * 1024;
 
 const PSD_SIGNATURE = '8BPS';
 const PSD_VERSION = 1;
+/** Large Document Format: same layout with 64-bit section lengths; ag-psd reads it, so it is admitted under the PSD guards. */
+const PSB_VERSION = 2;
 const MAX_LAYER_COORDINATE = 1_000_000;
 const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
-const SUPPORTED_COLOR_MODES = new Set([0, 1, 3]);
+const SUPPORTED_COLOR_MODES = new Set([0, 1, 3, 4]);
 
 export type PhotoshopFidelity = 'full' | 'lossy';
 export type PhotoshopWarningSeverity = 'compatibility' | 'lossy';
@@ -163,7 +165,7 @@ export interface PhotoshopCapabilityReport {
   entries: readonly PhotoshopCapabilityEntry[];
   format: 'PSD';
   library: 'ag-psd';
-  psb: false;
+  psb: true;
 }
 
 /**
@@ -180,13 +182,14 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, colour overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-colour stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-colour result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
-  { area: 'PSB and unsupported color modes', import: 'none', export: 'none', note: 'Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error.' },
+  { area: 'PSB (Large Document Format)', import: 'partial', export: 'none', note: 'Version 2 files import under the same file-size, decoded-memory and dimension limits as PSD (ag-psd reads 64-bit section lengths). Export always writes PSD.' },
+  { area: 'CMYK and unsupported color modes', import: 'partial', export: 'none', note: '8-bit CMYK imports as one flattened composite (layers, masks and effects are not read) with a naive, profile-less conversion, R = (255-C)(255-K)/255, so colours are approximate; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error.' },
 ] satisfies readonly PhotoshopCapabilityEntry[];
 
 export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.freeze({
   format: 'PSD',
   library: 'ag-psd',
-  psb: false,
+  psb: true,
   entries: Object.freeze(PHOTOSHOP_CAPABILITY_ENTRIES),
 });
 
@@ -294,8 +297,8 @@ export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const version = view.getUint16(4, false);
 
-  if (version !== PSD_VERSION) {
-    throw new Error(version === 2 ? 'PSB Large Document files are not supported.' : `Unsupported Photoshop file version ${version.toString()}.`);
+  if (version !== PSD_VERSION && version !== PSB_VERSION) {
+    throw new Error(`Unsupported Photoshop file version ${version.toString()}.`);
   }
 
   for (let index = 6; index < 12; index += 1) {
@@ -319,6 +322,10 @@ export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
 
   if (![1, 8, 16, 32].includes(header.bitsPerChannel)) {
     throw new Error(`PSD bit depth ${header.bitsPerChannel.toString()} is not supported.`);
+  }
+
+  if (header.colorMode === 4 && header.bitsPerChannel !== 8) {
+    throw new Error(`PSD color mode CMYK is only supported at 8 bits per channel, not ${header.bitsPerChannel.toString()}.`);
   }
 
   if (!SUPPORTED_COLOR_MODES.has(header.colorMode)) {
@@ -360,15 +367,21 @@ export function parsePhotoshopBuffer(
 
   const header = readPhotoshopHeader(bytes);
   let psd: Psd;
+  // ag-psd's reader refuses CMYK documents outright (its admitted-mode list omits CMYK and the list is
+  // not reachable from the package index), so CMYK is imported composite-only: the flattened image is
+  // decoded here and the layers are not read. A warning says so.
+  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header) : null;
 
   try {
-    psd = readPsd(bytes, {
-      logMissingFeatures: false,
-      skipLinkedFilesData: true,
-      skipThumbnail: true,
-      totalMemoryLimit: maxDecodedBytes,
-      useImageData: true,
-    });
+    psd = cmykComposite
+      ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
+      : readPsd(bytes, {
+        logMissingFeatures: false,
+        skipLinkedFilesData: true,
+        skipThumbnail: true,
+        totalMemoryLimit: maxDecodedBytes,
+        useImageData: true,
+      });
   } catch (error) {
     throw new Error(`Unable to read PSD: ${errorMessage(error, String(error))}`);
   }
@@ -392,7 +405,7 @@ export function parsePhotoshopBuffer(
   };
   const layers: Layer[] = [];
   const sourceName = options.documentName ?? options.sourceName ?? 'Imported PSD';
-  const documentName = sanitizeBaseName(sourceName.replace(/\.psd$/i, ''));
+  const documentName = sanitizeBaseName(sourceName.replace(/\.(?:psd|psb)$/i, ''));
   const children = psd.children ?? [];
 
   appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children');
@@ -405,8 +418,12 @@ export function parsePhotoshopBuffer(
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
   }
 
+  if (cmykComposite) {
+    addWarning(warnings, 'cmyk-composite-only', 'CMYK PSDs import as one flattened image: layers, masks and effects were not read, and CMYK was converted to RGB without an ICC profile (R = (255-C)(255-K)/255), so colours are approximate.', 'lossy');
+  }
+
   if (header.colorMode !== 3) {
-    addWarning(warnings, 'color-mode-converted', `${photoshopColorModeName(header.colorMode)} pixels were converted to RGB by ag-psd.`, 'lossy');
+    addWarning(warnings, 'color-mode-converted', `${photoshopColorModeName(header.colorMode)} pixels were converted to RGB.`, 'lossy');
   }
 
   if (header.bitsPerChannel !== 8) {
@@ -922,6 +939,88 @@ function appendImportedSiblings(
       context.maskAssets[raster.id] = mask;
     }
   }
+}
+
+/**
+ * Decodes the flattened 8-bit CMYK composite (raw or PackBits RLE, PSD or PSB) to straight RGBA.
+ * Twin of the TIFF decoder's CMYK path (src/lib/image/tiffDecoder.ts where present): the naive device
+ * conversion R = (255 - C)(255 - K) / 255, rounded. PSD stores CMYK inverted (255 = no ink), so the stored
+ * planes already are (255 - C) etc. and the product is taken directly.
+ */
+function decodeCmykComposite(bytes: Uint8Array, header: PhotoshopHeader): PsdPixelData {
+  const width = validateProjectDimension(header.width, 'PSD composite width');
+  const height = validateProjectDimension(header.height, 'PSD composite height');
+  const large = header.version === PSB_VERSION;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const truncated = (): Error => new Error('PSD CMYK composite is truncated.');
+  let offset = 26;
+  for (const wide of [false, false, large]) { // colour mode data, image resources, layer and mask information
+    const size = wide ? 8 : 4;
+    if (offset + size > bytes.byteLength) throw truncated();
+    offset += size + (wide ? view.getUint32(offset, false) * 2 ** 32 + view.getUint32(offset + 4, false) : view.getUint32(offset, false));
+  }
+  if (offset + 2 > bytes.byteLength) throw truncated();
+  const compression = view.getUint16(offset, false);
+  offset += 2;
+  const plane = width * height;
+  const channels = Math.min(header.channels, 5);
+  if (channels < 4) throw new Error('PSD CMYK composite has fewer than four channels.');
+  if (compression !== 0 && compression !== 1) {
+    throw new Error(`PSD CMYK composite compression ${compression.toString()} is not supported.`);
+  }
+
+  const planes: Uint8Array[] = [];
+  if (compression === 0) {
+    if (offset + plane * channels > bytes.byteLength) throw truncated();
+    for (let channel = 0; channel < channels; channel += 1) planes.push(bytes.subarray(offset + plane * channel, offset + plane * (channel + 1)));
+  } else {
+    const countSize = large ? 4 : 2;
+    const tableBytes = header.channels * height * countSize;
+    if (offset + tableBytes > bytes.byteLength) throw truncated();
+    let rowStart = offset + tableBytes;
+    for (let channel = 0; channel < channels; channel += 1) {
+      const out = new Uint8Array(plane);
+      for (let row = 0; row < height; row += 1) {
+        const at = offset + (channel * height + row) * countSize;
+        const count = large ? view.getUint32(at, false) : view.getUint16(at, false);
+        const end = rowStart + count;
+        if (end > bytes.byteLength) throw truncated();
+        let src = rowStart;
+        let dst = row * width;
+        const rowEnd = dst + width;
+        while (src < end && dst < rowEnd) {
+          const control = (bytes[src] ?? 0) << 24 >> 24;
+          src += 1;
+          if (control >= 0) {
+            const run = Math.min(control + 1, rowEnd - dst);
+            out.set(bytes.subarray(src, Math.min(src + run, end)), dst);
+            src += control + 1;
+            dst += control + 1;
+          } else if (control !== -128) {
+            const run = Math.min(1 - control, rowEnd - dst);
+            out.fill(bytes[src] ?? 0, dst, dst + run);
+            src += 1;
+            dst += 1 - control;
+          }
+        }
+        rowStart = end;
+      }
+      planes.push(out);
+    }
+    // Channels beyond the five read above are skipped; their row bytes are never visited.
+  }
+
+  const [cyan, magenta, yellow, black, alpha] = planes;
+  const data = new Uint8ClampedArray(plane * 4);
+  for (let index = 0; index < plane; index += 1) {
+    const k = black![index]!;
+    data[index * 4] = Math.round((cyan![index]! * k) / 255);
+    data[index * 4 + 1] = Math.round((magenta![index]! * k) / 255);
+    data[index * 4 + 2] = Math.round((yellow![index]! * k) / 255);
+    // A fifth plane is straight alpha (not inverted); without it the composite is opaque.
+    data[index * 4 + 3] = alpha ? alpha[index]! : 255;
+  }
+  return { width, height, data } as PsdPixelData;
 }
 
 function normalizePixelData(
