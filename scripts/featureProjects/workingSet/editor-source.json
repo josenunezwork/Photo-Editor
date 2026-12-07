@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "af339e134068f5f77e7a5a180feba96c687f149a",
-  "editorRevision": "af339e134068f5f77e7a5a180feba96c687f149a",
+  "qualifiedBase": "e50950979ab5b0be5237b753361a1580c2005e58",
+  "editorRevision": "e50950979ab5b0be5237b753361a1580c2005e58",
   "files": [
     {
       "path": "index.html",
@@ -8686,8 +8686,8 @@
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
-      "sha256": "dc3741b8a50b87bdc31f1c1bc0d8bdb8d643cea0110c730d67b137eaf7768993",
-      "bytes": 56692
+      "sha256": "555ecc51e4800868874abd7d4132d8b6eef4094ba5fcd51c3bcd05f21901a270",
+      "bytes": 57306
     },
     {
       "path": "src/lib/library/captureMetadata.ts",
@@ -12791,8 +12791,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "03e22fbaffe2f9ea53d2386c2d97328aa93d2b2160a2c9857abea7135aea452d",
-      "bytes": 549325
+      "sha256": "4914a9bd7020bf62a0e3bb6649879bec9f20e06c4a8a6232ddec7ba5e626be98",
+      "bytes": 549439
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14646,8 +14646,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "36b87c4341e2583c3cfda7a593968110e51479f2e752cfc34d3b9ded7a8e3f4a",
-      "bytes": 76089
+      "sha256": "27c8fa5a8ab23de75d196befd79d1962621e20b8c90ce1466c228a8312c87185",
+      "bytes": 76188
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -14671,8 +14671,8 @@
     },
     {
       "path": "src/ui/hub/hubDropProject.ts",
-      "sha256": "f8c3d0c7a2f01e78dcf521184e5ca7c604b4694a9883117e06c9ce6fb21778b6",
-      "bytes": 7486
+      "sha256": "4dbcde8061a6f15f50dee2d7f692b8767e65a519c47987fe60ebd9bcb8abc004",
+      "bytes": 7600
     },
     {
       "path": "src/ui/hub/hubFolderMatch.ts",
