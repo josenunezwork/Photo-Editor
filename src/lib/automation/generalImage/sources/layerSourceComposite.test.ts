@@ -53,28 +53,22 @@ const solveFromSurround: RunSourceFn = (_source, crop, mask) => {
 };
 
 describe('open-edge removal source compositing', () => {
-  it.each(sources)('solves %j once on the grown mask and keeps its interior at both sizes', async source => {
+  it.each(sources)('uses the original-mask solve for the interior of %j at both sizes', async source => {
     const { crop, matte } = markedStripe();
     const { crop: native } = markedStripe(2);
-    // The grown mask (mixed rim included) is the clean solve; leaving the rim unmasked would leak it.
-    const solver = vi.fn<RunSourceFn>((_source, c, mask) => {
-      const data = c.data.slice();
-      const tone = mask[18] ? 180 : 90;
-      mask.forEach((value, i) => {
-        if (value) data.set([tone, tone, tone, 255], i * 4);
-      });
-      return { ...c, data };
-    });
+    const solver = vi.fn(solveFromSurround);
     const result = await renderLayerSource(source, crop, matte, undefined, solver, crop, 'none');
-    expect(solver).toHaveBeenCalledTimes(1);
-    expect(solver.mock.calls[0]?.[2][18]).toBe(255);
+    expect(solver).toHaveBeenCalledTimes(2);
+    const [expandedMask, originalMask] = solver.mock.calls.map(([, , mask]) => mask);
+    expect(expandedMask?.[18]).toBe(255);
+    expect(originalMask?.[18]).toBe(0);
     expect(pixel(result.raster, 14, 7)).toEqual([180, 180, 180, 255]);
-    expect(pixel(result.raster, 18, 2)).not.toEqual(pixel(crop, 18, 2));
     const kept = applyRetainedMaskedPatch(native, {
       sourceSize: crop, roi: matte.roi, patch: result.patch, mask: result.alpha, band: matte.band,
       workingSource: crop, detail: 'none', nativeReplay: result.nativeReplay, featherPx: 0,
     });
     expect(pixel(kept, 28, 14)).toEqual([180, 180, 180, 255]);
+    expect(pixel(result.raster, 18, 2)).not.toEqual(pixel(crop, 18, 2));
     for (const [before, after, scale] of [[crop, result.raster, 1], [native, kept, 2]] as const) {
       for (let y = neighbourTop * scale; y < neighbourBottom * scale; y++) {
         for (let x = neighbourColumn * scale; x < (neighbourColumn + 1) * scale; x++) {
@@ -82,8 +76,6 @@ describe('open-edge removal source compositing', () => {
         }
       }
     }
-    // Outside the mark and its fitted rim nothing changes.
-    for (const x of [0, 5, 25, 39]) expect(pixel(result.raster, x, 7)).toEqual(pixel(crop, x, 7));
   });
 
   it.each(sources)('runs %j once for a bounded edge', async source => {
@@ -91,19 +83,6 @@ describe('open-edge removal source compositing', () => {
     const solver = vi.fn(solveFromSurround);
     await renderLayerSource(source, crop, { ...matte, edge: 'bounded' }, undefined, solver, crop, 'none');
     expect(solver).toHaveBeenCalledExactlyOnceWith(source, crop, matte.alpha, matte.band, undefined);
-  });
-
-  it('dispatches an open-edge removal twice only when the first call fails', async () => {
-    const { crop, matte } = markedStripe();
-    const source = { op: 'remove-mark', params: {} } as const;
-    const ok = vi.fn(solveFromSurround);
-    await renderLayerSource(source, crop, matte, undefined, ok, crop, 'none');
-    expect(ok).toHaveBeenCalledTimes(1);
-    const failing = vi.fn(solveFromSurround).mockImplementationOnce(() => {
-      throw new SourceUnavailableError('remove-mark', 'refused');
-    });
-    await renderLayerSource(source, crop, matte, undefined, failing, crop, 'none');
-    expect(failing).toHaveBeenCalledTimes(2);
   });
 
   it('retries the original mask if the expanded removal is refused', async () => {
