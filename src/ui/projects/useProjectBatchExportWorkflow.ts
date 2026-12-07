@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
+import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -103,6 +104,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     let settledCounts = { requested: 0, failed: 0 };
     let receiptRecorded = false;
     const receiptId = newProjectExportReceiptId();
+    // Head witnesses as the export started; settlement records only the photos it delivered.
+    const deliveryHeads = captureDeliveryHeads(documents);
     // One local receipt per attempt, written at settlement and before any departure return.
     const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
       if (receiptRecorded) return;
@@ -191,6 +194,10 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         },
       });
       recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
+      const delivered = deliveredPhotoIds(documents, result);
+      if (delivered.length > 0) {
+        recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
+      }
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,

@@ -1,0 +1,4 @@
+{
+  "$comment": "One-shot allowances for deliberately renamed, rewritten or removed package.json scripts; see scripts/docs-check/packageScripts.ts. Each entry is {script, from, to (null for removal), reason} and matches only that exact transition.",
+  "allowances": []
+}

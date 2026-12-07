@@ -24,19 +24,22 @@ export function ProjectMethodReviewMenu({
   side = 'top',
   triggerDataAttribute = 'data-project-method-review-menu',
   ariaDescribedBy,
+  triggerClassName,
 }: {
   readonly items: readonly ProjectMethodReviewMenuItem[];
   readonly disabled?: boolean;
   readonly side?: 'top' | 'bottom';
   readonly triggerDataAttribute?: string;
   readonly ariaDescribedBy?: string;
+  /** Replaces the secondary-button look of the trigger (a Saved Look row uses the quiet ghost). */
+  readonly triggerClassName?: string;
 }) {
   // An item that opens a dialog keeps the focus that dialog placed instead of handing it back to the trigger.
   const opensDialog = useRef(false);
   if (!items.length) return null;
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild>
-      <button aria-describedby={ariaDescribedBy} className={`${BUTTON} gap-1.5`} disabled={disabled} type="button" {...{ [triggerDataAttribute]: 'true' }}>
+      <button aria-describedby={ariaDescribedBy} className={`${triggerClassName ?? BUTTON} gap-1.5`} disabled={disabled} type="button" {...{ [triggerDataAttribute]: 'true' }}>
         <MoreHorizontal aria-hidden="true" className="h-4 w-4" />{COPY.reviewMore}
       </button>
     </DropdownMenu.Trigger>

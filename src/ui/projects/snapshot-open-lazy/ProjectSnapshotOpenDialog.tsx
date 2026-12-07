@@ -1,8 +1,8 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { PROJECT_SNAPSHOT_OPEN_COPY as COPY } from '@/ui/projects/projectSnapshotOpenCopy';
 import type { SnapshotOpenBodyProps } from './snapshotOpenModel';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
-const BUTTON = 'focus-ring min-h-9 rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 /** The resident dialog owns focus; loading this body never remounts its shell. */
 export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }: SnapshotOpenBodyProps) {
@@ -25,12 +25,12 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
       </li>)}
     </ol>
     <div className="flex flex-wrap gap-2">
-      <button aria-disabled={view.phase !== 'review'} className={BUTTON}
+      <button aria-disabled={view.phase !== 'review'} className={SECONDARY}
         onClick={() => { if (view.phase === 'review') start(); }} type="button">{COPY.open}</button>
-      <button aria-disabled={view.phase !== 'running' || view.stopped} className={BUTTON}
+      <button aria-disabled={view.phase !== 'running' || view.stopped} className={SECONDARY}
         onClick={() => { if (view.phase === 'running' && !view.stopped) stop(); }} type="button">{COPY.stop}</button>
       {view.phase === 'settled' && view.rows.some(row => row.status === 'opened' || row.status === 'unconfirmed')
-        ? <button className={BUTTON} onClick={continueEditing} type="button">{COPY.continue}</button> : null}
+        ? <button className={SECONDARY} onClick={continueEditing} type="button">{COPY.continue}</button> : null}
     </div>
   </div>;
 }

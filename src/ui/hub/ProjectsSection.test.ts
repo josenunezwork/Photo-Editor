@@ -10,6 +10,7 @@ import {
   projectStatusRankMap,
   reconcileProjectColorFilter,
 } from './ProjectsSection';
+import type { LibraryProject } from '@/lib/library/types';
 import { summarizeProjectStatuses, type HubProjectStatus } from './hubProjectStatus';
 import { PROJECTS_SECTION_COPY, libraryLoadErrorCanRetry } from './projectsSectionCopy';
 
@@ -118,6 +119,16 @@ describe('hub status rollup helpers', () => {
     expect(effectiveProjectSortOrder('updated', waitingSummary)).toBe('updated');
     expect(effectiveProjectSortOrder('name', waitingSummary)).toBe('name');
     expect(effectiveProjectSortOrder('needs-you', idleSummary)).toBe('needs-you');
+  });
+
+  it('treats Exported as a filter chip kind that never counts as waiting', () => {
+    const exportedOnly = summarizeProjectStatuses([entry('p-done', 'exported', 10)]);
+    expect(exportedOnly.exported).toBe(1);
+    expect(hasWaitingProjectStatus(exportedOnly)).toBe(false);
+    expect(effectiveProjectSortOrder(null, exportedOnly)).toBe('updated');
+    expect(PROJECTS_SECTION_COPY.statusChipLabel('exported')).toBe('Exported');
+    expect(filterProjectsByStatus([{ id: 'p-done', createdAt: 10 } as LibraryProject, { id: 'p-idle', createdAt: 10 } as LibraryProject],
+      [entry('p-done', 'exported', 10), entry('p-idle', 'idle', 10)], new Set(['exported'])).map(p => p.id)).toEqual(['p-done']);
   });
 
   it('ranks only matching project incarnations in running -> stopped -> review -> new-photos -> stale-look order', () => {

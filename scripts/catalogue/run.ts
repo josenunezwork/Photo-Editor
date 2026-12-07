@@ -4,7 +4,6 @@ import { basename, extname, join, relative } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import {
-  qualifyEncodedProductImage,
   type EditFeasibilityClass,
   type FeasibilityStatus,
   type ProductQualificationResult,
@@ -16,7 +15,7 @@ import {
 import type { Rect } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../marketplaceBatch/decode';
-import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
+import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import { prepareConcurrency, type Options, type RoleCatalogueOptions } from './args';
@@ -40,6 +39,7 @@ import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, p
   presentationMarkPlacement, PRESENTATION_MARK_CLEARANCE_PX, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
 import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 import { LIFESTYLE_SOURCE_ACTION } from './lifestyleSource';
+import { inProcessQualifier, startQualifyWorker, type OutputQualifier } from './releaseQualifyWorkerPool';
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
@@ -444,6 +444,7 @@ async function processRow(
   cpuCheckpoint: StageContext['cpuCheckpoint'],
   sourceMarkFindings: readonly PrepareMarkFinding[],
   cleanedSourceSha256: string | null,
+  qualifier: OutputQualifier = inProcessQualifier,
 ): Promise<void> {
   const itemFeasibility = parseFeasibilityMetadata(item.image);
   const itemHardwareAudit = parseHardwareAuditMetadata(item.image);
@@ -625,37 +626,42 @@ async function processRow(
 
           const { qualification, spillReference } = await timed('qualification', async () => {
             const diskBytes = new Uint8Array(await readFile(path));
-            const decodedOut = redecode({ format: row.presentationSpec.format, bytes: diskBytes, encoder: { name: 'disk-reopen' } });
-            if (marked && (decodedOut.width !== renderedSize.width || decodedOut.height !== renderedSize.height)) {
-              throw new StageFailure('format', 'encoded-dimensions-mismatch', { size: renderedSize.name });
-            }
-            if (marked && encoded.format === 'png' && hash(decodedOut.rgba) !== marked.evidence.mark.alpha.pixelSha256) {
-              throw new StageFailure('qualification', 'native-png-roundtrip-mismatch', { size: renderedSize.name });
-            }
-            const markReference = marked ? presentationMarkReference(marked.result, encoded) : undefined;
-            const qualification = qualifyEncodedProductImage({
-              encodedBytes: diskBytes,
-              expectedFormat: row.presentationSpec.format,
-              decoded: decodedOut,
-              expectedSize: { width: renderedSize.width, height: renderedSize.height },
-              backgroundRgb,
-              targetFill,
-              ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
-              canvasAlpha: renderedSize.canvasAlpha,
-              shadowFootprint: renderedSize.shadowFootprint,
-              markReference,
-              expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
-              segmentationStatus: rendered.segmentationStatus,
-              segmentationReason: rendered.segmentationReason,
-              sourceBorderContact: rendered.sourceBorderContact,
-              sourceCutoutCoverage: rendered.sourceCutoutCoverage,
-              sourceCutoutNormBbox: rendered.sourceCutoutNormBbox,
-              sourceEnvelope: rendered.sourceEnvelope,
-              sourceSize: { width: rendered.width, height: rendered.height },
-              ...(itemFeasibility ? { feasibility: itemFeasibility } : {}),
-              ...(itemHardwareAudit ? { hardwareAudit: itemHardwareAudit } : {}),
-              ...(itemPatchMetrics ? { patchMetrics: itemPatchMetrics } : {}),
+            // The re-decode, its checks and the qualifier run in this slot's qualify worker when there is one;
+            // the mark reference stays here because a failed mark-product check keeps it for the spill evidence.
+            let markReference: ReturnType<typeof presentationMarkReference> | undefined;
+            let markReferenceError: { error: unknown } | undefined;
+            try { markReference = marked ? presentationMarkReference(marked.result, encoded) : undefined; }
+            catch (error) { markReferenceError = { error }; }
+            const qualification = await qualifier.qualify({
+              size: renderedSize.name,
+              encodedFormat: encoded.format,
+              marked: marked ? { width: renderedSize.width, height: renderedSize.height,
+                pixelSha256: encoded.format === 'png' ? marked.evidence.mark.alpha.pixelSha256 : '' } : null,
+              checksOnly: markReferenceError !== undefined,
+              input: {
+                encodedBytes: diskBytes,
+                expectedFormat: row.presentationSpec.format,
+                expectedSize: { width: renderedSize.width, height: renderedSize.height },
+                backgroundRgb,
+                targetFill,
+                ...(renderedSize.expectedSubjectCenterY !== undefined ? { expectedSubjectCenterY: renderedSize.expectedSubjectCenterY } : {}),
+                canvasAlpha: renderedSize.canvasAlpha,
+                shadowFootprint: renderedSize.shadowFootprint,
+                markReference,
+                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
+                segmentationStatus: rendered.segmentationStatus,
+                segmentationReason: rendered.segmentationReason,
+                sourceBorderContact: rendered.sourceBorderContact,
+                sourceCutoutCoverage: rendered.sourceCutoutCoverage,
+                sourceCutoutNormBbox: rendered.sourceCutoutNormBbox,
+                sourceEnvelope: rendered.sourceEnvelope,
+                sourceSize: { width: rendered.width, height: rendered.height },
+                ...(itemFeasibility ? { feasibility: itemFeasibility } : {}),
+                ...(itemHardwareAudit ? { hardwareAudit: itemHardwareAudit } : {}),
+                ...(itemPatchMetrics ? { patchMetrics: itemPatchMetrics } : {}),
+              },
             });
+            if (markReferenceError || !qualification) throw markReferenceError ? markReferenceError.error : new Error('Qualification returned no result.');
             const spillReference = qualification.checks.some(check => check.check === 'mark-product' && !check.passed)
               ? markReference : undefined;
             return { qualification, spillReference };
@@ -999,6 +1005,7 @@ export async function runCatalogue(
   await mkdir(root, { recursive: true });
   const release = await batchLock(root);
   const sessions: CatalogueEditorSession[] = [];
+  const qualifiers: OutputQualifier[] = [];
   let primaryFailure = false;
   let cleanupFailure: AggregateError | null = null;
   let outcome: Manifest | undefined;
@@ -1027,7 +1034,10 @@ export async function runCatalogue(
     if (needsEditor) {
       const startupStart = performance.now();
       const started = await Promise.allSettled(Array.from({ length: concurrency }, async (_, index) => {
-        sessions[index] = await startSupervisedCatalogueEditorSession();
+        // Parallel slots also qualify their written outputs in their own child, off this thread.
+        const qualify = concurrency > 1 ? startQualifyWorker(reason => log(`Qualify worker ${index + 1} unavailable; qualifying in-process: ${reason}`)) : null;
+        if (qualify) qualifiers[index] = qualify;
+        await Promise.all([qualify?.warm(), (async () => { sessions[index] = await startSupervisedCatalogueEditorSession(); })()]);
       }));
       const failed = started.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
@@ -1267,7 +1277,8 @@ export async function runCatalogue(
 
     type Completion = { item: PlannedImage; row: ImageRow; sourceSha256: string | null; reused: boolean; unchanged: boolean };
     const previousRows = new Map(rows);
-    const processItem = async (item: PlannedImage, editorSession: CatalogueEditorSession | null): Promise<Completion> => {
+    const processItem = async (item: PlannedImage, editorSession: CatalogueEditorSession | null,
+      qualifier: OutputQualifier = inProcessQualifier): Promise<Completion> => {
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
@@ -1312,7 +1323,7 @@ export async function runCatalogue(
         // The row keeps the original file digest; only the rendered source is the cleaned copy.
         const rendered = cleaned.bytes ? Buffer.from(cleaned.bytes.buffer, cleaned.bytes.byteOffset, cleaned.bytes.byteLength) : source;
         await processRow(item, row, rendered, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint,
-          markFindings, cleaned.cleanedSha256);
+          markFindings, cleaned.cleanedSha256, qualifier);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
@@ -1365,7 +1376,7 @@ export async function runCatalogue(
       await superviseBatch(queues, concurrency, async queue => {
         for (const { item, index } of queue.items) {
           if (failed) break;
-          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null) }); }
+          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null, qualifiers[queue.worker]) }); }
           catch (error) { fail(error); slots[index]!.resolve({ stopped: true }); break; }
         }
       });
@@ -1462,6 +1473,7 @@ export async function runCatalogue(
     throw error;
   } finally {
     const closed = await Promise.allSettled([...sessions.map(session => Promise.resolve().then(() => session.close())),
+      ...qualifiers.map(qualifier => Promise.resolve().then(() => qualifier.close())),
       Promise.resolve().then(() => markGuard.close())]);
     const cleanupErrors = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
     try { await release(); } catch (error) { cleanupErrors.push(error); }

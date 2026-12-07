@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
@@ -71,4 +71,40 @@ it('starts the pace over when the count goes backwards', () => {
   expect(runPaceText(pace, 10)).toBe(COPY.pace(600, 0.5));
   pace = nextRunPace(pace, 2, 1_000);
   expect(runPaceText(pace, 10)).toBe(COPY.estimating);
+});
+
+it('leads with the count at page-title size, the pace beside it, and a thin full-round bar', () => {
+  const { container } = render(<ProjectMethodRunningView recent={[]} summary={summary({ completed: 4, total: 24 })} />);
+  const count = container.querySelector<HTMLElement>('[data-project-method-running-count]')!;
+  expect(count.textContent).toBe(COPY.progressCount(4, 24));
+  expect(count.className).toContain('text-[20px]');
+  const pace = container.querySelector<HTMLElement>('[data-project-method-running-pace]')!;
+  expect(pace.parentElement).toBe(count.parentElement);
+  expect(pace.className).toContain('text-[13px]');
+  const bar = screen.getByRole('progressbar', { name: COPY.progressLabel });
+  expect(bar.className).toContain('h-1');
+  expect(bar.className).toContain('rounded-full');
+  expect(container.querySelector('[data-project-method-running]')!.className).toContain('max-w-[560px]');
+});
+
+it('keeps six photo slots under the bar from the first result, so the block never grows as photos land', () => {
+  const recent = [{ id: 'r0', title: 'Photo 0', thumbnail: null }, { id: 'r1', title: 'Photo 1', thumbnail: null }];
+  const { container, rerender } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+  const strip = screen.getByRole('list', { name: COPY.recentHeading });
+  expect(strip.previousElementSibling?.getAttribute('role')).toBe('progressbar');
+  expect(strip.children).toHaveLength(6);
+  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(6);
+  rerender(<ProjectMethodRunningView recent={recent} summary={summary()} />);
+  expect(strip.children).toHaveLength(6);
+  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(4);
+  expect(within(strip).getAllByRole('listitem')).toHaveLength(2);
+});
+
+it('shows Ready and Need a check as two chips with dots', () => {
+  render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+  for (const [label, dot] of [[COPY.ready(19), 'bg-accent'], [COPY.needsCheck(36), 'bg-warn']] as const) {
+    const chip = screen.getByText(label);
+    expect(chip.className).toContain('rounded-full');
+    expect(chip.querySelector('[aria-hidden="true"]')!.className).toContain(dot);
+  }
 });

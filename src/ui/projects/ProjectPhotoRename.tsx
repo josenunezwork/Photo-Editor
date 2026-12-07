@@ -5,9 +5,9 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+import { SECONDARY } from './projectButtonStyles';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title'>;
-const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
 // A completed rename remains undoable when Project Detail unmounts. Keep receipts in memory for this tab.
 const useRenameReceipts = create<ReadonlyMap<string, PhotoRenameRequest>>(() => new Map());
@@ -58,7 +58,7 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
     canUndo: receipt !== null,
     receipt,
     notice: message || receipt ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
-      {message}{receipt ? <button className={BUTTON} disabled={busy} onClick={undo} type="button">{COPY.undo}</button> : null}
+      {message}{receipt ? <button className={SECONDARY} disabled={busy} onClick={undo} type="button">{COPY.undo}</button> : null}
     </div> : null,
     dialog: targets ? <PhotoRenameDialog key={targets.map(ref => ref.id).join('|')} targets={targets} busy={busy} message={message}
       onClose={() => { if (!busy) setTargets(null); }}
@@ -80,8 +80,8 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
       <p className="mt-2 text-[12px] text-secondary">{COPY.patternHelp}</p>
       <ul className="my-3 max-h-36 overflow-auto text-[12px] text-secondary">{changes.slice(0, 5).map(change => <li key={change.id}>{change.after}</li>)}</ul>
       {message ? <p role="alert" className="my-2 text-[12px] text-secondary">{message}</p> : null}
-      <div className="flex justify-end gap-2"><button className={BUTTON} disabled={busy} type="button" onClick={onClose}>{COPY.cancel}</button>
-        <button className={BUTTON} disabled={busy || changes.length === 0} type="submit">{COPY.save}</button></div>
+      <div className="flex justify-end gap-2"><button className={SECONDARY} disabled={busy} type="button" onClick={onClose}>{COPY.cancel}</button>
+        <button className={SECONDARY} disabled={busy || changes.length === 0} type="submit">{COPY.save}</button></div>
     </form>
   </Dialog>;
 }

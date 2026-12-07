@@ -163,7 +163,7 @@ export function StartSection({
             >
               <FilePlus2 aria-hidden="true" className={ROW_ICON} />
               <span className="leading-tight">{START_SECTION_COPY.quickCanvas}</span>
-              <span className="numeric ml-auto text-[10px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
+              <span className="numeric ml-auto text-[11px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
             </button>
             <button className={ROW_BUTTON} onClick={() => setMarketplaceOpen(true)} type="button">
               <span>{START_SECTION_COPY.marketplace}</span>
@@ -175,7 +175,7 @@ export function StartSection({
           <div className="mt-5 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Sample tour</div>
-              <div className="text-[10px] text-secondary">Opens editable</div>
+              <div className="text-[11px] text-secondary">Opens editable</div>
             </div>
             <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
               {sampleTourItems.map((item) => {
@@ -194,7 +194,7 @@ export function StartSection({
                           <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-raised text-secondary">
                             <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
                           </span>
-                          <span className="truncate text-[10px] text-muted">
+                          <span className="truncate text-[11px] text-muted">
                             {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
                           </span>
                         </span>
@@ -210,7 +210,7 @@ export function StartSection({
           <div className="mt-5 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Canvas presets</div>
-              <div className="text-[10px] text-secondary">Transparent background</div>
+              <div className="text-[11px] text-secondary">Transparent background</div>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
@@ -235,7 +235,7 @@ export function StartSection({
                       type="button"
                     >
                       <span className="block text-[12px] font-medium text-primary">{label}</span>
-                      <span className="numeric mt-0.5 block text-[10px] text-muted">{summary}</span>
+                      <span className="numeric mt-0.5 block text-[11px] text-muted">{summary}</span>
                     </button>
                   </Tooltip>
                 );

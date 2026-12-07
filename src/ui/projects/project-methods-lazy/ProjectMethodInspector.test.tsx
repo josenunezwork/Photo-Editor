@@ -60,7 +60,7 @@ function display(inspect = vi.fn(async () => full)) {
   const put = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: put } as unknown as CanvasRenderingContext2D);
   vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const props = { jobId: full.jobId, ordinal: 0, plan: fixture.plan, title: 'A', rasters, refresh: 0, ready: true,
     onClose: vi.fn(), returnFocus: () => null };
   return { props, put, rasters };
@@ -78,10 +78,10 @@ it('displays exact native bytes, pans and toggles without changing borrowed arra
   expect(after.style.width).toBe('720px');
   const before = hash(full.result.record.candidate.source.rgba);
   fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key: 'ArrowRight' });
-  fireEvent.click(screen.getByRole('button', { name: COPY.before }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.actual }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.after }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.fit }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.actual }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.after }));
   expect(hash(full.result.record.candidate.source.rgba)).toBe(before);
   expect(hash(put.mock.calls.at(-1)![0].data)).toBe(hash(pixels.rgba));
   expect(fetch).not.toHaveBeenCalled();
@@ -128,8 +128,36 @@ it('invalidates same-row loads on refresh and disposes without throwing or nativ
   view.rerender(<ProjectMethodInspector {...props} refresh={1} />);
   expect(screen.queryByRole('img')).toBeNull();
   act(() => rasters.dispose());
-  expect(screen.getByText(`${COPY.unavailable} · ${COPY.draft}`)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+  expect(screen.getByText(COPY.noPreview)).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
+});
+
+describe('without a full-size raster', () => {
+  const none = () => vi.fn(async () => undefined as unknown as ProjectMethodInspection);
+  it('shows a result that was never a draft at its own size, with a true Meta line and 100% available', async () => {
+    const { props } = display(none());
+    const { deferredRaster: _drop, ...whole } = fixture.draft.candidate;
+    const readDraft = vi.fn(async () => whole);
+    render(<ProjectMethodInspector {...props} readDraft={readDraft} />);
+    const after = await screen.findByRole('img', { name: COPY.after });
+    expect(after.style.width).toBe('640px');
+    expect(screen.getByText(COPY.shownAtFullSize(640, 640))).toBeTruthy();
+    expect(screen.getByRole('radio', { name: COPY.actual }).getAttribute('aria-disabled')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key: 'b' });
+    expect(await screen.findByRole('img', { name: COPY.before })).toBeTruthy();
+  });
+  it('shows a true draft as a draft, and gives the disabled 100% its reason', async () => {
+    const { props } = display(none());
+    render(<ProjectMethodInspector {...props} readDraft={async () => fixture.draft.candidate} />);
+    await screen.findByRole('img', { name: COPY.after });
+    expect(screen.getByText(COPY.draftOnly, { selector: '[data-inspector-meta]' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: `${COPY.actual}. Unavailable: ${COPY.draftOnly}` }).getAttribute('aria-disabled')).toBe('true');
+  });
+  it('says so, rather than opening an empty sheet, when the draft is gone too', async () => {
+    const { props } = display(none());
+    render(<ProjectMethodInspector {...props} readDraft={async () => null} />);
+    expect(await screen.findByText(COPY.noPreview)).toBeTruthy();
+  });
 });
 
 it('never calls a failed full-size check 100 percent and exposes no After pixels', async () => {
@@ -138,7 +166,7 @@ it('never calls a failed full-size check 100 percent and exposes no After pixels
   render(<ProjectMethodInspector {...props} />);
   await screen.findByText(COPY.failed(['execution-time-limit']));
   expect(screen.queryByRole('img')).toBeNull();
-  expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+  expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
 });
 
 describe('ReviewRasters inspection', () => {
@@ -261,7 +289,10 @@ it('drops a late completion after the inspector closes', async () => {
 });
 
 describe('inspector keys', () => {
-  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  const pressed = (name: string) => {
+    const radio = screen.queryByRole('radio', { name });
+    return radio ? radio.getAttribute('aria-checked') : screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  };
   const anyOrdinal = () => vi.fn(async (ordinal: number) => ({ ...full, ordinal }));
 
   it('pages with J and K once each, and leaves modifiers, text fields and arrows alone', async () => {
@@ -300,8 +331,8 @@ describe('inspector keys', () => {
   it('keeps Fit and Before pressed when the photo changes', async () => {
     const { props } = display(anyOrdinal() as never);
     const view = render(<ProjectMethodInspector {...props} />);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.fit }));
-    fireEvent.click(screen.getByRole('button', { name: COPY.before }));
+    fireEvent.click(await screen.findByRole('radio', { name: COPY.fit }));
+    fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
     expect([pressed(COPY.fit), pressed(COPY.before)]).toEqual(['true', 'true']);
     view.rerender(<ProjectMethodInspector {...props} ordinal={1} title="B" />);
     await screen.findByRole('img', { name: COPY.before });
@@ -350,8 +381,133 @@ it('loads a ready row exactly once through the extracted viewport, however it is
   await screen.findByRole('img', { name: COPY.after });
   const viewport = screen.getByRole('region', { name: COPY.viewport });
   for (const key of ['ArrowRight', 'ArrowDown', 'f', 'b', 'f', 'b']) fireEvent.keyDown(viewport, { key });
-  for (const name of [COPY.fit, COPY.before, COPY.actual, COPY.after]) fireEvent.click(screen.getByRole('button', { name }));
+  for (const name of [COPY.fit, COPY.before, COPY.actual, COPY.after]) fireEvent.click(screen.getByRole('radio', { name }));
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(inspect).toHaveBeenCalledWith(0);
   expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
+});
+
+describe('triage loupe', () => {
+  const pressed = (name: string) => {
+    const radio = screen.queryByRole('radio', { name });
+    return radio ? radio.getAttribute('aria-checked') : screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  };
+
+  it('toggles the Look guides with G over the output plane, at the Look margin', async () => {
+    const { props } = display();
+    render(<ProjectMethodInspector {...props} guides={{ margin: 0.1 }} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    await screen.findByRole('img', { name: COPY.after });
+    expect(pressed(COPY.guides)).toBe('false');
+    expect(viewport.querySelector('[data-method-guides]')).toBeNull();
+    expect(fireEvent.keyDown(viewport, { key: 'g' })).toBe(false);
+    expect(pressed(COPY.guides)).toBe('true');
+    const box = viewport.querySelector<HTMLElement>('[data-method-guides] [data-method-guide="margin"]')!;
+    expect([box.style.left, box.style.top, box.style.right, box.style.bottom]).toEqual(['10%', '10%', '10%', '10%']);
+    expect(viewport.querySelector<HTMLElement>('[data-method-guide="baseline"]')!.style.top).toBe('90%');
+    fireEvent.click(screen.getByRole('button', { name: COPY.guides }));
+    expect(viewport.querySelector('[data-method-guides]')).toBeNull();
+  });
+
+  it('has no Guides control when the Look has no margin to show', async () => {
+    const { props } = display();
+    render(<ProjectMethodInspector {...props} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    fireEvent.keyDown(viewport, { key: 'g' });
+    expect(screen.queryByRole('button', { name: COPY.guides })).toBeNull();
+    expect(viewport.querySelector('[data-method-guides]')).toBeNull();
+  });
+
+  it('auto-advances after Hold only when switched on with A, and never after Unhold', async () => {
+    const { props } = display();
+    const next = vi.fn(), onHold = vi.fn(), onAutoAdvance = vi.fn();
+    const view = render(<ProjectMethodInspector {...props} next={next} onHold={onHold} autoAdvance={false} onAutoAdvance={onAutoAdvance} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([1, 0]);
+    expect(fireEvent.keyDown(viewport, { key: 'a' })).toBe(false);
+    expect(onAutoAdvance).toHaveBeenLastCalledWith(true);
+    view.rerender(<ProjectMethodInspector {...props} next={next} onHold={onHold} autoAdvance onAutoAdvance={onAutoAdvance} />);
+    expect(pressed(COPY.autoAdvance)).toBe('true');
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([2, 1]);
+    // Unhold is a correction: stay on the photo.
+    view.rerender(<ProjectMethodInspector {...props} next={next} onHold={onHold} held autoAdvance onAutoAdvance={onAutoAdvance} />);
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([3, 1]);
+    // A disabled Hold neither holds nor moves.
+    view.rerender(<ProjectMethodInspector {...props} next={next} onHold={onHold} holdDisabled autoAdvance onAutoAdvance={onAutoAdvance} />);
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([3, 1]);
+  });
+
+  it('asks for both neighbours once, next first, only after the current one has loaded', async () => {
+    let finish = null as ((value: ProjectMethodInspection) => void) | null;
+    const { props } = display(vi.fn(() => new Promise<ProjectMethodInspection>(resolve => { finish = resolve; })));
+    const prefetch = vi.fn();
+    render(<ProjectMethodInspector {...props} nextOrdinal={4} previousOrdinal={2} prefetch={prefetch} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(prefetch).not.toHaveBeenCalled();
+    await act(async () => finish!(full));
+    await screen.findByRole('img', { name: COPY.after });
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledWith([4, 2]);
+    // Panning, Fit, Before/After and Split never ask again.
+    for (const key of ['f', 'b', 's', 'ArrowRight']) fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key });
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the rasters an ordinal list they accept: the first photo warms only the next one', async () => {
+    const { props, rasters } = display();
+    const prefetch = vi.spyOn(rasters, 'prefetch');
+    render(<ProjectMethodInspector {...props} nextOrdinal={1} prefetch={ordinals => rasters.prefetch(ordinals)} />);
+    await screen.findByRole('img', { name: COPY.after });
+    expect(prefetch).toHaveBeenCalledExactlyOnceWith([1]);
+  });
+
+  it('splits Before and After with S around the view centre and leaves Split with S or B', async () => {
+    const { props } = display();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.getAttribute('role') === 'region' ? 400 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.getAttribute('role') === 'region' ? 300 : 0; });
+    render(<ProjectMethodInspector {...props} />);
+    await screen.findByRole('img', { name: COPY.after });
+    const viewport = screen.getByRole('region', { name: COPY.viewport });
+    const split = screen.getByRole('radio', { name: COPY.split });
+    expect(split.getAttribute('aria-checked')).toBe('false');
+    fireEvent.keyDown(viewport, { key: 's' });
+    expect(split.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('img', { name: COPY.before })).toBeTruthy();
+    expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
+    // Before covers the plane left of the viewport's centre line, in plane pixels.
+    const plane = document.querySelector<HTMLElement>('[data-inspector-plane]')!;
+    const [x] = /translate\((-?[\d.]+)px/.exec(plane.style.transform)!.slice(1).map(Number);
+    const clip = document.querySelector<HTMLElement>('[data-inspector-split]')!.style.clipPath;
+    expect(clip).toBe(`inset(0 ${Math.round(720 - Math.min(720, Math.max(0, 200 - x!)))}px 0 0)`);
+    fireEvent.keyDown(viewport, { key: 's' });
+    expect(split.getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByRole('img', { name: COPY.before })).toBeNull();
+    fireEvent.click(split);
+    fireEvent.keyDown(viewport, { key: 'b' });
+    expect(screen.getByRole('radio', { name: COPY.before }).getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('[data-inspector-split]')).toBeNull();
+  });
+
+  it('opens the photo in the editor with E or the button, and offers neither without a handler', async () => {
+    const { props } = display();
+    const open = vi.fn();
+    const view = render(<ProjectMethodInspector {...props} />);
+    await screen.findByRole('img', { name: COPY.after });
+    const viewport = screen.getByRole('region', { name: COPY.viewport });
+    expect(screen.queryByRole('button', { name: COPY.openInEditor })).toBeNull();
+    fireEvent.keyDown(viewport, { key: 'e' });
+    view.rerender(<ProjectMethodInspector {...props} onOpenInEditor={open} />);
+    const button = screen.getByRole('button', { name: COPY.openInEditor });
+    fireEvent.keyDown(viewport, { key: 'e' });
+    expect(open).toHaveBeenCalledExactlyOnceWith(button);
+    // Modified keys and typing are left alone.
+    fireEvent.keyDown(viewport, { key: 'e', metaKey: true });
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open.mock.calls[1]![0]).toBe(button);
+  });
 });

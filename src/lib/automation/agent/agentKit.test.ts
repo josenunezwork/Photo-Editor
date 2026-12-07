@@ -26,6 +26,13 @@ function kitFile(path: string): string {
 }
 
 describe('automation agent kit', () => {
+  it('keeps private home paths and key-wrapper locations out of every generated file', () => {
+    const files = automationAgentKit('2026-01-01T00:00:00.000Z').files;
+    expect(files.map(({ path }) => path)).toContain('prompts/headless-antigravity.md');
+    const leaks = files.filter(({ content }) => /\/Users\/|\.config\/ai-keys/u.test(content)).map(({ path }) => path);
+    expect(leaks).toEqual([]);
+  });
+
   it('publishes agent-kit entrypoints through the shared manifest payload', () => {
     const manifest = automationManifestPayload('2026-01-01T00:00:00.000Z');
 
@@ -202,7 +209,7 @@ describe('automation agent kit', () => {
     expect(kitFile('validation/commands.md')).toContain('npm run automation:ai-smoke -- --mock --out ./ai-smoke-report.json');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:ai-edit -- --mock --instruction-file ./edit-instructions.txt');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:ai-edit -- --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs');
-    expect(kitFile('validation/commands.md')).toContain('~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-edit -- --live --allow-remote-content --image ./sample.png');
+    expect(kitFile('validation/commands.md')).toContain('GEMINI_API_KEY=... npm run automation:ai-edit -- --live --allow-remote-content --image ./sample.png');
     expect(kitFile('validation/commands.md')).toContain('--instruction-file ./edit-instructions.txt');
     expect(kitFile('validation/commands.md')).toContain('--command-out ./gemini-edit-agent-command.json');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:validate -- --command ./openai-mock-edit-agent-command.json');

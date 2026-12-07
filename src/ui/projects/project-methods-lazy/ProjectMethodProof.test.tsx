@@ -8,6 +8,7 @@ import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT } from './projectMethodInspectorCopy';
+import { GHOST_TOGGLE, TINTED } from './projectMethodsStyles';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -35,25 +36,25 @@ it('fits the whole large original and the whole result in the same sized frames 
   const canvas = (side: string, zoom = '') => screen.getByRole<HTMLCanvasElement>('img', { name: `Shoe ${side}${zoom}` });
   const expectWholePhoto = () => {
     const before = canvas(COPY.before), after = canvas(COPY.after);
-    expect(screen.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('radio', { name: COPY.whole }).getAttribute('aria-checked')).toBe('true');
     expect([before.width, before.height]).toEqual([512, 341]);
     expect([after.width, after.height]).toEqual([512, 512]);
     expect(before.parentElement?.className).toBe(after.parentElement?.className);
     for (const image of [before, after]) {
-      expect(image.classList.contains('absolute')).toBe(true);
-      expect(image.classList.contains('object-contain')).toBe(true);
-      expect(image.classList.contains('max-w-[142px]')).toBe(true);
+      // Both fill the same square frame along their longer side, at their own aspect.
+      expect(image.parentElement?.classList.contains('aspect-square')).toBe(true);
+      expect(image.style.width).toBe('100%');
     }
   };
 
   expectWholePhoto();
-  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.draftDetail }));
   for (const side of [COPY.before, COPY.after]) {
     const image = canvas(side, ` ${COPY.actual}`);
     expect([image.width, image.height]).toEqual([240, 240]);
     expect([image.style.width, image.style.height]).toEqual(['240px', '240px']);
   }
-  fireEvent.click(screen.getByRole('button', { name: COPY.whole }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.whole }));
   expectWholePhoto();
 });
 
@@ -77,7 +78,7 @@ it('opens a passing sample at native scale from Inspect, exposing an off-centre 
   const painted = put.mock.calls.at(-1)![0] as { data: Uint8ClampedArray; width: number; height: number };
   expect([painted.width, painted.height]).toEqual([width, height]);
   expect(Array.from(painted.data.slice(((height - 1) * width + width - 1) * 4, ((height - 1) * width + width) * 4))).toEqual([19, 231, 77, 255]);
-  expect(screen.getByRole('button', { name: INSPECT.actual }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('radio', { name: INSPECT.actual }).getAttribute('aria-checked')).toBe('true');
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(onAccept).not.toHaveBeenCalled();
@@ -96,7 +97,7 @@ it('centres review details on the transformed subject in the smaller draft grid'
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   render(<ProjectMethodComparison title="Shoe" comparison={comparison} />);
-  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.draftDetail }));
   expect(screen.getByRole('img', { name: `Shoe ${COPY.after} ${COPY.draftDetail}` })).toBeTruthy();
 }, 10_000);
 
@@ -399,4 +400,13 @@ it('preserves the mark-overlap reason when rendering a one-click Remove Logo and
   fireEvent.click(screen.getByRole('button', { name: COPY.fixSampleRemoveLogo }));
   expect(retry).toHaveBeenCalledOnce();
   expect(screen.getByRole('button', { name: COPY.replace })).toBeTruthy();
+});
+
+it('gives a passed sample a tinted Accept and a ghost Reject, never a second filled primary', async () => {
+  const { trial } = await passedSample();
+  renderSample({ refId: 'Shoe', witness: trial.sample, trial, reason: null });
+  const accept = screen.getByRole('button', { name: COPY.accept });
+  expect(accept.className).toContain(TINTED);
+  expect(accept.classList.contains('bg-action')).toBe(false);
+  expect(screen.getByRole('button', { name: COPY.reject }).className).toBe(GHOST_TOGGLE);
 });

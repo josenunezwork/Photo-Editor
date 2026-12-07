@@ -15,7 +15,7 @@ cd "$WORK_DIR"
 npm run automation:agent-preflight
 TASK="$(cat "$OUTPUT_DIR/task.md")"
 node automation-agent-kit/prompts/run-headless.mjs "$LIMIT_SECONDS" \
-  /Users/josenunez/.local/bin/agy -p "$TASK" --model "$MODEL" \
+  agy -p "$TASK" --model "$MODEL" \
   --dangerously-skip-permissions --add-dir "$OUTPUT_DIR" \
   --print-timeout "${LIMIT_SECONDS}s"
 ```
@@ -33,4 +33,4 @@ background task holds -p open until it ends; stop what you start. Quota exhausti
 exits nonzero with AGY_ERROR and status RESOURCE_EXHAUSTED on stderr. Output
 formats are text, json and stream-json; this recipe uses default text. agy models
 lists account model ids; the smoke uses gemini-4-hydrogen-medium. This command
-uses the verified executable path; preflight also checks PATH and ~/.local/bin/agy.
+runs agy from PATH; preflight also checks PATH and ~/.local/bin/agy.
