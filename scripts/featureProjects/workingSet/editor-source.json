@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d05b50f38c3a90031dd0d928595b2a34c292f629",
-  "editorRevision": "d05b50f38c3a90031dd0d928595b2a34c292f629",
+  "qualifiedBase": "ff69d299ab3c4f11952590fa0866fa6140732861",
+  "editorRevision": "ff69d299ab3c4f11952590fa0866fa6140732861",
   "files": [
     {
       "path": "index.html",
@@ -12271,8 +12271,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts",
-      "sha256": "e3f258890e63ef4e76fc5cba33b234986beec7594148ae9f95ef5ef98dc45564",
-      "bytes": 3445
+      "sha256": "7e1065f491336ddf1a392bd60ed190c74cbded32d27f446e24ccaf74c7495b74",
+      "bytes": 3621
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
