@@ -6,6 +6,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
+import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
@@ -96,9 +97,11 @@ export function ProjectGridLookState({ state }: { state: Exclude<ProjectPhotoRes
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', runState = 'none', tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
+  /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
+  runState?: ProjectRunTileState;
   hideVersion: boolean;
   showProductSlot: boolean;
   tabIndex?: number;
@@ -124,7 +127,10 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         {identity}
       </span>
       <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
-        {lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
+        {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
+          <span aria-hidden="true" className={'h-1.5 w-1.5 rounded-full ' + (runState === 'working' ? 'bg-accent' : 'bg-muted')} />
+          {PROJECT_GRID_COPY.runStates[runState]}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
@@ -139,6 +145,7 @@ function ProjectGridTileView({
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
+  const runState = useProjectRunTileState(projectId, ref.id);
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
@@ -172,6 +179,7 @@ function ProjectGridTileView({
           }}>
           <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
         </button>
+        {runState === 'working' ? <span aria-hidden="true" className="project-tile-working-edge pointer-events-none absolute inset-x-0 bottom-0 h-0.5" data-project-run-edge={ref.id} /> : null}
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
           className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
@@ -232,7 +240,7 @@ function ProjectGridTileView({
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} runState={runState}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
