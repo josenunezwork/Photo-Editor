@@ -4,10 +4,11 @@ import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import {
   batchExportBaseName,
   decollideExportStems,
+  exportNameKey,
   sanitizeBatchExportStem,
   type BatchExportPlanEntry,
   type NamedExportSubject,
-} from './batchExport';
+} from './batchExportNames';
 
 export type BatchExportFormat = 'jpeg' | 'png' | 'webp';
 export type BatchExportLongEdgePreset = 'full' | '4096' | '2048' | '1600' | '1080' | 'custom' | 'square';
@@ -266,10 +267,6 @@ export interface BatchExportListRow {
 
 const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/iu;
 
-function normalizedNameKey(name: string): string {
-  return name.normalize('NFC').toLowerCase();
-}
-
 function escapeWindowsReservedStem(stem: string): string {
   const dot = stem.indexOf('.');
   const rawHead = dot >= 0 ? stem.slice(0, dot) : stem;
@@ -302,7 +299,7 @@ function reserveUnderscoreSuffixedName(
 ): string {
   if (allowPrimary) {
     const primary = `${stem}${extension}`;
-    const key = normalizedNameKey(primary);
+    const key = exportNameKey(primary);
     if (!usedKeys.has(key)) {
       usedKeys.add(key);
       return primary;
@@ -310,7 +307,7 @@ function reserveUnderscoreSuffixedName(
   }
   if (preferredPosition !== undefined && preferredPosition >= 2) {
     const positioned = `${stem}_${preferredPosition.toString()}${extension}`;
-    const key = normalizedNameKey(positioned);
+    const key = exportNameKey(positioned);
     if (!usedKeys.has(key)) {
       usedKeys.add(key);
       return positioned;
@@ -318,7 +315,7 @@ function reserveUnderscoreSuffixedName(
   }
   for (let suffix = minimumSuffix; ; suffix += 1) {
     const candidate = `${stem}_${suffix.toString()}${extension}`;
-    const key = normalizedNameKey(candidate);
+    const key = exportNameKey(candidate);
     if (!usedKeys.has(key)) {
       usedKeys.add(key);
       return candidate;
@@ -340,7 +337,7 @@ function groupSkuExportSubjects(subjects: readonly NamedExportSubject[]) {
     const rawCode = subject.product?.sku ?? subject.product?.handle;
     const skuStem = rawCode ? batchExportSkuStem(rawCode) : '';
     if (skuStem.length > 0) {
-      const key = normalizedNameKey(skuStem);
+      const key = exportNameKey(skuStem);
       const bucket = groups.get(key) ?? [];
       bucket.push({
         index,
@@ -396,7 +393,7 @@ function planSkuBatchExportNames(
   for (const [key, members] of groups) {
     const first = members[0]!;
     const primary = `${first.stem}${extension}`;
-    usedKeys.add(normalizedNameKey(primary));
+    usedKeys.add(exportNameKey(primary));
     if (first.position === 1 || first.position === undefined) fileNames[first.index] = primary;
     const { gaps, nextPosition } = skuPositionCoverage(members);
     if (gaps.length > 0) minimumSuffixes.set(key, nextPosition);
@@ -419,7 +416,7 @@ function planSkuBatchExportNames(
 
   for (const item of fallbacks) {
     fileNames[item.index] = reserveUnderscoreSuffixedName(
-      item.stem, extension, undefined, true, usedKeys, minimumSuffixes.get(normalizedNameKey(item.stem)),
+      item.stem, extension, undefined, true, usedKeys, minimumSuffixes.get(exportNameKey(item.stem)),
     );
   }
 
