@@ -76,6 +76,13 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --panel-w:               288px;
 --topbar-h:              40px;
 --optionsbar-h:          40px;
+--motion-fast:            120ms;
+--motion-base:           180ms;
+--motion-slow:           240ms;
+--ease-out:              cubic-bezier(0.2, 0, 0, 1);
+--ease-in:               cubic-bezier(0.4, 0, 1, 1);
+--motion-distance:       6px;
+--motion-scale:          0.96;
 --statusbar-h:           26px;
 --checker-tint:          rgba(255, 255, 255, 0.045);
 ```
@@ -173,6 +180,12 @@ folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Li
 opaque to retain text and icon contrast. Hover or focus inside each region restores
 it, and all targets remain operable. Ask, the draft bar and the canvas stay fully opaque. Reduced
 motion removes the transition; increased contrast disables the dimming entirely.
+
+Motion is one system. Shared dialogs, menus, selects, tooltips, the command palette and notices animate from
+the tokens above (`tailwind.config.js` keyframes read them): a quick fade with a small `--motion-distance` travel or
+`--motion-scale` pop on enter (`--motion-base` for dialogs, `--motion-fast` for menus and tooltips, `--motion-slow`
+for notices) and a `--motion-fast` ease-in exit. Animate only opacity and transform, never layout; pointer events and
+focus are live from the first frame. Under reduced motion the tokens collapse to 1 ms, 0 px and scale 1.
 
 System font first: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif`.
 Base text is 13px, qualified by the five-viewport UI census without raising a baseline limit.

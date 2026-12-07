@@ -478,10 +478,10 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
 /**
  * Requests only the image service can serve (GIA-ASK decision 3): offered beside the engine's own starters only while
  * the engine is connected and says the image route is available. Each leaves the cursor where the person names the
- * scene or the thing to remove.
+ * thing to remove. Place in a Scene is not offered: scene staging was shelved on 2026-12-02 and a typed scene
+ * request is refused at admission (SCENE_STAGING_COPY).
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
   Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
 ]);
 
@@ -490,11 +490,11 @@ export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
  * names what is missing and offers no button: nothing here can be started until the cause changes.
  */
 export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
-  'consent-off': 'Place in a Scene and Remove use paid image generation. Turn it on in Preferences.',
-  'consent-declined': 'Place in a Scene and Remove use paid image generation, which your last request turned off. Type a request to allow it again.',
-  'service-unavailable': 'This engine has no image service, so Place in a Scene and Remove are not offered.',
-  'provider-error': 'The image service is refusing requests, so Place in a Scene and Remove are not offered.',
-  'no-headroom': 'The image allowance is too small for Place in a Scene and Remove. Raise it when you send a request.',
+  'consent-off': 'Remove uses paid image generation. Turn it on in Preferences.',
+  'consent-declined': 'Remove uses paid image generation, which your last request turned off. Type a request to allow it again.',
+  'service-unavailable': 'This engine has no image service, so Remove is not offered.',
+  'provider-error': 'The image service is refusing requests, so Remove is not offered.',
+  'no-headroom': 'The image allowance is too small for Remove. Raise it when you send a request.',
   'scope-refused': null,
   unknown: null,
 } as const);

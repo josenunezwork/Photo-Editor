@@ -58,10 +58,10 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
   const beforeImage = beforeRequested ? comparison.image : undefined;
   const readingBefore = canCompare && comparison.reading === true;
   const beforeCanvas = useRef<HTMLCanvasElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const beforeToggle = useRef<HTMLButtonElement | null>(null);
   const setBeforeToggle = useCallback((node: HTMLButtonElement | null) => {
-    if (!node && beforeToggle.current === document.activeElement) cancelButton.current?.focus();
+    if (!node && beforeToggle.current === document.activeElement) closeButton.current?.focus();
     beforeToggle.current = node;
   }, []);
   const toggleBefore = useCallback(() => {
@@ -169,10 +169,10 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           autoFocus
           className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
           onClick={onClose}
-          ref={cancelButton}
+          ref={closeButton}
           type="button"
         >
-          {COPY.cancel}
+          {COPY.quickLookClose}
         </button>
         <span className="hidden text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
         <div className="flex items-center gap-2">
