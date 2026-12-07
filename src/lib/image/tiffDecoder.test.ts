@@ -564,7 +564,7 @@ describe('decodeTiff on hostile strip layouts (review round 1)', () => {
     const bytes = rawTiff(greyStrips(strips, offsets, new Array(strips).fill(bomb.length)), blob);
     const started = performance.now();
     const decoded = decodeTiff(bytes);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(5000); // an unbounded inflate of 100 bombs takes far longer; 600-860 ms quiet, over 1 s at load 25-69
     expect([decoded.width, decoded.height]).toEqual([1, strips]);
     expect(decoded.data.every((value, index) => value === (index % 4 === 3 ? 255 : 0))).toBe(true);
   }, 300_000);
