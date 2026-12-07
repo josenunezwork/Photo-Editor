@@ -69,8 +69,8 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
   expect(body.input[0].text).toBe(plan.payload.prompt);
   expect(plan.payload.prompt).toMatch(new RegExp(`^Edit Image 1 in place to return the ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
-  expect(plan.payload.prompt).toContain('shadow-free untinted factory finish, recessed moulding');
-  expect(plan.payload.prompt).toContain('crisp original black lettering on clean white labels');
+  expect(plan.payload.prompt).toContain('untinted factory finish continuing unbroken where the marking was');
+  expect(plan.payload.prompt).not.toMatch(/lettering|labels|moulding/u);
   expect(plan.payload.prompt).toContain('brightness, contrast, and white balance');
   expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
   const sourceCarrier = PNG.sync.read(Buffer.from(plan.payload.sourcePngBase64, 'base64'));
