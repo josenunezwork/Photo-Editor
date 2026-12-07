@@ -1798,6 +1798,9 @@ export default defineConfig(({ command }) => {
           // Compression belongs to image and project I/O, each reached through an explicit first use.
           if (id.includes('node_modules/fflate/')) return 'image-compression';
           if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
+          // The HEIC decoder (~700 kB gzip, WebAssembly inlined) is reached only through the
+          // dynamic import in foreignImageDecode.ts; the generic `vendor` arm would make it boot JS.
+          if (id.includes('node_modules/libheif-js/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')

@@ -1,0 +1,42 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+const root = resolve(__dirname, '../..');
+const read = (path: string): string => readFileSync(resolve(root, path), 'utf8');
+
+describe('motion tokens', () => {
+  const tokens = read('src/theme/tokens.css');
+  const config = read('tailwind.config.js');
+
+  it('declares the durations, easings, distance and scale once in :root', () => {
+    for (const token of ['--motion-fast: 120ms', '--motion-base: 180ms', '--motion-slow: 240ms', '--ease-out:', '--ease-in:', '--motion-distance: 6px', '--motion-scale: 0.96']) {
+      expect(tokens).toContain(token);
+    }
+  });
+
+  it('collapses travel, scale and duration under prefers-reduced-motion', () => {
+    const block = tokens.slice(tokens.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(block).toContain('--motion-distance: 0px');
+    expect(block).toContain('--motion-scale: 1');
+    expect(block).toContain('--motion-fast: 1ms');
+  });
+
+  it('builds every animation from tokens, with no literal duration or easing', () => {
+    const animations = config.slice(config.indexOf('animation: {'));
+    expect(animations).not.toMatch(/\d+ms/);
+    expect(animations).not.toContain('cubic-bezier');
+    expect(animations).toContain('var(--motion-base)');
+    expect(config).not.toMatch(/scale\(0\.\d+\)/);
+    expect(config).not.toMatch(/translateY\(\d+px\)/);
+  });
+
+  it('gives every shared floating primitive an enter and an exit animation', () => {
+    for (const file of ['Dialog', 'Dropdown', 'Select', 'Tooltip']) {
+      const source = read(`src/ui/primitives/${file}.tsx`);
+      expect(source, file).toMatch(/animate-(pop|dialog|fade)-in/);
+      expect(source, file).toMatch(/animate-(pop|dialog|fade)-out/);
+    }
+  });
+});

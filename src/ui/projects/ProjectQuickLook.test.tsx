@@ -176,7 +176,7 @@ describe('ProjectQuickLook before and after', () => {
   it.each([
     { name: COPY.quickLookNext, index: 0 },
     { name: COPY.quickLookPrevious, index: 1 },
-    { name: COPY.cancel, index: 0 },
+    { name: COPY.quickLookClose, index: 0 },
     { name: COPY.quickLookShowBefore, index: 0 },
     { name: dialogCloseMeta(COPY.quickLook).ariaLabel, index: 0 },
   ])('leaves Space activation to the focused $name button', async ({ name, index }) => {
@@ -194,7 +194,7 @@ describe('ProjectQuickLook before and after', () => {
     const { onClose, navigateTo } = open(kept('keyboard'));
     toggle().focus();
     navigateTo(photo('plain'), 1);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.cancel }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.quickLookClose }));
     expect(fireEvent.keyDown(screen.getByRole('dialog', { name: COPY.quickLook }), { key: ' ' })).toBe(false);
     expect(onClose).toHaveBeenCalledOnce();
     await screen.findByText(COPY.previewUnavailable);
