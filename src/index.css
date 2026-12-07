@@ -494,6 +494,7 @@
 }
 [data-ask-stage='true'] [data-automation-jobs-launcher] {
   bottom: calc(var(--editor-bottom-gutter, 0px) + 0.75rem);
+  right: calc(var(--editor-right-gutter, 0px) + 0.75rem);
   max-width: 2.75rem;
   padding: 0;
 }
