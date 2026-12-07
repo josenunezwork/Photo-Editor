@@ -71,15 +71,18 @@ export function loadRecentFiles(): RecentFileEntry[] {
     // Migrate v1 entries in place: older entries were persisted without a stable
     // `id`. Since the dedupe identity has always been (name, kind), we can derive
     // the id deterministically without a new storage key or version bump.
-    return parsed
-      .filter(isPersistedRecentFileEntry)
-      .slice(0, MAX_RECENT_FILES)
-      .map((entry) => ({
-        id: recentEntryId(entry.name, entry.kind),
-        name: entry.name,
-        kind: entry.kind,
-        timestamp: entry.timestamp,
-      }));
+    // Dedupe on the derived id (first occurrence wins, the list is newest first):
+    // a hand-edited or interleaved-tab write can persist the same (name, kind)
+    // twice, which would repeat a Home tile and collide on its React key.
+    const seen = new Set<string>();
+    const entries: RecentFileEntry[] = [];
+    for (const entry of parsed.filter(isPersistedRecentFileEntry)) {
+      const id = recentEntryId(entry.name, entry.kind);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      entries.push({ id, name: entry.name, kind: entry.kind, timestamp: entry.timestamp });
+    }
+    return entries.slice(0, MAX_RECENT_FILES);
   } catch {
     return [];
   }
@@ -91,7 +94,7 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
     id: recentEntryId(entry.name, entry.kind),
     timestamp: Date.now(),
   };
-  const deduped = loadRecentFiles().filter((candidate) => candidate.name !== entry.name || candidate.kind !== entry.kind);
+  const deduped = loadRecentFiles().filter((candidate) => candidate.id !== nextEntry.id);
   const next = [nextEntry, ...deduped].slice(0, MAX_RECENT_FILES);
   // MRU persistence is only a convenience. In particular, callers may invoke
   // this after a browser download has already been initiated; quota/privacy

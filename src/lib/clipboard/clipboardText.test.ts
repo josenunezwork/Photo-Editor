@@ -78,6 +78,22 @@ describe('clipboard text helpers', () => {
     expect(documentStub.body.removeChild).toHaveBeenCalledWith(textarea);
   });
 
+  it('returns focus to the element that had it after the textarea fallback copy', async () => {
+    const clipboard: TextClipboard = { writeText: vi.fn().mockRejectedValue(new Error('Write permission denied.')) };
+    const previous = { focus: vi.fn() };
+    const textarea = { focus: vi.fn(), select: vi.fn(), setAttribute: vi.fn(), style: {}, value: '' };
+    vi.stubGlobal('document', {
+      activeElement: previous,
+      body: { appendChild: vi.fn(), removeChild: vi.fn() },
+      createElement: vi.fn(() => textarea),
+      execCommand: vi.fn(() => true),
+    });
+
+    await copyTextToClipboard('#AABBCC', clipboard);
+
+    expect(previous.focus).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects empty generic text before touching the clipboard', async () => {
     const clipboard: TextClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
 
