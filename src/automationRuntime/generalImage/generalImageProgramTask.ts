@@ -129,7 +129,7 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { regionalImageCallCeilingMicros } from './imageRouteAvailability';
+import { REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -437,6 +437,39 @@ function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): R
     data.set(raster.data.subarray(start, start + width * 4), row * width * 4);
   }
   return { width, height, data };
+}
+
+/**
+ * A matte box whose long edge exceeds this (crop pixels) cannot reach a 1K regional carrier at native resolution: the worker
+ * adds at least an 80 px margin on each side and never downsamples a regional crop, so box + 160 px must fit 1024 px.
+ */
+export const REGIONAL_1K_NATIVE_LONG_EDGE = 1024 - 2 * 80;
+
+/**
+ * True when a crop-only call to an automatic-size Gemini recipient should ask for the aspect-matched 2K carrier: the matte
+ * is too large for a native 1K crop and the full 2K reservation (REGIONAL_2K_RESERVATION_MICROS) fits every ceiling.
+ * Otherwise the call stays at the 1K reservation and `quality: 'low'`.
+ */
+export function regionalCallStepsUpTo2K(input: Readonly<{
+  imageService: Readonly<{ provider: string; executionRevision: string }> | null | undefined;
+  matte: Uint8Array;
+  width: number;
+  height: number;
+  /** The smallest of the per-call cap, the 2K reservation and the unreserved allowances. */
+  ceiling2KMicros: number;
+}>): boolean {
+  const { imageService, matte, width, height } = input;
+  if (imageService?.provider !== 'gemini' || !/-auto-v\d+$/u.test(imageService.executionRevision)) return false;
+  if (!(input.ceiling2KMicros >= REGIONAL_2K_RESERVATION_MICROS) || matte.length !== width * height) return false;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!matte[y * width + x]) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return maxX >= 0 && Math.max(maxX - minX + 1, maxY - minY + 1) > REGIONAL_1K_NATIVE_LONG_EDGE;
 }
 
 /** Projects a crop-local soft zone onto the stage grid as RGBA: red = core, green = protected (null when it does not fit). */
@@ -793,7 +826,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const perspectiveRequest = readPerspectiveStraightenRequest(captured.goal);
       const perspectiveCompound = typeof perspectiveRequest === 'object' ? perspectiveRequest : null;
       if (captured.assets.length === 1 && !captured.areaEdit && !captured.canonicalRegionKey && !captured.canonicalRegion
-        && !userMask && !captured.selectedMethods?.length && !captured.originalReferenceSharing
+        && !userMask && !captured.selectedMethods?.length
         && (perspectiveRequest === 'crop' || perspectiveCompound)) {
         scene = Object.freeze({ ...scene, perspective: true, ...(perspectiveCompound ? { perspectiveCompound } : {}) });
       }
@@ -970,6 +1003,12 @@ export function createGeneralImageProgramTask<RequestToken>(
       ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
       captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
     );
+    // An automatic-size recipient can carry a large crop at 2K, inside the 2K reservation only.
+    const regional2KCeiling = () => Math.min(
+      status.imageService ? Math.min(status.imageService.maxCostMicrosPerCall, REGIONAL_2K_RESERVATION_MICROS) : 0,
+      ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
+      captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
+    );
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
     const canUseConfiguredImageService = status.imageService !== null && ports.imageServiceCapacity();
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
@@ -1026,9 +1065,14 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const activeImageService = status?.imageService;
       const configuredCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
-      // Low quality pins Gemini's automatic carrier to 1K. A fixed 2K recipient keeps its configured carrier.
+      // Low quality pins Gemini's automatic carrier to 1K. A fixed 2K recipient keeps its configured carrier; an automatic
+      // one is offered 2K (no quality pin, the 2K reservation) only for a matte too large for a native 1K crop.
+      const stepUp2K = cropOnly === true && !regional2K && regionalCallStepsUpTo2K({
+        imageService: activeImageService, matte, width: crop.width, height: crop.height,
+        ceiling2KMicros: Math.min(regional2KCeiling(), feasibilityOverrideCeiling ?? Infinity),
+      });
       const serviceCeiling = cropOnly
-        ? Math.min(regionalCeiling(), feasibilityOverrideCeiling ?? Infinity)
+        ? stepUp2K ? REGIONAL_2K_RESERVATION_MICROS : Math.min(regionalCeiling(), feasibilityOverrideCeiling ?? Infinity)
         : configuredCeiling;
       if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
         throw new SourceUnavailableError(
@@ -1103,7 +1147,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           prompt,
           source,
           mask: serviceMask,
-          ...(cropOnly ? { cropOnly, ...(!regional2K ? { quality: 'low' as const } : {}) } : {}),
+          ...(cropOnly ? { cropOnly, ...(!regional2K && !stepUp2K ? { quality: 'low' as const } : {}) } : {}),
           ...(patchKind ? { patchKind } : {}),
           ...(framedInput ? { framedInput } : {}),
           ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),

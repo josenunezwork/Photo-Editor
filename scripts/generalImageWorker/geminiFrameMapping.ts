@@ -183,6 +183,66 @@ export interface GeminiFocusWindowOptions {
   readonly minExteriorAnchors?: number;
   /** Minimum unmasked share of textured pixels inside the window in surgical mode (default 0.22). */
   readonly minExteriorAnchorShare?: number;
+  /**
+   * Boxes of neighbouring scene parts (source pixels) the crop edge should not slice through: when an edge cuts one, the
+   * window slides (same size, so the same mapping) by the smallest step that takes the part wholly in or out, as long as the
+   * mask and its minimum margin stay covered and the window stays in the frame. Parts the photo frame cuts are left alone.
+   */
+  readonly avoidBisectBoxes?: readonly GeminiPixelRect[];
+}
+export type GeminiPixelRect = Readonly<{ x: number; y: number; width: number; height: number }>;
+/** Protected parts smaller than this (source pixels) do not steer the crop. */
+export const GEMINI_AVOID_BISECT_MIN_PIXELS = 256;
+
+/** Boxes of the 8-connected regions of non-zero `channel` in an RGBA plane with at least `minPixels` pixels. */
+export function geminiPlaneComponentBoxes(rgba: Uint8Array, width: number, height: number, channel: number, minPixels: number): GeminiPixelRect[] {
+  const count = width * height;
+  if (rgba.length !== count * 4) return [];
+  const seen = new Uint8Array(count), stack = new Int32Array(count), boxes: GeminiPixelRect[] = [];
+  for (let start = 0; start < count; start += 1) {
+    if (seen[start] || rgba[start * 4 + channel] === 0) continue;
+    let top = 0, size = 0, minX = width, minY = height, maxX = -1, maxY = -1;
+    stack[top++] = start; seen[start] = 1;
+    while (top > 0) {
+      const index = stack[--top]!, x = index % width, y = (index - x) / width;
+      size += 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const next = ny * width + nx;
+        if (seen[next] || rgba[next * 4 + channel] === 0) continue;
+        seen[next] = 1; stack[top++] = next;
+      }
+    }
+    if (size >= minPixels) boxes.push(Object.freeze({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }));
+  }
+  return boxes;
+}
+
+/**
+ * Slides [start, end) inside [0, limit) by the smallest step after which no span in `spans` straddles either edge, keeping
+ * [coverStart, coverEnd) covered; returns the span unchanged when no such step exists or nothing straddles.
+ */
+function avoidBisectSpan(start: number, end: number, limit: number, coverStart: number, coverEnd: number, allSpans: readonly (readonly [number, number])[]): readonly [number, number] {
+  // A part longer than the window that also crosses the covered span can be neither taken in nor left out; it is ignored.
+  const spans = allSpans.filter(([s, e]) => e - s <= end - start || e <= coverStart || s >= coverEnd);
+  const cuts = (a: number, b: number) => spans.some(([s, e]) => (s < a && e > a) || (s < b && e > b));
+  if (!cuts(start, end)) return [start, end];
+  const steps = new Set<number>();
+  for (const [s, e] of spans) {
+    if (s < start && e > start) { steps.add(s - start); steps.add(e - start); }
+    if (s < end && e > end) { steps.add(e - end); steps.add(s - end); }
+  }
+  for (const step of [...steps].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
+    const a = start + step, b = end + step;
+    if (a < 0 || b > limit || a > coverStart || b < coverEnd || cuts(a, b)) continue;
+    return [a, b];
+  }
+  return [start, end];
 }
 export interface GeminiFocusWindowAnchorStats {
   /** Registration-grade clean exterior textured anchors (`d >= 3` from mask, outside-to-outside gradient >= 12). */
@@ -386,6 +446,7 @@ export function planGeminiFocusWindow(
   const fullW = fullFrameCarrier?.width ?? carrierWidth;
   const fullH = fullFrameCarrier?.height ?? carrierHeight;
   const fullFrameLinearScale = Math.min(fullW / sourceWidth, fullH / sourceHeight);
+  const avoidBisect = options?.avoidBisectBoxes ?? [];
 
   const buildWindow = (contextWidth: number, contextHeight: number): GeminiFocusWindow | null => {
     let x0 = baseX0, x1 = baseX1, y0 = baseY0, y1 = baseY1;
@@ -401,6 +462,13 @@ export function planGeminiFocusWindow(
     const maxAdmittedHeight = Math.floor((x1 - x0) / ratio * maxDistortion);
     if (y1 - y0 > maxAdmittedHeight && protectedEndY - protectedStartY <= maxAdmittedHeight) {
       [y0, y1] = trimMarginSpan(y0, y1, protectedStartY, protectedEndY, maxAdmittedHeight);
+    }
+    if (avoidBisect.length) {
+      const across = (lo: number, hi: number, s: number, e: number) => s < hi && e > lo;
+      [x0, x1] = avoidBisectSpan(x0, x1, sourceWidth, protectedStartX, protectedEndX,
+        avoidBisect.filter(box => across(y0, y1, box.y, box.y + box.height)).map(box => [box.x, box.x + box.width] as const));
+      [y0, y1] = avoidBisectSpan(y0, y1, sourceHeight, protectedStartY, protectedEndY,
+        avoidBisect.filter(box => across(x0, x1, box.x, box.x + box.width)).map(box => [box.y, box.y + box.height] as const));
     }
     if (x1 - x0 === sourceWidth && y1 - y0 === sourceHeight) return null;
     const mapping = createGeminiFrameMapping(x1 - x0, y1 - y0, carrierWidth, carrierHeight);

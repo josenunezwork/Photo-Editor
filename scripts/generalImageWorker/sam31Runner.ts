@@ -18,10 +18,15 @@ export type Sam31Spawn = (command: string, args: readonly string[], options: Rea
 export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void>; readonly onChildStarted?: (pid: number) => void }
 interface Pending {
   readonly requests: readonly Sam31Request[];
+  /** The same line with the full pixels, resent once if the child reports a cache miss for a sourceRef. */
+  readonly fullLine: string;
+  retried: boolean;
   readonly responses: Sam31Response[];
   resolve(value: readonly Sam31Response[]): void;
   reject(error: Error): void;
 }
+/** Replies still owed by the warm child for requests whose caller has already gone; they are read and dropped. */
+interface Stale { remaining: number; readonly timer: NodeJS.Timeout; readonly done: Promise<void>; finish(): void }
 interface Ready { resolve(): void; reject(error: Error): void }
 
 /** Each replacement repeats qualification and waits for the previous child to exit. */
@@ -33,6 +38,7 @@ export class Sam31Runner {
   private buffer = '';
   private stderrBytes = 0;
   private pending: Pending | null = null;
+  private stale: Stale | null = null;
   private encodedSourceKey: string | null = null;
   private ready: Ready | null = null;
   private initialized: Promise<boolean> | null = null;
@@ -108,15 +114,22 @@ export class Sam31Runner {
     const wireRequests = correlationId
       ? requests.map(request => ({ ...request, requestId: `${correlationId}-${++this.requestSequence}` }))
       : requests;
-    const wire = wireRequests.length === 1 ? wireRequests[0]! : {
-      mode: 'text-batch', source,
+    const encode = (wireSource: unknown): string => JSON.stringify(wireRequests.length === 1 ? { ...wireRequests[0]!, source: wireSource } : {
+      mode: 'text-batch', source: wireSource,
       prompts: wireRequests.map(request => {
         if (request.mode !== 'text') throw new Error('sam31-invalid-request');
         return { requestId: request.requestId, text: request.text };
       }),
-    };
-    if (!(await this.available(signal)) || !this.child || this.pending) throw new Error('sam31-unavailable');
+    }) + '\n';
+    if (wireRequests.length > 1 && wireRequests.some(request => request.mode !== 'text')) throw new Error('sam31-invalid-request');
+    if (!(await this.available(signal)) || !this.child) throw new Error('sam31-unavailable');
+    // A cancelled request leaves the warm child finishing its answer; wait for it instead of killing the model.
+    if (this.stale) await this.stale.done;
+    if (!this.child || this.pending || this.unavailable) throw new Error('sam31-unavailable');
     if (signal.aborted) throw new Error('sam31-cancelled');
+    const key = `${source.sha256}:${source.width}x${source.height}`;
+    const fullLine = encode(source);
+    const line = this.encodedSourceKey === key ? encode({ sourceRef: { sha256: source.sha256, width: source.width, height: source.height } }) : fullLine;
     const responses = await new Promise<readonly Sam31Response[]>((resolveResult, rejectResult) => {
       const cancel = () => this.cancelRequest();
       const timer = setTimeout(() => this.fail(new Error('sam31-timeout')), 90_000);
@@ -124,12 +137,14 @@ export class Sam31Runner {
       signal.addEventListener('abort', cancel, { once: true });
       this.pending = {
         requests: wireRequests,
+        fullLine,
+        retried: line === fullLine,
         responses: [],
         resolve: result => { clear(); resolveResult(result); },
         reject: error => { clear(); rejectResult(error); },
       };
       const child = this.child!;
-      child.stdin.write(JSON.stringify(wire) + '\n', error => {
+      child.stdin.write(line, error => {
         if (error && child === this.child) this.fail(new Error('sam31-input-failed'));
       });
     });
@@ -201,9 +216,11 @@ export class Sam31Runner {
   }
   private async verifyRuntime(): Promise<void> {
     await Promise.all([access(this.options.python), access(this.options.checkpoint), access(this.options.codeRoot), access(SCRIPT)]);
+    // The 3.3 GiB checkpoint is hashed once, by sam31Native.py immediately before it loads the weights; a mismatch
+    // exits the child before the ready line, so it can never serve a request.
     const vocabulary = resolve(this.options.codeRoot, 'muggled_sam', 'v3p1_sam', 'resources', 'samv3_bpe_vocab_table.txt.lzma');
     const vocabularyStat = await lstat(vocabulary);
-    if (vocabularyStat.isSymbolicLink() || !vocabularyStat.isFile() || await this.fileDigest(this.options.checkpoint) !== SAM31_CHECKPOINT_SHA256 || await this.fileDigest(vocabulary) !== MUGGLED_SAM31_BPE_SHA256 || await this.codeDigest() !== MUGGLED_SAM_TREE_SHA256) throw new Error('untrusted-sam31');
+    if (vocabularyStat.isSymbolicLink() || !vocabularyStat.isFile() || await this.fileDigest(vocabulary) !== MUGGLED_SAM31_BPE_SHA256 || await this.codeDigest() !== MUGGLED_SAM_TREE_SHA256) throw new Error('untrusted-sam31');
   }
   private async fileDigest(path: string): Promise<string> {
     const hash = createHash('sha256');
@@ -231,6 +248,15 @@ export class Sam31Runner {
         if (JSON.stringify(value) !== JSON.stringify(expected)) { this.fail(new Error('sam31-child-not-ready')); return; }
         const ready = this.ready; this.ready = null; ready.resolve(); continue;
       }
+      if (this.stale) { this.consumeStale(value); continue; }
+      if (typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'cache-miss') {
+        const missed = this.pending;
+        if (!missed || missed.retried || missed.responses.length > 0) { this.fail(new Error('sam31-invalid-output')); return; }
+        missed.retried = true; this.encodedSourceKey = null;
+        const child = this.child;
+        child?.stdin.write(missed.fullLine, error => { if (error && child === this.child) this.fail(new Error('sam31-input-failed')); });
+        continue;
+      }
       const parsed = parseSam31Response(value);
       const pending = this.pending;
       const request = pending?.requests[pending.responses.length];
@@ -243,7 +269,28 @@ export class Sam31Runner {
       }
     }
   }
-  private cancelRequest(): void { void this.stop(new Error('sam31-cancelled'), 'requested').catch(() => undefined); }
+  /** Reads one reply the cancelled request still owes; a cache-miss line answers a whole line. */
+  private consumeStale(value: unknown): void {
+    const stale = this.stale!;
+    stale.remaining = typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'cache-miss' ? 0 : stale.remaining - 1;
+    if (stale.remaining <= 0) { clearTimeout(stale.timer); this.stale = null; stale.finish(); }
+  }
+  /** A cancelled request detaches its caller and keeps the warm model resident; only a child that is not serving is stopped. */
+  private cancelRequest(): void {
+    if (!this.modelReady || this.unavailable || !this.child || this.didExit) {
+      if (!this.modelReady) void this.stop(new Error('sam31-cancelled'), 'requested').catch(() => undefined);
+      return;
+    }
+    const pending = this.pending;
+    if (!pending) return;
+    this.pending = null; this.encodedSourceKey = null;
+    let finish!: () => void;
+    const done = new Promise<void>(resolveDone => { finish = resolveDone; });
+    // The child answers a cancelled request within seconds; one that never does is replaced like any hung child.
+    const timer = setTimeout(() => this.fail(new Error('sam31-timeout')), 90_000);
+    this.stale = { remaining: pending.requests.length - pending.responses.length, timer, done, finish };
+    pending.reject(new Error('sam31-cancelled'));
+  }
   private fail(error: Error): void { void this.stop(error).catch(() => undefined); }
   private stop(error: Error, cause: 'failure' | 'requested' = 'failure'): Promise<void> {
     if (this.shutdown) return this.shutdown;
@@ -256,6 +303,7 @@ export class Sam31Runner {
     this.encodedSourceKey = null;
     const child = this.child; const pending = this.pending; const ready = this.ready;
     this.pending = null; this.ready = null; this.buffer = '';
+    if (this.stale) { clearTimeout(this.stale.timer); this.stale.finish(); this.stale = null; }
     ready?.reject(error);
     this.shutdown = Promise.resolve().then(async () => {
       let failure = error;
