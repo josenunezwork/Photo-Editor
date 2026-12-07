@@ -59,6 +59,43 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   return null;
 }
 
+/**
+ * The worker-grown removal pixels (thin rim, attached cast shadow) this matte may publish: only on an open edge, inside
+ * the edge band the outside-pixel verifier admits, and inside the matte's write scope when it has one. Null leaves the
+ * composite unchanged.
+ */
+function grownRemovalCoverage(
+  source: Source, patch: RgbCrop, matte: ResolvedMatte, stage: Parameters<RunSourceFn>[4],
+): Uint8Array | null {
+  const grown = patch.grownCoverage;
+  if (!grown || matte.edge !== 'open' || !isRemovalSource(source)) return null;
+  const { alpha, band } = matte;
+  if (grown.alpha.length !== alpha.length || grown.data.length !== patch.data.length) return null;
+  let scope: Uint8Array | null = null;
+  if (matte.writeScope) {
+    if (!stage) return null;
+    scope = matte.writeScope(stage.grid, matte.roi);
+    if (scope.length !== alpha.length) return null;
+  }
+  const allowed = new Uint8Array(alpha.length);
+  let any = false;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!grown.alpha[i] || alpha[i] || !band[i] || (scope && scope[i] !== 255)) continue;
+    allowed[i] = 255;
+    any = true;
+  }
+  return any ? allowed : null;
+}
+
+/** Writes the worker's own solve over `allowed` pixels of a patch. */
+function withGrownPixels<T extends Raster>(patch: T, grown: Uint8Array, allowed: Uint8Array): T {
+  const data = patch.data.slice();
+  for (let i = 0; i < allowed.length; i++) {
+    if (allowed[i]) data.set(grown.subarray(i * 4, i * 4 + 3), i * 4);
+  }
+  return { ...patch, data };
+}
+
 /** Source-independent edit bounds for the outside-pixel verifier. */
 export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte, target: RecolorTarget | null = null): ResolvedMatte {
   if (physicalRecolorSettings(source, target, Boolean(matte.edge))) return matte;
@@ -298,6 +335,19 @@ export async function renderLayerSource(
     }
   }
 
+  const grownAllowed = grownRemovalCoverage(source, patch, matte, stage);
+  if (grownAllowed) {
+    // The worker solved its grown rim and shadow as part of the hole; dropping them leaves the rim or a seam.
+    const solved = patch.grownCoverage!.data;
+    patch = withGrownPixels(patch, solved, grownAllowed);
+    alpha = alpha.map((value, i) => grownAllowed[i] ? 255 : value);
+    if (nativeReplay?.kind === 'edge') {
+      const replayAlpha = nativeReplay.matte.alpha.map((value, i) => grownAllowed[i] ? 255 : value);
+      nativeReplay = { ...nativeReplay, matte: { ...nativeReplay.matte, alpha: replayAlpha },
+        patch: withGrownPixels(nativeReplay.patch, solved, grownAllowed),
+        ...(nativeReplay.fallback ? { fallback: withGrownPixels(nativeReplay.fallback, solved, grownAllowed) } : {}) };
+    }
+  }
   // Removal sources composite as full replace inside the matte so no soft inward blend retains the removed rim.
   const compositeAlpha = isRemovalSource(source) && alpha.some(value => value > 0 && value < 255)
     ? alpha.map(value => value > 0 ? 255 : 0)
