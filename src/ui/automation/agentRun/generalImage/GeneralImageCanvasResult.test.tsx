@@ -638,7 +638,7 @@ it('keeps the result bar in one place while status lines under its buttons come 
     act(() => useEditorStore.setState({ viewport: { zoom: 2, panX: 30, panY: 0 } }));
     view.rerender(<GeneralImageCanvasResult {...props} />);
     expect(seat()).toEqual(['', `${700 - 206 - 32}px`, 'up']);
-    expect(bar().className).toContain('flex-col-reverse');
+    expect(bar().querySelector('[data-general-image-result-part="actions"]')!.className).toContain('order-3');
   } finally {
     height.mockRestore();
     Reflect.deleteProperty(workspace, 'clientWidth');

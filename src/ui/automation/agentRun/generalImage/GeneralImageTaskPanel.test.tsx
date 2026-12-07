@@ -997,7 +997,7 @@ describe('GeneralImageTaskPanel', () => {
     try {
       const pairWorker = await pairTask(task);
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(within(recovery).getByRole('status').textContent).toBe(RECOVERY_COPY.guidance.workerDisconnected);
+      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RECOVERY_COPY.guidance.workerDisconnected);
       expect(within(recovery).queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
       fireEvent.click(within(recovery).getByRole('button', { name: COPY.pairAgain }));
       await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
@@ -1048,7 +1048,7 @@ describe('GeneralImageTaskPanel', () => {
     const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });
     await pairTask(task, 'Replace the sign', label === 'unsupported with the image service' ? serviceWorker : worker);
     const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-    expect(within(recovery).getByRole('status').textContent).toBe(cause);
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(cause);
     expect(within(recovery).getByRole('button', { name: 'Change the Request' }).closest('details')).toBeNull();
     expect(screen.queryByText('RAW_WORKER_ERROR')).toBeNull();
   });
@@ -1252,7 +1252,9 @@ describe('GeneralImageTaskPanel', () => {
       expect(progress.querySelector('[data-general-image-spend="true"]')).toBeNull();
       expect(details.open).toBe(false);
       // Review advice stays beside the photo while the task status remains inside Details.
-      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
+      // The result parts and their check lines are layout-transparent wrappers (display: contents).
+      const blocks = (element: Element): Element[] => element.classList.contains('contents') ? [...element.children].flatMap(blocks) : [element];
+      expect([...body.children].flatMap(blocks).filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
       expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       // The Keep description target and Stop stay where they were.
@@ -2389,7 +2391,7 @@ describe('a layer-program draft', () => {
     it('keeps the partial sentence, Keep and both Keep-and-Finish buttons in view and tucks only the diagnostic away', () => withDocument(async () => {
       await pairTask(controller(partial()));
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(within(recovery).getByRole('status').textContent).toBe(LAYER_PROGRAM_COPY.partialDraftUnfinished);
+      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(LAYER_PROGRAM_COPY.partialDraftUnfinished);
       for (const label of [FAILURE_COPY.keepAndHeal, FAILURE_COPY.keepAndClone]) expect(within(recovery).getByRole('button', { name: label }).closest('details')).toBeNull();
       expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false);
       const disclosure = recovery.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure="true"]');
