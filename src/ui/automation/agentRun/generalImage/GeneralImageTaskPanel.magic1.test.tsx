@@ -642,3 +642,19 @@ it('rechecks idle setup when polling confirms a configured model', async () => {
   expect(pairWorker).toHaveBeenCalledTimes(2);
   expect(controller.start).not.toHaveBeenCalled();
 });
+
+it('rechecks idle setup when object detection finishes loading after the editor connected', async () => {
+  const { generalImageConnection } = await import('./generalImageConnection');
+  offer();
+  const { controller } = liveController();
+  const sam = { modelId: 'sam3', checkpointSha256: 'd'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] };
+  let regionCapabilities: GeneralImageWorkerStatus['regionCapabilities'] = [];
+  const pairWorker = vi.fn(async () => ({ controller, status: { ...worker, regionCapabilities } }));
+  panel({ pairWorker });
+  await screen.findByText(CARD.plannerRecipient('OpenAI', '$1.50'));
+  expect(pairWorker).toHaveBeenCalledTimes(1);
+  regionCapabilities = [sam];
+  act(() => generalImageConnection.paired({ ...worker, regionCapabilities }));
+  await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
+  expect(controller.start).not.toHaveBeenCalled();
+});

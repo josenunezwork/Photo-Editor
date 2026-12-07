@@ -1,30 +1,14 @@
 {
-  "base": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
-  "accepted": "fe451d82e8827f17b70bc1ec1291aa5600992033c03d0b73c3de423075e6a7d4",
+  "base": "fe451d82e8827f17b70bc1ec1291aa5600992033c03d0b73c3de423075e6a7d4",
+  "accepted": "6b1e128eb6be264c5951cc820b1bfd8072cca19156ea73c20d113430b9f48b30",
   "declarations": [
     {
-      "lane": "cq-image-io",
+      "lane": "heicicc",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/image/colorProfile.ts"
       ],
       "kind": "equivalent",
-      "reason": "Refactor only: the three copies of the untransformed-PNG decode, the two <img> loaders and the five file-name derivations become one helper each. Same branch conditions, same decoder calls and options, same bytes; src/lib/image tests unchanged and green."
-    },
-    {
-      "lane": "cq-library-b",
-      "files": [
-        "src/lib/library/projectPhotoBrandRaster.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Refactor only: the OffscreenCanvas and DOM-canvas branches share one readback2dContext helper that picks the canvas; the same draw and getImageData run on the same pixels, and the function still returns null when no 2D context is available. No pixel, threshold or ordering change, so no saved Look can change."
-    },
-    {
-      "lane": "cq-model",
-      "files": [
-        "src/model/Selection.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The five inline empty-selection constructions in the combine paths now call one helper with the same body (same zero buffer, null bounds, feather 0, uniform outside block summary); no mask value, bound or summary changes."
+      "reason": "Only the display name of an embedded ICC v4 profile changes (its localized description is now read instead of falling back to the container label). Profile bytes, fingerprint, colour space and every pixel path are untouched, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

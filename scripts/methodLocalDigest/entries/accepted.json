@@ -445,7 +445,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "3d9aed940516b0265a22963f3c1be53850732cc0d8bca98971a4bef2f7ca2e9f",
-      "accepted": "062afae5c10b94bd1adf8e96fa060c7729cc6c346456aaece486de94fadbf3c6"
+      "accepted": "49b95fd8515e100c2ccffb0b408bc63d2d23d93bbc8e8d7d90753e7e7e6defff"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
