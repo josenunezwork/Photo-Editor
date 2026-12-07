@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
   "qualified": "4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d",
-  "equivalent": "494ccbc7e9cb2737a62a0fc1159ef913f83831c88ae06208bb7c6273a28ffcf3",
-  "reason": "Prepared-result rows are stored compressed (compact-v1) and decoded before validation; decoded records, payload digests and saved-Look output are unchanged."
+  "equivalent": "5aa49c95439baff210dd2c54cc1eb9a4974680706f725be137c40dbdb35a81bd",
+  "reason": "Prepared-result rows are stored compressed (compact-v1) and decoded before validation; decoded records, payload digests and saved-Look output are unchanged. Staging adopts the batch worker's compressed row only after checking it names the same candidate and every plane has the record's raw length, otherwise compresses locally; a local compression failure refuses the photo without writing."
 }

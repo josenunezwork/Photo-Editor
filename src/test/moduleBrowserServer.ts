@@ -1,9 +1,13 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { createServer, type ViteDevServer } from 'vite';
 
 const documentPath = '/__module_browser_test__.html';
+const cacheDirPrefix = 'gimpshop-module-browser-';
+const cacheDirPattern = /^gimpshop-module-browser-([1-9]\d*)-/;
+const maxPosixPid = 0x7fffffff;
 const documentHtml = `<!doctype html>
 <html lang="en">
   <head>
@@ -14,14 +18,38 @@ const documentHtml = `<!doctype html>
   <body><div id="root"></div></body>
 </html>`;
 
+function isProcessAlive(pid: number): boolean {
+  // Reject values outside signed 32-bit PIDs so kill(pid, 0) never wraps to 0 or a negative group.
+  if (!Number.isSafeInteger(pid) || pid < 1 || pid > maxPosixPid) return true;
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | null)?.code === 'EPERM';
+  }
+}
+
+async function sweepStaleCacheDirs(tempRoot: string): Promise<void> {
+  const entries = await readdir(tempRoot, { withFileTypes: true }).catch(() => []);
+  await Promise.all(entries.map(async (entry) => {
+    if (!entry.isDirectory()) return;
+    const match = cacheDirPattern.exec(entry.name);
+    if (!match) return;
+    if (isProcessAlive(Number(match[1]))) return;
+    await rm(join(tempRoot, entry.name), { recursive: true, force: true }).catch(() => undefined);
+  }));
+}
+
 /** Browser-native modules on the unstyled document used by the config-free tests.
  * Their old app entry requested CSS but never installed it; loading that stylesheet
  * here would change the inherited text and layout styles these cases actually prove.
  */
 export async function startModuleBrowserServer(): Promise<{ server: ViteDevServer; url: string }> {
-  const cacheRoot = resolve(process.cwd(), 'node_modules/.cache/module-browser');
-  await mkdir(cacheRoot, { recursive: true });
-  const cacheDir = await mkdtemp(resolve(cacheRoot, `${process.pid}-`));
+  // Keep Vite optimizer caches in os.tmpdir() so crashed workers never bloat node_modules/.cache.
+  const tempRoot = await realpath(tmpdir()).catch(() => tmpdir());
+  await sweepStaleCacheDirs(tempRoot);
+  const cacheDir = await mkdtemp(join(tempRoot, `${cacheDirPrefix}${process.pid}-`));
   const server = await createServer({
     configFile: false,
     root: process.cwd(),

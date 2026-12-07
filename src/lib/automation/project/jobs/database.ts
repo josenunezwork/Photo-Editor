@@ -28,6 +28,7 @@ import {
   type AutomationJobPlan,
   type AutomationJobRecord,
   type AutomationJobItem,
+  type AutomationJobMethodHold,
   type AutomationJobResolvedDecision,
   type AutomationJobAdaptiveVerificationReceipt,
   type AutomationJobCriticReceipt,
@@ -243,6 +244,17 @@ export type AutomationJobStepUpdate =
   | { status: 'uncertain'; error: string }
   | { status: 'skipped'; reason?: string | null };
 
+/** One running job a recovery pass interrupted or cancelled, as it stood just before and just after. */
+export interface AutomationJobRecoveredRun {
+  jobId: string;
+  kind: string;
+  ownerId: string;
+  /** Read inside the recovery transaction: a pause or cancel recovery cleared. */
+  controlBeforeRecovery: AutomationJobRecord['control']['kind'];
+  status: AutomationJobRecord['status'];
+  updatedAt: number;
+}
+
 export interface AutomationJobRecoveryResult {
   recovered: number;
   corruptCount: number;
@@ -440,6 +452,16 @@ function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: A
   }
   return decoded;
 }
+
+/** A storage hold describes one pause; a record that leaves paused or interrupted no longer carries it. */
+function withoutMethodHold<T extends AutomationJobRecord>(record: T): T {
+  if (record.methodHold === undefined) return record;
+  const { methodHold: _methodHold, ...rest } = record;
+  return rest as T;
+}
+
+/** The keys `beginItem` leaves on a claimed target; any other key means work has been recorded on it. */
+const UNTOUCHED_ITEM_KEYS: ReadonlySet<string> = new Set(['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason']);
 
 function isInteractiveRunJob(record: AutomationJobRecord): boolean {
   return record.plan.kind === INTERACTIVE_AGENT_RUN_JOB_KIND;
@@ -1622,6 +1644,61 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).failProjectMethodMarkLearning(jobId, fence, photoSetDigest, error, skipReason, methodFailureJson, pendingOrdinal);
   }
 
+  /**
+   * Notes why a Look run paused itself. The pause has already released the lease, so the fence is not checked
+   * as a live lease: it names the attempt that paused. The note applies only to that attempt's pause: still
+   * paused, nothing requested, still waiting at that photo, and not claimed again since. A pause the person
+   * makes after a Resume is a later attempt and is never relabelled.
+   */
+  async recordProjectMethodHold(
+    jobId: string,
+    fence: AutomationJobFence,
+    hold: Readonly<Omit<AutomationJobMethodHold, 'at'>>,
+  ): Promise<AutomationJobMutationResult> {
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const lastAttempt = record.attempts[record.attempts.length - 1];
+      if (record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.status !== 'paused' || record.control.kind !== 'none'
+        || record.batchSummary?.nextOrdinal !== hold.ordinal || record.batchSummary.resumeSafety !== 'safe'
+        || record.fencingEpoch !== fence.fencingEpoch || lastAttempt?.fencingEpoch !== fence.fencingEpoch
+        || lastAttempt.ownerId !== fence.ownerId) {
+        return { status: 'invalid-transition' };
+      }
+      const now = this.now;
+      const methodHold: AutomationJobMethodHold = { kind: hold.kind, ordinal: hold.ordinal,
+        heldByOtherJobs: hold.heldByOtherJobs, neededBytes: hold.neededBytes, at: now };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), methodHold }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /**
+   * Returns a claimed target to pending. It reverses only an untouched `beginItem`: the job's active target,
+   * still running, with nothing settled on it.
+   */
+  async releaseItem(jobId: string, fence: AutomationJobFence, ordinal: number): Promise<AutomationJobMutationResult> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId));
+      const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const summary = record.batchSummary;
+      if (!summary || summary.resumeSafety !== 'safe' || summary.activeOrdinal !== ordinal || summary.nextOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'running' || item.endedAt !== null || item.exportCount !== 0 || item.skipReason !== null
+        || Object.keys(item).some(key => !UNTOUCHED_ITEM_KEYS.has(key))) return { status: 'invalid-transition' };
+      const nextItem = decodeAutomationJobItem({ ...item, status: 'pending', startedAt: null });
+      if (!nextItem) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, activeOrdinal: null, activeTimeMs: null } }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
+    });
+  }
+
   /** Atomically claims the next pending target and records its durable boundary. */
   async beginItem(jobId: string, fence: AutomationJobFence, ordinal: number): Promise<AutomationJobMutationResult> {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -2081,6 +2158,19 @@ export class AutomationJobsDatabase {
   }
 
   async requestControl(jobId: string, action: AutomationJobControlAction, requestedBy: string): Promise<AutomationJobMutationResult> {
+    return this.controlJob(jobId, action, requestedBy);
+  }
+
+  /**
+   * Resumes a run only if it is still the exact interrupted record a recovery
+   * pass wrote (`expectedUpdatedAt`), in one transaction: a Stop or any other
+   * change made since is kept and the resume is refused.
+   */
+  async resumeOrphanedRun(jobId: string, expectedUpdatedAt: number, requestedBy: string): Promise<AutomationJobMutationResult> {
+    return this.controlJob(jobId, 'resume', requestedBy, expectedUpdatedAt);
+  }
+
+  private async controlJob(jobId: string, action: AutomationJobControlAction, requestedBy: string, expectedInterruptedAt?: number): Promise<AutomationJobMutationResult> {
     if (!requestedBy) throw new Error('Control requests require an actor.');
     assertTextSafe(requestedBy, 'control actor', 2 * 1024);
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -2090,6 +2180,8 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
       if (isInteractiveRunJob(record)) return { status: 'invalid-transition' };
+      if (expectedInterruptedAt !== undefined && (record.status !== 'interrupted' || record.updatedAt !== expectedInterruptedAt))
+        return { status: 'invalid-transition' };
       const now = this.now;
       let next: AutomationJobRecord | null = null;
       if (action === 'pause') {
@@ -2132,7 +2224,7 @@ export class AutomationJobsDatabase {
           if (record.control.kind === 'cancel') return { status: 'updated', job: record };
           next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'cancel', requestedAt: now, requestedBy } } as AutomationJobRecord;
         } else if (!isTerminalAutomationJob(record.status)) {
-          next = { ...record, status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
+          next = { ...withoutMethodHold(record), status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
           if (isCheckpointedProjectJobKind(next.plan.kind)) {
             try {
               next = await this.withProjectBatchCancellationReport(next, store(AUTOMATION_JOB_ITEMS_STORE), now);
@@ -2156,7 +2248,7 @@ export class AutomationJobsDatabase {
         // For checkpointed batches the item ledger is the authority. A safe
         // summary proves no target is ambiguous, so coarse phase failures from
         // a stale lease may be reset without replaying completed items.
-        const { attentionReviewedAt: _attentionReviewedAt, ...unreviewedRecord } = record;
+        const { attentionReviewedAt: _attentionReviewedAt, ...unreviewedRecord } = withoutMethodHold(record);
         next = {
           ...unreviewedRecord,
           status: 'queued',
@@ -2184,6 +2276,23 @@ export class AutomationJobsDatabase {
    * expiry, because only that runner can know whether it is still working.
    */
   async recoverStaleRunning(options: Readonly<{ exclusiveOwnerId?: string }> = {}): Promise<AutomationJobRecoveryResult> {
+    return this.recoverStale(options);
+  }
+
+  /** `recoverStaleRunning`, also reporting each job it recovered with the control it cleared. */
+  async recoverStaleRunningReporting(options: Readonly<{ exclusiveOwnerId?: string }> = {}): Promise<AutomationJobRecoveryResult & { runs: AutomationJobRecoveredRun[] }> {
+    const runs: AutomationJobRecoveredRun[] = [];
+    const result = await this.recoverStale(options, (before, after) => runs.push({
+      jobId: before.id, kind: before.plan.kind, ownerId: before.lease.ownerId,
+      controlBeforeRecovery: before.control.kind, status: after.status, updatedAt: after.updatedAt,
+    }));
+    return { ...result, runs };
+  }
+
+  private async recoverStale(
+    options: Readonly<{ exclusiveOwnerId?: string }>,
+    onRecovered?: (before: Extract<AutomationJobRecord, { status: 'running' }>, after: AutomationJobRecord) => void,
+  ): Promise<AutomationJobRecoveryResult> {
     const exclusiveOwnerId = options.exclusiveOwnerId;
     if (exclusiveOwnerId !== undefined && (typeof exclusiveOwnerId !== 'string' || exclusiveOwnerId === '')) {
       throw new Error('Instant recovery requires the lock holder\'s owner id.');
@@ -2236,9 +2345,12 @@ export class AutomationJobsDatabase {
               next = this.withCorruptLedgerCancellationReport(record, now);
             }
           }
-          await requestResult(jobs.put(assertRecordStorable(next, this.policy)));
-          return { recovered: 1, corrupt: 0 };
+          const stored = assertRecordStorable(next, this.policy);
+          await requestResult(jobs.put(stored));
+          return { recovered: 1, corrupt: 0, report: { before: record, after: stored } };
         });
+        // Reported only once the transaction committed.
+        if ('report' in result && result.report) onRecovered?.(result.report.before, result.report.after);
         recovered += result.recovered;
         corruptCount += result.corrupt;
       } catch {
@@ -2255,10 +2367,20 @@ export class AutomationJobsDatabase {
     return this.appendEventRecord(jobId, payload, fence);
   }
 
+  /**
+   * A note on a run no tab holds, such as why it was not continued after its
+   * tab closed. Only an `info` event, and only while the run is still the
+   * exact interrupted record a recovery pass wrote.
+   */
+  async appendInterruptedRunNote(jobId: string, expectedUpdatedAt: number, message: string): Promise<AutomationJobEventRecord> {
+    return this.appendEventRecord(jobId, { type: 'info', message }, null, expectedUpdatedAt);
+  }
+
   private async appendEventRecord(
     jobId: string,
     payload: AutomationJobEventPayload,
-    fence: AutomationJobFence,
+    fence: AutomationJobFence | null,
+    expectedInterruptedAt?: number,
   ): Promise<AutomationJobEventRecord> {
     assertDurableAutomationMetadataSafe(payload, 'event');
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -2268,7 +2390,9 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) throw new Error('Cannot append an event to a corrupt automation job.');
       const now = this.now;
-      if (!isLeaseCurrent(record, fence, now)) {
+      if (fence === null
+        ? record.status !== 'interrupted' || record.updatedAt !== expectedInterruptedAt
+        : !isLeaseCurrent(record, fence, now)) {
         throw new Error('Worker event rejected because its lease or fencing token is no longer current.');
       }
       if (record.nextEventSequence >= this.policy.maxEventsPerJob) {

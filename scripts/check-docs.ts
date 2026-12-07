@@ -20,6 +20,7 @@ import {
   missingGlossaryPaths,
 } from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
+import { referenceCheckedFiles, runInstructionDocChecks, trackedFiles } from './docs-check/run';
 import { assertSourcePinTargetsExist } from './list-source-pins';
 
 // Raw `vite-node` removes its target from argv. Mark this one supported import
@@ -1241,6 +1242,23 @@ if (citationFailures.length > 0) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Instruction-doc enforcement (scripts/docs-check/): stale references
+// (anchors, backticked repo paths, `npm run` names) with a shrink-only
+// backlog, private paths in tracked Markdown and the agent kit, additive
+// package.json scripts against the merge base, and the dependency policy.
+// `.claude/agents/*.md` also gets the local-link check the guides get.
+// ---------------------------------------------------------------------------
+for (const file of referenceCheckedFiles(markdownFiles, trackedFiles(root))) {
+  if (markdownByFile.has(file)) continue;
+  await checkMarkdownReferences(root, file, await readFile(resolve(root, file), 'utf8'));
+}
+const instructionDocs = runInstructionDocChecks(root, markdownFiles);
+for (const notice of instructionDocs.notices) console.log(notice);
+
 console.log(
   `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPathCount.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+);
+console.log(
+  `Instruction-doc checks passed: ${instructionDocs.referenceFiles.toString()} files checked for stale references (${instructionDocs.staleBacklog.toString()} in the shrink-only backlog), ${instructionDocs.privacyFiles.toString()} tracked Markdown and agent-kit files free of new private paths (${instructionDocs.privacyBacklogLines.toString()} backlog lines), package scripts additive against ${instructionDocs.scriptsBase}, ${instructionDocs.dependencies.toString()} dependencies within policy.`,
 );

@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
   "qualified": "331d5836dfad723241a9541597437cdcf1e6fe99de84d4c3cbe9c22876e75c07",
-  "equivalent": "c4a755bc1e6f8a53f36aa1ec73a8ec8954335d87510f724c90db7f98ea71782f",
-  "reason": "Scheduling only: a silent worker is replaced after a per-photo allowance, a failed preparation can be retried by its caller, and a photo larger than the pool's memory allowance waits to run alone. The worker program, its inputs and the commit order are unchanged, so every prepared result has the same bytes and the same hold decision."
+  "equivalent": "fbe7f8d055f401b7e110253cc33db13032982accbc154446472816e6fe314050",
+  "reason": "Scheduling only: a silent worker is replaced after an allowance (per photo for preparation, per request for witnesses, brand summaries and review rasters), a failed preparation can be retried by its caller, a photo larger than the pool's memory allowance waits to run alone, and the next photo may use the shared model, SAM and capability services once the photo before it has finished with them rather than after it is stored. One photo at a time still holds those services, in photo order; the worker program, its inputs and the commit order are unchanged, so every prepared result has the same bytes and the same hold decision."
 }

@@ -29,8 +29,8 @@ The accepted experiment threshold is at least 60 seconds of full serial command 
 `npm run test:parallel` reads `qualifiedSourceWorkers` and `qualifiedBrowserForks` from
 `dependency-qualification.json`: it runs that many fresh source workers, then the
 `independent-browsers` project at its declared fork count, then one fresh process-boundary worker
-at a time. Each module-browser server owns a unique worktree-local optimizer cache under
-`node_modules/.cache/module-browser`, removed after Vite closes. `npm run test:parallel -- --coverage`
+at a time. Each module-browser server owns a unique optimizer cache under `os.tmpdir()`
+(`gimpshop-module-browser-<pid>-*`), removed after Vite closes and swept on startup for dead PIDs. `npm run test:parallel -- --coverage`
 can collect the same reports, source coverage, and floors as the canonical coverage command. The
 command is additive; existing commands keep their behavior. This mode trades additional memory and
 some CPU for elapsed time.

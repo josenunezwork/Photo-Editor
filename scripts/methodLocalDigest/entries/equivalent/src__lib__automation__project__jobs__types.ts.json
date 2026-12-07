@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/types.ts",
+  "qualified": "99251318dad312de056766066139df8a3d947eab888aef46843aac7db6e10a69",
+  "equivalent": "eabdf7d3f6a91568202311023e57767007c4607049d22b7815ab10c40b43a370",
+  "reason": "The job record gains an optional methodHold key naming why a Look run paused itself; records without it decode unchanged and no saved-Look pixel path reads it"
+}

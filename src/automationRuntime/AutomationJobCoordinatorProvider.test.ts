@@ -20,7 +20,8 @@ import {
   submitReviewedProjectBatch,
   type ProjectAiTreatmentCanaryDeps,
 } from './AutomationJobCoordinatorProvider';
-import { runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
+import { canAutoResumeProjectMethod, runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { createRunPresence, runningHereProgress, runProgressTitle } from './AutomationJobCoordinatorProvider';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
@@ -834,5 +835,55 @@ describe('runningHereProgress', () => {
     expect(runningHereProgress([queued, running('this-tab')], 'this-tab')).toBe(50);
     expect(runningHereProgress([running('this-tab', { batchSummary: { total: 8, completed: 3 } } as never)], 'this-tab')).toBe(37);
     expect(runningHereProgress([running('this-tab', { steps: [] })], 'this-tab')).toBe(-1);
+  });
+});
+
+describe('canAutoResumeProjectMethod', () => {
+  function handle(state: PermissionState) {
+    const requestPermission = vi.fn(async () => 'granted' as PermissionState);
+    const queryPermission = vi.fn(async () => state);
+    return { value: { kind: 'file', name: 'photo.png', queryPermission, requestPermission } as unknown as FileSystemFileHandle, queryPermission, requestPermission };
+  }
+  async function orphan() {
+    const s = await methodJobTestSetup();
+    const job = (await s.database.load('method-job')).job!;
+    return { ...s, job };
+  }
+
+  it('lets a run continue when every remaining photo is readable without asking', async () => {
+    const s = await orphan();
+    const granted = handle('granted');
+    s.project.documents[0]!.source = { kind: 'handle', handle: granted.value };
+    expect(await canAutoResumeProjectMethod(s.job, async () => s.project)).toBe(true);
+    expect(granted.queryPermission).toHaveBeenCalledWith({ mode: 'read' });
+    expect(granted.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('refuses without prompting when one on-disk photo would need permission', async () => {
+    const s = await orphan();
+    const prompt = handle('prompt');
+    s.project.documents[1]!.source = { kind: 'handle', handle: prompt.value };
+    expect(await canAutoResumeProjectMethod(s.job, async () => s.project)).toBe(false);
+    expect(prompt.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('refuses when a remaining photo is gone, the project changed identity, or the project cannot load', async () => {
+    const s = await orphan();
+    const missing = { ...s.project, documents: s.project.documents.slice(0, 2) };
+    expect(await canAutoResumeProjectMethod(s.job, async () => missing)).toBe(false);
+    expect(await canAutoResumeProjectMethod(s.job, async () => ({ ...s.project, createdAt: 99 }))).toBe(false);
+    expect(await canAutoResumeProjectMethod(s.job, async () => { throw new Error('unreadable'); })).toBe(false);
+    const placeholder = structuredClone(s.project);
+    placeholder.documents[2]!.source = { kind: 'placeholder', reason: 'remote-handle' };
+    expect(await canAutoResumeProjectMethod(s.job, async () => placeholder)).toBe(false);
+  });
+
+  it('ignores photos already finished: only targets from the next ordinal count', async () => {
+    const s = await orphan();
+    const prompt = handle('prompt');
+    s.project.documents[0]!.source = { kind: 'handle', handle: prompt.value };
+    const job = { ...s.job, batchSummary: { ...s.job.batchSummary!, nextOrdinal: 1, completed: 1 } } as AutomationJobRecord;
+    expect(await canAutoResumeProjectMethod(job, async () => s.project)).toBe(true);
+    expect(prompt.queryPermission).not.toHaveBeenCalled();
   });
 });

@@ -351,7 +351,7 @@ describe('buttons on panels lift rather than sink', () => {
   // A button on a dark panel used to share the inset field fill, so a dialog's
   // secondary actions read as rows of holes and matched the text fields. The
   // lifted pair is judged on the ADR 0112 fill floor against the panel, and its
-  // labels on the prose floor. Fields keep the inset; see docs/adr/draft-lookbuttons.md.
+  // labels on the prose floor. Fields keep the inset; see docs/adr/0215-buttons-on-panels-lift-fields-stay-inset.md.
   const CONTROL_FILL_FLOOR = 1.3;
   const fill = () => tokenValue(':root', 'control-button-fill-on-panel');
   const hover = () => tokenValue(':root', 'control-button-hover-on-panel');

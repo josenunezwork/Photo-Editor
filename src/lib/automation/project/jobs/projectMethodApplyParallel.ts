@@ -10,6 +10,7 @@ import {
   runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
 } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
+import { rememberEncodedCandidate } from './projectMethodCandidateCodec';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, type readProjectMethodPlan } from './projectMethodPlan';
@@ -171,7 +172,9 @@ export async function applyProjectMethodItems(input: {
           } else if (prepared.kind === 'skip') {
             if (!await accept(await skip(ordinal, prepared.reason, prepared.failureJson))) return false;
           } else {
-            const { record } = prepared;
+            const { record, stored } = prepared;
+            // The worker already compressed this record; staging adopts the row only after checking it matches.
+            if (stored) rememberEncodedCandidate(record, stored);
             let result: Awaited<ReturnType<AutomationJobsDatabase['stageNextMethodItem']>>;
             try {
               result = await measureProjectMethodTiming('prepare.stage',

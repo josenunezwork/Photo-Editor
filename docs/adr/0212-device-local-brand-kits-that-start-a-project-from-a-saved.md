@@ -1,4 +1,4 @@
-# ADR draft — Device-local brand kits that start a project from a saved look
+# ADR 0212 — Device-local brand kits that start a project from a saved look
 
 Status — Draft. Decided in lane cx/brandkits under the owner's delegation; the integrator numbers it.
 

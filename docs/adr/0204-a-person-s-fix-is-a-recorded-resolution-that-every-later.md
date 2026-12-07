@@ -1,4 +1,4 @@
-# ADR draft — A person's fix is a recorded resolution that every later screen reads
+# ADR 0204 — A person's fix is a recorded resolution that every later screen reads
 
 - Status: Draft, decided under the owner's delegation
 - Date: 2026-12-05

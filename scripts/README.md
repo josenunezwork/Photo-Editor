@@ -28,7 +28,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | *(per-commit fast tier)* | `verify:quick` | Runs `typecheck`, `typecheck:scripts`, `lint:cached`, and `test:fast`: the gate for every coherent change and every commit. It proves the uncommitted change only; the landing gate adds broader evidence. |
 | *(Vite)* | `dev`, `dev:engine`, `build`, `preview` | Starts Vite (`dev:engine` with the image engine entry enabled on 127.0.0.1), creates the production artifact, or previews that artifact. |
 | *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
-| *(ESLint)* | `lint`, `lint:fix`, `lint:cached` | Reports repository lint findings, applies the configured safe fixes, or reports findings using the on-disk result cache under `node_modules/.cache/eslint/` so an unchanged file is not re-linted (`verify:quick` uses this; `lint` and CI stay uncached). |
+| *(ESLint)* | `lint`, `lint:fix`, `lint:cached` | Reports repository lint findings using the content-addressed on-disk result cache under `node_modules/.cache/eslint/` (`lint`, `lint:cached`), or applies the configured safe fixes (`lint:fix`). Unchanged files skip re-linting while file edits and config changes invalidate affected cache entries. |
 | *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
 | *(qualified Vitest concurrency)* | `test:parallel` | Runs the complete corpus with the qualified fresh-source-worker count from `tests/runner/dependency-qualification.json` and exclusive process-boundary tests, with unchanged test discovery. Coverage can be requested through the same CLI, but has no newly accepted speed claim. |
 | `tests/runner/qualify.mjs` | `test:runner:qualify` | Checks fresh Node/DOM worker isolation and native-load refusal for a candidate runner runtime (add `-- --two-source-workers` for the concurrent isolation probe); does not replace full-suite or coverage acceptance. |
@@ -302,6 +302,14 @@ original dimensions. Flags are review hints, including intentional colour change
 | --- | --- | --- |
 | `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |
+
+## Speed and compatibility benchmarks
+
+| Script | npm alias | Purpose |
+| --- | --- | --- |
+| `bench/speed/run.ts` | `bench:speed` | Seven wall-clock steps a person waits through (cold start, folder import, first thumbnail, open, Auto Levels, batch export in headless GPU Chromium against the shared preview; `catalogue:release` over the same photos), each `--runs` times (default 3). Prints one table and `TOTAL <s>s (median)`; writes a numeric receipt (hashes and byte sizes, never names) to `.tmp/bench/speed/`. Flags `--url`, `--runs`, `--profile adr0162`, `--folder`, `--list`, `--steps`, `--cpu-profile <step>`, `--out`; refuses held-out paths and non-loopback URLs. See [speed benchmark](../docs/agents/speed-benchmark.md). |
+| `bench/speed/core.ts`, `bench/speed/browserSteps.ts`, `bench/speed/cliStep.ts` | *(imported)* | Pure arguments, hashing, statistics, receipt and CPU-profile hot spots; the browser pass; the CLI step. |
+| `bench/compat/run.ts` | `bench:compat` | Compatibility corpus runner (built by its own lane). |
 
 ## Image engine evaluation bench
 

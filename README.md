@@ -14,6 +14,18 @@
 
 </div>
 
+### See it in two minutes
+
+<a href="./docs/readme/showcase.mp4">
+  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then Make These Consistent reviews eight supplier photos on one white look" width="800" />
+</a>
+
+**[Watch the full showcase video (2:09, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on one
+messy photo, Make These Consistent on an eight-photo catalogue, and the layered editor. It is a real,
+unstaged recording: the image engine planned with Gemini 4 Hydrogen through the Antigravity CLI (`agy`), and
+waits are sped up as labelled. Every photo was generated for the video with paid image generation, so no real
+products or brands appear.
+
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
 filters, selections and colour management. Layers are composited on the GPU with WebGL2 in linear

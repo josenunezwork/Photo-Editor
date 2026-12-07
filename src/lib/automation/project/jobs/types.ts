@@ -495,6 +495,20 @@ interface AutomationJobBase {
   batchSummary?: AutomationJobBatchSummary;
   /** Durable run-level mark-learning outcome for project-method jobs; written before photo 0. */
   methodMarkLearning?: ProjectMethodMarkLearningOutcome;
+  /**
+   * Why a Look run paused itself: prepared results had no room at this photo. Present only on a paused or
+   * interrupted Look job; Resume and every other move out of those states drop it.
+   */
+  methodHold?: AutomationJobMethodHold;
+}
+
+/** The byte counts are null when the device itself refused the write and gave no figures. */
+export interface AutomationJobMethodHold {
+  kind: 'storage-full';
+  ordinal: number;
+  heldByOtherJobs: number | null;
+  neededBytes: number | null;
+  at: number;
 }
 
 export type AutomationJobRecord =
@@ -603,8 +617,10 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): b
   return Object.keys(value).every((key) => allowed.has(key));
 }
 
-const MAX_CACHED_METADATA_STRINGS = 2_048;
-const MAX_CACHED_METADATA_CODE_UNITS = 512 * 1024;
+// Sized above one full 600-photo plan (about six distinct strings per target). A smaller FIFO cycles with no hits while
+// the plan is reread for every photo, so each settlement rescanned the whole plan.
+const MAX_CACHED_METADATA_STRINGS = 16_384;
+const MAX_CACHED_METADATA_CODE_UNITS = 2 * 1024 * 1024;
 const MAX_CACHED_METADATA_STRING_LENGTH = 4_096;
 const screenedMetadataStrings = new Set<string>();
 let cachedMetadataCodeUnits = 0;
@@ -1196,7 +1212,73 @@ function decodeAutomationJobLibraryVersionReceipt(
   return value as unknown as AutomationJobLibraryVersionReceiptV1;
 }
 
+// A Saved-Look plan carries one source witness per photo, and every per-photo settlement rereads the job record from
+// IndexedDB and validates the record it writes back. Decoding the plan each time made one photo cost O(photos) and a run
+// O(photos²) (1,200 photos: about 100 ms per decode, two decodes per photo). A plan that already decoded is reused only
+// for a byte-identical, strictly plain JSON input; any other input, including one JSON would rewrite (undefined, NaN,
+// Date, Map, holes), takes the full decoder. Hits return a private clone so no caller can change a cached plan.
+const MIN_MEMO_PLAN_CODE_UNITS = 16 * 1024;
+const MAX_MEMO_PLANS = 4;
+const MAX_MEMO_PLAN_CODE_UNITS = 16 * 1024 * 1024;
+const decodedPlanMemo = new Map<string, AutomationJobPlan>();
+let memoPlanCodeUnits = 0;
+
+function strictJsonReplacer(this: unknown, key: string, value: unknown): unknown {
+  const original = (this as Record<string, unknown>)[key];
+  // A toJSON method would make the text describe a different value from the one the decoder reads.
+  if (value !== original) throw new TypeError('not plain JSON');
+  if (typeof original === 'number' ? !Number.isFinite(original)
+    : original === undefined || typeof original === 'function' || typeof original === 'symbol' || typeof original === 'bigint') {
+    throw new TypeError('not plain JSON');
+  }
+  if (typeof original === 'object' && original !== null) {
+    const isArray = Array.isArray(original);
+    const prototype = Object.getPrototypeOf(original) as unknown;
+    if (isArray ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError('not plain JSON');
+    }
+    // JSON sees only enumerable string keys and reads each property once; the decoder sees every own key and may
+    // read a property again. Symbol keys, non-enumerable keys and accessors therefore take the full decoder.
+    // This runs on the parent before JSON reads any of its properties.
+    const ownKeys = Reflect.ownKeys(original);
+    if (ownKeys.length !== Object.keys(original).length + (isArray ? 1 : 0)) throw new TypeError('not plain JSON');
+    for (const ownKey of ownKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(original, ownKey)!;
+      if (descriptor.get || descriptor.set) throw new TypeError('not plain JSON');
+    }
+  }
+  return value;
+}
+
+/** The exact JSON text of a plain-data value, or null when JSON would drop, rewrite, or fail on any part of it. */
+function strictPlainJson(value: unknown): string | null {
+  try { return JSON.stringify(value, strictJsonReplacer); } catch { return null; }
+}
+
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
+  if (!isObject(value)) return null;
+  const fingerprint = strictPlainJson(value);
+  if (fingerprint === null || fingerprint.length < MIN_MEMO_PLAN_CODE_UNITS) return decodeAutomationJobPlanUncached(value);
+  const cached = decodedPlanMemo.get(fingerprint);
+  if (cached) {
+    decodedPlanMemo.delete(fingerprint);
+    decodedPlanMemo.set(fingerprint, cached);
+    return structuredClone(cached);
+  }
+  const decoded = decodeAutomationJobPlanUncached(value);
+  if (!decoded || fingerprint.length > MAX_MEMO_PLAN_CODE_UNITS) return decoded;
+  while (decodedPlanMemo.size >= MAX_MEMO_PLANS || memoPlanCodeUnits + fingerprint.length > MAX_MEMO_PLAN_CODE_UNITS) {
+    const oldest = decodedPlanMemo.keys().next().value!;
+    decodedPlanMemo.delete(oldest);
+    memoPlanCodeUnits -= oldest.length;
+  }
+  // The decoded plan shares nested objects with the caller's input; store a detached copy.
+  decodedPlanMemo.set(fingerprint, structuredClone(decoded));
+  memoPlanCodeUnits += fingerprint.length;
+  return decoded;
+}
+
+function decodeAutomationJobPlanUncached(value: unknown): AutomationJobPlan | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance', 'projectLookRollout', 'creativeSeries', 'executionAuthority', 'resumePolicy', 'projectMethod'])) return null;
   if (value.schemaVersion !== 1 || ![
     PROJECT_METHOD_JOB_KIND, 'project-batch-v1', 'generic-v1', INTERACTIVE_AGENT_RUN_JOB_KIND, PROJECT_LOOK_ROLLOUT_JOB_KIND, CREATIVE_SERIES_JOB_KIND,
@@ -1449,8 +1531,18 @@ function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSumm
   return summary;
 }
 
+function decodeAutomationJobMethodHold(value: unknown): AutomationJobMethodHold | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'ordinal', 'heldByOtherJobs', 'neededBytes', 'at'])
+    || value.kind !== 'storage-full' || !isNonNegativeInteger(value.ordinal)
+    || !(value.heldByOtherJobs === null || isNonNegativeInteger(value.heldByOtherJobs))
+    || !(value.neededBytes === null || isNonNegativeInteger(value.neededBytes))
+    || !isFiniteNumber(value.at) || value.at < 0 || value.at > 8.64e15) return null;
+  return { kind: 'storage-full', ordinal: value.ordinal, heldByOtherJobs: value.heldByOtherJobs,
+    neededBytes: value.neededBytes, at: value.at };
+}
+
 export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'methodMarkLearning', 'status', 'lease', 'outcome'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'methodMarkLearning', 'methodHold', 'status', 'lease', 'outcome'])) return null;
   if (value.schemaVersion !== 1 || !isNonEmptyString(value.id) || !isNonEmptyString(value.dedupeKey) || !isFiniteNumber(value.createdAt) || !isFiniteNumber(value.updatedAt) || typeof value.pinned !== 'boolean' || !isNonEmptyString(value.status, 30) || !STATUS_VALUES.has(value.status as AutomationJobStatus) || !isNonNegativeInteger(value.nextEventSequence) || !isNonNegativeInteger(value.fencingEpoch)) return null;
   const plan = decodeAutomationJobPlan(value.plan);
   if (!plan || !Array.isArray(value.attempts) || !Array.isArray(value.steps) || !Array.isArray(value.artifacts)) return null;
@@ -1472,6 +1564,10 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
   const methodMarkLearning = value.methodMarkLearning === undefined ? undefined : decodeProjectMethodMarkLearningOutcome(value.methodMarkLearning);
   if (value.methodMarkLearning !== undefined && (!methodMarkLearning || plan.kind !== PROJECT_METHOD_JOB_KIND)) return null;
   if (plan.kind === PROJECT_METHOD_JOB_KIND && (!batchSummary || batchSummary.total !== plan.projectMethod?.targets.length)) return null;
+  // A malformed or misplaced hold rejects the record, as a malformed methodMarkLearning does.
+  const methodHold = value.methodHold === undefined ? undefined : decodeAutomationJobMethodHold(value.methodHold);
+  if (value.methodHold !== undefined && (!methodHold || plan.kind !== PROJECT_METHOD_JOB_KIND
+    || (status !== 'paused' && status !== 'interrupted') || !batchSummary || methodHold.ordinal >= batchSummary.total)) return null;
   if (status === 'running') {
     if (!lease || outcome !== null) return null;
   } else if (TERMINAL_VALUES.has(status as AutomationTerminalStatus)) {
@@ -1504,7 +1600,7 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
       assertDurableAutomationMetadataSafe(value);
     }
   } catch { return null; }
-  return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}) } as AutomationJobRecord;
+  return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}), ...(methodHold ? { methodHold } : {}) } as AutomationJobRecord;
 }
 
 export function decodeAutomationJobEvent(value: unknown): AutomationJobEventRecord | null {
