@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0993c28896b1444249adc2becd60b8007f0084d3",
-  "editorRevision": "0993c28896b1444249adc2becd60b8007f0084d3",
+  "qualifiedBase": "866d524a190b567fb5d72d7ae357ed9b51cfa549",
+  "editorRevision": "866d524a190b567fb5d72d7ae357ed9b51cfa549",
   "files": [
     {
       "path": "index.html",
@@ -1496,13 +1496,13 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiFrameMapping.ts",
-      "sha256": "35462eabd7876ddaabb9f9a85531d2982c8b15b5728efdb743c9a35225819f25",
-      "bytes": 73237
+      "sha256": "08b69ec146e38db524ff6423497ff72935a0836ebc3755fa7c1da7e4a0b4f4fc",
+      "bytes": 77220
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "f239180b0c6f1d16ea699487f0cb195ee3224ee85c3ae9508b335f5d3b16e572",
-      "bytes": 97557
+      "sha256": "f529ae24260598810f05d86ec0633e6b45209988dd83f2aef9077eaaf36105ce",
+      "bytes": 98719
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "8671ceb61dcd283aefec29b13385c3f07fc68ac3c8d635ed44096d24d333fb73",
-      "bytes": 145096
+      "sha256": "0fdc79219c5e26133260d92c8ad24c166a0db46e90bbbc87546d86fd35d92051",
+      "bytes": 147659
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
