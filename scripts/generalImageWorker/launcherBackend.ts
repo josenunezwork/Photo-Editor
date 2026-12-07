@@ -13,9 +13,11 @@ import {
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
-import { createGeminiFullFrameImageService, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
+import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
 import { withPaidResponseArchive } from './paidResponseArchive';
+import { createGeminiVariantRanker } from './geminiVariantRanker';
+import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
 import { createGeneralImageHybridBackend } from './hybridBackend';
 import { createGeneralImageMixedBackend, type GeneralImageImageService } from './mixedBackend';
 import { createImageProviderFallback } from './imageProviderFallback';
@@ -58,13 +60,9 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly imageProvider: GeneralImageProvider;
   readonly imageProviders?: readonly GeneralImageProvider[];
   readonly imageCost: number | null;
-  /**
-   * Gemini image model routing. 'nano-banana-2.1' (default) sends every call to 2.1. 'lite-first' (opt-in) sends routine 1K
-   * regional removals, clean plates and harmonising to Nano Banana 2 Lite first and everything else, plus the one retry,
-   * to 2.1. Live A/B 2026-12-06 (lane igwire): Lite was ~40% faster but its truth error on planted marks was higher in
-   * every run (5.0-7.3 vs 3.9-4.5 MAE), so Lite stays opt-in until a prompt or blend change closes that gap.
-   */
-  readonly geminiImageModel?: 'lite-first' | 'nano-banana-2.1';
+  /** Opt-in parallel best-of-N arms (default off / undefined; requires admitted Gemini image service). */
+  readonly imageBestOf?: number;
+  readonly originalReference?: boolean;
   readonly model?: string;
   readonly operationPlanEffort?: 'low' | 'medium';
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
@@ -146,8 +144,12 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (imageServiceDisabled && imageCost !== null) throw new Error('Cannot set --image-cost-micros when --image-provider none is selected.');
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || (imageProviders ?? [imageProvider]).includes('gemini') && imageCost < GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS)) throw new Error('Invalid --image-cost-micros value.');
   if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
-  const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-2.1';
-  if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-2.1 or lite-first.');
+  const originalReference = stringArgument('--image-original-reference') ?? 'disabled';
+  if (!['disabled', 'enabled'].includes(originalReference) || originalReference === 'enabled' && (imageProvider !== 'gemini' || imageCost === null || imageCost < GEMINI_IMAGE_MIN_RESERVATION_MICROS)) throw new Error('Original reference requires an admitted Gemini image service.');
+  const rawBestOf = stringArgument('--image-best-of');
+  const imageBestOf = rawBestOf === null ? null : Number(rawBestOf);
+  if (imageBestOf !== null && (!Number.isSafeInteger(imageBestOf) || imageBestOf < 1 || imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS)) throw new Error('Invalid --image-best-of value.');
+  if (imageBestOf !== null && imageBestOf >= 2 && (imageProvider !== 'gemini' || imageCost === null || originalReference === 'enabled')) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const operationPlanEffort = stringArgument('--operation-plan-reasoning-effort');
   if (operationPlanEffort !== null && (plannerProvider !== 'codex-cli' || operationPlanEffort !== 'low' && operationPlanEffort !== 'medium')) {
     throw new Error('Operation plan effort requires a Codex CLI planner and low or medium effort.');
@@ -188,7 +190,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     imageProvider,
     ...(imageProviders ? { imageProviders } : {}),
     imageCost,
-    ...(geminiImageModel === 'lite-first' ? { geminiImageModel } : {}),
+    ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}),
+    ...(originalReference === 'enabled' ? { originalReference: true } : {}),
     model: selectedModel,
     maxRepairCallsPerTask,
     maxConcurrentModelCalls,
@@ -314,6 +317,8 @@ function createSingleModelBackend(options: Readonly<{
 
 /** Only the selected model recipient(s) receive credentials (a CLI provider receives none); image recipients are selected independently. */
 export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string; GENERAL_IMAGE_EVAL_PAID_ARCHIVE?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
+  if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
+  if (configuration.imageBestOf !== undefined && (!Number.isSafeInteger(configuration.imageBestOf) || configuration.imageBestOf < 2 || configuration.imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS || configuration.imageProvider !== 'gemini' || configuration.imageCost === null || configuration.originalReference)) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
@@ -389,7 +394,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const imageCost = configuration.imageCost;
   if (imageCost === null) return modelBackend;
   const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
-  const createService = (provider: GeneralImageProvider): GeneralImageImageService => {
+  const createService = (provider: GeneralImageProvider, observe?: (error: unknown) => void): GeneralImageImageService => {
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
     const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
     if (provider === 'openai') return archive(createOpenAIImageService({ ...common, apiKey: environment.OPENAI_API_KEY ?? '', allowApprovedReferences: true }));
@@ -398,11 +403,17 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       const unavailable = async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); };
       return { status: unavailable, imageEdit: unavailable };
     }
+    if (configuration.originalReference) return archive(createGeminiOriginalReferenceImageService({ ...common, apiKey: key }));
     const base = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
-    // Opt-in Lite-first routing keeps the 2.1 identity and ceiling; a ceiling below Lite's floor keeps every call on 2.1.
-    if (configuration.geminiImageModel !== 'lite-first' || imageCost < GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS) return base;
-    const routine = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, model: GEMINI_IMAGE_LITE_MODEL, imageSize: '1K', focusWindow: 'auto', allowApprovedReference: false }));
-    return createGeminiRoutedImageService({ routine, structural: base });
+    if (configuration.imageBestOf === undefined) return base;
+    const arm = observe ? {
+      ...base,
+      imageEdit: async (...args: Parameters<typeof base.imageEdit>) => {
+        try { return await base.imageEdit(...args); }
+        catch (error) { observe(error); throw error; }
+      },
+    } : base;
+    return createImageEditBestOfService({ arm, arms: configuration.imageBestOf, ranker: createGeminiVariantRanker({ apiKey: key, fetcher }) });
   };
   if (configuration.imageProviders) {
     const fallback = createImageProviderFallback(configuration.imageProviders, createService);

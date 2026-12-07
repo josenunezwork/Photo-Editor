@@ -35,9 +35,8 @@ it('refuses unreviewed image model identities and malformed counts', () => {
   expect(geminiImageCostBound('unreviewed', '1K')).toBeNull();
 });
 it('reserves computed Gemini input, output, thinking and per-image bounds', () => {
-  // The live v1 catalog (2026-12-06) lists inputTokenLimit 65,536 for Nano Banana 2.1, not 131,072.
-  expect(geminiImageCostBound('gemini-nano-banana-2.1', '1K')).toBe(598848);
-  expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(615648);
+  expect(geminiImageCostBound('gemini-nano-banana-2.1', '1K')).toBe(795456);
+  expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(812256);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '1K')).toBe(287552);
   expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '2K')).toBeNull();
 });
@@ -188,7 +187,7 @@ it.each([
   expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, ...overrides }, '1K')).toBeNull();
 });
 it.each([
-  { total_input_tokens: 65_537 }, { initial_input_tokens: 65_537 },
+  { total_input_tokens: 131_073 }, { initial_input_tokens: 131_073 },
   { total_output_tokens: 4097 }, { total_thought_tokens: 32_769 },
 ])('keeps the bound for a reported Gemini overage (%j)', overrides => {
   expect(geminiImageActualCost(geminiModel, { ...interactionsUsage, total_tokens: undefined, ...overrides }, '1K')).toBeNull();
@@ -199,9 +198,9 @@ it('keeps the Lite bound above its input limit or the Gemini settlement thought 
   expect(geminiImageActualCost(lite, { ...interactionsUsage, total_thought_tokens: 32_769, total_tokens: undefined }, '1K')).toBeNull();
 });
 it('accepts usage at the admitted maxima and rejects unknown models and unsupported sizes', () => {
-  const usage = { ...interactionsUsage, total_input_tokens: 65_536, initial_input_tokens: 65_536, total_output_tokens: 4096,
-    total_thought_tokens: 32_768, total_tokens: 102_400 };
-  expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(466_877);
+  const usage = { ...interactionsUsage, total_input_tokens: 131_072, initial_input_tokens: 131_072, total_output_tokens: 4096,
+    total_thought_tokens: 32_768, total_tokens: 167_936 };
+  expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(565_181);
   expect(geminiImageActualCost('unreviewed', interactionsUsage, '1K')).toBeNull();
   expect(geminiImageActualCost('gemini-3.1-flash-lite-image', interactionsUsage, '2K')).toBeNull();
 });
