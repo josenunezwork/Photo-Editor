@@ -309,3 +309,18 @@ it('stops after the full-frame retry refuses', async () => {
   await expect(croppedMark(worker).execute()).rejects.toThrow(refusedMark.reason);
   expect(worker).toHaveBeenCalledTimes(2);
 });
+
+it('reports the removal method the worker chose to the outcome hook', async () => {
+  const { baseRaster, source, controller, crop, matte, layer } = fixture();
+  const outcomes: unknown[] = [];
+  const worker = vi.fn<WorkerDispatch>(async request => ({ ...renderMark(request), measurements: { removalMethod: 4, textureTiles: 3 } }));
+  const run = createGeneralImageProgramWorkerSources({
+    status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(), runLayerSource: worker,
+  }, {
+    source, workingBytes: baseRaster.data, nativeSize: baseRaster, assets: [], layerSources: ['remove-mark'],
+    sceneModel: null, taskId: 'task', signal: controller.signal, dispatchGenerativeSource: vi.fn(),
+    onWorkerSourceOutcome: outcome => outcomes.push(outcome),
+  });
+  await run(layer.source, crop, matte.alpha, matte.band);
+  expect(outcomes).toEqual([expect.objectContaining({ kind: 'remove-mark', refused: false, removalMethod: 4, textureTiles: 3 })]);
+});
