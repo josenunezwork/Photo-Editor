@@ -35,15 +35,15 @@ export function ReferenceTray({ reference, provenance, previewUrl, available = t
     {status !== undefined ? <p id={statusId} role="status" className="text-xs text-secondary">{status}</p> : null}
     <label htmlFor={inputId} className="block text-xs text-secondary">{reference ? copy.replace : copy.choose}</label>
     <input id={inputId} aria-describedby={describedBy} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
-      className="focus-ring min-h-11 max-w-full text-xs text-primary"
+      className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 max-w-full text-xs text-primary"
       onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (file) onSelect(file);
       }} />
     {reference ? <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} onClick={onRemove} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.remove}</button>
-      {onSave ? <button type="button" disabled={busy || !available} onClick={onSave} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.save}</button> : null}
+      <button type="button" disabled={busy} onClick={onRemove} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.remove}</button>
+      {onSave ? <button type="button" disabled={busy || !available} onClick={onSave} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.save}</button> : null}
     </div> : null}
   </section>;
 }

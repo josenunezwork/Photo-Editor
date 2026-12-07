@@ -655,7 +655,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
                     <ul className="list-disc space-y-1 pl-4">{state.inventory.brief[field].map((line, index) =>
                       <li key={index} className="whitespace-pre-wrap break-words">{line}</li>)}</ul></div>)}
             </>}
-            <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox"
+            <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary"><input type="checkbox"
               disabled={selection.active ? !selection.editable : !available.enabled}
               checked={selection.active ? selection.basis?.briefSelected === true : state.includeBrief && state.includedManifest !== null}
               onChange={event => {
@@ -731,7 +731,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       previewUrl={state.localReferenceUrl} busy={state.busy} purpose={COPY.referenceWithheld} guidance={COPY.referenceGuidance} status={localReferenceStatus}
       onSelect={file => { if (!selection.active) void controller.selectLocalReference(file); }}
       onRemove={() => { if (!selection.active) controller.removeLocalReference(); }} /></fieldset>
-    {allowProjectForget && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
+    {allowProjectForget && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.forgetMeaning}</p>
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
       {confirmingForget ? <><p className="text-[12px] text-secondary">{COPY.forgetConfirmMeaning}</p>
@@ -743,7 +743,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
         : <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || !available.enabled || selection.active}
           onClick={() => { if (!selection.active) setConfirmingForget(true); }}>{COPY.forgetAction}</button>}
     </details>}
-    {allowGlobalErase && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
+    {allowGlobalErase && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.eraseAllMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
         onClick={() => { if (!selection.active) void controller.eraseAllCompanionContext(); }}>{COPY.eraseAllAction}</button></details>}
     </fieldset>

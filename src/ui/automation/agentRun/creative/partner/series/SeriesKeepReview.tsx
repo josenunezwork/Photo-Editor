@@ -23,10 +23,10 @@ export function SeriesKeepReview({ targets, selectedIds, reviewedIds, canKeep, b
       {targets.find(target => target.documentRefId === targetId)?.name ?? targetId}
     </li>)}</ol>
     {blockedReason || !exact ? <p id={`${id}-reason`} className="text-secondary">{blockedReason ?? (selectedIds.length ? reviewedIds.length ? COPY.reviewStale : COPY.reviewSelectionFirst : COPY.noKeep)}</p> : null}
-    {onReview ? <button type="button" disabled={!canReview || exact} className="focus-ring min-h-11 rounded border border-control px-3 text-primary hover:bg-hover disabled:opacity-50"
+    {onReview ? <button type="button" disabled={!canReview || exact} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-primary hover:bg-hover disabled:opacity-50"
       onClick={() => { if (canReview && !exact) onReview(); }}>{COPY.reviewSelected}</button> : null}
     <button type="button" disabled={!canKeep || !exact} aria-describedby={blockedReason || !exact ? `${id}-reason` : undefined}
-      className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-50"
+      className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-50"
       onClick={() => { if (canKeep && exact) onKeep(); }}>{seriesKeepCopy(selectedIds.length)}</button>
   </section>;
 }
