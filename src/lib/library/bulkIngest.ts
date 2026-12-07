@@ -41,6 +41,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
@@ -1137,6 +1138,12 @@ export async function readLinkedLayeredFileComposite(file: File): Promise<PixelB
     const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
     return { width, height, data };
   }
+  if (kind === 'raster' && hasForeignImageExtension(file.name)
+    && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
+    const { decodeHeic } = await import('@/lib/image/foreignImageDecode');
+    const { width, height, data } = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
+    return { width, height, data };
+  }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;
 }
@@ -1287,7 +1294,8 @@ function classifyFileName(name: string): IngestKind | null {
   }
 
   // The shared single-image list (openableImageFile.ts): browser formats plus TIFF.
-  if (isRasterImageFileName(lower)) {
+  // HEIC/HEIF joins them: `openImageFile` converts it through the lazy decoder (foreignImageDecode.ts).
+  if (isRasterImageFileName(lower) || hasForeignImageExtension(lower)) {
     return 'raster';
   }
 
