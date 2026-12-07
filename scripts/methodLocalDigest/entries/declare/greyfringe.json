@@ -1,0 +1,6 @@
+{
+  "lane": "greyfringe",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "identity-change",
+  "reason": "Background replacement now re-measures coverage in the matte's rim band from colour when the photo's backdrop differs visibly from the Look's background (a grey or off-white backdrop made white). Rim pixels that read as backdrop lose coverage, so a saved Look's output pixels and matte change on those photos; photos whose backdrop already matches the background keep the matte's coverage."
+}
