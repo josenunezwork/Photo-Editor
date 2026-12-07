@@ -21,7 +21,12 @@ export function cropAspectRatioValue(preset: CropAspectRatioPreset, document: { 
 }
 
 export function centeredCropRect(preset: CropAspectRatioPreset, document: { width: number; height: number }) {
-  const ratio = cropAspectRatioValue(preset, document) ?? document.width / document.height;
+  return centeredRectForRatio(cropAspectRatioValue(preset, document), document);
+}
+
+/** The largest rectangle of `ratio` centred in the document; `null` means the document's own ratio. */
+export function centeredRectForRatio(ratio: number | null, document: { width: number; height: number }) {
+  ratio ??= document.width / document.height;
   const w = Math.min(document.width, document.height * ratio);
   const h = Math.min(document.height, document.width / ratio);
   return { x: (document.width - w) / 2, y: (document.height - h) / 2, w, h };
