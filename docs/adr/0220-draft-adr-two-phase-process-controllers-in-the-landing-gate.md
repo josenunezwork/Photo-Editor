@@ -1,4 +1,4 @@
-# Draft ADR: two-phase process controllers in the landing gate
+# ADR 0220 — Draft ADR: two-phase process controllers in the landing gate
 
 Status: draft (2026-12-07)
 

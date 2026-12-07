@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1dd86078373833da654435cfe11de479a62f59c1",
-  "editorRevision": "1dd86078373833da654435cfe11de479a62f59c1",
+  "qualifiedBase": "a0b54fc2c4fabec6b6c612e4b32cf8f6728a2319",
+  "editorRevision": "a0b54fc2c4fabec6b6c612e4b32cf8f6728a2319",
   "files": [
     {
       "path": "index.html",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "9c41f44ed1ff7387f0d1b8a58bef63a6e567bb96b81189b0055edebc2f3e00ef",
-      "bytes": 70024
+      "sha256": "0bee490386ee8f664239a2bdae7c42edde809bd5f02d0ca3d87dc06d489615a3",
+      "bytes": 70173
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -5546,8 +5546,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
-      "sha256": "f8ada4f68ed8b9fa5056ba556b93340fa4135e10d7b5976c94b324b5ab4c121b",
-      "bytes": 23859
+      "sha256": "fd10b2885964b7fe8a4b3c710aa201fab91a6292ff9b36645623371690fe6583",
+      "bytes": 25868
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
@@ -5641,8 +5641,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/markCollarRepair.ts",
-      "sha256": "c950b018022f8c228dc14ad0ac5d67da87cf5c8b7c9105c1825139b409c4dfaf",
-      "bytes": 17607
+      "sha256": "c7b8e1a1a8ce2d8ab0dada028d4893dbf74d6ec247021c525ee9ce61300dcacd",
+      "bytes": 25535
     },
     {
       "path": "src/lib/automation/generalImage/markGroundingConfirmation.ts",
@@ -5776,8 +5776,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextCatalogue.ts",
-      "sha256": "97bf1c46408408c9474be614904f5dfe2b884aa2a97d801e98297d79ef4ec6ca",
-      "bytes": 9417
+      "sha256": "3ce6a2b97ff839ca48c30f8e28055f4026ea923a9490a865c16f7b3011f54769",
+      "bytes": 9420
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextTestFixtures.ts",
@@ -6336,8 +6336,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "e313d8b65779b314aad63be9dbf87b045ec73c8de0891e0b708f7c1259f088cf",
-      "bytes": 152453
+      "sha256": "f369eda3d6acfa76d748bddb343ea36458caaadf9bbe128b8c8bae58c3082590",
+      "bytes": 156825
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -8435,6 +8435,11 @@
       "bytes": 5186
     },
     {
+      "path": "src/lib/image/downsamplePixelBuffer.ts",
+      "sha256": "e68a364f08c280b4616793b6eb2cedaab5d03c61b7f550d422653fb65308b7e0",
+      "bytes": 2728
+    },
+    {
       "path": "src/lib/image/encodedDimensions.ts",
       "sha256": "66149072382272f49b0fc2d3e7a8715cb3b7aa69a87030ef7ccdfa212b42ebf8",
       "bytes": 10009
@@ -8821,8 +8826,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "dd7a51612d6e8e77b398fbe5ad2c3025b95db39ab5bfef3f5be2817c3da540a7",
-      "bytes": 70741
+      "sha256": "89b6e04bb5c1172e214f1158e8af085e598baeb728650398e74221db7ae74c0f",
+      "bytes": 68211
     },
     {
       "path": "src/lib/library/projectExportActivity.ts",
