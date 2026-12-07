@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { pixelSort, type PixelSortImage } from './pixelSort';
+import { pixelSort } from './pixelSort';
+import type { RgbaImage } from './rgbaImage';
 
-function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): PixelSortImage {
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -17,7 +18,7 @@ function makeImage(width: number, height: number, fill: (x: number, y: number) =
   return { width, height, data };
 }
 
-function rowGray(img: PixelSortImage, y: number): number[] {
+function rowGray(img: RgbaImage, y: number): number[] {
   const out: number[] = [];
   for (let x = 0; x < img.width; x += 1) out.push(img.data[(y * img.width + x) * 4]);
   return out;

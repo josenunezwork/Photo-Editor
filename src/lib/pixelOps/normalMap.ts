@@ -9,11 +9,7 @@
  * real-time bump/relief lighting. Pure, deterministic, no GPU. Alpha preserved.
  */
 
-export interface NormalMapImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface NormalMapOptions {
   /** Bump strength (slope scale). Higher = steeper relief. Clamped >= 0. Default 2. */
@@ -28,9 +24,9 @@ const REC709 = [0.2126, 0.7152, 0.0722] as const;
  * Generate a tangent-space normal map. Returns a new image; the input is not
  * mutated and alpha is preserved.
  */
-export function normalMap(img: NormalMapImage, options: NormalMapOptions = {}): NormalMapImage {
+export function normalMap(img: RgbaImage, options: NormalMapOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: NormalMapImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const strength = Math.max(0, options.strength ?? 2);

@@ -20,11 +20,7 @@
  * alpha preserved. Pure, deterministic, no GPU.
  */
 
-export interface XDoGImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface XDoGOptions {
   /** Base Gaussian sigma in px (fine scale). Clamped >= 0.3. Default 1.2. */
@@ -103,9 +99,9 @@ function blurSeparable(src: Float32Array, width: number, height: number, sigma: 
  * Apply XDoG stylization. Returns a new grayscale ink image; the input is not
  * mutated and alpha is preserved.
  */
-export function xdog(img: XDoGImage, options: XDoGOptions = {}): XDoGImage {
+export function xdog(img: RgbaImage, options: XDoGOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: XDoGImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const sigma = Math.max(0.3, options.sigma ?? 1.2);

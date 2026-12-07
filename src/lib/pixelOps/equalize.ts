@@ -12,19 +12,15 @@
  * untouched). Pure, deterministic, no GPU.
  */
 
-export interface EqualizeImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 /**
  * Apply global per-channel histogram equalization. Returns a new image; the input
  * is not mutated and alpha is preserved.
  */
-export function equalize(img: EqualizeImage): EqualizeImage {
+export function equalize(img: RgbaImage): RgbaImage {
   const { width, height, data } = img;
-  const out: EqualizeImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   const n = width * height;
   // Global per-channel equalization needs no 2-D neighbourhood, so (unlike the
   // grid/neighbourhood ops) a 1×N or N×1 layer is perfectly valid — only bail on a
