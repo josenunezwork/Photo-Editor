@@ -363,16 +363,73 @@ const paidRemovalSubstrates = new WeakMap<Extract<Source, { generative: unknown 
 }>>();
 
 export const PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION = 0.40;
+/** Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. */
+export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 64;
 export const UNION_MAX_PRODUCT_PIXEL_FRACTION = 0.50;
 export const UNION_MAX_PRODUCT_BBOX_FRACTION = 0.70;
 export const UNION_MIN_BBOX_CAP_PIXEL_FRACTION = 0.15;
 
-/** Evaluate recovered dark detail at its original location; added edges elsewhere cannot compensate. */
+/** A `before` pixel belongs to the removed object when a channel sits this many robust sigmas from the surround... */
+const PAID_DETAIL_MARK_SIGMAS = 4;
+/** ...and at least this far in absolute terms, so a flat surround's tiny spread cannot flag its own grain. */
+const PAID_DETAIL_MARK_MIN_DISTANCE = 16;
+/** Pixels along the removed object's contour that also count as the object (ghost outlines straddle it). */
+const PAID_DETAIL_MARK_CONTOUR_PX = 3;
+
+/**
+ * Per-zone-pixel flag for the removed object itself: the `before` colour is far, in robust sigmas of the ring just
+ * outside the zone, from that ring's median. Those are the pixels the removal was meant to change, so local residue there (a ghost ring,
+ * a tonal outline) is not detail a paid patch can be blamed for removing.
+ */
+function removedObjectPixels(before: Raster, roi: PixelRect, admittedAlpha: Uint8Array): Uint8Array | null {
+  const ring: number[][] = [[], [], []];
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (admittedAlpha[y * roi.width + x]) continue;
+    let near = false;
+    for (let dy = -4; dy <= 4 && !near; dy += 2) for (let dx = -4; dx <= 4; dx += 2) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < roi.width && ny < roi.height && admittedAlpha[ny * roi.width + nx]) { near = true; break; }
+    }
+    if (!near) continue;
+    const at = ((y + roi.y) * before.width + x + roi.x) * 4;
+    for (let c = 0; c < 3; c++) ring[c]!.push(before.data[at + c]!);
+  }
+  if (ring[0]!.length < 16) return null;
+  const median = ring.map(values => values.sort((a, b) => a - b)[values.length >> 1]!);
+  const limit = ring.map((values, c) => {
+    const deviations = values.map(value => Math.abs(value - median[c]!)).sort((a, b) => a - b);
+    return Math.max(PAID_DETAIL_MARK_MIN_DISTANCE, PAID_DETAIL_MARK_SIGMAS * 1.4826 * deviations[deviations.length >> 1]!);
+  });
+  const mark = new Uint8Array(admittedAlpha.length);
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    const i = y * roi.width + x;
+    if (!admittedAlpha[i]) continue;
+    const at = ((y + roi.y) * before.width + x + roi.x) * 4;
+    for (let c = 0; c < 3; c++) if (Math.abs(before.data[at + c]! - median[c]!) > limit[c]!) { mark[i] = 1; break; }
+  }
+  // A ghost outline straddles the object's contour, so a few pixels along it count as the object too.
+  const along = new Uint8Array(mark.length);
+  const reach = PAID_DETAIL_MARK_CONTOUR_PX;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (!mark[y * roi.width + x]) continue;
+    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < roi.width && ny < roi.height && admittedAlpha[ny * roi.width + nx]) along[ny * roi.width + nx] = 1;
+    }
+  }
+  return along;
+}
+
+/**
+ * Evaluate recovered dark detail at its original location; added edges elsewhere cannot compensate. Pixels of the
+ * removed object (see removedObjectPixels) never count: residue there is what the removal was meant to change.
+ */
 export function evaluatePaidDetailRetentionVeto(input: Readonly<{
   before: Raster; local: Raster; paid: Raster; roi: PixelRect; admittedAlpha: Uint8Array;
 }>) {
   const { before, local, paid, roi, admittedAlpha } = input;
-  let recoveredPixels = 0, localRecoveredEnergy = 0, paidRetainedEnergy = 0;
+  const removedObject = removedObjectPixels(before, roi, admittedAlpha);
+  let recoveredPixels = 0, localRecoveredEnergy = 0, paidRetainedEnergy = 0, residuePixels = 0;
   const luma = (raster: Raster, x: number, y: number) => {
     const i = (y * raster.width + x) * 4;
     return 0.299 * raster.data[i]! + 0.587 * raster.data[i + 1]! + 0.114 * raster.data[i + 2]!;
@@ -398,12 +455,13 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
     };
     const old = edge(before), recovered = edge(local) - old;
     if (recovered < 12) continue;
+    if (removedObject?.[i]) { residuePixels++; continue; }
     recoveredPixels++;
     localRecoveredEnergy += recovered;
     paidRetainedEnergy += Math.min(recovered, Math.max(0, edge(paid) - old));
   }
   const removedFraction = localRecoveredEnergy > 0 ? 1 - paidRetainedEnergy / localRecoveredEnergy : 0;
-  return { recoveredPixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction,
+  return { recoveredPixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction, residuePixels,
     vetoed: recoveredPixels >= 12 && localRecoveredEnergy >= 240 && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
 }
 
@@ -1852,6 +1910,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       nativeScale,
       plaques: hasPlaques ? plaques : null,
       people,
+      relightPer1024Px: PAID_REMOVAL_RELIGHT_PER_1024_PX,
     });
   };
   const removalEvidence = async (

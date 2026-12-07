@@ -192,6 +192,12 @@ export interface RemovalZoneInput {
   readonly people?: Uint8Array | null;
   /** Textured anchor margin around the zone in the provider crop (default max(24 px, 22% of the zone's long side)). */
   readonly anchorPx?: number;
+  /**
+   * Relight band beyond the halo, in pixels per 1024 px of the provider crop's long side (default 0). A generated
+   * removal often relights the surround (a removed object's light and shadow); the band lets the soft-zone rule take
+   * those pixels where they really changed. It stays inside the provider crop and never covers protected pixels.
+   */
+  readonly relightPer1024Px?: number;
 }
 
 /**
@@ -208,6 +214,8 @@ export interface PaidRemovalZone {
   /** Tight bounds of `zone` on the working frame. */
   readonly bounds: PixelRect;
   readonly haloPx: number;
+  /** Relight band width actually added beyond the halo, in working pixels (0 when none). */
+  readonly relightPx?: number;
 }
 
 function erodeSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
@@ -251,6 +259,15 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
   const x0 = Math.max(0, minX - anchor), y0 = Math.max(0, minY - anchor);
   const roi = { x: x0, y: y0,
     width: Math.min(width, maxX + 1 + anchor) - x0, height: Math.min(height, maxY + 1 + anchor) - y0 };
+  // The relight band is added after the crop is fixed, so the provider crop does not grow; the band stays inside it.
+  const relightPx = Math.max(0, Math.round((input.relightPer1024Px ?? 0) * Math.max(roi.width, roi.height) / 1024));
+  if (relightPx > 0) {
+    const relit = dilateSquare(Uint8Array.from(zone, value => value ? 1 : 0), width, height, relightPx);
+    for (let y = roi.y; y < roi.y + roi.height; y++) for (let x = roi.x; x < roi.x + roi.width; x++) {
+      const i = y * width + x;
+      if (relit[i] && !protect[i]) zone[i] = 255;
+    }
+  }
   const crop = (mask: Uint8Array, on: (value: number) => boolean) => {
     const out = new Uint8Array(roi.width * roi.height);
     for (let y = 0; y < roi.height; y++) {
@@ -261,7 +278,7 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
     return out;
   };
   return Object.freeze({
-    roi, frameSize: Object.freeze({ width, height }), bounds, haloPx,
+    roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(relightPx > 0 ? { relightPx } : {}),
     core: crop(core, value => value > 0),
     zone: crop(zone, value => value > 0),
     protect: crop(protect, value => value > 0),
