@@ -369,6 +369,24 @@ it.each([['the object model could answer', UNASSESSED_PROJECT_SAMPLE, false], ['
   },
 );
 
+it('says which suggestion was dropped and why, and how many more to choose, when fewer than 3 photos pass', async () => {
+  const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
+  workers[0]!.finish(found);
+  workers[0]!.finish(found);
+  workers[0]!.finish(refusal);
+  await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
+  workers.at(-1)!.finish(refusal);
+  await waitFor(() => expect(suggestions()).toEqual(['a', 'c']));
+  const readiness = document.querySelector('[data-project-method-sample-readiness]')!.textContent!;
+  const reason = projectMethodReasonText(['more-than-one-product'], 'busy-scene');
+  expect(readiness).toContain(COPY.sampleSuggestionDropped('Photo b', reason));
+  expect(readiness).toContain(COPY.sampleTooFewPassed(2));
+  expect(readiness).not.toContain(COPY.sampleMinimum);
+  expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', true);
+});
+
 it('rechecks transparent photos against the flush-edge choice when returning to the picker', async () => {
   const { photos, workers } = stubPickerChecks({ clipped: 'd' });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
@@ -612,6 +630,45 @@ it('accepts only passing undecided samples on click and names the saved look aft
       version: expect.objectContaining({ definition: expect.objectContaining({ name: 'June product photos' }) }),
     }), expect.any(Object));
     expect(mocks.tryOnSamples.mock.calls[1]?.[3]).toEqual([]);
+  } finally { canvasContext.mockRestore(); }
+});
+
+it('saves a look proved on 3 accepted samples and leaves a sample that failed its checks for Needs a check', async () => {
+  const failed = 'd';
+  mocks.accept.mockResolvedValue(true);
+  mocks.prove.mockImplementation(async (version, parameters, trials: readonly ProjectSampleTrial[]) => ({
+    context: { version, parameters, samples: trials.map(t => t.witness) }, proof: { trials: trials.map(t => ({ sample: t.witness })) },
+  }));
+  mocks.save.mockResolvedValue('saved');
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) =>
+    refIds.map((refId, index) => {
+      const result = { refId, witness: { id: refId }, trial: { sample: { id: refId }, result: {
+        status: refId === failed ? 'needs-check' : 'checks-passed', receipt: { checks: [] },
+        ...(refId === failed ? {} : { candidate: { transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+          preview: { width: 1, height: 1, rgba: new Uint8Array(4) } } }),
+      } }, reason: refId === failed ? projectMethodReasonText(['no-subject']) : null };
+      onProgress(index + 1, result);
+      return result;
+    }));
+  const canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+    await waitForTiles();
+    for (const id of ids) if (!chosen().includes(id)) fireEvent.click(tile(id));
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    await screen.findByText(COPY.acceptedCount(0, 4));
+    fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
+    await screen.findByText(COPY.acceptedCount(3, 4));
+    const save = screen.getByRole('button', { name: COPY.saveLook });
+    await waitFor(() => expect(save).toHaveProperty('disabled', false));
+    expect(screen.getByText(COPY.failedSamplesLeftOut(1))).toBeTruthy();
+    expect(mocks.prove.mock.lastCall?.[2].map((t: ProjectSampleTrial) => t.refId)).toEqual(['a', 'b', 'c']);
+    fireEvent.click(save);
+    await screen.findByRole('heading', { name: COPY.runTitle });
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(mocks.save.mock.calls[0]?.[1].samples).toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
   } finally { canvasContext.mockRestore(); }
 });
 
