@@ -18,7 +18,11 @@ export interface HarnessPixels {
   readonly width: number;
   readonly height: number;
   readonly b64: string;
+  /** Set when only the top-left crop was returned: the image's real size. */
+  readonly fullWidth?: number;
+  readonly fullHeight?: number;
 }
+
 
 export interface HarnessResult {
   readonly ingestable: boolean;
@@ -70,6 +74,7 @@ export async function harnessRun(input: HarnessInput): Promise<HarnessResult> {
   const mime: Record<string, string> = {
     jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
     bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif', psd: 'image/vnd.adobe.photoshop',
+    jxl: 'image/jxl',
   };
   const file = new File([bytes], input.name, { type: mime[ext] ?? '' });
 
@@ -99,7 +104,10 @@ export async function harnessRun(input: HarnessInput): Promise<HarnessResult> {
     return { ingestable: true, added: false, error: message(e) };
   }
   const ref = refs[0];
-  if (!ref) return { ingestable: true, added: false, skipReason: summary.skipped[0]?.reason ?? 'not added' };
+  if (!ref) {
+    const reason = summary.skipped[0]?.reason;
+    return { ingestable: true, added: false, ...(reason ? { skipReason: String(reason) } : {}) };
+  }
 
   const base = { ingestable: true, added: true, refWidth: ref.width, refHeight: ref.height, refKind: ref.source.kind, layerCount: ref.layerCount };
   let pixels = undefined as HarnessPixels | undefined;
@@ -133,7 +141,17 @@ export async function harnessRun(input: HarnessInput): Promise<HarnessResult> {
         }
       }
     }
-    if (buffer) pixels = { width: buffer.width, height: buffer.height, b64: toB64(new Uint8Array(buffer.data.buffer, buffer.data.byteOffset, buffer.data.byteLength)) };
+    // Images above 16 MP come back as a top-left 512x512 crop plus their real size, so the bench never
+    // ships hundreds of MB through page.evaluate (the corpus's 96 MP file keeps its chart top-left).
+    const cropAbove = 16_000_000;
+    const crop = 512;
+    if (buffer && buffer.width * buffer.height > cropAbove) {
+      const cw = Math.min(crop, buffer.width);
+      const ch = Math.min(crop, buffer.height);
+      const out = new Uint8Array(cw * ch * 4);
+      for (let y = 0; y < ch; y += 1) out.set(buffer.data.subarray(y * buffer.width * 4, (y * buffer.width + cw) * 4), y * cw * 4);
+      pixels = { width: cw, height: ch, b64: toB64(out), fullWidth: buffer.width, fullHeight: buffer.height };
+    } else if (buffer) pixels = { width: buffer.width, height: buffer.height, b64: toB64(new Uint8Array(buffer.data.buffer, buffer.data.byteOffset, buffer.data.byteLength)) };
   } catch (e) {
     openError = message(e);
   }

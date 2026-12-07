@@ -5,7 +5,8 @@
  *   npx vite-node scripts/bench/compat/makeCorpus.ts
  *
  * Needs: cjpeg (libjpeg-turbo), tiffcp (libtiff), heif-enc (libheif), avifenc (libavif),
- * cwebp (libwebp), and Python 3 with Pillow. Tool versions are written into the manifest.
+ * cwebp and img2webp (libwebp), cjxl (libjxl), and Python 3 with Pillow. Tool versions are written
+ * into the manifest.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,9 +19,12 @@ import {
   CHART_HEIGHT, CHART_WIDTH, SAMPLE_RADIUS, flattenOverWhite, makeChart, mapPixels, quantize, sampleFloat, samplePoints,
   storeForOrientation, toGrey, toRgba16, toRgba8, type FloatImage,
 } from './chart';
-import { SPACES, buildIccProfile, srgbToLinear, srgbToSpace, type RgbSpace } from './colour';
+import { GREY_GAMMA_22, SPACES, buildGreyIccProfile, buildIccProfile, srgbToLinear, srgbToSpace, type RgbSpace } from './colour';
 import { refuseHeldOutPath, validateManifest, type CompatCategory, type CompatEntry, type CompatManifest, type ExpectedSample } from './manifest';
-import { exifOrientationSegment, iccSegment, insertJpegSegments, writeBmp, writeFlatPsd, writePng, writePnm, writeTiff } from './writers';
+import {
+  exifOrientationSegment, iccSegment, insertJpegSegments, photoshopImageSourceData, psdLayerInfo, writeApng, writeBmp, writeFlatPsd, writePng, writePnm,
+  writeTiff, xmpOrientationSegment,
+} from './writers';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const CORPUS_DIR = join(ROOT, 'tests/fixtures/compat');
@@ -59,6 +63,8 @@ function toolVersions(): Record<string, string> {
     'heif-enc': firstLine('heif-enc', ['--version']),
     avifenc: firstLine('avifenc', ['--version']),
     cwebp: firstLine('cwebp', ['-version']),
+    img2webp: firstLine('img2webp', ['-version']),
+    cjxl: firstLine('cjxl', ['--version']),
     pillow: firstLine(PYTHON, [join(import.meta.dirname, 'pilEncode.py'), 'version']),
   };
 }
@@ -72,17 +78,32 @@ function expectedSamples(display: FloatImage): ExpectedSample[] {
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
-interface Built {
+interface BuiltBase {
   readonly file: string;
   readonly category: CompatCategory;
   readonly description: string;
   readonly tool: string;
   readonly bytes: Uint8Array;
+}
+
+interface BuiltOpen extends BuiltBase {
+  readonly outcome?: 'open' | 'open-or-refuse';
   /** What a correct decoder shows, in sRGB, at display orientation. */
   readonly display: FloatImage;
   readonly tol: { maxDeltaE: number; maxAlphaDelta: number };
   readonly minLayers?: number;
+  /** The real display size when `display` is only its top-left corner (the very large file). */
+  readonly size?: { readonly width: number; readonly height: number };
+  /** Explicit samples (tiny images) instead of the chart's patch centres, read with `sampleRadius`. */
+  readonly samples?: readonly ExpectedSample[];
+  readonly sampleRadius?: number;
 }
+
+interface BuiltRefuse extends BuiltBase {
+  readonly refuse: string;
+}
+
+type Built = BuiltOpen | BuiltRefuse;
 
 function inSpace(image: FloatImage, space: RgbSpace): FloatImage {
   return mapPixels(image, (r, g, b, a) => {
@@ -295,11 +316,118 @@ function buildAll(): Built[] {
   }, { mtime: new Date('2026-01-01T00:00:00Z') });
   add({ file: 'ora-layered.ora', category: 'ora', description: 'OpenRaster with a visible chart layer and a hidden layer', tool: 'fflate zipSync + writers.ts writePng', bytes: ora, display: quantize(chart, 8), tol: TOL.lossless, minLayers: 2 });
 
+  // ---------- Round 2: wide-gamut, high-bit-depth and v4-tagged files ----------
+  add({ file: 'jpeg-iccv4-p3.jpg', category: 'jpeg', description: 'JPEG tagged with an ICC v4.3 Display P3 profile (parametric curves, mluc text, chad)', tool: 'cjpeg + writers.ts ICC APP2 + colour.ts buildIccProfile v4', bytes: insertJpegSegments(cjpeg(inSpace(opaque, SPACES['display-p3']), 'v4p3', []), [iccSegment(buildIccProfile(SPACES['display-p3'], { version: 4 }))]), display: opaque, tol: TOL.jpeg });
+  // cICP primaries 12 (SMPTE EG 432-1, Display P3), transfer 13 (sRGB), matrix 0 (RGB), full range.
+  add({ file: 'png-cicp-p3.png', category: 'png', description: '8-bit RGB PNG tagged Display P3 by a cICP chunk only (no iCCP)', tool: 'writers.ts writePng cICP', bytes: writePng({ width: W, height: H, bitDepth: 8, colorType: 2, samples: channelsOf(toRgba8(inSpace(opaque, SPACES['display-p3'])), 3, [0, 1, 2]), cicp: [12, 13, 0, 1] }), display: opaque, tol: TOL.managed });
+  const prophoto16 = channelsOf(toRgba16(inSpace(opaque, SPACES.prophoto)), 3, [0, 1, 2]);
+  add({ file: 'png-prophoto16.png', category: 'png', description: '16-bit RGB PNG tagged ProPhoto RGB (iCCP)', tool: 'writers.ts writePng + colour.ts buildIccProfile', bytes: writePng({ width: W, height: H, bitDepth: 16, colorType: 2, samples: prophoto16, iccProfile: { name: 'ProPhoto RGB', bytes: buildIccProfile(SPACES.prophoto) } }), display: opaque, tol: TOL.managed });
+  add({ file: 'tiff-prophoto16.tif', category: 'tiff', description: '16-bit RGB TIFF with an embedded ProPhoto RGB profile', tool: 'writers.ts writeTiff + colour.ts buildIccProfile', bytes: writeTiff({ width: W, height: H, bitsPerSample: 16, photometric: 2, samplesPerPixel: 3, extraAlpha: 0, samples: prophoto16, compression: 8, iccProfile: buildIccProfile(SPACES.prophoto) }), display: opaque, tol: TOL.managed });
+  add({ file: 'tiff-adobergb8.tif', category: 'tiff', description: '8-bit RGB TIFF with an embedded Adobe RGB (1998) compatible profile', tool: 'writers.ts writeTiff + colour.ts buildIccProfile', bytes: writeTiff({ width: W, height: H, bitsPerSample: 8, photometric: 2, samplesPerPixel: 3, extraAlpha: 0, samples: channelsOf(toRgba8(inSpace(opaque, SPACES['adobe-rgb-1998'])), 3, [0, 1, 2]), compression: 8, iccProfile: buildIccProfile(SPACES['adobe-rgb-1998']) }), display: opaque, tol: TOL.managed });
+  const linear = inSpace(opaque, SPACES['linear-srgb']);
+  const linearPlanes = [0, 1, 2].map((c) => Float32Array.from({ length: W * H }, (_, i) => linear.data[i * 4 + c]!));
+  const linearChunky = Float32Array.from({ length: W * H * 3 }, (_, i) => linear.data[Math.floor(i / 3) * 4 + (i % 3)]!);
+  add({ file: 'tiff-float32.tif', category: 'tiff', description: '32-bit float RGB TIFF (SampleFormat 3), linear light, with a linear sRGB profile', tool: 'writers.ts writeTiff + colour.ts buildIccProfile', bytes: writeTiff({ width: W, height: H, bitsPerSample: 32, photometric: 2, samplesPerPixel: 3, extraAlpha: 0, samples: linearChunky, compression: 8, iccProfile: buildIccProfile(SPACES['linear-srgb']) }), display: opaque, tol: TOL.managed });
+  add({ file: 'psd-rgb32.psd', category: 'psd', description: 'Flat 32-bit float RGB PSD, linear light, with a linear sRGB profile (resource 1039)', tool: 'writers.ts writeFlatPsd', bytes: writeFlatPsd({ width: W, height: H, depth: 32, mode: 3, channels: linearPlanes, iccProfile: buildIccProfile(SPACES['linear-srgb']) }), display: opaque, tol: TOL.managed });
+  // Grey stored through a gamma-2.2 curve: a decoder honouring the profile shows Y = v^2.2, i.e. the sRGB grey.
+  const greyGamma = mapPixels(grey, (r, g, b, a) => {
+    const v = Math.pow(srgbToLinear(r), 1 / GREY_GAMMA_22);
+    return [v, v, v, a];
+  });
+  add({ file: 'jpeg-grey-gamma22.jpg', category: 'jpeg', description: 'Greyscale JPEG with an embedded gamma 2.2 grey profile', tool: 'cjpeg -grayscale + writers.ts ICC APP2 + colour.ts buildGreyIccProfile', bytes: insertJpegSegments(cjpeg(greyGamma, 'greygamma', ['-grayscale'], true), [iccSegment(buildGreyIccProfile(GREY_GAMMA_22, 'Grey gamma 2.2 (corpus)'))]), display: grey, tol: TOL.jpeg });
+
+  // ---------- Round 2: animation, metadata and layers ----------
+  run('cjxl', ['--quiet', '-d', '0', '-e', '7', tmp('chart8.png'), tmp('c.jxl')]);
+  add({ file: 'jxl-lossless.jxl', category: 'jxl', outcome: 'open-or-refuse', description: 'Lossless JPEG XL with alpha; opening it or refusing it with a reason both pass', tool: 'cjxl -d 0', bytes: new Uint8Array(readFileSync(tmp('c.jxl'))), display: quantize(chart, 8), tol: TOL.lossless });
+  writeFileSync(tmp('frame2.png'), writePng({ width: W, height: H, bitDepth: 8, colorType: 2, samples: channelsOf(toRgba8(page2), 3, [0, 1, 2]) }));
+  run('img2webp', ['-lossless', '-d', '1000', tmp('opaque8.png'), tmp('frame2.png'), '-o', tmp('anim.webp')]);
+  add({ file: 'webp-animated.webp', category: 'webp', description: 'Animated lossless WebP, two frames; the first frame is expected', tool: 'img2webp -lossless', bytes: new Uint8Array(readFileSync(tmp('anim.webp'))), display: quantize(opaque, 8), tol: TOL.lossless });
+  add({ file: 'apng-animated.png', category: 'png', description: 'Animated PNG (APNG), two RGBA frames; the first frame is expected', tool: 'writers.ts writeApng', bytes: writeApng({ width: W, height: H, bitDepth: 8, colorType: 6, samples: toRgba8(chart) }, [toRgba8(mapPixels(chart, (r, g, b, a) => [1 - r, 1 - g, 1 - b, a]))]), display: quantize(chart, 8), tol: TOL.lossless });
+  const xmpStored = storeForOrientation(opaque, 6);
+  add({ file: 'jpeg-xmp-orient6.jpg', category: 'jpeg', description: `JPEG whose only orientation is XMP tiff:Orientation 6, no Exif (stored ${xmpStored.width.toString()}x${xmpStored.height.toString()})`, tool: 'cjpeg + writers.ts XMP APP1', bytes: insertJpegSegments(cjpeg(xmpStored, 'xmporient', []), [xmpOrientationSegment(6)]), display: opaque, tol: TOL.jpeg });
+
+  // Text, smart-object and adjustment layers. The composite is computed here: the smart object
+  // replaces the grey ramp with the reversed ramp, the text layer adds black strokes in the (unsampled)
+  // edge cells, and an Invert adjustment masked to the mid-tone row inverts those four patches.
+  const reversed = mapPixels(chart, (r, g, b, a) => [r, g, b, a]);
+  for (let y = 40; y < 80; y += 1) for (let x = 0; x < W; x += 1) {
+    const v = [16, 48, 80, 112, 144, 176, 208, 240][7 - Math.floor(x / 30)]! / 255;
+    reversed.data.set([v, v, v, 1], (y * W + x) * 4);
+  }
+  const textPixels = new Uint8ClampedArray(120 * 40 * 4);
+  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 120; x += 1) if ((x % 12 < 3 && y % 20 < 16) || (y % 20 >= 14 && y % 20 < 16)) textPixels.set([0, 0, 0, 255], (y * 120 + x) * 4);
+  const composite = mapPixels(reversed, (r, g, b, a) => [r, g, b, a]);
+  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 120; x += 1) if (textPixels[(y * 120 + x) * 4 + 3]) composite.data.set([0, 0, 0, 1], ((80 + y) * W + 120 + x) * 4);
+  for (let y = 120; y < 160; y += 1) for (let x = 0; x < 120; x += 1) {
+    const o = (y * W + x) * 4;
+    for (let c = 0; c < 3; c += 1) composite.data[o + c] = 1 - composite.data[o + c]!;
+  }
+  const smartPixels = { width: W, height: 40, data: new Uint8ClampedArray(toRgba8(reversed).subarray(40 * W * 4, 80 * W * 4)) };
+  const invertMask = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const v = y >= 120 && x < 120 ? 255 : 0; invertMask.set([v, v, v, 255], (y * W + x) * 4); }
+  const smartId = '7d3c1f2e-0b5a-4c6d-9e8f-1a2b3c4d5e6f';
+  writeFileSync(tmp('smart.png'), writePng({ width: W, height: 40, bitDepth: 8, colorType: 6, samples: new Uint8Array(smartPixels.data) }));
+  const richPsd: Psd = {
+    width: W,
+    height: H,
+    imageData: { width: W, height: H, data: new Uint8ClampedArray(toRgba8(composite)) },
+    linkedFiles: [{ id: smartId, name: 'grey-ramp.png', data: new Uint8Array(readFileSync(tmp('smart.png'))) }],
+    children: [
+      { name: 'Chart', top: 0, left: 0, imageData: chart8 },
+      { name: 'Reversed ramp (smart object)', top: 40, left: 0, imageData: smartPixels, placedLayer: { id: smartId, placed: smartId, type: 'raster', transform: [0, 40, W, 40, W, 80, 0, 80], width: W, height: 40 } },
+      { name: 'Caption', top: 80, left: 120, imageData: { width: 120, height: 40, data: textPixels }, text: { text: 'IIII', transform: [1, 0, 0, 1, 120, 110], style: { font: { name: 'ArialMT' }, fontSize: 24, fillColor: { r: 0, g: 0, b: 0 } } } },
+      { name: 'Invert mid-tones', adjustment: { type: 'invert' }, mask: { top: 0, left: 0, bottom: H, right: W, defaultColor: 0, imageData: { width: W, height: H, data: invertMask } } },
+    ],
+  };
+  add({ file: 'psd-text-smart-adjust.psd', category: 'psd', description: 'Layered 8-bit PSD with a smart-object layer, a text layer and a masked Invert adjustment layer', tool: 'ag-psd writePsd', bytes: new Uint8Array(writePsd(richPsd, { generateThumbnail: false })), display: quantize(composite, 8), tol: TOL.lossless, minLayers: 3 });
+
+  // Layered TIFF: the first IFD is the composite; the Photoshop layers ride in ImageSourceData.
+  const tiffLayers = psdLayerInfo(new Uint8Array(writePsd({ width: W, height: H, imageData: chart8, children: [
+    { name: 'Chart', top: 0, left: 0, imageData: chart8 },
+    { name: 'Hidden red', top: 0, left: 0, hidden: true, imageData: solid(W, H, [255, 0, 0, 255]) },
+  ] }, { generateThumbnail: false })));
+  add({ file: 'tiff-photoshop-layers.tif', category: 'tiff', description: 'Big-endian 8-bit RGBA TIFF with Photoshop layers (ImageSourceData): a chart layer and a hidden layer', tool: 'writers.ts writeTiff + ag-psd layer info', bytes: writeTiff({ width: W, height: H, bitsPerSample: 8, photometric: 2, samplesPerPixel: 4, extraAlpha: 1, samples: toRgba8(chart), compression: 8, bigEndian: true, imageSourceData: photoshopImageSourceData(tiffLayers) }), display: quantize(chart, 8), tol: TOL.lossless, minLayers: 2 });
+
+  // ---------- Round 2: extreme dimensions ----------
+  // 12000x8000 greyscale, white except the grey chart in the top-left corner. Every 8x8 block costs at
+  // least one DC symbol, so a colour or baseline file cannot stay small; a progressive greyscale file
+  // with one full-precision DC scan and one AC scan (empty blocks fold into EOB runs) costs about one
+  // bit per block, which keeps the file under the 256 KB the landing allows for an image.
+  const hugeW = 12000;
+  const hugeH = 8000;
+  const grey8 = toRgba8(grey);
+  const hugeHeader = Buffer.from(`P5\n${hugeW.toString()} ${hugeH.toString()}\n255\n`, 'latin1');
+  const huge = Buffer.alloc(hugeHeader.length + hugeW * hugeH, 255);
+  hugeHeader.copy(huge, 0);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) huge[hugeHeader.length + y * hugeW + x] = grey8[(y * W + x) * 4]!;
+  writeFileSync(tmp('huge.pgm'), huge);
+  writeFileSync(tmp('huge.scans'), '0: 0-0, 0, 0;\n0: 1-63, 0, 0;\n');
+  run('cjpeg', ['-quality', '95', '-grayscale', '-optimize', '-scans', tmp('huge.scans'), '-outfile', tmp('huge.jpg'), tmp('huge.pgm')]);
+  add({ file: 'huge-12000x8000.jpg', category: 'dimension', description: '12000x8000 (96 MP) progressive greyscale JPEG, flat white with the grey chart in the top-left corner', tool: 'cjpeg -grayscale -scans (one DC, one AC scan)', bytes: new Uint8Array(readFileSync(tmp('huge.jpg'))), display: grey, size: { width: hugeW, height: hugeH }, tol: TOL.jpeg });
+  const px = (rgba: readonly number[]) => rgba.map((v) => v / 255);
+  const tiny1 = { width: 1, height: 1, data: Float64Array.from(px([230, 120, 40, 255])) };
+  add({ file: 'tiny-1x1.png', category: 'dimension', description: '1x1 RGBA PNG (one orange pixel)', tool: 'writers.ts writePng', bytes: writePng({ width: 1, height: 1, bitDepth: 8, colorType: 6, samples: toRgba8(tiny1) }), display: tiny1, samples: [{ id: 'pixel', x: 0, y: 0, rgba: [230, 120, 40, 255] }], sampleRadius: 0, tol: TOL.lossless });
+  // Neutral greys: six different chroma values in one 2x2 block could not survive the JPEG export's 4:2:0 subsampling.
+  const tinyColours = [[0, 0, 0, 255], [64, 64, 64, 255], [128, 128, 128, 255], [192, 192, 192, 255], [255, 255, 255, 255], [96, 96, 96, 128]] as const;
+  const tiny3 = { width: 3, height: 2, data: Float64Array.from(tinyColours.flatMap(px)) };
+  add({ file: 'tiny-3x2.png', category: 'dimension', description: '3x2 RGBA PNG, six different grey pixels, one half transparent', tool: 'writers.ts writePng', bytes: writePng({ width: 3, height: 2, bitDepth: 8, colorType: 6, samples: toRgba8(tiny3) }), display: tiny3, samples: tinyColours.map((rgba, i) => ({ id: `p${(i % 3).toString()}${Math.floor(i / 3).toString()}`, x: i % 3, y: Math.floor(i / 3), rgba })), sampleRadius: 0, tol: TOL.lossless });
+
+  // ---------- Round 2: broken files (a clear refusal is the only pass) ----------
+  add({ file: 'broken-empty.jpg', category: 'broken', description: 'Zero-byte file named .jpg', tool: 'empty', bytes: new Uint8Array(0), refuse: 'zero bytes' });
+  add({ file: 'broken-truncated.jpg', category: 'broken', description: 'jpeg-baseline.jpg cut to its first half (no EOI)', tool: 'cjpeg, truncated', bytes: baseline.slice(0, Math.floor(baseline.length / 2)), refuse: 'truncated: half the entropy-coded data and the EOI marker are missing' });
+  add({ file: 'broken-truncated.png', category: 'broken', description: 'png-rgba8.png cut to its first half (IDAT cut short, no IEND)', tool: 'writers.ts writePng, truncated', bytes: pngRgba8.slice(0, Math.floor(pngRgba8.length / 2)), refuse: 'truncated: the IDAT stream is cut short and IEND is missing' });
+
   // ---------- Name variants ----------
   add({ file: 'name-upper.JPG', category: 'name-variant', description: 'jpeg-baseline.jpg named .JPG', tool: 'copy', bytes: baseline, display: opaque, tol: TOL.jpeg });
   add({ file: 'name-short.jpe', category: 'name-variant', description: 'jpeg-baseline.jpg named .jpe', tool: 'copy', bytes: baseline, display: opaque, tol: TOL.jpeg });
   add({ file: 'name-upper.TIF', category: 'name-variant', description: 'tiff-rgb8.tif named .TIF', tool: 'copy', bytes: tiffRgb8, display: quantize(opaque, 8), tol: TOL.lossless });
   add({ file: 'name-long.tiff', category: 'name-variant', description: 'tiff-rgb8.tif named .tiff', tool: 'copy', bytes: tiffRgb8, display: quantize(opaque, 8), tol: TOL.lossless });
+  add({ file: 'name-png-as.jpg', category: 'name-variant', description: 'png-rgba8.png (PNG bytes) named .jpg', tool: 'copy', bytes: pngRgba8, display: quantize(chart, 8), tol: TOL.lossless });
+  add({ file: 'name-jpeg-as.png', category: 'name-variant', description: 'jpeg-baseline.jpg (JPEG bytes) named .png', tool: 'copy', bytes: baseline, display: opaque, tol: TOL.jpeg });
+  // Names are NFC; git (core.precomposeUnicode) and APFS keep them as written.
+  add({ file: 'name-café-ünïcode.jpg', category: 'name-variant', description: 'jpeg-baseline.jpg with accented Latin letters in the name', tool: 'copy', bytes: baseline, display: opaque, tol: TOL.jpeg });
+  add({ file: 'name-写真-カメラ.jpg', category: 'name-variant', description: 'jpeg-baseline.jpg with a Japanese name', tool: 'copy', bytes: baseline, display: opaque, tol: TOL.jpeg });
+  add({ file: 'name-emoji-📷🌈.png', category: 'name-variant', description: 'png-rgba8.png with emoji (astral-plane code points) in the name', tool: 'copy', bytes: pngRgba8, display: quantize(chart, 8), tol: TOL.lossless });
   return out;
 }
 
@@ -309,26 +437,27 @@ function makeCorpus(): CompatManifest {
   rmSync(CORPUS_DIR, { recursive: true, force: true });
   mkdirSync(CORPUS_DIR, { recursive: true });
   const files: CompatEntry[] = built.map((b) => {
-    writeFileSync(join(CORPUS_DIR, b.file), b.bytes);
-    const samples = expectedSamples(b.display);
+    writeFileSync(join(CORPUS_DIR, b.file.normalize('NFC')), b.bytes);
+    const head = { file: b.file.normalize('NFC'), category: b.category, description: b.description, tool: b.tool };
+    if ('refuse' in b) return { ...head, expected: { outcome: 'refuse', why: b.refuse } };
+    const samples = b.samples ?? expectedSamples(b.display);
     return {
-      file: b.file,
-      category: b.category,
-      description: b.description,
-      tool: b.tool,
+      ...head,
       expected: {
-        width: b.display.width,
-        height: b.display.height,
+        ...(b.outcome ? { outcome: b.outcome } : {}),
+        width: b.size?.width ?? b.display.width,
+        height: b.size?.height ?? b.display.height,
         samples,
         maxDeltaE: b.tol.maxDeltaE,
         maxAlphaDelta: b.tol.maxAlphaDelta,
         hasAlpha: samples.some((s) => s.rgba[3] < 254.5),
         ...(b.minLayers !== undefined ? { minLayers: b.minLayers } : {}),
+        ...(b.sampleRadius !== undefined ? { sampleRadius: b.sampleRadius } : {}),
       },
     };
   });
   const manifest: CompatManifest = {
-    version: 1,
+    version: 2,
     generator: 'scripts/bench/compat/makeCorpus.ts',
     chart: { width: CHART_WIDTH, height: CHART_HEIGHT, sampleRadius: SAMPLE_RADIUS },
     tolerance: {
