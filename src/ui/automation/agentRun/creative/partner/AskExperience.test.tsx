@@ -1365,8 +1365,8 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   expect(brighterThumb.querySelector('img')).toBeNull();
   expect(brighter.className).not.toContain('invisible');
   expect(brighterThumb.className).toContain('animate-pulse');
-  expect(brighterThumb.className).toContain('size-32');
-  expect(goldenThumb.className).toContain('size-32');
+  expect(brighterThumb.className).toContain('aspect-square');
+  expect(goldenThumb.className).toContain('aspect-square');
   expect(goldenHour.className).not.toContain('invisible');
   expect(goldenThumb.className).not.toContain('animate-pulse');
 

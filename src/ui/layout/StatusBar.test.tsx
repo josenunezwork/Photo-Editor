@@ -283,8 +283,10 @@ describe('StatusBar', () => {
     expect(hint.className).toContain('min-[1280px]:min-w-[380px]');
     // An ungated 380 px floor is the defect itself; it must not come back.
     expect(hint.className).not.toMatch(/(?:^| )min-w-\[380px\]/u);
-    // The rest of the field is unchanged: three grow shares and the 640 cap.
-    expect(hint.className).toContain('flex-[3_1_0%]');
+    // The field ends where its sentence ends: a grow share stretched the box and left the next
+    // fact's middot stranded mid-bar, far from the hint it separates.
+    expect(hint.className).toContain('flex-[0_1_auto]');
+    expect(hint.className).not.toContain('flex-[3_1_0%]');
     expect(hint.className).toContain('max-w-[640px]');
   });
 
