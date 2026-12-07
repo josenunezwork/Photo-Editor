@@ -1973,10 +1973,11 @@ describe('Ask production workspace host', () => {
       return async () => { generalImageSessionSetup.clear(); usePaidImageGenerationPreference.setState({ choice: null }); };
     };
 
-    it('offers Place in a Scene and Remove when the engine has an image service, consent is on and one regional call fits', async () => {
+    it('offers Remove (and no Place in a Scene) when the engine has an image service, consent is on and one regional call fits', async () => {
       const restore = await mount(routeWorker, granted, null);
       try {
         for (const starter of [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS]) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /place in a scene/i })).toBeNull();
         expect(document.querySelector('[data-ask-engine-note]')).toBeNull();
       } finally { await restore(); }
     });
