@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8e9adb673eda6dec2fc0c2ad5875cdc388bc61a0",
-  "editorRevision": "8e9adb673eda6dec2fc0c2ad5875cdc388bc61a0",
+  "qualifiedBase": "0993c28896b1444249adc2becd60b8007f0084d3",
+  "editorRevision": "0993c28896b1444249adc2becd60b8007f0084d3",
   "files": [
     {
       "path": "index.html",
@@ -5295,6 +5295,11 @@
       "bytes": 1965
     },
     {
+      "path": "src/lib/automation/generalImage/compressionRepair.ts",
+      "sha256": "c526c4364d06668c4ef094af06ddbef41f439766e69fd90846f7774fde059555",
+      "bytes": 15298
+    },
+    {
       "path": "src/lib/automation/generalImage/contactSheet.ts",
       "sha256": "e479b84e8b67f81b05c5061b80cb40ee09824abd5ca9712a96c59b3be8e203e7",
       "bytes": 9056
@@ -5531,8 +5536,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "c97e257af5fa8bb159b4bf73138e14d7e4c94e2a5d798cdf4daa803d6770828e",
-      "bytes": 137568
+      "sha256": "4983792f88a493bdf0bf5a3353638704d0af84963726c5eaccb83a37a4e0c853",
+      "bytes": 137925
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5996,8 +6001,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationRegistry.ts",
-      "sha256": "cec96828f27538be09bda3f721d9d35a00456e6b9da50690151698ae51d38453",
-      "bytes": 31933
+      "sha256": "d756d1f6a0b81a7c2ae2981d53643c042d2b991fe63e0180171a4b2bd4f1b74a",
+      "bytes": 32476
     },
     {
       "path": "src/lib/automation/generalImage/operationRemoval.ts",
@@ -6431,8 +6436,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
-      "sha256": "2c517e00b7ac8cc949b2a1d4763ed90a9c54cd61d0ecb2aeb204d2739fd207d1",
-      "bytes": 14609
+      "sha256": "27423b63f9adaee3dd1ebf7e492f96142ab88064410508dcc9420d071ef57ead",
+      "bytes": 15009
     },
     {
       "path": "src/lib/automation/generalImage/sources/outerMarkInk.ts",
