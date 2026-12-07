@@ -359,6 +359,27 @@ function maskedBoxMean(values: Float32Array, on: Uint8Array, width: number, heig
   return out;
 }
 
+const SOFT_ZONE_RIM_FULL_PX = 2;
+const SOFT_ZONE_RIM_FADE_PX = 6;
+/**
+ * Weight that carries the generated surface across the core's own rim: 1 within SOFT_ZONE_RIM_FULL_PX (Chebyshev) of
+ * the core, smoothstep down to 0 at SOFT_ZONE_RIM_FADE_PX. The mark's anti-aliased edge and contact shadow sit there
+ * below the noise ramp, and a sub-threshold carrier offset would otherwise step exactly on the mark's outline.
+ */
+function coreRimWeights(core: Uint8Array, inZone: Uint8Array, width: number, height: number): Float32Array {
+  const weights = new Float32Array(core.length);
+  let ring: Uint8Array = Uint8Array.from(core, value => value ? 1 : 0);
+  for (let d = 1; d <= SOFT_ZONE_RIM_FADE_PX; d++) {
+    const next = dilateSquare(ring, width, height, 1);
+    const t = d <= SOFT_ZONE_RIM_FULL_PX ? 1 : 1 - (d - SOFT_ZONE_RIM_FULL_PX) / (SOFT_ZONE_RIM_FADE_PX - SOFT_ZONE_RIM_FULL_PX);
+    const w = t * t * (3 - 2 * t);
+    for (let i = 0; i < core.length; i++) if (next[i] && !ring[i] && inZone[i]) weights[i] = w;
+    // Grow only through the zone so the rim never jumps a protected part or the zone edge.
+    ring = Uint8Array.from(next, (value, i) => value && (inZone[i] || ring[i]) ? 1 : 0);
+  }
+  return weights;
+}
+
 /**
  * Soft-zone weighting. Inside zone minus core, each pixel's departure of the generated pixel from the source (signed,
  * averaged over a 2 px radius inside the soft zone) is read against the ring noise sigma (the same averaged residual on
@@ -402,12 +423,13 @@ export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Arr
   const sigma = Math.max(SOFT_ZONE_SIGMA_FLOOR, 1.4826 * median);
   const low = SOFT_ZONE_WEIGHT_LOW_SIGMA * sigma, high = SOFT_ZONE_WEIGHT_HIGH_SIGMA * sigma;
   const write = new Uint8Array(pixels), weighted = generated.slice();
+  const rimWeight = coreRimWeights(core, inZone, width, height);
   let kept = 0, takenCount = 0, coreCount = 0;
   for (let i = 0; i < pixels; i++) {
     if (!inZone[i]) continue;
     if (core[i]) { write[i] = 255; coreCount++; continue; }
     const t = Math.min(1, Math.max(0, (departure[i]! - low) / (high - low)));
-    const weight = trusted ? t * t * (3 - 2 * t) : 0;
+    const weight = trusted ? Math.max(t * t * (3 - 2 * t), rimWeight[i]!) : 0;
     if (weight <= 0) { kept++; continue; }
     write[i] = 255;
     takenCount++;
@@ -750,8 +772,14 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       // Run exterior-ring spectral grain after the single inward feather with `inwardFeatherPx: 0` so feathering
       // neither re-blends erased pigment nor variance-damps boundary grain along thin masks.
       if (restored.grainEligible) {
-        const grain = applyGenerativeRingGrain(target.source, locked.pixels, lockMask, target.width, target.height, {
-          generatedWeight: restored.generatedWeight,
+        // A soft zone's write scope runs through kept source (shadow edges, grain), which is no clean exterior: the ring
+        // statistics come from outside the whole zone and the grain lands only where the scope wrote (live check 10:
+        // quilted shadow-edge stipple over the cable photo's dresser).
+        const grainMask = softZone && target.mask !== null ? target.mask : lockMask;
+        const generatedWeight = grainMask === lockMask ? restored.generatedWeight
+          : Float32Array.from({ length: target.width * target.height }, (_, i) => lockMask[i * 4 + 3]! > 0 ? restored.generatedWeight?.[i] ?? 1 : 0);
+        const grain = applyGenerativeRingGrain(target.source, locked.pixels, grainMask, target.width, target.height, {
+          generatedWeight,
           physics: physics ?? undefined,
           exposureShift: intent === 'relight' || restored.generatedWeight !== undefined,
         });

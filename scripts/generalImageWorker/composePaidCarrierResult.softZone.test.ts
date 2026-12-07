@@ -132,3 +132,35 @@ it('soft-zone weighting fades a cast-shadow tail into the source with no step at
   // The tail itself falls about 0.94 levels per ring.
   expect(maxJump, JSON.stringify(profile.map(v => Math.round(v * 10) / 10))).toBeLessThan(2);
 });
+
+it('carries the generated surface across the core rim, so a faint dark outline beside the core leaves no ring', () => {
+  // A round sticker core with a 2 px contact-shadow rim just outside it, 5 levels dark: below the 2-sigma soft-zone ramp,
+  // so before the rim weight the source rim survived and stepped exactly on the sticker's outline (live sneaker, check 10).
+  const cx = 96, cy = 96, r = 24;
+  const dist = (x: number, y: number) => Math.hypot(x - cx, y - cy);
+  const roundCore = plane((x, y) => dist(x, y) <= r);
+  const rimSource = raster((x, y) => {
+    const d = dist(x, y);
+    if (d <= r) return [200, 30, 30, 255];
+    const base = tone(x, y) + noise(x, y, 1);
+    return grey(d <= r + 2 ? base - 5 : base);
+  });
+  const carrier = raster((x, y) => grey(tone(x, y) + noise(x, y, 2) + 2));
+  const result = composePaidCarrierResult({
+    source: rimSource, frame: carrier.slice(), mask: zoneRgba, width, height, target: { source: rimSource, mask: zoneRgba, width, height },
+    focus: null, fullFrame: true, gateMode: 'off', targetRects: null, patchKind: 'remove', prompt: 'Remove the sticker.',
+    softZone: { core: roundCore, protectedPixels: null },
+  });
+  // Residual against the clean tone, averaged per band: just inside the core edge, on the rim, and beyond it.
+  const band = (lo: number, hi: number) => {
+    let sum = 0, count = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const d = dist(x, y);
+      if (d > lo && d <= hi) { sum += result.pixels[(y * width + x) * 4]! - tone(x, y); count++; }
+    }
+    return sum / count;
+  };
+  const inside = band(r - 4, r), rim = band(r, r + 2), beyond = band(r + 2, r + 5);
+  expect(Math.abs(rim - inside)).toBeLessThan(1.5);
+  expect(Math.abs(rim - beyond)).toBeLessThan(1.5);
+});
