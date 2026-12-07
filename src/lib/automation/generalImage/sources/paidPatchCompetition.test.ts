@@ -114,3 +114,28 @@ it('requires two opposing supported edges for flux escalation', () => {
   expect(measuredRemovalNeedsPaidPatch({ ...evidence, incumbent: clean })).toBe(false);
   console.info('Measured two-sided flux reached=3 triggered=1 adversarialRejected=2');
 });
+
+it('selects a measurably better paid patch at $0 without asking a visual ranker', async () => {
+  const W = 96, H = 96;
+  const box = (x0: number, x1: number) => {
+    const mask = new Uint8Array(W * H);
+    for (let y = x0; y < x1; y++) mask.fill(255, y * W + x0, y * W + x1);
+    return mask;
+  };
+  const bigAlpha = box(28, 68);
+  const bigCore = box(32, 64);
+  const make = (pixel: (x: number, y: number, i: number) => readonly number[]): Raster => {
+    const data = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) data.set([...pixel(i % W, Math.floor(i / W), i), 255], i * 4);
+    return { width: W, height: H, data };
+  };
+  const substrate = (x: number, y: number) => Array<number>(3).fill((y % 12 < 6 ? 115 : 178) + ((x * 37 + y * 71) % 5) - 2);
+  const before = make((x, y, i) => bigCore[i] ? [220, 42, 42] : substrate(x, y));
+  const incumbent = make((x, y, i) => bigAlpha[i] ? [146, 146, 146] : substrate(x, y));
+  const paid = make((x, y) => substrate(x, y));
+  const preferLocal = vi.fn().mockResolvedValue({ winner: 'A', ranking: ['A', 'B'], reason: 'Local.', defectBox: null });
+  await expect(paidPatchWins({ before, incumbent, paid, matte: { roi: { x: 0, y: 0, width: W, height: H }, alpha: bigAlpha,
+    band: new Uint8Array(W * H), reliable: true }, core: bigCore, layerId: 'mark', intent: 'Remove the mark.',
+  rank: preferLocal, signal: new AbortController().signal })).resolves.toEqual({ winner: 'paid', rankCalls: 0 });
+  expect(preferLocal).not.toHaveBeenCalled();
+});
