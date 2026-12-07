@@ -108,15 +108,16 @@ describe('Gemini regional wire transport', () => {
     expect(input.find(part => part.type === 'image')!.mime_type).toBe('image/png');
   });
 
-  it('rewrites every mask-referencing removal/harmonise template into a box-anchored brief', () => {
+  it('rewrites every mask-referencing removal/harmonise template into a brief anchored on the defect by place, not a pixel box', () => {
     for (const kind of ['remove', 'clean-plate', 'paste-harmonize'] as const) {
       const brief = paidPatchPrompt('', { kind, width: 1264, height: 848 });
-      const rewritten = geminiMaskFreeBrief(brief, { x: 500, y: 300, width: 200, height: 120 });
+      const rewritten = geminiMaskFreeBrief(brief, { x: 500, y: 300, width: 200, height: 120 }, 1264, 848);
       expect(rewritten, kind).not.toBeNull();
       expect(rewritten!, kind).not.toMatch(/Image 2|mask/u);
-      expect(rewritten!, kind).toContain('x 500–700, y 300–420');
+      expect(rewritten!, kind).toContain('in the centre of Image 1');
+      expect(rewritten!, kind).not.toMatch(/\d+–\d+/u);
     }
-    expect(geminiMaskFreeBrief('Some untyped instruction.', { x: 0, y: 0, width: 1, height: 1 })).toBeNull();
+    expect(geminiMaskFreeBrief('Some untyped instruction.', { x: 0, y: 0, width: 1, height: 1 }, 1, 1)).toBeNull();
   });
 
   it('counts separate mask components, ignoring specks', () => {
