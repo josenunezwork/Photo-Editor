@@ -636,46 +636,55 @@ export class OpExecutor {
     const ctx = this.activeEffectInputContext ?? null;
     let upstreamHash = ctx ? ctx.upstreamHash : '';
 
-    for (const effect of effects) {
-      if (!effect.enabled) {
-        continue;
-      }
-      if (ctx) {
-        ctx.upstreamHash = upstreamHash;
-      }
+    // `pending` is the current node's pool framebuffer until it becomes `owned`; a faulting pass
+    // must hand both back, or the pool counts them in use for the rest of the session.
+    let pending: Framebuffer | null = null;
 
-      const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
-      let adjusted = samplingMask && effect.type === 'gaussian-blur' && effect.params.subjectSafeMask === true
-        ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
-        : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
-          ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
-          : this.applyNode(effect, current, width, height);
+    try {
+      for (const effect of effects) {
+        if (!effect.enabled) {
+          continue;
+        }
+        if (ctx) {
+          ctx.upstreamHash = upstreamHash;
+        }
 
-      if (opacity < 1) {
-        const faded = this.mixTextures(current, adjusted.texture, width, height, opacity);
-        this.pool.release(adjusted);
-        adjusted = faded;
+        const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
+        pending = samplingMask && effect.type === 'gaussian-blur' && effect.params.subjectSafeMask === true
+          ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
+          : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
+            ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
+            : this.applyNode(effect, current, width, height);
+
+        if (opacity < 1) {
+          const faded = this.mixTextures(current, pending.texture, width, height, opacity);
+          this.pool.release(pending);
+          pending = faded;
+        }
+
+        if (selectionClip) {
+          const clipped = this.applySelectionClip(current, pending.texture, width, height, selectionClip);
+          this.pool.release(pending);
+          pending = clipped;
+        }
+
+        if (owned) {
+          this.pool.release(owned);
+        }
+
+        owned = pending;
+        pending = null;
+        current = owned.texture;
+        if (ctx) {
+          const effectHash = `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
+          upstreamHash = upstreamHash ? `${upstreamHash}|${effectHash}` : effectHash;
+          ctx.upstreamHash = upstreamHash;
+        }
       }
-
-      const next = selectionClip
-        ? this.applySelectionClip(current, adjusted.texture, width, height, selectionClip)
-        : adjusted;
-
-      if (selectionClip) {
-        this.pool.release(adjusted);
-      }
-
-      if (owned) {
-        this.pool.release(owned);
-      }
-
-      owned = next;
-      current = next.texture;
-      if (ctx) {
-        const effectHash = `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
-        upstreamHash = upstreamHash ? `${upstreamHash}|${effectHash}` : effectHash;
-        ctx.upstreamHash = upstreamHash;
-      }
+    } catch (error) {
+      if (pending) this.pool.release(pending);
+      if (owned) this.pool.release(owned);
+      throw error;
     }
 
     return { texture: current, framebuffer: owned };
