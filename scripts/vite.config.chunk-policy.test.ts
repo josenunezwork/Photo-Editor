@@ -268,7 +268,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(31);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(33);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {

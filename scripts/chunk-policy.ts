@@ -123,6 +123,8 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
 
 /** Rendering loads with Compositor before a document opens; strokes and Undo never await these modules. */
 export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
+  'src/engine/Compositor.lazyBackupTiles.ts',
+  'src/engine/Compositor.shaders.ts',
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
