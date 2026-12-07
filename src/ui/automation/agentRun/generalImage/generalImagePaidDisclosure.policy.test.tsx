@@ -296,7 +296,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     );
     const sendCardHoldText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
     expect(sendCardHoldText).toBe(formatSendCardPaidHoldDisclosure(oneImageHold, 2_000_000, 50_000));
-    expect(sendCardHoldText).toContain(oneImageHold);
+    expect(sendCardHoldText).toContain(oneImageHold.replace(/ held$/u, ' reserved'));
     rerenderSendCard(
       <GeneralImageSendCard
         goal="Clean up the sign"
@@ -316,7 +316,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     );
     const sendCardThreeText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
     expect(sendCardThreeText).toBe(formatSendCardPaidHoldDisclosure(threeImageHold, 6_000_000, null));
-    expect(sendCardThreeText).toContain(threeImageHold);
+    expect(sendCardThreeText).toContain(threeImageHold.replace(/ held$/u, ' reserved'));
     cleanup();
 
     // Retry Option in GeneralImageFailedOptions
