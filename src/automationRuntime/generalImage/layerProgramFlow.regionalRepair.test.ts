@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
 import { regionalAfterFreeTurnAllowed, removalHighPassStd, removalTargetNoun, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
@@ -77,7 +78,10 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   const [call] = dispatches;
   expect(call!.scope, 'the paid source must be registered with the layer matte').toBeDefined();
   expect(call!.source).toMatchObject({ generative: { kind: 'remove' } });
-  expect(('generative' in call!.source) && call!.source.generative.prompt).toContain(FINDING);
+  // The finding describes the local draft; the call names the grounded target (here the part label) instead.
+  const prompt = paidPatchPrompt(('generative' in call!.source) ? call!.source.generative.prompt : '', { kind: 'remove' });
+  expect(prompt).toContain('where the cable was');
+  expect(prompt).not.toMatch(/silhouette|fringe|brown/iu);
   // The registered alpha is the removal zone around the matte (halo and relight band), not the frame.
   const { roi, alpha } = call!.scope!;
   expect(alpha.filter(Boolean).length).toBeLessThan(size.width * size.height);
@@ -452,8 +456,11 @@ it('the regional removal prompt names the grounded target instead of the critic 
   expect(ctx.dispatches).toHaveLength(1);
   const source = ctx.dispatches[0]!.source;
   const prompt = 'generative' in source ? source.generative.prompt : '';
-  expect(prompt).toContain('no trace of the white charging cable and plug');
-  expect(prompt).not.toMatch(/\b(?:remain|visible|ghosts?)\b/iu);
+  // Structured fields survive compilation: the target reaches the image model, the critic sentence never does.
+  const compiled = paidPatchPrompt(prompt, { kind: 'remove', width: 64, height: 32 });
+  expect(compiled).toContain('where the white charging cable and plug was');
+  expect(compiled).not.toMatch(/\b(?:remain|visible|ghosts?|translucent)\b/iu);
+  expect(paidPatchPrompt(compiled, { kind: 'remove', width: 64, height: 32 }), 'a re-frame keeps the brief').toBe(compiled);
 });
 
 it('a removal target built from several grounded parts names each one, and never an excluded part', () => {
