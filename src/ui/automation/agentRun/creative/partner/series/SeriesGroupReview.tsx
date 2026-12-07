@@ -4,7 +4,7 @@ import type { CreativeSeriesGroupV1 } from '@/lib/automation/agent/creative/crea
 import { SERIES_COPY as COPY, seriesTargetLabel } from './seriesCopy';
 import type { SeriesTargetView } from './seriesView';
 
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 rounded border border-control bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 min-w-0 rounded border border-control bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 type NeutralIntent = Extract<SeriesTargetColorIntentV1, { kind: 'neutral-patch' }>;
 type Rect = NeutralIntent['rect'];
 export interface SeriesNeutralAreaProps {

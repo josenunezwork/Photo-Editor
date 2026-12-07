@@ -42,8 +42,8 @@ export function ReferenceTray({ reference, provenance, previewUrl, available = t
         if (file) onSelect(file);
       }} />
     {reference ? <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} onClick={onRemove} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.remove}</button>
-      {onSave ? <button type="button" disabled={busy || !available} onClick={onSave} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.save}</button> : null}
+      <button type="button" disabled={busy} onClick={onRemove} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.remove}</button>
+      {onSave ? <button type="button" disabled={busy || !available} onClick={onSave} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.save}</button> : null}
     </div> : null}
   </section>;
 }

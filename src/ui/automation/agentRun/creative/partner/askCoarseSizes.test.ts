@@ -26,4 +26,12 @@ describe('Ask controls are 28 px on a fine pointer and 44 px on a coarse one', (
       expect(source, file).toContain('min-h-7 [@media(pointer:coarse)]:min-h-11');
     }
   });
+  it('buttons and control constants that shrink to 28 px keep vertical padding so a wrapped label is not flush with its border', () => {
+    const offenders = sources().flatMap(file => readFileSync(file, 'utf8').split('\n')
+      .map((line, index) => ({ file, line: index + 1, text: line }))
+      .filter(entry => entry.text.includes('min-h-7 [@media(pointer:coarse)]:min-h-11')
+        && /<button|\b(CONTROL|PRIMARY) =/.test(entry.text) && !/\bpy-\d/.test(entry.text))
+      .map(entry => `${entry.file}:${entry.line}`));
+    expect(offenders).toEqual([]);
+  });
 });

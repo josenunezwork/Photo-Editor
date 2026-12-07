@@ -2,7 +2,7 @@ import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import type { RegionReviewControllerV1, RegionReviewViewV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 const FIELDS = ['x', 'y', 'w', 'h'] as const;
 const LABELS = { x: 'x', y: 'y', w: 'width', h: 'height' } as const;
 

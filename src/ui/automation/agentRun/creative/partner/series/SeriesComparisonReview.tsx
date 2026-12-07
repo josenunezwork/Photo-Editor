@@ -4,7 +4,7 @@ import type { SeriesReviewController, SeriesReviewControllerView } from './serie
 import { SERIES_COPY as COPY, seriesComparisonPositionCopy, seriesComparisonSelectedCopy, seriesTargetLabel } from './seriesCopy';
 import { seriesStatusCopy } from './seriesView';
 
-const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover aria-disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover aria-disabled:opacity-50';
 
 /** Navigation reuses native inspection; the separate exact-set review owns Keep. */
 export function SeriesComparisonReview({ controller, view, onClose, onReturnSelection }: {
