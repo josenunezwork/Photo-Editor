@@ -8,8 +8,8 @@ import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creati
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
 /** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
-export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
-export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 

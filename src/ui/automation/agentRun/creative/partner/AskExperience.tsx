@@ -1102,7 +1102,7 @@ export function AskExperience(props: AskExperienceProps) {
         involvement are settings and leave it open, as do Reviewed Areas… and Follow This Edit…, which open their
         review inside it. */}
     <AskOptionsCloseContext.Provider value={closeOptions}>
-    <div data-ask-options-popover="true" className="floating-material absolute right-3 top-full z-30 mt-1 grid max-h-[60vh] w-80 max-w-[calc(100%-24px)] gap-3 overflow-y-auto overscroll-contain rounded-floating border border-border p-3 shadow-xl shadow-black/30">
+    <div data-ask-options-popover="true" className="floating-material absolute right-3 top-full z-30 mt-1 grid max-h-[calc(100vh-96px)] w-80 max-w-[calc(100%-24px)] gap-2 overflow-y-auto overscroll-contain rounded-floating border border-border p-3 shadow-xl shadow-black/30">
       <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
         bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />
       {displayBody === 'conversation' && hasRequests || markOffered && !markAnswers || stopSettled ? <div data-ask-option-actions="true" className="flex flex-wrap gap-2">

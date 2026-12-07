@@ -16,7 +16,7 @@ import { ProjectContextHandoffReview } from './ProjectContextHandoffReview';
 import { contextConsumptionIsCurrent, contextDependenciesContain, type ContextRecordCardProps, type ContextRecordPresentation } from './contextPresentationTypes';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
-import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
+import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS, CONTEXT_SELECT_CLASS } from './contextCopy';
 import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
 import { useProjectContextSelectionReview } from './useProjectContextSelectionReview';
 import { SavedContextDraftAction } from './SavedContextDraftAction';
@@ -253,7 +253,7 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
         onStartFresh={() => { if (renderedRetirement) void recoveryChannel.startFresh(renderedRetirement); }} />
     </section>}
     <label className="block space-y-1 text-[12px] text-primary">{COPY.projectSelection}
-      <select ref={projectChooserRef} className={CONTEXT_FIELD_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
+      <select ref={projectChooserRef} className={CONTEXT_SELECT_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
         <option value="">{COPY.chooseProject}</option>
         {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
