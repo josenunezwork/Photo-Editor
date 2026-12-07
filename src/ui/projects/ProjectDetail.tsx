@@ -186,6 +186,7 @@ import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnaps
 import {
   photoQueryBatchExportLabel,
   buildMetadataRows,
+  showLayerCountRow,
   captureLine,
   photoQueryCullTooltip,
   documentSourceBadge,
@@ -2398,11 +2399,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               stackGridControls={titleRow.layout === 'stacked'}>
               <div className="flex shrink-0 items-center gap-1">
                 <div className="relative" data-doc-sort="true">
-                  {/* The label reads inside the control ("Sort: Added"); the trigger's name stays "Sort documents". */}
+                  {/* The label reads inside the control ("Sort: Added"); the trigger's name stays "Sort photos" (or "Sort documents" in a mixed project). */}
                   <span aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 z-[1] -translate-y-1/2 text-[12px] font-medium text-secondary">{PROJECT_DETAIL_COPY.sortPrefix}</span>
                   <Select
                     className="h-7 gap-1 pl-[38px] font-medium text-primary [&:not(:focus-visible)]:!shadow-none !border-transparent !bg-transparent hover:!bg-hover data-[state=open]:!bg-hover [@media(pointer:coarse)]:min-h-11"
-                    label="Sort documents"
+                    label={PROJECT_DETAIL_COPY.sortName(photosOnly)}
                     onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
                     options={DOCUMENT_SORT_OPTIONS}
                     value={docSort}
@@ -2417,7 +2418,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
                     <button
                       aria-haspopup="dialog"
-                      aria-label="Cull documents"
+                      aria-label={PROJECT_DETAIL_COPY.cullName(photosOnly)}
                       className={TOOLBAR_GHOST}
                       data-cull-open="true"
                       onClick={() => {
@@ -3146,8 +3147,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <>
             <ProjectJobOutcome projectId={project.id} />
             <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-l border-border pl-3">
-              <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
-              <CompactStat label={PROJECT_FOOTER_COPY.megapixels} value={formatMegapixels(rollup.totalPixels)} />
+              {showLayerCountRow(project.documents.length, rollup.layerCount)
+                ? <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
+                : null}
+              {rollup.totalPixels > 0
+                ? <CompactStat label={PROJECT_FOOTER_COPY.megapixels} value={formatMegapixels(rollup.totalPixels)} />
+                : null}
               {buildMetadataRows(project).map((row) => (
                 <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
               ))}

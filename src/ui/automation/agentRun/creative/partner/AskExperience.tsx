@@ -1370,6 +1370,7 @@ export function AskExperience(props: AskExperienceProps) {
       {hadDraft.current ? <Suspense fallback={null}><AskBeforePreview
         capture={photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null}
         quiet={photoQuiet} draftKey={draftKey} holding={holding} marking={pickingCorrectedSubject}
+        splitCompare={!view.currentDraft?.graph.operations.some(op => op.kind === 'crop' || op.kind === 'frame-subject' || op.kind === 'straighten')}
         onAvailable={setBeforeAvailable} /></Suspense> : null}
     </>} />;
 }

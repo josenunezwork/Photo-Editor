@@ -3,6 +3,14 @@ import { TOOL_IDS, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { ASK_SHORTCUT_HINTS } from './askKeys';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
+import {
+  PROJECT_GRID_SHORTCUT_HINTS,
+  QUICK_LOOK_SHORTCUT_HINTS,
+  REVIEW_INSPECTOR_SHORTCUT_HINTS,
+  REVIEW_PHOTO_SHORTCUT_HINTS,
+  type ShortcutContext,
+  type ShortcutHint,
+} from './shortcutContexts';
 import { SHORTCUTS, TOOL_SHORTCUTS, shortcutDisplayLabel } from './shortcutLabels';
 
 // The keyboard-shortcuts sheet: its rows, its search, and the accessible spelling of a chord.
@@ -289,6 +297,48 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
 ];
+
+const hintRows = (hints: readonly ShortcutHint[]): ShortcutHelpRow[] => hints.map((hint) => ({
+  action: hint.action,
+  shortcut: shortcutDisplayLabel(hint.shortcut),
+}));
+
+const REGISTRY_SECTIONS: Readonly<Record<string, ShortcutHelpSection>> = {
+  'Project photos': { title: 'Project photos', rows: hintRows(PROJECT_GRID_SHORTCUT_HINTS) },
+  'Quick Look': { title: 'Quick Look', rows: hintRows(QUICK_LOOK_SHORTCUT_HINTS) },
+  'Review photos': { title: 'Review photos', rows: hintRows(REVIEW_PHOTO_SHORTCUT_HINTS) },
+  'Review inspector': { title: 'Review inspector', rows: hintRows(REVIEW_INSPECTOR_SHORTCUT_HINTS) },
+};
+
+const sectionTitled = (title: string): ShortcutHelpSection[] => {
+  const section = REGISTRY_SECTIONS[title] ?? KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === title);
+  return section ? [section] : [];
+};
+
+const SCREEN_ONLY_TITLES = new Set(['Cull Mode', 'Ask']);
+const EVERYWHERE_TITLES = ['General', 'Command Palette'];
+
+/**
+ * The sections whose keys work on the given screen, first the screen's own and then what works everywhere.
+ * The editor and Ask keep the whole editor map; the other screens list only their own keys, so a key that does
+ * nothing there is never offered.
+ */
+export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
+  const editorSections = KEYBOARD_SHORTCUT_SECTIONS.filter((section) => !SCREEN_ONLY_TITLES.has(section.title));
+  switch (context) {
+    case 'editor':
+      return editorSections;
+    case 'ask':
+      return [...sectionTitled('Ask'), ...editorSections];
+    case 'project':
+      return [...sectionTitled('Project photos'), ...sectionTitled('Cull Mode'), ...sectionTitled('Project Hub'),
+        ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
+    case 'quicklook':
+      return sectionTitled('Quick Look');
+    case 'review':
+      return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
+  }
+}
 
 export function countShortcutRows(sections: ShortcutHelpSection[]): number {
   return sections.reduce((sum, section) => sum + section.rows.length, 0);

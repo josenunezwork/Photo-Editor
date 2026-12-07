@@ -91,7 +91,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   detectedLogoMultipleMatches: 'A photo can match more than one logo.',
   detectedLogoMatchOverlap: 'A photo can match more than one logo. The look checks each photo before removing its logo.',
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
-  logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
+  logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos.',
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',

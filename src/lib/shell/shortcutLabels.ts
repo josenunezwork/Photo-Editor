@@ -121,3 +121,25 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = Object.fromEntries(
     return [id, shortcut === null ? '' : shortcut.kind === 'chord' ? displayShortcut(shortcut.chord) : shortcut.display];
   }),
 ) as Record<ToolId, string>;
+
+const MAC_GLYPHS: Readonly<Record<string, string>> = { Ctrl: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧', Cmd: '⌘' };
+const MAC_GLYPH_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
+const PLAIN_KEY = /^(.|F\d{1,2}|Enter|Esc|Home|End|Tab|Space|Backspace|Delete)$/;
+
+/**
+ * A chord spelled for the sheet's key caps: Mac glyphs (⇧⌘E) or plain words (Ctrl+Shift+E). Only a modifier run
+ * ending in one real key is turned into glyphs; gestures like "Alt+click mask" keep their words.
+ */
+export function shortcutGlyphLabel(shortcut: string, platform = currentPlatformLabel()): string {
+  const spelled = shortcutDisplayLabel(shortcut, platform);
+  if (shortcutPlatform(platform) !== 'mac') return spelled;
+  return spelled.split(' / ').map((chord) => {
+    const parts = chord.split('+');
+    const key = parts[parts.length - 1] ?? '';
+    const mods = parts.slice(0, -1);
+    if (mods.length === 0 || !PLAIN_KEY.test(key) || !mods.every((mod) => mod in MAC_GLYPHS)) return chord;
+    const ordered = [...new Set(mods.map((mod) => (mod === 'Option' ? 'Alt' : mod)))]
+      .sort((a, b) => MAC_GLYPH_ORDER.indexOf(a) - MAC_GLYPH_ORDER.indexOf(b));
+    return ordered.map((mod) => MAC_GLYPHS[mod]).join('') + key;
+  }).join(' / ');
+}

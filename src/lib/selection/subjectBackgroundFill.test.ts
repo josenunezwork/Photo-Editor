@@ -504,11 +504,14 @@ describe('subjectBackgroundFill', () => {
         frmShadow: 'e35bebc594a822be65c15f7e2abd14f948cf1d8a287cab4cf75f63a096cda6a9',
       },
       {
+        // The one off-white backdrop of the six (border about 239, 237, 234). Its digests were recorded again
+        // when the rim band began to be re-measured on backdrops that differ from the new background: 828 of
+        // 393,216 working-grid pixels moved, all on the product outline. The other five still match the merge base.
         rel: 'open/product/bottle-of-emros-groundnuts-from-nigeria.jpg',
-        repRgba: 'af7ace7f8400f37d1a2d072b92c79cf40ee2692eefc436d90aa76b9b4bd0dc26',
-        repShadow: '8bb371f989cbf11d1e260835b8aa4f9d230441b944e39607ba48a2bf57d3715c',
-        frmRgba: '19f2cc32fb904767a195ccb0e493117ba7a3f214a03c35de56c92884c5e9142b',
-        frmShadow: '1b839dc4dd3930af44ffa8564f77503f36b32258e489fac6f3f2a312cce686f3',
+        repRgba: '495ac49f1f009b807a96347079e9aeb0a5a9e67467133d7983d082eb0df819f7',
+        repShadow: 'dca9964a52442273fe2445b9f8794492e167f88f34e6d85d855d7fb06c48a6aa',
+        frmRgba: '48293f146a7a9ef4166a2808f38a6be77c3e8c997a1ebb5db86a2c4cd8a03513',
+        frmShadow: '03799edf1911e23168c102868a32ed58581ceba9ba850dd42dc361a042ba2678',
       },
       {
         rel: 'open/product/chaussure-moisie-1.jpg',
