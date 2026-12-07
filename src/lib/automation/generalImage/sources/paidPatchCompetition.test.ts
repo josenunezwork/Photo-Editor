@@ -29,7 +29,7 @@ it('keeps clean local texture when a flat pink patch replaces it and the old rin
     .mockResolvedValueOnce({ winner: 'A', ranking: ['A', 'B'], reason: 'Smooth.', defectBox: null });
   await expect(paidPatchWins({ before, incumbent, paid, matte: { roi, alpha, band, reliable: true }, core,
     layerId: 'mark', intent: 'Remove the mark.', rank: preferPaid, signal: new AbortController().signal }))
-    .resolves.toEqual({ winner: 'local', rankCalls: 0 });
+    .resolves.toEqual({ winner: 'local', rankCalls: 0, reason: 'residual-ink-chroma' });
   expect(preferPaid).not.toHaveBeenCalled();
 });
 
@@ -74,7 +74,7 @@ it('rejects a paid patch that erases detail visible through a mark', async () =>
   try {
     await expect(paidPatchWins({ before, incumbent, paid, matte, core: mark, layerId: 'mark',
       intent: 'Remove the mark.', landmarks: [landmark], rank, signal: new AbortController().signal }))
-      .resolves.toEqual({ winner: 'local', rankCalls: 0 });
+      .resolves.toEqual({ winner: 'local', rankCalls: 0, reason: 'landmark-corrupted' });
     expect(guardSpy).toHaveBeenCalledTimes(1);
     expect(guardSpy.mock.results[0]?.value).toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 1 });
     expect(rank).not.toHaveBeenCalled();
@@ -136,6 +136,6 @@ it('selects a measurably better paid patch at $0 without asking a visual ranker'
   const preferLocal = vi.fn().mockResolvedValue({ winner: 'A', ranking: ['A', 'B'], reason: 'Local.', defectBox: null });
   await expect(paidPatchWins({ before, incumbent, paid, matte: { roi: { x: 0, y: 0, width: W, height: H }, alpha: bigAlpha,
     band: new Uint8Array(W * H), reliable: true }, core: bigCore, layerId: 'mark', intent: 'Remove the mark.',
-  rank: preferLocal, signal: new AbortController().signal })).resolves.toEqual({ winner: 'paid', rankCalls: 0 });
+  rank: preferLocal, signal: new AbortController().signal })).resolves.toEqual({ winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
   expect(preferLocal).not.toHaveBeenCalled();
 });
