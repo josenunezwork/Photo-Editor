@@ -47,6 +47,24 @@ function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') 
   );
 }
 
+it('lets a long project name take two lines before it is cut, with the full name on hover', () => {
+  const name = 'Spring homeware refresh for the marketplace listing photos';
+  const { container } = render(
+    <CanvasActionsProvider>
+      <HostedAccessGate>
+        <ProjectCard onDuplicate={() => false} onOpen={() => undefined} project={{ ...project, name, colorTag: 'blue', documents: [] }} />
+      </HostedAccessGate>
+    </CanvasActionsProvider>,
+  );
+  const title = container.querySelector<HTMLElement>('[data-project-card-name]')!;
+  expect(title.textContent).toBe(name);
+  expect(title.getAttribute('title')).toBe(name);
+  expect(title.className).toContain('line-clamp-2');
+  expect(title.className).not.toMatch(/\btruncate\b/u);
+  // The colour dot stays on the first line when the name wraps.
+  expect(title.parentElement!.className).toContain('items-start');
+});
+
 describe('ProjectCard cover', () => {
   it.each([
     { count: 2, tiles: 2, columns: 'grid-cols-2', rows: 'grid-rows-1' },

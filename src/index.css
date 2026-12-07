@@ -226,7 +226,7 @@
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     :is(.floating-material, [data-canvas-bottom-controls='true'],
         [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
-      background-color: var(--bg-floating);
+      background-color: var(--bg-floating-material);
       -webkit-backdrop-filter: blur(var(--material-blur));
       backdrop-filter: blur(var(--material-blur));
     }

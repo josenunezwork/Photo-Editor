@@ -68,6 +68,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --radius-panel:          12px;
 --radius-floating:       10px;
 --bg-floating:           color-mix(in srgb, var(--bg-canvas) 85%, transparent);
+--bg-floating-material:  color-mix(in srgb, var(--bg-canvas) 96%, transparent);
 --material-blur:         20px;
 --shadow-raised:         rgba(0, 0, 0, 0.2);
 --shadow-floating:       rgba(0, 0, 0, 0.3);
@@ -145,6 +146,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
+  --bg-floating-material: var(--bg-panel-raised);
   --shadow-raised: rgba(0, 0, 0, 0.08);
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
@@ -217,10 +219,12 @@ without a dividing line. Tabs and the status bar lose horizontal rules. Panel ca
 corners and app-tone separation; ruler ticks use the 6% structural hairline and numbers use
 `--ruler-ink`. Selected layer rows paint an inset 8px accent wash without narrowing their name track.
 
-Floating popovers and the canvas overlay hooks use `.floating-material`: an 85% canvas-tone fill
-and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
+Floating popovers and the canvas overlay hooks use `.floating-material`: a 96% canvas-tone fill
+(`--bg-floating-material`) and 20px backdrop blur. At 85% a white photo and its caption read through
+the project selection bar, so the material is denser than the small `--bg-floating` label chips that
+sit on a photo. Without filter support, or with reduced transparency requested, they use an
 opaque raised fill. Panels and dialogs stay opaque. Toasts keep their state-coloured frames and icons.
-The initial 80% trial put blue glyphs below 3:1 over white; 85% raises them to 3.31:1.
+The initial 80% trial put blue glyphs below 3:1 over white; 85% raised them to 3.31:1 and 96% is higher still.
 Existing shadow weights and keyboard/focus treatments remain unchanged.
 
 The values above mirror `src/theme/tokens.css`; when a token changes, change it in `tokens.css`

@@ -150,15 +150,16 @@ function ProjectGridTileView({
     <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
     <div
       className={
-        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
-        + (selected || searchHit ? 'ring-2 ring-accent' : '')
+        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised'
       }
       data-doc-search-hit={searchHit ? 'true' : undefined}
       data-project-doc-tile={ref.id}
       data-project-doc-rating={(rating ?? 0).toString()}
       data-project-doc-flag={flag ?? 'none'}
     >
-      <div className={'relative w-full overflow-hidden rounded-lg bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+      {/* The selection ring wraps the photo, not the caption: the name and size keep their air below it. */}
+      <div className={'relative w-full overflow-hidden rounded-lg bg-inset transition-shadow duration-150 ease-pro ' + (square ? '' : 'p-1') + (selected || searchHit ? ' ring-2 ring-accent' : '')}
+        data-project-doc-ring={selected || searchHit ? 'true' : undefined} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}

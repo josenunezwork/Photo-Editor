@@ -280,18 +280,18 @@ export function ProjectCard({
           )}
         </div>
         <div className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-start gap-1.5">
             {project.colorTag ? (
               <span
                 aria-label={`Color tag ${project.colorTag}`}
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
                 data-project-card-color={project.colorTag}
                 role="img"
                 style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
               />
             ) : null}
             <span
-              className="min-w-0 truncate text-[13px] font-medium text-primary"
+              className="line-clamp-2 min-w-0 break-words text-[13px] font-medium leading-[18px] text-primary"
               data-project-card-name={project.id}
               title={project.name}
             >

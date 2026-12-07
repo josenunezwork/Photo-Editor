@@ -29,10 +29,10 @@ export function RgbaView({ pixels, actual, fit, label, className }: { readonly p
     canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
   }, [pixels]);
   return <canvas aria-label={label} className={className} ref={ref} role="img"
-    style={actual ? { width: pixels.width, height: pixels.height, imageRendering: 'pixelated' } : fit ? fitStyle(pixels) : undefined} />;
+    style={actual ? { width: pixels.width, height: pixels.height, imageRendering: 'pixelated' } : fit ? rgbaFitStyle(pixels) : undefined} />;
 }
 
-function fitStyle({ width, height }: RgbaPixels): CSSProperties {
+export function rgbaFitStyle({ width, height }: { readonly width: number; readonly height: number }): CSSProperties {
   const wide = width >= height;
   return { aspectRatio: `${width} / ${height}`, width: wide ? '100%' : 'auto', height: wide ? 'auto' : '100%' };
 }

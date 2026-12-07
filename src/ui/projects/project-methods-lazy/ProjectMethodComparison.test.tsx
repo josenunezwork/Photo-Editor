@@ -151,3 +151,32 @@ it('keeps a section to one tab stop: tabIndex -1 reaches every view choice and I
   for (const radio of within(group).getAllByRole('radio')) expect(radio.tabIndex).toBe(-1);
   expect(screen.getByRole('button', { name: INSPECT.inspect }).tabIndex).toBe(-1);
 });
+
+it('anchors the Before and After chips and Inspect to the fitted photo, not to the letterbox around it', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  // A wide photo leaves bands above and below it inside the square frame.
+  const rgba = new Uint8Array(200 * 100 * 4).fill(255);
+  const candidate = {
+    source: { width: 200, height: 100, rgba }, width: 200, height: 100,
+    preview: { width: 200, height: 100, rgba },
+    transform: { scale: 1, translateX: 0, translateY: 0 },
+  } as unknown as LocalMethodCandidate;
+  render(<ProjectMethodComparison comparison={prepareMethodComparison(candidate, 512)} onInspect={vi.fn()} title="Shelf" />);
+  for (const side of [COPY.before, COPY.after]) {
+    const image = screen.getByRole('img', { name: `Shelf ${side}` });
+    const box = image.parentElement!;
+    expect(box.getAttribute('data-comparison-photo-box')).toBe(side.toLowerCase());
+    expect(box.className).toContain('relative');
+    // A white result needs an edge on the light card.
+    expect(box.className).toContain('after:border-border');
+    expect(box.style.aspectRatio).toBe('200 / 100');
+    expect(box.style.width).toBe('100%');
+    expect(within(box).getByText(side).className).toContain('absolute');
+  }
+  const inspect = screen.getByRole('button', { name: INSPECT.inspect });
+  expect(inspect.parentElement!.getAttribute('data-comparison-photo-box')).toBe('after');
+  // Detail shows a window larger than the frame, so its chip stays on the frame.
+  fireEvent.click(screen.getByRole('radio', { name: COPY.draftDetail }));
+  expect(document.querySelector('[data-comparison-photo-box]')).toBeNull();
+  expect(screen.getByText(COPY.before).parentElement!.tagName).toBe('FIGURE');
+});
