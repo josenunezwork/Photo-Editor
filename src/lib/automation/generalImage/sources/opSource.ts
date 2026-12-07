@@ -3,6 +3,7 @@ import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { repairGeneralImageCorner, replaceCornerInCrop, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
+import { repairCompressionArtefacts } from '@/lib/automation/generalImage/compressionRepair';
 import { fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -205,6 +206,8 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
             ring: surround,
             inpaintQualified: params.inpaintQualified !== false,
             ventGuard: params.ventGuard === true,
+            // Set by compete.ts only when the same competition runs a separate inpaint:lama candidate.
+            ...(params.lamaCompetes === true ? { lamaCompetes: true } : {}),
           });
         }
         throw new SourceUnavailableError('op:remove-mark', 'Paired local worker mark-removal solver is unavailable for textured regions.');
@@ -231,6 +234,11 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
         throw new SourceUnavailableError('op:studio-shadow', 'A studio shadow needs the product matte from the layer program.');
       case 'match-reference-look':
         throw new SourceUnavailableError('op:match-reference-look', 'Reference matching needs the editable adjustment runner.');
+      case 'repair-compression': {
+        // The block grid is measured in crop coordinates, so any crop offset keeps its own phase.
+        const repaired = repairCompressionArtefacts({ width, height, data: rgbCrop.data });
+        return { width, height, roi: { ...roi }, data: repaired.data };
+      }
     }
   },
 });

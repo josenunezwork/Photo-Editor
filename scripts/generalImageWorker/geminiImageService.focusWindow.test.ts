@@ -452,7 +452,8 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     // A single-target clean plate drops the mask image and names the area in the brief (igwire).
     expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image']);
     const brief = body.input[0]!.text!;
-    expect(brief).toMatch(/Inside the marked area at x \d+–\d+, y \d+–\d+ px of Image 1/u);
+    expect(brief).toMatch(/On the single defect in the [a-z-]+(?: part)? of Image 1, leaving every neighbouring object exactly as it is, /u);
+    expect(brief).not.toMatch(/\d+–\d+/u);
     expect(body.input[1]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
     expect(brief).toMatch(new RegExp(`^Edit Image 1 in place to return the ${w}x${h} px photograph`, 'u'));
     expect(brief).toContain('leaving the reconstructed surface blank');
