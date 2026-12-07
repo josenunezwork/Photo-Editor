@@ -14,6 +14,7 @@ import {
   discardFreshProjectDocumentSnapshotV1,
   loadProjectDocumentSnapshotHeader,
   type AuthoritativeSavedProjectDocumentSnapshot,
+  type ProjectSnapshotHashScope,
 } from '@/lib/library/projectDocuments';
 import {
   isValidPhotoReplacement,
@@ -251,7 +252,9 @@ export async function replaceProjectImportUpgrades(
   const isCloudBacked = overrides.isCloudBacked ?? defaultIsCloudBacked;
   const verifySnapshotExists = overrides.verifySnapshotExists
     ?? (async (tileDocumentId: string) => (await loadProjectDocumentSnapshotHeader(tileDocumentId)) !== null);
-  const saveFileSnapshot = overrides.saveFileSnapshot ?? saveIngestFileSnapshot;
+  // One listing of stored pixel hashes serves every pair in this run.
+  const hashScope: ProjectSnapshotHashScope = {};
+  const saveFileSnapshot = overrides.saveFileSnapshot ?? ((file: File) => saveIngestFileSnapshot(file, hashScope));
   const discardFreshSnapshot = overrides.discardFreshSnapshot ?? discardFreshProjectDocumentSnapshotV1;
   const ensureHandleReadable = overrides.ensureHandleReadable ?? ensureReadPermission;
   const readHandleFile = overrides.readHandleFile ?? ((handle: FileSystemFileHandle) => handle.getFile());
