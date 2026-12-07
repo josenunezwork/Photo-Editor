@@ -123,6 +123,8 @@ const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
 ]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
+/** Save-time refusal for a document whose non-pixel description cannot fit a readable project file. */
+export const PROJECT_MANIFEST_TOO_LARGE_MESSAGE = 'This document has too much text, path and note data to save as a project it could open again. Shorten or remove some notes, text or paths, then save again.';
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
 const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
 const LUT_ASSET_PREFIX = 'luts/';
@@ -450,7 +452,19 @@ export async function createGimpshopArchive({
     layers: layerManifests,
   };
 
-  files[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
+  // The reader refuses a manifest over MAX_PROJECT_MANIFEST_BYTES, so the writer must never
+  // produce one: that file would save without complaint and then not open. Indentation is most of
+  // a large manifest, so one that only overflows when pretty-printed is written compact (the
+  // reader does not care); one that overflows either way is refused here, while the document is
+  // still open and can be saved another way.
+  let manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
+  if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
+    manifestBytes = strToU8(JSON.stringify(manifest));
+  }
+  if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
+    throw new Error(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+  }
+  files[MANIFEST_PATH] = manifestBytes;
   return zipSync(files, { level: 6 });
 }
 

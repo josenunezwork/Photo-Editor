@@ -6,7 +6,7 @@ import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings } from '@/lib/image/colorProfile';
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { createGimpshopArchive, parseGimpshopProject } from './gimpshop';
+import { createGimpshopArchive, parseGimpshopProject, PROJECT_MANIFEST_TOO_LARGE_MESSAGE } from './gimpshop';
 
 /**
  * One document with every persisted property moved off its default at once.
@@ -205,4 +205,33 @@ describe('.gimpshop whole-document round trip', () => {
 
     expect({ ...second.manifest, savedAt: '' }).toEqual({ ...first.manifest, savedAt: '' });
   });
+});
+
+// The reader caps manifest.json at 16 MiB and the writer had no matching check, so a document
+// with enough metadata saved a project that could never be opened.
+describe('.gimpshop manifest size', () => {
+  const write = (document: Document) => createGimpshopArchive({
+    document,
+    viewport: { zoom: 1, panX: 0, panY: 0 },
+    readLayerPixels: () => null,
+    readMaskPixels: () => null,
+  });
+  const base = () => createDocument({ name: 'Heavy', width: 64, height: 64, layers: [createGroupLayer({ id: 'group', name: 'Group', width: 64, height: 64 })] });
+
+  it('saves a manifest that only overflows when indented in a form the reader opens', async () => {
+    const annotations = Array.from({ length: 200_000 }, (_, index) => ({ id: 'note-' + index.toString(), x: index % 64, y: 7, text: 'n', createdAt: 1_725_000_000_000 + index }));
+    const document = { ...base(), annotations };
+    expect(JSON.stringify(annotations, null, 2).length).toBeGreaterThan(16 * 1024 * 1024);
+
+    const parsed = await parseGimpshopProject(projectFile(await write(document)));
+
+    expect(parsed.document.annotations).toHaveLength(200_000);
+    expect(parsed.document.annotations[199_999]).toEqual(annotations[199_999]);
+  }, 60_000);
+
+  it('refuses at save time a manifest no reader would open, rather than writing it', async () => {
+    const document = { ...base(), annotations: [{ id: 'note-1', x: 1, y: 1, text: 'x'.repeat(17 * 1024 * 1024), createdAt: 1 }] };
+
+    await expect(write(document)).rejects.toThrow(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+  }, 60_000);
 });
