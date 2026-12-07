@@ -30,6 +30,10 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
     `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+  alsoWriteSummary: (list: boolean, audit: boolean) => {
+    const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
+    return on ? on.charAt(0).toUpperCase() + on.slice(1) : 'Nothing extra';
+  },
   keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
     const others = [
       needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',
