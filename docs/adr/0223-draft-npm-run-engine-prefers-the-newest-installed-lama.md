@@ -1,4 +1,4 @@
-# Draft: npm run engine prefers the newest installed LaMa toolkit image
+# ADR 0223 — Draft: npm run engine prefers the newest installed LaMa toolkit image
 
 - Status: accepted; decided by planning lane `edremplan` under the owner's delegation of architecture and product
   defaults, built in lane `edrem-engine`. It changes no spending, consent or what leaves the device.

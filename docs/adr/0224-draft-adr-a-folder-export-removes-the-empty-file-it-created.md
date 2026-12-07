@@ -1,4 +1,4 @@
-# Draft ADR: a folder export removes the empty file it created when its write does not finish
+# ADR 0224 — Draft ADR: a folder export removes the empty file it created when its write does not finish
 
 Status: draft (lane f-batchexport, 2026-12-07). Decided by the lane under the delegated product rule;
 amends one sentence of ADR 0198.
