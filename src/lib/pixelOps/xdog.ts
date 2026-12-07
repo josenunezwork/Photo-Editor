@@ -17,7 +17,8 @@
  *            1 + tanh(φ·(S(x) − ε))      otherwise            // soft ink ramp
  *
  * where L is the luminance in [0,1]. The output is grayscale ink (R=G=B=T·255),
- * alpha preserved. Pure, deterministic, no GPU.
+ * alpha preserved. Hidden RGB under alpha 0 is not part of the picture: both blurs are
+ * normalised by the visible-pixel weight, and alpha-0 pixels are left as found. Pure, deterministic, no GPU.
  */
 
 import { REC709, type RgbaImage } from './rgbaImage';
@@ -111,15 +112,34 @@ export function xdog(img: RgbaImage, options: XDoGOptions = {}): RgbaImage {
   // Luminance field in [0,1] from the sRGB bytes (perceptual luma, matching the
   // rest of the stylization ops which operate directly on sRGB bytes).
   const lum = new Float32Array(width * height);
+  const weight = new Float32Array(width * height);
+  let hidden = false;
   for (let i = 0; i < width * height; i += 1) {
     const j = i * 4;
+    if (data[j + 3] === 0) {
+      hidden = true;
+      continue; // lum and weight stay 0: hidden RGB never enters a blur
+    }
+    weight[i] = 1;
     lum[i] = (data[j] * REC709[0] + data[j + 1] * REC709[1] + data[j + 2] * REC709[2]) / 255;
   }
 
   const g1 = blurSeparable(lum, width, height, sigma);
   const g2 = blurSeparable(lum, width, height, sigma * k);
+  if (hidden) {
+    // Normalised convolution: divide by the blurred visible weight (>= kernel centre > 0
+    // at every visible pixel). A fully opaque layer skips this, so it stays byte-identical.
+    const w1 = blurSeparable(weight, width, height, sigma);
+    const w2 = blurSeparable(weight, width, height, sigma * k);
+    for (let i = 0; i < width * height; i += 1) {
+      if (weight[i] === 0) continue;
+      g1[i] /= w1[i];
+      g2[i] /= w2[i];
+    }
+  }
 
   for (let i = 0; i < width * height; i += 1) {
+    if (weight[i] === 0) continue; // alpha 0: leave RGB as found
     // Sharpened difference of Gaussians.
     const s = (1 + p) * g1[i] - p * g2[i];
     let t: number;
