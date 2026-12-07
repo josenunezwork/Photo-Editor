@@ -309,7 +309,7 @@ built JS and sourcemap found zero diagnostic marker/hook/environment-flag matche
 `git diff --check` is clean. Independent code review found no correctness blocker.
 
 Evidence is retained both in the cache directory and outside the repository in
-`/Users/josenunez/.gimpshop-worktrees/cpmetal-receipts/2026-09-10-538fd482/`.
+`~/.gimpshop-worktrees/cpmetal-receipts/2026-09-10-538fd482/`.
 The raw logs and `.events.json` files retain the exact observed values. An accidental
 extra native graph pass (36/36, 28.32 s), caused by a temporary backend-edit guard
 matching a comment, is honestly labelled `after-chromium-graph-repeat`; it is not

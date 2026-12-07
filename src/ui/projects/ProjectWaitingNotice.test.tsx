@@ -8,7 +8,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
-import { projectWaitingMethodsFlow } from './projectWaitingModel';
+import { projectWaitingMethodsFlow, type ProjectWaiting } from './projectWaitingModel';
 
 const listItems = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listItems } }));
@@ -547,4 +547,37 @@ it('R7 returns to an older run’s unkept Ready photo after a replacement-only r
   const notice = await screen.findByRole('group', { name: COPY.ready(1) });
   fireEvent.click(within(notice).getByRole('button', { name: COPY.reviewWaiting }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: 'run-old', reviewSection: 'ready' });
+});
+
+it('offers Resume or Review for a stopped run that has ready photos and opens the stopped section', async () => {
+  const job = { ...lookApplication, status: 'interrupted', lease: null, attempts: [{}],
+    plan: { ...lookApplication.plan, projectMethod: { ...lookApplication.plan.projectMethod!,
+      targets: project.documents.map(ref => ({ documentRefId: ref.id })) } },
+    batchSummary: { nextOrdinal: 2, activeOrdinal: null, resumeSafety: 'safe' },
+  } as unknown as AutomationJobRecord;
+  listItems.mockResolvedValue({ items: [
+    { ordinal: 0, documentRefId: 'old', status: 'succeeded', startedAt: 2, methodResult: {} },
+    { ordinal: 1, documentRefId: 'fresh', status: 'succeeded', startedAt: 2, methodResult: {} },
+    { ordinal: 2, documentRefId: 'fresh-2', status: 'pending', startedAt: null },
+  ], corruptCount: 0 });
+  const open = vi.fn();
+  render(<Notice inputs={{ jobs: [job], looks }} onOpen={open} />);
+  const notice = within(await screen.findByRole('group', { name: COPY.stoppedAt(2, 3, 2) }));
+  fireEvent.click(notice.getByRole('button', { name: COPY.resumeOrReview }));
+  expect(open).toHaveBeenCalledWith({ reviewJobId: 'first', reviewSection: 'stopped' });
+});
+
+it('draws the strip as one raised row: accent ready dot, Tinted actions and a hairline before the second state', () => {
+  const ready: ProjectWaiting = { label: COPY.ready(17), destination: { kind: 'review', jobId: 'run', section: 'ready' } };
+  const checks: ProjectWaiting = { label: COPY.checks(7), destination: { kind: 'review', jobId: 'run', section: 'checks' } };
+  const { container } = render(<ProjectWaitingNotice waiting={ready} secondaryWaiting={checks} onOpen={vi.fn()} onDismissNewPhotos={vi.fn()} />);
+  const strip = container.querySelector<HTMLElement>('[data-project-waiting]')!;
+  expect(strip.className).toMatch(/\bmin-h-9\b/);
+  expect(strip.className).toMatch(/\brounded-panel\b/);
+  const dots = [...strip.querySelectorAll('[data-project-waiting-dot]')].map(dot => dot.classList);
+  expect(dots.map(dot => dot.contains('bg-accent'))).toEqual([true, false]);
+  expect(dots.map(dot => dot.contains('bg-warn'))).toEqual([false, true]);
+  expect(strip.querySelector('.bg-ask')).toBeNull();
+  for (const action of within(strip).getAllByRole('button')) expect(action.className).toMatch(/\bbg-accent-surface\b/);
+  expect(strip.querySelector('[data-project-waiting-secondary]')?.previousElementSibling?.className).toMatch(/\bw-px\b/);
 });

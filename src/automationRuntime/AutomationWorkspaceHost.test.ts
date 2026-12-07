@@ -225,7 +225,7 @@ describe('Hub Activity', () => {
     const look = job('running');
     look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
     look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
-    expect(hubActivityLine([look])).toBe('Applying White Catalogue · 4 of 10');
+    expect(hubActivityLine([look])).toBe('Preparing 4 of 10 · White Catalogue');
   });
 
   it('uses Review’s paused label for a Look and keeps any saved progress count', () => {
@@ -235,7 +235,7 @@ describe('Hub Activity', () => {
     expect(hubActivityLine([look])).toBe(PROJECT_METHOD_RUN_CONTROL_COPY.paused);
 
     look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
-    expect(hubActivityLine([look])).toBe(`${PROJECT_METHOD_RUN_CONTROL_COPY.paused} · 4 of 10`);
+    expect(hubActivityLine([look])).toBe(`${PROJECT_METHOD_RUN_CONTROL_COPY.paused} · 4 of 10 · White Catalogue`);
   });
 
   it.each([

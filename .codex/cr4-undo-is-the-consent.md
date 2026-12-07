@@ -122,7 +122,7 @@ History visuals are bounded to 112 px and 32 MiB (src/lib/history/historyVisuals
 
 The run-history frame group therefore filters the existing native History rows and reuses historyScrubPreview plus retained thumbnails. A missing thumbnail renders “Preview unavailable for this edit.” It never substitutes a neighboring frame, reconstructs state, or becomes rewind proof. Exact rewind is separately proven from command objects, commit witnesses, revisions, and action ids.
 
-The raw proposals included “Filmstrip Rehearsal,” but the critic corrected the premise: AX29 ships one composite, not N ghost frames (/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-critic.md:45-47; .codex/north-star-canvas-reply.md:94).
+The raw proposals included “Filmstrip Rehearsal,” but the critic corrected the premise: AX29 ships one composite, not N ghost frames (/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-critic.md:45-47; .codex/north-star-canvas-reply.md:94).
 
 > **DEVIATION (planning, 2026-09-03): Raw proposal material suggested deriving the run-history frames from AX29 ghost rehearsal. Source and the corrected north star prove only one isolated composite, while native History already owns bounded thumbnails. CR4 uses History's cache and does not add N-frame ghost capture or a second frame store.**
 
@@ -311,7 +311,7 @@ The helper lane renames the current helper to prepareAndRunProviderGoal and keep
 
 ### 1.15 Raw proposal synthesis and critic narrowing
 
-The source readers and judged proposals converge on the same small visible moment: remove repeated local approval only when native History, a durable pre-edit version, and an immediate exit are all visible (/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:53-58). This spec incorporates the judged mechanisms from “Undo Is The Answer,” “Undo Is the Consent,” “The Filmstrip Reply,” “Filmstrip Rehearsal,” “Receipt on the Pixels,” “Rewind & Retell,” “Approve, Then Approve Again, Then Keep,” and “Consent For A Photo That Never Leaves” (fleet-proposals.md:15-57,83-165,219-244,333-357,504-530).
+The source readers and judged proposals converge on the same small visible moment: remove repeated local approval only when native History, a durable pre-edit version, and an immediate exit are all visible (/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:53-58). This spec incorporates the judged mechanisms from “Undo Is The Answer,” “Undo Is the Consent,” “The Filmstrip Reply,” “Filmstrip Rehearsal,” “Receipt on the Pixels,” “Rewind & Retell,” “Approve, Then Approve Again, Then Keep,” and “Consent For A Photo That Never Leaves” (fleet-proposals.md:15-57,83-165,219-244,333-357,504-530).
 
 The critic's corrections are binding here: fail closed on restore, hold on the chip, project from History, reuse rather than rebuild terminal rewind, do not claim N ghost frames, count the larger test surface, never use the evicting raw version primitive, key on local-planner rather than default, do not treat opaque ids as origin, and do not persist a standing grant (fleet-critic.md:4-18,22-24,31-65).
 

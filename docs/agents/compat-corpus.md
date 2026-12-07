@@ -81,7 +81,7 @@ with a linear sRGB profile), a grey JPEG with a gamma 2.2 profile, JPEG XL, anim
 from the layers in the generator), a TIFF with Photoshop layers, an XMP-only orientation, a 12000x8000
 JPEG, 1x1 and 3x2 images, empty and truncated files, content under the wrong extension, and Unicode
 and emoji names (NFC). Two expectations are judgements, recorded in
-`docs/adr/draft-compat-corpus2.md`: an XMP `tiff:Orientation` without Exif is honoured, and a TIFF's
+`docs/adr/0217-draft-adr-compatibility-corpus-round-2-refusals-as-an.md`: an XMP `tiff:Orientation` without Exif is honoured, and a TIFF's
 Photoshop layers are kept.
 
 Regenerate only to change the corpus, and review the manifest diff:

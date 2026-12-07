@@ -6,6 +6,8 @@ export const START_SECTION_COPY = Object.freeze({
   marketplace: 'Make Marketplace-Ready Images',
   heading: 'Start Creating',
   dropHeadline: 'Start with a photo',
+  folderHeadline: 'Bring in a folder of photos',
+  folderDescription: 'Each folder becomes a project you can look over and restyle together. To work on one photo with Ask beside it, open a photo instead.',
   openingPhoto: 'Opening your photo…',
   description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
   manualDescription: 'Adjust light and colour, crop, and build with layers.',

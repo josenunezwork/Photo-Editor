@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 import { ensureQualifiedNode } from './gate/nodeRuntime.mjs';
+import { distReuseRefusal } from './gate/buildStamp.mjs';
 
 export const menuCheckEnvironment = env => ({ ...env, UPDATE_MENU_TREE_PIN: '0' });
 export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
@@ -75,18 +76,21 @@ export const PIN_GROUPS = {
     'scripts/bundle-growth-allowances.json',
   ],
 };
-const PINS_USAGE = 'Usage: node scripts/refresh-pins.mjs [--check] [--only generated|heavy]';
+const PINS_USAGE = 'Usage: node scripts/refresh-pins.mjs [--check] [--only generated|heavy] [--reuse-dist <dir>]';
 export function parsePinsArgs(argv) {
-  let check = false, only = null;
+  let check = false, only = null, reuseDist = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--check') check = true;
+    else if (arg === '--reuse-dist') reuseDist = argv[++i] ?? '';
+    else if (arg.startsWith('--reuse-dist=')) reuseDist = arg.slice('--reuse-dist='.length);
     else if (arg === '--only') only = argv[++i] ?? '';
     else if (arg.startsWith('--only=')) only = arg.slice('--only='.length);
     else throw new Error(PINS_USAGE);
   }
   if (only !== null && !Object.hasOwn(PIN_GROUPS, only)) throw new Error(PINS_USAGE);
-  return { check, groups: only === null ? Object.keys(PIN_GROUPS) : [only] };
+  if (reuseDist !== null && (!reuseDist.trim() || reuseDist.startsWith('-'))) throw new Error(PINS_USAGE);
+  return { check, groups: only === null ? Object.keys(PIN_GROUPS) : [only], reuseDist };
 }
 
 const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
@@ -153,7 +157,7 @@ function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   if (process.cwd() !== root) throw new Error('Run pins from the repository root');
   const argv = process.argv.slice(2);
-  const { check, groups } = parsePinsArgs(argv);
+  const { check, groups, reuseDist } = parsePinsArgs(argv);
   const heavy = groups.includes('heavy'), generated = groups.includes('generated');
   const nodeCheck = ensureQualifiedNode({ root, scriptPath: fileURLToPath(import.meta.url), argv, label: 'Pins' });
   if (nodeCheck.reexeced) {
@@ -270,12 +274,16 @@ function main() {
       }
     } else {
       const beforeBaseline = existsSync(resolve(root, bundleBaselinePath)) ? read(bundleBaselinePath).toString() : '';
+      const buildEnv = reuseDist === null ? standaloneBuildEnvironment(process.env) : { ...standaloneBuildEnvironment(process.env), GIMPSHOP_BUILD_OUT_DIR: reuseDist };
+      // `--reuse-dist` measures the gate's own build when its stamp proves the same inputs, environment and bytes.
+      const refusal = reuseDist === null ? 'not requested' : distReuseRefusal(root, reuseDist, buildEnv);
+      if (reuseDist !== null) console.log(refusal ? `bundle baseline: rebuilding (${reuseDist} not reusable: ${refusal})` : `bundle baseline: reusing the gate build in ${reuseDist}/`);
       // Standalone `vite build` produces the exact shipped dist/ bytes without duplicating tsc -b (~24 s vs ~58 s).
-      run(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], standaloneBuildEnvironment(process.env), true);
+      if (refusal) run(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], buildEnv, true);
       run(
         process.execPath,
         [resolve(root, 'node_modules/vite-node/vite-node.mjs'), resolve(root, 'scripts/check-bundle-budget.ts'), '--write-baseline', bundleBaselinePath],
-        standaloneBuildEnvironment(process.env),
+        buildEnv,
         true,
       );
       const afterBaseline = read(bundleBaselinePath).toString();

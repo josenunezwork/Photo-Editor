@@ -45,6 +45,61 @@ function withinDetachedMarkSetCap(json: string): boolean {
     && new TextEncoder().encode(json).byteLength <= MAX_DETACHED_BRAND_MARK_SET_BYTES;
 }
 
+/**
+ * Equality of two job plans that agrees with `canonicalJson(a) === canonicalJson(b)` (database.ts) without building
+ * either string; the plan grows with the catalogue, so serialising it twice per staged photo made a run quadratic.
+ * It mirrors that serialiser's rules: undefined, functions, symbols and non-finite numbers all read as `null`; object
+ * keys are visited in stable `localeCompare` order (ties keep insertion order); an array hole renders as empty text,
+ * so it differs from `undefined`/`null`, and a one-element array that is a hole equals `[]`; only own enumerable
+ * string keys count. Where `canonicalJson` throws (a BigInt anywhere it reaches, a cycle) this throws or refuses; it
+ * never accepts such a value.
+ */
+export function sameCanonicalValue(a: unknown, b: unknown): boolean {
+  const aObject = typeof a === 'object' && a !== null, bObject = typeof b === 'object' && b !== null;
+  if (!aObject || !bObject) {
+    if (aObject || bObject) { canonicalLeafKind(aObject ? b : a); return false; }
+    const left = canonicalLeafKind(a), right = canonicalLeafKind(b);
+    return left === right && (left === 'null' || a === b);
+  }
+  const aArray = Array.isArray(a);
+  if (aArray !== Array.isArray(b)) return false;
+  if (aArray) {
+    const left = a as readonly unknown[], right = b as readonly unknown[];
+    const leftLength = left.length === 1 && !(0 in left) ? 0 : left.length;
+    const rightLength = right.length === 1 && !(0 in right) ? 0 : right.length;
+    if (leftLength !== rightLength) return false;
+    for (let index = 0; index < leftLength; index += 1) {
+      const leftHas = index in left;
+      if (leftHas !== (index in right)) return false;
+      if (leftHas && !sameCanonicalValue(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  let leftKeys = Object.keys(left), rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  // Identical insertion order sorts identically; only a reordering needs the (stable) canonical order on both sides.
+  if (leftKeys.some((key, index) => key !== rightKeys[index])) {
+    leftKeys = leftKeys.sort(canonicalKeyOrder);
+    rightKeys = rightKeys.sort(canonicalKeyOrder);
+  }
+  for (let index = 0; index < leftKeys.length; index += 1) {
+    const key = leftKeys[index]!;
+    if (key !== rightKeys[index] || !sameCanonicalValue(left[key], right[key])) return false;
+  }
+  return true;
+}
+
+const canonicalKeyOrder = (left: string, right: string) => left.localeCompare(right);
+
+/** `'null'` for what JSON writes as null, else the primitive's type; a BigInt throws as in `JSON.stringify`. */
+function canonicalLeafKind(value: unknown): string {
+  if (typeof value === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+  if (value === null || value === undefined || typeof value === 'function' || typeof value === 'symbol'
+    || (typeof value === 'number' && !Number.isFinite(value))) return 'null';
+  return typeof value;
+}
+
 interface ProjectMethodStoragePorts {
   transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
   load(jobId: string): Promise<AutomationJobLoadResult>;
@@ -201,7 +256,6 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         catch { return { status: 'invalid-transition' }; }
       }
       const { row: storedRow, storedBytes: bytes } = encoded;
-      const planJson = canonicalJson(checkedPlan);
       const reviewing = 'reviewFailure' in authority;
       const runCommit = () => ports.transact<ProjectMethodStageResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
@@ -213,7 +267,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const summary = record.batchSummary;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
         const liveTarget = record.plan.projectMethod?.targets[candidate.ordinal];
-        if (canonicalJson(record.plan) !== planJson || !summary || !item || !liveTarget
+        if (!sameCanonicalValue(record.plan, checkedPlan) || !summary || !item || !liveTarget
           || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
         const recordedHead = projectMethodTargetHead(liveTarget);
         if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, recordedHead)) {

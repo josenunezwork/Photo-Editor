@@ -41,6 +41,13 @@ export function initialHubSection(projectCount: number): HubSection {
   return projectCount > 0 ? 'projects' : 'start';
 }
 
+/** The one primary action of the first screen: the catalogue folder where the picker exists, else Open File. */
+export type StartPrimaryAction = 'folder' | 'open-file';
+
+export function startPrimaryAction(canPickDirectory: boolean): StartPrimaryAction {
+  return canPickDirectory ? 'folder' : 'open-file';
+}
+
 /**
  * Whether the hub header's quick actions (New/Open/Import) should render for the
  * given section. Hidden on Start — the Start tiles *are* those three actions, so

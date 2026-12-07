@@ -273,6 +273,12 @@ describe('retired source references', () => {
     await expect(checkMarkdownReferences(repoRoot, file, `[source](${target})`))
       .rejects.toThrow('Missing documentation target');
   });
+  it('leaves home-relative targets alone, as it does absolute ones', async () => {
+    const markdown = '[receipt](~/.gimpshop-tools/receipt.json) and [review](<~/Research/run one/REVIEW.md>)';
+    await expect(checkMarkdownReferences(repoRoot, 'docs/current.md', markdown)).resolves.toEqual(new Set());
+    await expect(checkMarkdownReferences(repoRoot, 'docs/current.md', '[source](./~/missing.md)'))
+      .rejects.toThrow('Missing documentation target');
+  });
 });
 
 

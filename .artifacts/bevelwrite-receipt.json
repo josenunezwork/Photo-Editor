@@ -83,7 +83,7 @@
     "outsideBevelWrites": 0,
     "capturedProtectedWrites": 0
   },
-  "evidenceArchive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwrite",
+  "evidenceArchive": "~/.gimpshop-tools/paid-receipts/bevelwrite",
   "evidenceFiles": [
     {
       "name": "baseline-native-50-keep.png",

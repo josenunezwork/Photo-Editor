@@ -1,0 +1,83 @@
+import { useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
+import { ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide } from './ProjectMethodInspectorViewport';
+import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
+import { PROJECT_METHOD_SAMPLE_INSPECTOR_COPY as SAMPLE_COPY } from './projectMethodSampleInspectorCopy';
+import { ChevronLeft } from 'lucide-react';
+import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
+
+const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+
+/**
+ * True only when the sample already holds its result at full output size. A deferred review draft or a
+ * smaller preview is not native, so it is never offered at 100%. This is a buffer-shape check, not a method check.
+ */
+export function hasNativeSamplePixels(candidate: LocalMethodCandidate | null | undefined): candidate is LocalMethodCandidate {
+  if (!candidate || candidate.deferredRaster) return false;
+  const { width, height, preview, source } = candidate;
+  return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0
+    && preview.width === width && preview.height === height && preview.rgba.length === width * height * 4
+    && source.width > 0 && source.height > 0 && source.rgba.length === source.width * source.height * 4;
+}
+
+/**
+ * Read-only full-frame view of one sample result the sample card already holds. It loads nothing and offers
+ * no decision: Escape or Back returns to the sample, where Accept and Reject stay.
+ */
+export function ProjectMethodSampleInspector({ title, candidate, onClose, returnFocus }: {
+  readonly title: string;
+  readonly candidate: LocalMethodCandidate;
+  readonly onClose: () => void;
+  readonly returnFocus: () => HTMLElement | null;
+}) {
+  const [mode, setMode] = useState<InspectorMode>('actual');
+  const [side, setSide] = useState<InspectorSide>('after');
+  const native = hasNativeSamplePixels(candidate);
+  const content = useRef<HTMLDivElement>(null);
+  return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
+      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl"
+        data-project-method-sample-inspector="true"
+        ref={content}
+        // Start on the photo, not on Back: focus on Back would open its tooltip, and Escape would close that first.
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          (content.current?.querySelector<HTMLElement>('[role="region"][tabindex="0"]') ?? content.current)?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={event => { event.preventDefault(); returnFocus()?.focus({ preventScroll: true }); }}
+        // Escape closes this view only; the method dialog behind it stays open on the sample.
+        onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
+        onKeyDown={event => {
+          const key = event.key.toLowerCase();
+          if (key !== 'f' && key !== 'b') return;
+          if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing
+            || !(event.target instanceof Element) || event.target.closest(EDITABLE)) return;
+          if (!native) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (key === 'f') setMode(current => current === 'fit' ? 'actual' : 'fit');
+          else setSide(current => current === 'before' ? 'after' : 'before');
+        }}>
+        <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            <TooltipProvider><Tooltip content={SAMPLE_COPY.backTip} side="bottom">
+              <button aria-label={SAMPLE_COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip></TooltipProvider>
+            <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
+          </div>
+          {native ? <ProjectMethodInspectorViewControls mode={mode} side={side} onMode={setMode} onSide={setSide} /> : <span />}
+          <span />
+        </div>
+        <Dialog.Description className="sr-only" id="method-sample-inspector-help">{SAMPLE_COPY.help}</Dialog.Description>
+        {native
+          ? <ProjectMethodInspectorViewport candidate={candidate} mode={mode} side={side} />
+          : <p className="p-4 text-[13px]" role="status">{SAMPLE_COPY.draftOnly}</p>}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}

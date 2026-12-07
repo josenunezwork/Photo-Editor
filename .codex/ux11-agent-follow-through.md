@@ -70,7 +70,7 @@ follows ADR 0068's satellite/closure rule.
 ## Verification
 
 Each coherent slice runs `npm run verify:quick` on Node 24.20.0 before its commit.
-The runtime lives at `/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09/tools/node24/bin`;
+The runtime lives at `~/Documents/Photo Editor Refactor Followups 2026-09-09/tools/node24/bin`;
 prefix PATH explicitly. Defect regressions must fail against the unfixed source
 or a meaningful controlled mutation. Browser runs are serialized by root,
 on frozen source and the actual public paths. No edits during a browser suite.

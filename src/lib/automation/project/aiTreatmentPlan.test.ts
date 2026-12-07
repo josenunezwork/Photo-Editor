@@ -64,7 +64,7 @@ describe('AI treatment plan artifact', () => {
     for (const payload of ['ASIAABCDEFGHIJKLMNOP', 'xapp-123456789012345678901234567890', 'aws_secret_access_key=abcdefghijklmnopqrstuvwxyz1234567890', 'base64 = SGVsbG8_', 'A'.repeat(228) + '\n' + 'A'.repeat(228)]) {
       expect(validateAiTreatmentV3DetachedRecipe({ ...recipe, description: payload }, []).result).toBeNull();
     }
-    for (const path of ['/Users/josenunez/Projects/' + 'asset-'.repeat(80) + 'source.png', ('assets/' + 'campaign/'.repeat(70) + 'source.png')]) {
+    for (const path of ['/Users/person/Projects/' + 'asset-'.repeat(80) + 'source.png', ('assets/' + 'campaign/'.repeat(70) + 'source.png')]) {
       expect(validateAiTreatmentV3DetachedRecipe({ ...recipe, description: path }, []).result).toMatchObject({ recipe: { description: path } });
     }
     const foldedExecutableText = {

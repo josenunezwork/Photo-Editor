@@ -158,12 +158,12 @@ npm run studio:features -- verify --work /local/prior/work \
   --digest ORIGINAL_APPROVAL_SHA256 --published /local/prior/stage
 ```
 
-For the sealed initial delivery, the matching producer is `71ef7f87dc376b975bc31e57f52c948b2f15288a`; the original approval digest is `401b06518839c2f1cec0546530d1df038127b68b4c783d4dc683be4dd606595d`. Its `release-work`, `release-approval/approval.json` and `release-stage` are under `/Users/josenunez/Projects/Photo Editor Research/product-callouts-20261106/qualification/implementation/`. The nearby preliminary `final-work` has a different producer fingerprint and does not verify with that committed producer. The framed delivery uses producer `e86fed10e3c5570b4ef3f43852111e1d6e8f2630` and its separate original records under `qualification/framing/`. Preserve both histories. Verification does not issue a new approval or retrospectively repair ambiguous creator inputs.
+For the sealed initial delivery, the matching producer is `71ef7f87dc376b975bc31e57f52c948b2f15288a`; the original approval digest is `401b06518839c2f1cec0546530d1df038127b68b4c783d4dc683be4dd606595d`. Its `release-work`, `release-approval/approval.json` and `release-stage` are under `~/Projects/Photo Editor Research/product-callouts-20261106/qualification/implementation/`. The nearby preliminary `final-work` has a different producer fingerprint and does not verify with that committed producer. The framed delivery uses producer `e86fed10e3c5570b4ef3f43852111e1d6e8f2630` and its separate original records under `qualification/framing/`. Preserve both histories. Verification does not issue a new approval or retrospectively repair ambiguous creator inputs.
 
 The input-repair qualification demonstrates the initial delivery command below using an archive of the exact reviewed producer (including a matching audit of its committed source fingerprints), local Node 24 and the installed locked dependencies. It regenerates and verifies all 16 published files with the original approval. `commands/old-sealed-matching-producer.json` records success; `commands/old-new-producer-refusal.json` records the expected refusal by the repaired producer. An archive has no Git metadata, so Vite may print a Git-identification warning; it does not change verification. Run from the matching producer checkout or archive:
 
 ```sh
-prior_delivery='/Users/josenunez/Projects/Photo Editor Research/product-callouts-20261106/qualification/implementation'
+prior_delivery='~/Projects/Photo Editor Research/product-callouts-20261106/qualification/implementation'
 npm run studio:features -- verify --work "$prior_delivery/release-work" \
   --approval "$prior_delivery/release-approval/approval.json" \
   --digest 401b06518839c2f1cec0546530d1df038127b68b4c783d4dc683be4dd606595d \

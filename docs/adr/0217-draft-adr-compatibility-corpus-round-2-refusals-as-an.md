@@ -1,4 +1,4 @@
-# Draft ADR: compatibility corpus round 2, refusals as an outcome
+# ADR 0217 — Draft ADR: compatibility corpus round 2, refusals as an outcome
 
 Status: draft (lane compat-corpus2), 2026-12-06.
 

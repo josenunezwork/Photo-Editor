@@ -9,11 +9,15 @@ export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
   check: 'Check Set…',
   checkTooltip: 'Spot photos whose background, size, or framing stand out',
-  catalogueCheck: 'Catalogue Check',
+  catalogueCheck: 'Check Set',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
+  add: 'Add',
+  allProjects: 'All projects',
+  sortPrefix: 'Sort:',
   addFiles: 'Add Files…',
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',
@@ -31,6 +35,7 @@ export const PROJECT_DETAIL_COPY = {
   recipeNeedsPhotos: 'Add photos before applying a recipe',
   recipeIngestBusy: 'Finish adding files before applying a recipe',
   methodsNeedsPhotos: 'Add at least 3 photos to make them consistent',
+  methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
@@ -106,6 +111,11 @@ const removePhotoWarning = 'This can’t be undone. Photo files on your computer
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
+  /** The floating bar's short labels; the buttons keep the full names as their accessible names. */
+  review: 'Review',
+  exportShort: 'Export…',
+  more: 'More',
+  moreLabel: 'More Selection Actions',
   ask: 'Ask',
   askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',

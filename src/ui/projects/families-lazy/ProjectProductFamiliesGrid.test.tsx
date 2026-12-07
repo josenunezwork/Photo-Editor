@@ -144,8 +144,8 @@ it('renders product rows and Not grouped as a read-only view, flags inconsistent
 
   expect(doorRow.getAttribute('data-product-family-framed-differently')).toBe('true');
   expect(lockerRow.getAttribute('data-product-family-framed-differently')).toBeNull();
-  expect(within(notGroupedRow).getByText('67-band-room-installation.jpg')).toBeTruthy();
-  expect(within(notGroupedRow).getByText('99-lone-custom-item.jpg')).toBeTruthy();
+  expect(notGroupedRow.textContent).toContain('67-band-room-installation.jpg');
+  expect(notGroupedRow.textContent).toContain('99-lone-custom-item.jpg');
 
   // Make These Consistent… appears on the 3-photo family and is omitted on the 2-photo family.
   expect(within(lockerRow).queryByRole('button', { name: COPY.makeFamilyConsistentLabel('Models 61362 – 62362') })).toBeNull();

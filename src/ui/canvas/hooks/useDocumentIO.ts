@@ -129,6 +129,7 @@ import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
@@ -3878,6 +3879,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         folderName: singleFolderName,
         omitted: openable.length - admitted.length,
         openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
+        onAlreadyInProject: (match) => showToast(
+          HUB_FOLDER_MATCH_COPY.alreadyInProject(match.name),
+          'info',
+          { label: HUB_FOLDER_MATCH_COPY.open, run: () => useLibraryStore.getState().selectHubProject(match.projectId) },
+        ),
       });
       return;
     }

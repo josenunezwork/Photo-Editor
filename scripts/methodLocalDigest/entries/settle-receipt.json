@@ -1,6 +1,18 @@
 {
-  "base": "ed3e75b13caad97df212024fdad3046245ce883ce0ad742686021002e011f26a",
-  "accepted": "02ab4f4e3397b039e149dc82a720b1077d73e1788940b125b0e255e0a5529af3",
-  "declarations": [],
+  "base": "c3ef80fc6a72f75e5052e9d8486063690fd9b9431f2be837520fb576288d78aa",
+  "accepted": "d08148c653a6b3d14007238bbffc5d8a3c8d46fc6e087bce4c2d7a626d5b0bf4",
+  "declarations": [
+    {
+      "lane": "compat-r1",
+      "files": [
+        "src/lib/image/decodeImageSurface.ts",
+        "src/lib/image/open.ts",
+        "scripts/catalogue/methodRun.ts",
+        "src/lib/image/colorProfile.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Additive branches only. decodeImageSurface: a TIFF-signature branch (TIFF was not decodable before) and, for AVIF only, straight pixels read back from the same sRGB canvas instead of its premultiplied bitmap (identical values for opaque pixels); PNG, JPEG and WebP take the unchanged path. open.ts: a TIFF branch in the <img> dimension probe and a TIFF-only main-thread fallback. methodRun.ts: admission moves to the shared predicate limited to the batch decoder's formats, adding only .jpe (JPEG bytes, previously refused). No saved Look can produce different output or holds on an input it accepted before; the compat bench reports every previously passing file with the same dE2000 as the baseline on both surfaces. colorProfile.ts: a branch only for containers detected as 'unknown' (TIFF) that reports an embedded ICC profile as not applied; PNG, JPEG and WebP profile extraction is unchanged, the returned profile data stays null, and no pixels change."
+    }
+  ],
   "legacyIdentity": []
 }

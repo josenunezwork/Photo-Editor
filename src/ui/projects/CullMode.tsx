@@ -1078,14 +1078,14 @@ export function CullMode() {
           >
             {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
           </button>
-          <span className="min-w-0 truncate text-[10px] leading-4 text-muted">
+          <span className="min-w-0 truncate text-[11px] leading-4 text-muted">
             {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
           </span>
         </div>
       ) : (
         <div className="hidden h-6 shrink-0 items-center border-b border-border bg-panel px-4 sm:flex">
           <span
-            className="min-w-0 truncate text-[10px] text-muted"
+            className="min-w-0 truncate text-[11px] text-muted"
             data-cull-key-legend="true"
             title={keyLegend}
           >

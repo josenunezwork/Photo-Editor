@@ -265,7 +265,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
       "row": "4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d",
-      "accepted": "5aa49c95439baff210dd2c54cc1eb9a4974680706f725be137c40dbdb35a81bd"
+      "accepted": "a9258c36596cbadc2d1b71bc257157814c76a154ee7baa7a677a3a4759906e95"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",
@@ -275,7 +275,7 @@
     {
       "file": "src/lib/automation/project/jobs/types.ts",
       "row": "99251318dad312de056766066139df8a3d947eab888aef46843aac7db6e10a69",
-      "accepted": "eabdf7d3f6a91568202311023e57767007c4607049d22b7815ab10c40b43a370"
+      "accepted": "763be6ec26c6619821216901160b86ca354e1f45e3d09348dd0b76c6936d49e8"
     },
     {
       "file": "src/lib/library/captureMetadata.ts",
@@ -380,7 +380,7 @@
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
       "row": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385",
-      "accepted": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385"
+      "accepted": "06de553e2264baecc6b264407b0d381fe6467d500db93cc509f456da65cd313c"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",
@@ -445,7 +445,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "3d9aed940516b0265a22963f3c1be53850732cc0d8bca98971a4bef2f7ca2e9f",
-      "accepted": "3d9aed940516b0265a22963f3c1be53850732cc0d8bca98971a4bef2f7ca2e9f"
+      "accepted": "062afae5c10b94bd1adf8e96fa060c7729cc6c346456aaece486de94fadbf3c6"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
@@ -455,7 +455,7 @@
     {
       "file": "src/lib/image/decodeImageSurface.ts",
       "row": "5fd9e3f097067ae1412ef893380ffba2613e3f47a0bb3b23d6895f820ebca57f",
-      "accepted": "5fd9e3f097067ae1412ef893380ffba2613e3f47a0bb3b23d6895f820ebca57f"
+      "accepted": "674d746f7a7e48a1edc1d8c4c63217092ca579409487615315e45f119009f7bc"
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
@@ -480,7 +480,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63",
-      "accepted": "624ca6049ea93e79f8dca1260808bb6e941dfe1054c765a443129bb96f63bc5d"
+      "accepted": "cd1f1cf108339fa98f4a4fcbd36793554bd14de1cb965f1df6199a32866d6378"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -505,7 +505,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "8fbc569f657195e2d4fb3c695c31318819f8f668a88c90d0ab21b56fba226b6a",
-      "accepted": "c3cd885770498963ffbdbb8f8b19429362c531ea78fb03ea7247de80cc4aebcd"
+      "accepted": "a8ced772defa1ed1e6e39ada89b06741c087ae76fe6df5aa843bd614d2821a66"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",

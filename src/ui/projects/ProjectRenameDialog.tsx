@@ -4,8 +4,8 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_C
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { PROJECT_RENAME_COPY as COPY } from './projectRenameCopy';
 import type { ProjectRenameWorkflow } from './useProjectRenameWorkflow';
+import { SECONDARY } from './projectButtonStyles';
 
-const RECOVERY_BUTTON_CLASS = 'focus-ring inline-flex min-h-[32px] items-center justify-center rounded border border-border bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-[44px]';
 
 export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRenameWorkflow; id: string }) {
   const shown = workflow.view;
@@ -29,11 +29,11 @@ export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRename
     </div>
     {uncertain || shown.phase === 'checking' ? <div className="flex flex-wrap gap-2">
       <button aria-busy={workflow.busy || undefined} aria-disabled={workflow.busy || undefined}
-        className={RECOVERY_BUTTON_CLASS + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
+        className={SECONDARY + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
         onClick={workflow.checkStoredName} type="button">{COPY.checkStoredName}</button>
-      {shown.phase === 'different' ? <button className={RECOVERY_BUTTON_CLASS} disabled={workflow.busy}
+      {shown.phase === 'different' ? <button className={SECONDARY} disabled={workflow.busy}
         onClick={workflow.renameAgain} type="button">{COPY.renameAgain}</button> : null}
-      {shown.phase === 'matched' || shown.phase === 'different' ? <button className={RECOVERY_BUTTON_CLASS} disabled={workflow.busy}
+      {shown.phase === 'matched' || shown.phase === 'different' ? <button className={SECONDARY} disabled={workflow.busy}
         onClick={workflow.useStoredName} type="button">{COPY.useStoredName}</button> : null}
     </div> : null}
   </div>;

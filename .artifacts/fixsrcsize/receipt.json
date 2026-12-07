@@ -33,9 +33,9 @@
             "catalogue:consistency",
             "--",
             "--input",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/input/mailboxes",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/input/mailboxes",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes",
             "--width",
             "1000",
             "--height",
@@ -48,7 +48,7 @@
           "exit": 0,
           "seconds": 12.912,
           "sandboxProbe": "cache write allowed; parent and child outside writes denied; external connect denied",
-          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes\") (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes-cache\")\n      (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
+          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes\") (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes-cache\")\n      (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
           "outsideProbeExists": false
         },
         "base": {
@@ -58,16 +58,16 @@
             "catalogue:fix",
             "--",
             "--report",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes/report.json",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes/report.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/mailboxes"
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/mailboxes"
           ],
           "revision": "283cf55938a3a36d37dbc40e7f6b4894d22c9acc",
           "node": "v26.12.1",
           "exit": 2,
           "seconds": 22.682,
           "sandboxProbe": "cache write allowed; parent and child outside writes denied; external connect denied",
-          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/mailboxes\") (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/mailboxes-cache\")\n      (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
+          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/mailboxes\") (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/mailboxes-cache\")\n      (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
           "outsideProbeExists": false
         },
         "lane": {
@@ -77,16 +77,16 @@
             "catalogue:fix",
             "--",
             "--report",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes/report.json",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/mailboxes/report.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/mailboxes"
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/mailboxes"
           ],
           "revision": "9ea3175df6922fb19be1215ebd7dd627fb15d2c1",
           "node": "v26.12.1",
           "exit": 2,
           "seconds": 28.089,
           "sandboxProbe": "cache write allowed; parent and child outside writes denied; external connect denied",
-          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/mailboxes\") (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/mailboxes-cache\")\n      (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
+          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/mailboxes\") (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/mailboxes-cache\")\n      (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
           "outsideProbeExists": false
         }
       },
@@ -157,9 +157,9 @@
             "catalogue:consistency",
             "--",
             "--input",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/input/lockers",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/input/lockers",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers",
             "--width",
             "1000",
             "--height",
@@ -172,7 +172,7 @@
           "exit": 0,
           "seconds": 16.976,
           "sandboxProbe": "cache write allowed; parent and child outside writes denied; external connect denied",
-          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers\") (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers-cache\")\n      (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
+          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers\") (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers-cache\")\n      (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
           "outsideProbeExists": false
         },
         "base": {
@@ -182,16 +182,16 @@
             "catalogue:fix",
             "--",
             "--report",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers/report.json",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers/report.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/lockers"
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/lockers"
           ],
           "revision": "283cf55938a3a36d37dbc40e7f6b4894d22c9acc",
           "node": "v26.12.1",
           "exit": 2,
           "seconds": 40.27,
           "sandboxProbe": "cache write allowed; parent and child outside writes denied; external connect denied",
-          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/lockers\") (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/lockers-cache\")\n      (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
+          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/lockers\") (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/base/lockers-cache\")\n      (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
           "outsideProbeExists": false
         },
         "lane": {
@@ -201,16 +201,16 @@
             "catalogue:fix",
             "--",
             "--report",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers/report.json",
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/report/lockers/report.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/lockers"
+            "~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/lockers"
           ],
           "revision": "9ea3175df6922fb19be1215ebd7dd627fb15d2c1",
           "node": "v26.12.1",
           "exit": 2,
           "seconds": 44.125,
           "sandboxProbe": "cache write allowed; parent and child outside writes denied; external connect denied",
-          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/lockers\") (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/lockers-cache\")\n      (subpath \"/Users/josenunez/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
+          "sandbox": "(version 1)\n    (allow default)\n    (deny file-write*)\n    (allow file-write* (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/lockers\") (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/lane/lockers-cache\")\n      (subpath \"~/.gimpshop-worktrees/cx-fixsrcsize/.tmp/fixsrcsize/vite-config-cache\") (literal \"/dev/null\"))\n    (deny network-outbound)\n    (allow network-outbound (remote ip \"localhost:*\") )",
           "outsideProbeExists": false
         }
       },

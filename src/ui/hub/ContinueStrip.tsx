@@ -95,7 +95,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   ) : null}
                   <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
                   {card.tabNumber === undefined ? null : <span className="numeric shrink-0 text-[11px] text-secondary">{CONTINUE_STRIP_COPY.tabNumber(card.tabNumber)}</span>}
-                  {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
+                  {card.isCurrent ? <span className="rounded bg-accent-muted px-1.5 py-0.5 text-[11px] font-medium text-primary">{CONTINUE_STRIP_COPY.current}</span> : null}
                 </button>
               </Tooltip>
               );

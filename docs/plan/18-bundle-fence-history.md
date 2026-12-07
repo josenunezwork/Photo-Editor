@@ -1835,7 +1835,7 @@ Raw scripts, build/budget logs, timing JSON, request traces and screenshots rema
 in the task's requested scratch directory:
 
 ```text
-/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-bundleroom/
+/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-bundleroom/
 ```
 
 Full unit and Playwright corpora, gate/census, paid providers, and hosted/agentic
