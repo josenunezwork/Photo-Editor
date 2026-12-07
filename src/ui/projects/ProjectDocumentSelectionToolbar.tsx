@@ -11,12 +11,8 @@ import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { ASK, GHOST, ICON_GHOST, SECONDARY_LIFTED } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
-/** One floating-bar control: 28px, 12px medium, 8px radius; the bar itself is 40px tall. */
-/** Named actions take the lifted control fill, never the dark field inset. */
-/** Close and More: no fill until hover or open. */
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
-/** Ask is the bar's one coloured control. */
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-panel-raised p-1 text-[13px] text-primary shadow-xl shadow-black/30';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-border';
