@@ -8,31 +8,51 @@ import { sameCanonicalValue } from './projectMethodStorage';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-/** JSON.stringify calls made while staging photo 0 of a Saved-Look run whose plan holds `extra + 3` photos. */
-async function stringifyCallsForStage(extra: number) {
+/**
+ * JSON.stringify calls on the plan's own leaf strings (each target's document id) made while staging photo 0 of a
+ * Saved-Look run whose plan holds `extra + 3` photos. Unrelated stringify calls (warm-up, other code in the worker)
+ * never carry a plan id, so they cannot move this count. `probe` is the same count for one serialisation by the old
+ * canonicalJson, proving the spy sees plan serialisation at all.
+ */
+async function planStringifyCalls(extra: number) {
   const base = await methodJobTestSetup();
   const clones = Array.from({ length: extra }, (_, index) => ({ ...base.sources[0]!, identity: `clone-${index}` }));
   const s = extra ? await methodJobTestSetup(undefined, false, clones) : base;
   const claim = await s.database.claim('method-job', 'tab', 100_000);
   if (claim.status !== 'claimed') throw new Error('Missing method job');
-  const target = claim.job.plan.projectMethod!.targets[0]!;
+  const targets = claim.job.plan.projectMethod!.targets;
+  const ids = new Set(targets.map(target => target.documentRefId));
+  const countPlanCalls = (run: () => unknown) => {
+    const spy = vi.spyOn(JSON, 'stringify');
+    try { run(); } finally { /* restored below */ }
+    const calls = spy.mock.calls.filter(([value]) => typeof value === 'string' && ids.has(value)).length;
+    spy.mockRestore();
+    return calls;
+  };
+  const probe = countPlanCalls(() => oldCanonicalJson(claim.job.plan));
+  const target = targets[0]!;
   const prepared = await prepareProjectMethodItem({ source: s.sources[0]!, expected: projectMethodSource(target),
     definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
   if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
   const record = await createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(target));
   const spy = vi.spyOn(JSON, 'stringify');
   const result = await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan);
-  const calls = spy.mock.calls.length;
+  const calls = spy.mock.calls.filter(([value]) => typeof value === 'string' && ids.has(value)).length;
   spy.mockRestore();
   expect(result).toMatchObject({ status: 'updated' });
-  return { calls, targets: claim.job.plan.projectMethod!.targets.length };
+  return { calls, probe, targets: targets.length };
 }
 
-it('staging a photo does not serialise the whole plan: cost is flat as the catalogue grows', async () => {
-  const small = await stringifyCallsForStage(0);
-  const large = await stringifyCallsForStage(120);
+it('staging a photo does not serialise the whole plan: plan leaves stringified per photo stay flat as the catalogue grows', async () => {
+  const small = await planStringifyCalls(0);
+  const large = await planStringifyCalls(120);
   expect(large.targets).toBeGreaterThan(small.targets + 100);
+  // The probe is non-vacuous: one old serialisation touches every target id.
+  expect(small.probe).toBeGreaterThanOrEqual(small.targets);
+  expect(large.probe).toBeGreaterThanOrEqual(large.targets);
+  // A few ids are stringified by per-photo code that does not walk the plan; that count must not grow with it.
   expect(large.calls).toBe(small.calls);
+  expect(large.calls).toBeLessThan(large.probe / 10);
 }, 120_000);
 
 /** The comparison `stageMethodCandidate` used before: database.ts canonicalJson, copied verbatim. */
