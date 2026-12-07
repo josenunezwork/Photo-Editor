@@ -4,7 +4,6 @@ import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayout
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { Layer, LayerQuad } from '@/model/Layer';
-import { selectionRetainedBytes } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
@@ -373,9 +372,12 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   } catch {
     return { kind: 'refused', reason: 'invalid-document' };
   }
-  const currentSelectionBytes = selectionRetainedBytes(before.selection);
-  const nextSelectionBytes = selectionPlan?.outputBytes ?? currentSelectionBytes;
-  const retained = estimateDocumentRetainedBytes(after) - currentSelectionBytes + nextSelectionBytes;
+  // `after` still holds the source selection. Swap exactly what the estimator billed for it (its
+  // view length) for the planned output: subtracting the backing allocation instead under-predicts,
+  // or refuses, a selection that views a larger buffer. An unchanged selection stays as billed.
+  const billedSourceSelectionBytes = after.selection?.data.byteLength ?? 0;
+  const nextSelectionBytes = selectionPlan?.outputBytes ?? billedSourceSelectionBytes;
+  const retained = estimateDocumentRetainedBytes(after) - billedSourceSelectionBytes + nextSelectionBytes;
   if (!Number.isSafeInteger(retained) || retained < 0) return { kind: 'refused', reason: 'invalid-document' };
   return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
 }

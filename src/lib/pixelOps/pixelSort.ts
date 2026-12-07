@@ -9,11 +9,7 @@
  * with their luminance. Pure, deterministic, no GPU.
  */
 
-export interface PixelSortImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface PixelSortOptions {
   /** Sort within rows ('horizontal') or columns ('vertical'). Default 'horizontal'. */
@@ -78,9 +74,9 @@ function sortLine(
 /**
  * Apply pixel sorting. Returns a new image; the input is not mutated.
  */
-export function pixelSort(img: PixelSortImage, options: PixelSortOptions = {}): PixelSortImage {
+export function pixelSort(img: RgbaImage, options: PixelSortOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: PixelSortImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 1 || height < 1) return out;
 
   const direction = options.direction ?? 'horizontal';

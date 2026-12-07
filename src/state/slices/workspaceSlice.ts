@@ -252,7 +252,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   const { set, assertWorkspaceMutationAllowed } = ports;
   const panelDockLayout = loadPanelDockLayoutPrefs();
   const canvasViewPreferences = loadCanvasViewPreferences();
-  const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
+  const panelsCollapsedState = (mode: ExperienceMode, collapsed: boolean): Partial<Record<PanelDockPanelId, boolean>> => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed]));
 
   function setColor(target: keyof WorkspaceColors, color: string, publishRecent: boolean, scope?: 'preference'): void {
     assertWorkspaceMutationAllowed();
@@ -267,6 +267,15 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       if (scope === 'preference') persistColorPreferences(changes);
       return publishRecent ? { ...changes, recentColors: recentColorsWith(state.recentColors, normalized) } : changes;
     });
+  }
+
+  // A storage failure throws out of `set` before publication, so the caller sees the throw and the
+  // palette is unchanged; the receipt is only returned for a change that was published.
+  function changeSavedPalette(change: (before: string[]) => string[]): SavedPaletteMutationReceipt {
+    const before = ports.get().savedColors;
+    const next = change(before);
+    set(() => savedPaletteChange(before, next));
+    return savedPaletteReceipt(before, next);
   }
 
   return {
@@ -287,11 +296,11 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setBackgroundColor: (color, publishRecent = true, scope) => setColor('backgroundColor', color, publishRecent, scope),
     publishRecentColor: (color) => { assertWorkspaceMutationAllowed(); set((state) => { const normalized = normalizeHexColor(color); return normalized ? { recentColors: recentColorsWith(state.recentColors, normalized) } : {}; }); },
     clearRecentColors: () => { assertWorkspaceMutationAllowed(); set((state) => state.recentColors.length ? { recentColors: [] } : {}); },
-    addSavedColor: (color) => { const before = ports.get().savedColors; const next = savedColorsWith(before, color); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
-    addSavedColors: (colors) => { const before = ports.get().savedColors; const next = savedColorsWithMany(before, colors); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
-    clearSavedColors: () => { const before = ports.get().savedColors; set(() => savedPaletteChange(before, [])); return savedPaletteReceipt(before, []); },
-    deleteSavedColor: (color) => { const before = ports.get().savedColors; const next = savedColorsWithout(before, color); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
-    sortSavedColorsByHue: () => { const before = ports.get().savedColors; const next = sortSavedColorsByHue(before); set(() => savedPaletteChange(before, next)); return savedPaletteReceipt(before, next); },
+    addSavedColor: (color) => changeSavedPalette((before) => savedColorsWith(before, color)),
+    addSavedColors: (colors) => changeSavedPalette((before) => savedColorsWithMany(before, colors)),
+    clearSavedColors: () => changeSavedPalette(() => []),
+    deleteSavedColor: (color) => changeSavedPalette((before) => savedColorsWithout(before, color)),
+    sortSavedColorsByHue: () => changeSavedPalette(sortSavedColorsByHue),
     undoSavedPaletteChange: () => {
       const previous = ports.get().savedPaletteUndo;
       if (!previous) return false;
@@ -315,7 +324,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     updateToolOptions: (options) => set((state) => ({ toolOptions: { ...state.toolOptions, ...options },
       ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false } : {}) })),
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
-    setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
+    setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     requestPanelDockFocus: (panel, target) => set((state) => {
       if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {};

@@ -32,6 +32,8 @@ export async function runTransientDocumentIsolation<Token, Lease, Result>(
 ): Promise<Result> {
   let token: Token | undefined;
   let result: Result | undefined;
+  // A flag, not `workError` truthiness: a reasonless rejection must not resolve as success.
+  let workFailed = false;
   let workError: unknown;
   const cleanup: unknown[] = [];
   let released = false;
@@ -42,6 +44,7 @@ export async function runTransientDocumentIsolation<Token, Lease, Result>(
     result = await ports.work(lease);
     ports.assertActive(token);
   } catch (error) {
+    workFailed = true;
     workError = error;
   } finally {
     try { ports.clearLease(lease); } catch (error) { cleanup.push(error); }
@@ -61,8 +64,8 @@ export async function runTransientDocumentIsolation<Token, Lease, Result>(
     }
     try { ports.finish(); } catch (error) { cleanup.push(error); }
   }
-  if (workError && cleanup.length) throw new TransientIsolationCleanupError([workError, ...cleanup]);
-  if (workError) throw workError;
+  if (workFailed && cleanup.length) throw new TransientIsolationCleanupError([workError, ...cleanup]);
+  if (workFailed) throw workError;
   if (cleanup.length) throw new TransientIsolationCleanupError(cleanup);
   return result as Result;
 }

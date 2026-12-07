@@ -13,11 +13,7 @@
  * coloured edges are preserved. Pure, deterministic, no GPU.
  */
 
-export interface BilateralImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface BilateralOptions {
   /** Spatial window radius (px). Default 4. */
@@ -41,9 +37,9 @@ export interface BilateralOptions {
  * RGB is the genuine colour shown at that coverage. Fully-opaque layers are
  * byte-identical (neither guard ever fires).
  */
-export function bilateral(img: BilateralImage, options: BilateralOptions = {}): BilateralImage {
+export function bilateral(img: RgbaImage, options: BilateralOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: BilateralImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 1 || height < 1) return out;
 
   const radius = Math.max(1, Math.floor(options.radius ?? 4));

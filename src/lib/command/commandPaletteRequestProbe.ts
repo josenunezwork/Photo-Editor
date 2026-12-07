@@ -35,23 +35,23 @@ export function createCommandPaletteRequestProbe(planner: CommandPaletteRequestP
     const text = raw.trim();
     const refused = { served: false, text } as const;
     if (text.length === 0) return refused;
-    let result: ReturnType<CommandPaletteRequestPlanner['interpret']>;
+    // The probe runs while the palette renders, so a planner fault must read as unserved, never throw.
     try {
-      result = planner.interpret({
+      const result = planner.interpret({
         attempt: { ...PROBE_IDS, intentRevision: 1, workEpoch: 1, source: PROBE_SOURCE, parentBranchId: null, origin: 'local' },
         brief: { version: 'creative-assignment-v1', assignmentId: PROBE_IDS.assignmentId, originalText: text, intentRevision: 1,
           involvement: 'collaborate', context: null, clauses: [] },
         graph: EMPTY_GRAPH, currentDraft: null, scope: { kind: 'whole-photo' }, text,
       });
+      // Served means every part of the words is something this device drafts: one unserved clause ("warmer and
+      // remove the background") and the choice belongs to Ask, where the person sees what it can and cannot do.
+      if (result.code !== 'interpreted' || result.graph.operations.length === 0 || result.brief.clauses.length === 0
+        || result.brief.clauses.some((clause) => clause.support !== 'executable')) return refused;
+      const reply = planner.describe({ text, before: EMPTY_GRAPH, after: result.graph });
+      return reply && reply.kind === 'draft' && reply.text.length > 0 ? { served: true, text, reply: reply.text } : refused;
     } catch {
       return refused;
     }
-    // Served means every part of the words is something this device drafts: one unserved clause ("warmer and
-    // remove the background") and the choice belongs to Ask, where the person sees what it can and cannot do.
-    if (result.code !== 'interpreted' || result.graph.operations.length === 0 || result.brief.clauses.length === 0
-      || result.brief.clauses.some((clause) => clause.support !== 'executable')) return refused;
-    const reply = planner.describe({ text, before: EMPTY_GRAPH, after: result.graph });
-    return reply && reply.kind === 'draft' && reply.text.length > 0 ? { served: true, text, reply: reply.text } : refused;
   };
 }
 

@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_SAVED_COLORS,
   generatedPaletteCopyMeta,
   generatedPaletteCssTokensMeta,
   generatedPaletteSaveMeta,
+  loadSavedColors,
   normalizeSavedColors,
   savedPaletteActionMeta,
   savedPaletteCapacityMeta,
@@ -233,5 +234,21 @@ describe('saved colors', () => {
       '#808080',
       '#000000',
     ]);
+  });
+});
+
+describe('saved colors storage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('loads an empty palette when the browser blocks storage access', () => {
+    // A sandboxed frame or blocked site data throws from the `localStorage` getter itself; the
+    // palette loads while the editor store is created, so a throw here stops the editor opening.
+    const blocked = {};
+    Object.defineProperty(blocked, 'localStorage', { get: () => { throw new DOMException('denied', 'SecurityError'); } });
+    vi.stubGlobal('window', blocked);
+
+    expect(loadSavedColors()).toEqual([]);
   });
 });

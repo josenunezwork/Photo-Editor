@@ -111,8 +111,8 @@ export function encodePreviewInWorker(
       else { if (!data.thumbnailPending) stop(); resolve(data); }
     };
     active.onerror = () => { stop(); reject(new Error('The preview could not be prepared.')); };
-    const sample = 'visible' in input ? input : undefined;
-    try { active.postMessage({ id: 1, options, ...(sample ? { sample } : { pixels: input as PixelBuffer, ...(onThumbnail ? { previewMaxEdge: Math.max(input.width, input.height) <= 2048 ? Math.max(input.width, input.height) : 960 } : {}) }) } satisfies EncoderRequest); }
+    const longEdge = Math.max(input.width, input.height);
+    try { active.postMessage({ id: 1, options, ...('visible' in input ? { sample: input } : { pixels: input, ...(onThumbnail ? { previewMaxEdge: longEdge <= 2048 ? longEdge : 960 } : {}) }) } satisfies EncoderRequest); }
     catch (error) { stop(); reject(error); }
   });
 }

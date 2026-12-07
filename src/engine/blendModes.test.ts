@@ -6,6 +6,7 @@ import {
   BLEND_MODE_GROUP_LABELS,
   LEGACY_BLEND_MODE_GROUPS,
   getBlendModeDefinition,
+  paintBlendModeIndex,
 } from './blendModes';
 
 const VALID_GROUPS = new Set<string>(Object.keys(BLEND_MODE_GROUP_LABELS));
@@ -193,5 +194,19 @@ describe('blend-mode UI groups are complete (no mode hidden from the dropdown)',
     for (const group of LEGACY_BLEND_MODE_GROUPS) {
       expect(group.modes.every((m) => m.family === 'legacy')).toBe(true);
     }
+  });
+});
+
+describe('paintBlendModeIndex', () => {
+  it('maps multiply to 1', () => {
+    expect(paintBlendModeIndex('multiply')).toBe(1);
+  });
+
+  it('maps screen to 2', () => {
+    expect(paintBlendModeIndex('screen')).toBe(2);
+  });
+
+  it('maps any other mode to 0', () => {
+    expect(paintBlendModeIndex('normal')).toBe(0);
   });
 });

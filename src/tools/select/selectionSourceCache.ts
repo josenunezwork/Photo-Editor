@@ -39,6 +39,10 @@ interface RetainedCompositeEntry {
   readonly pixels: ReadbackPixels;
 }
 
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : 0;
+}
+
 interface InFlightReadback {
   readonly controller: AbortController;
   readonly promise: Promise<CachedSelectionSource | null>;
@@ -155,32 +159,10 @@ export class SelectionSourceCache {
       return hit;
     }
 
-    const size = layerSourceSize(layer);
-    const witness = compositor.captureLayerResourceWitness?.(layer.id, size.w, size.h) ?? null;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const witness = this.captureLayerWitness(compositor, layer);
+    const t0 = nowMs();
     const pixels = compositor.readLayerPixelsSrgb(layer);
-    const readbackMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
-
-    if (!pixels) {
-      return null;
-    }
-
-    const sourceKey = this.allocateKey('layer');
-    if (
-      witness !== null
-      && typeof compositor.layerResourceWitnessMatches === 'function'
-      && compositor.layerResourceWitnessMatches(witness)
-    ) {
-      this.retainedLayer = {
-        compositor,
-        layerId: layer.id,
-        witness,
-        sourceKey,
-        pixels,
-      };
-    }
-
-    return { sourceKey, pixels, fromCache: false, readbackMs };
+    return pixels ? this.keepLayerReadback(compositor, layer.id, witness, pixels, nowMs() - t0) : null;
   }
 
   readCompositeSync(compositor: SelectionReadbackCompositor, document: Document): CachedSelectionSource {
@@ -190,25 +172,9 @@ export class SelectionSourceCache {
     }
 
     const witness = compositor.captureCompositeReadbackWitness?.(document) ?? null;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const t0 = nowMs();
     const pixels = compositor.readCompositePixelsSrgb(document);
-    const readbackMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
-    const sourceKey = this.allocateKey('composite');
-
-    if (
-      witness !== null
-      && typeof compositor.compositeReadbackWitnessMatches === 'function'
-      && compositor.compositeReadbackWitnessMatches(witness, document)
-    ) {
-      this.retainedComposite = {
-        compositor,
-        witness,
-        sourceKey,
-        pixels,
-      };
-    }
-
-    return { sourceKey, pixels, fromCache: false, readbackMs };
+    return this.keepCompositeReadback(compositor, document, witness, pixels, nowMs() - t0);
   }
 
   async readLayerAsync(
@@ -244,32 +210,14 @@ export class SelectionSourceCache {
     }
 
     const controller = new AbortController();
-    const size = layerSourceSize(layer);
-    const witness = compositor.captureLayerResourceWitness?.(layer.id, size.w, size.h) ?? null;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const witness = this.captureLayerWitness(compositor, layer);
+    const t0 = nowMs();
 
     const promise = compositor.readLayerPixelsSrgbAsync(layer, controller.signal).then((pixels) => {
       if (!pixels || controller.signal.aborted) {
         return null;
       }
-
-      const readbackMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
-      const sourceKey = this.allocateKey('layer');
-      if (
-        witness !== null
-        && typeof compositor.layerResourceWitnessMatches === 'function'
-        && compositor.layerResourceWitnessMatches(witness)
-      ) {
-        this.retainedLayer = {
-          compositor,
-          layerId: layer.id,
-          witness,
-          sourceKey,
-          pixels,
-        };
-      }
-
-      return { sourceKey, pixels, fromCache: false, readbackMs };
+      return this.keepLayerReadback(compositor, layer.id, witness, pixels, nowMs() - t0);
     });
 
     const shared: InFlightReadback = { controller, promise, waiters: 0 };
@@ -317,29 +265,13 @@ export class SelectionSourceCache {
 
     const controller = new AbortController();
     const witness = compositor.captureCompositeReadbackWitness?.(document) ?? null;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const t0 = nowMs();
 
     const promise = compositor.readCompositePixelsSrgbAsync(document, controller.signal).then((pixels) => {
       if (!pixels || controller.signal.aborted) {
         return null;
       }
-
-      const readbackMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
-      const sourceKey = this.allocateKey('composite');
-      if (
-        witness !== null
-        && typeof compositor.compositeReadbackWitnessMatches === 'function'
-        && compositor.compositeReadbackWitnessMatches(witness, document)
-      ) {
-        this.retainedComposite = {
-          compositor,
-          witness,
-          sourceKey,
-          pixels,
-        };
-      }
-
-      return { sourceKey, pixels, fromCache: false, readbackMs };
+      return this.keepCompositeReadback(compositor, document, witness, pixels, nowMs() - t0);
     });
 
     const shared: InFlightReadback = { controller, promise, waiters: 0 };
@@ -355,6 +287,47 @@ export class SelectionSourceCache {
         this.inFlightComposite = null;
       }
     }, signal);
+  }
+
+  private captureLayerWitness(
+    compositor: SelectionReadbackCompositor,
+    layer: Layer,
+  ): LayerResourceResidencyWitnessV1 | null {
+    const size = layerSourceSize(layer);
+    return compositor.captureLayerResourceWitness?.(layer.id, size.w, size.h) ?? null;
+  }
+
+  /**
+   * Keys a fresh readback and retains it only when the witness captured before
+   * the read still matches after it; otherwise the pixels serve this call alone.
+   */
+  private keepLayerReadback(
+    compositor: SelectionReadbackCompositor,
+    layerId: string,
+    witness: LayerResourceResidencyWitnessV1 | null,
+    pixels: ReadbackPixels,
+    readbackMs: number,
+  ): CachedSelectionSource {
+    const sourceKey = this.allocateKey('layer');
+    if (witness !== null && compositor.layerResourceWitnessMatches?.(witness) === true) {
+      this.retainedLayer = { compositor, layerId, witness, sourceKey, pixels };
+    }
+    return { sourceKey, pixels, fromCache: false, readbackMs };
+  }
+
+  /** The composite counterpart of {@link keepLayerReadback}. */
+  private keepCompositeReadback(
+    compositor: SelectionReadbackCompositor,
+    document: Document,
+    witness: CompositeReadbackWitnessV1 | null,
+    pixels: ReadbackPixels,
+    readbackMs: number,
+  ): CachedSelectionSource {
+    const sourceKey = this.allocateKey('composite');
+    if (witness !== null && compositor.compositeReadbackWitnessMatches?.(witness, document) === true) {
+      this.retainedComposite = { compositor, witness, sourceKey, pixels };
+    }
+    return { sourceKey, pixels, fromCache: false, readbackMs };
   }
 
   private async awaitShared(

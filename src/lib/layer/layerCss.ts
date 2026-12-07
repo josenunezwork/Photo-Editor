@@ -143,7 +143,3 @@ export function layerClipboardPayload(format: LayerClipboardFormat, layer: Layer
     text: layerCss(layer, layerCssSelector(layer.name)),
   };
 }
-
-export function layerCssClipboardPayload(layer: Layer): LayerCssClipboardPayload {
-  return layerClipboardPayload('css', layer);
-}

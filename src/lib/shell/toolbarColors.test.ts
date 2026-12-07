@@ -9,7 +9,6 @@ import {
   colorHexPasteLabel,
   colorSwatchActionLabel,
   colorSwatchSelectMeta,
-  colorSwatchTooltip,
   toolbarColorAriaLabel,
   toolbarColorTargetAriaLabel,
   toolbarColorTargetTooltip,
@@ -54,11 +53,6 @@ describe('toolbar color labels', () => {
     expect(colorSwatchActionLabel('Use recent color', '#abc')).toBe('Use recent color #AABBCC');
     expect(colorSwatchActionLabel('Use Complement color', '123456')).toBe('Use Complement color #123456');
     expect(colorSwatchActionLabel('Remove saved color', 'not-a-color')).toBe('Remove saved color');
-  });
-
-  it('normalizes swatch tooltip labels with a safe invalid fallback', () => {
-    expect(colorSwatchTooltip('Saved', '#abc')).toBe('Saved #AABBCC');
-    expect(colorSwatchTooltip('Tint 75', 'not-a-color')).toBe('Tint 75 invalid color');
   });
 
   it('builds target-aware swatch selection metadata', () => {

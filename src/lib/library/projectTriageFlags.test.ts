@@ -89,4 +89,12 @@ describe('one undoable project triage flag action', () => {
     expect(afterUnique.documents.map(photo => photo.flag)).toEqual(['pick', undefined, 'reject']);
     expect(applyTriageFlagChange(afterUnique, uniqueChange, true)!.documents).toEqual(legacy.documents);
   });
+  it('advances updatedAt past the stored value so a write fenced on updatedAt sees the change', () => {
+    // A project last written by a tab whose clock ran ahead (or in the same millisecond).
+    const before = { ...project(), updatedAt: Date.now() + 60_000 };
+    const change = captureTriageFlagChange(before, ['b'], 'pick')!;
+    const after = applyTriageFlagChange(before, change)!;
+    expect(after.updatedAt).toBeGreaterThan(before.updatedAt);
+    expect(applyTriageFlagChange(after, change, true)!.updatedAt).toBeGreaterThan(after.updatedAt);
+  });
 });

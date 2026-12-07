@@ -5,6 +5,17 @@ import type { LibraryDocumentRef } from './types';
 
 const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
 
+/** An OffscreenCanvas context where available (workers), else a DOM canvas; `null` with neither. */
+function readback2dContext(width: number, height: number): OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null {
+  const options: CanvasRenderingContext2DSettings = { colorSpace: 'srgb', willReadFrequently: true };
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height).getContext('2d', options);
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas.getContext('2d', options);
+}
+
 async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<BrandMarkRaster | null> {
   if (typeof createImageBitmap !== 'function') return null;
   let bitmap: ImageBitmap;
@@ -18,25 +29,11 @@ async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<Br
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
     if (width < 32 || height < 32) return null;
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      const imageData = ctx.getImageData(0, 0, width, height);
-      return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
-    }
-    if (typeof document !== 'undefined') {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      const imageData = ctx.getImageData(0, 0, width, height);
-      return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
-    }
-    return null;
+    const ctx = readback2dContext(width, height);
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const imageData = ctx.getImageData(0, 0, width, height);
+    return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
   } catch {
     return null;
   } finally {

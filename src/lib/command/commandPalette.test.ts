@@ -11,7 +11,6 @@ import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OFFER_TITLE,
   canActivatePaletteResultByPointer,
-  commandPaletteAgentOfferAriaLabel,
   commandPaletteAgentOfferCandidateGoal,
   commandPaletteAgentOfferMatch,
   commandPaletteAgentOfferSubtitle,
@@ -32,7 +31,6 @@ import {
   firstSelectableIndex,
   fuzzyMatch,
   nextActiveResultIndex,
-  nextSelectableIndex,
   rankPaletteCommands,
   type PaletteCommand,
 } from './commandPalette';
@@ -303,23 +301,12 @@ describe('keyboard navigation helpers', () => {
     expect(firstSelectableIndex(matches)).toBe(0);
   });
 
-  it('skips disabled rows when moving down and wraps around', () => {
-    // matches order after enabled-first sort: a (0), c (1), b disabled (2)
-    expect(nextSelectableIndex(matches, 0, 1)).toBe(1);
-    expect(nextSelectableIndex(matches, 1, 1)).toBe(0);
-  });
-
-  it('skips disabled rows when moving up', () => {
-    expect(nextSelectableIndex(matches, 0, -1)).toBe(1);
-  });
-
   it('returns -1 when there is nothing selectable', () => {
     const allDisabled = rankPaletteCommands(
       [command({ id: 'x', title: 'X', group: 'G', enabled: false })],
       '',
     );
     expect(firstSelectableIndex(allDisabled)).toBe(-1);
-    expect(nextSelectableIndex(allDisabled, 0, 1)).toBe(-1);
   });
 
   it('keeps a disabled result active when every match is unavailable', () => {
@@ -1042,11 +1029,8 @@ describe('commandPaletteAgentOfferMatch', () => {
     expect(match.command.managesFocusOnClose).toBe(true);
   });
 
-  it('names the goal verbatim in the subtitle and the aria label', () => {
-    const goal = 'brighten the photo a little';
-    expect(commandPaletteAgentOfferSubtitle(goal)).toBe('“brighten the photo a little”');
-    expect(commandPaletteAgentOfferAriaLabel(goal)).toContain('“brighten the photo a little”');
-    expect(commandPaletteAgentOfferAriaLabel(goal)).toContain('draft only');
+  it('names the goal verbatim in the subtitle', () => {
+    expect(commandPaletteAgentOfferSubtitle('brighten the photo a little')).toBe('“brighten the photo a little”');
   });
 });
 

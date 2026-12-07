@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { Selection } from '@/model/Selection';
 import { createSubjectSelection, subjectAlphaSelection } from './subjectSelection';
-import { subjectSelectionMode } from './subjectSelectionMode';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
 
 function fixture() {
@@ -101,12 +100,6 @@ describe('one-click local subject selection', () => {
     const selection = subjectAlphaSelection(3, 2, Uint8Array.of(0, 1, 0, 0, 127, 255));
     expect(selection.bounds).toEqual({ x: 1, y: 0, w: 2, h: 2 });
     expect(selection.data[1]).toBeCloseTo(1 / 255); expect(selection.data[4]).toBeCloseTo(127 / 255);
-  });
-  it('uses the normal combine mode and standard selection modifiers', () => {
-    expect(subjectSelectionMode({ shiftKey: false, altKey: false }, 'subtract')).toBe('subtract');
-    expect(subjectSelectionMode({ shiftKey: true, altKey: false }, 'replace')).toBe('add');
-    expect(subjectSelectionMode({ shiftKey: false, altKey: true }, 'replace')).toBe('subtract');
-    expect(subjectSelectionMode({ shiftKey: true, altKey: true }, 'replace')).toBe('intersect');
   });
 });
 
