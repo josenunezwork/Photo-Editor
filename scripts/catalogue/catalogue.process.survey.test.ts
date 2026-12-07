@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { expect, it } from 'vitest';
+import { hash } from './identity';
+import type { Manifest } from './report';
+
+const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
+const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000) {
+  return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
+    '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
+}
+
+
+// The round trip runs separate time-limited CLI processes for each prepare and retry.
+it('conducts six survey listings through actual shipped stages, with corruption, deterministic bytes and resumable selective retries', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-process-')), first = join(base, 'first'), second = join(base, 'second');
+  const dry = await cli(join(base, 'dry'), ['--dry-run']);
+  expect(dry.stdout).toContain('Dry run');
+  expect(dry.stdout).toContain('"action":"prepare"');
+  expect(dry.stdout).toContain('"filenames":[');
+  expect(dry.stdout).toContain('"width": 256');
+  expect(await readdir(base)).not.toContain('dry');
+  const initial = await cli(first), repeat = await cli(second);
+  expect(initial.stderr).toBe(''); expect(repeat.stderr).toBe('');
+  const a = await read(first), b = await read(second);
+  expect(new Set(a.rows.map(row => row.listingId)).size).toBe(6);
+  expect(a.rows).toHaveLength(8);
+  expect(a.listingSnapshots[a.rows[0]!.listingSnapshotSha256]?.attributes).toBeTruthy();
+  expect(a.rows.filter(row => row.outputs.length)).toHaveLength(7);
+  expect(a.rows.find(row => row.listingId === 'SKU-002')).toMatchObject({
+    status: 'held',
+    exceptions: expect.arrayContaining([
+      expect.objectContaining({ stage: 'qc', blocking: true, reason: 'segmentation:fail', evidence: expect.anything() }),
+      expect.objectContaining({ stage: 'qc', reason: 'debris:fail', evidence: expect.anything() }),
+    ]),
+  });
+  const corrupt = a.rows.find(row => row.sourceImage.endsWith('SKU-020__03.png'))!;
+  expect(corrupt.status).toBe('error');
+  expect(corrupt.exceptions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: expect.anything() }),
+    expect.objectContaining({ stage: 'marketplace', blocking: true, evidence: expect.anything() }),
+  ]));
+  const details = JSON.parse(await readFile(join(first, 'summary.json'), 'utf8')) as { errors: number; rows: { imageId: string; elapsedMs: number; reasons: unknown[]; nextStep: string }[] };
+  expect(details.errors).toBe(1);
+  expect(details.rows).toHaveLength(a.rows.length);
+  expect(details.rows.every(row => row.elapsedMs > 0)).toBe(true);
+  expect(details.rows.find(row => row.imageId === corrupt.imageId)).toMatchObject({ reasons: expect.any(Array), nextStep: expect.stringContaining('--resume') });
+  const plannedResume = await cli(first, ['--resume', '--dry-run']);
+  expect(plannedResume.stdout.match(/"action":"reuse"/gu)).toHaveLength(7);
+  expect(plannedResume.stdout.match(/"action":"retry"/gu)).toHaveLength(1);
+  expect((await read(first)).rows).toEqual(a.rows);
+  expect(a.rows.filter(row => row.listingId === 'SKU-005').map(row => row.imageOrder)).toEqual([1, 2]);
+  for (const row of a.rows) {
+    expect(row.approvedForRelease).toBe(false);
+    expect(row.url).toMatch(/^https:\/\/example.invalid/u);
+    const other = b.rows.find(item => item.imageId === row.imageId)!;
+    expect(row.sourceSha256).toBe(other.sourceSha256);
+    expect(row.outputs.map(output => output.sha256)).toEqual(other.outputs.map(output => output.sha256));
+    for (const output of row.outputs) {
+      const bytes = await readFile(join(first, output.path));
+      expect(hash(bytes)).toBe(output.sha256);
+      expect(bytes.equals(await readFile(join(second, other.outputs.find(item => item.size === output.size)!.path)))).toBe(true);
+    }
+  }
+  const exceptions = JSON.parse(await readFile(join(first, 'exceptions.json'), 'utf8')) as { rows: { stage: string }[] };
+  expect(exceptions.rows.some(row => row.stage === 'marketplace')).toBe(true);
+  const before = JSON.stringify(a.rows);
+  const resumed = await cli(first, ['--resume']);
+  expect(resumed.stdout).toContain(`SKU-020 image ${corrupt.imageOrder}: error`);
+  const resumedRows = (await read(first)).rows;
+  expect(JSON.stringify(resumedRows.filter(row => row.imageId !== corrupt.imageId))).toBe(JSON.stringify(a.rows.filter(row => row.imageId !== corrupt.imageId)));
+  expect(resumedRows.find(row => row.imageId === corrupt.imageId)!.evidenceDirectory).toContain('attempt-000002');
+  expect(JSON.stringify(a.rows)).toBe(before);
+  const forced = await cli(first, ['--only', 'SKU-005']);
+  expect(forced.stdout).toContain('SKU-005 image 2:');
+  const retried = await read(first);
+  expect(retried.rows.find(row => row.listingId === 'SKU-005')!.evidenceDirectory).toContain('attempt-000002');
+  expect(retried.rows.find(row => row.listingId === 'SKU-003')).toEqual(a.rows.find(row => row.listingId === 'SKU-003'));
+  const damage = retried.rows.find(row => row.listingId === 'SKU-005')!.outputs[0]!;
+  await writeFile(join(first, damage.path), Buffer.from('damaged evidence'));
+  await cli(first, ['--resume']);
+  expect(await readFile(join(first, damage.path), 'utf8')).toBe('damaged evidence');
+  const repaired = (await read(first)).rows.find(row => row.listingId === 'SKU-005')!.outputs[0]!;
+  expect(repaired.path).not.toBe(damage.path);
+  expect(hash(await readFile(join(first, repaired.path)))).toBe(damage.sha256);
+  expect(await readFile(join(first, 'summary.md'), 'utf8')).toContain('title/picture mismatch');
+  const unavailable = join(base, 'unavailable.json');
+  const spec = JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8')) as Record<string, unknown>;
+  await writeFile(unavailable, JSON.stringify({ ...spec, mark: null, stages: { separation: 'missing', tone: 'none' } }));
+  await expect(cli(join(base, 'unavailable'), [], unavailable)).rejects.toMatchObject({ code: 2 });
+  expect(await readdir(base)).not.toContain('unavailable');
+  const brokenJson = join(base, 'broken.json');
+  await writeFile(brokenJson, '{');
+  await expect(cli(join(base, 'broken'), [], brokenJson)).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('Fix this file and rerun') });
+}, 180_000);
+
+it('resumes its own retained large listing metadata without duplicating it per image', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-metadata-')), out = join(base, 'out'), listings = join(base, 'listings.json'), specFile = join(base, 'spec.json');
+  const spec = JSON.parse(await readFile(join(fixtures, 'shop-presentation.json'), 'utf8')) as Record<string, unknown>;
+  await writeFile(specFile, JSON.stringify({ ...spec, mark: null }));
+  await writeFile(listings, JSON.stringify({ listings: [{ id: 'large', title: 'Large metadata', facts: 'x'.repeat(1024 ** 2), images: Array.from({ length: 40 }, (_, i) => ({ path: `missing-${i}.png` })) }] }));
+  await cli(out, [], specFile, listings);
+  const bytes = await readFile(join(out, 'manifest.json'));
+  expect(bytes.length).toBeLessThan(4 * 1024 ** 2);
+  expect((await read(out)).rows).toHaveLength(40);
+  await cli(out, ['--resume'], specFile, listings);
+  expect((await read(out)).rows.every(row => row.exceptions[0]?.stage === 'source')).toBe(true);
+}, 60_000);
+
