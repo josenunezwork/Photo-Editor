@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   BRAND_MARK_RULES,
@@ -30,6 +31,8 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly blockedReason: string | null;
   readonly onSettingsChange: (settings: HandBuiltMethodSettings) => void;
   readonly onTry: () => void;
+  /** The dialog footer's slot: the one primary and the sample-check status live there, not in the form. */
+  readonly footerHost?: HTMLElement | null;
   readonly onUseOnDevice: () => void;
   readonly onReturnToResults?: () => void;
   readonly localOnly?: boolean;
@@ -97,7 +100,7 @@ const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[1
 const NO_REFERENCE = '__none__';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, onLogosEdited, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, footerHost, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, onLogosEdited, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -239,11 +242,17 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     onUseOnDevice();
   };
   const engineCard = __AGENTIC_PROVIDERS__ && !localOnly ? <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" onUseOnDevice={useOnDevice} request={settings.request} /> : null;
-  const tryAction = <div className="flex flex-wrap items-center gap-2">
-    <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
-      disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
-    {blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null}
-  </div>;
+  const tryButton = <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
+    disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>;
+  const blockedNote = blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null;
+  // In the dialog the one primary sits in the pinned footer, with the sample-check status on its left; alone, it stays in the form.
+  const inFooter = Boolean(footerHost);
+  const tryAction = inFooter ? null : <div className="flex flex-wrap items-center gap-2">{tryButton}{blockedNote}</div>;
+  const statusLine = sampleCheckStatus ? <p className="text-[11px] tabular-nums text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null;
+  const footerPortal = footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-request-footer="true">
+    <div className="grid min-w-0 gap-0.5">{statusLine}{blockedNote}</div>
+    {tryButton}
+  </div>, footerHost) : null;
   const sizeChoices = [
     ...(photoSize && photoSizeLabel ? [{ value: 'photos', label: photoSizeLabel }] : []),
     ...sizeOptions.map(([id, { width, height }]) => ({ value: id, label: width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height) })),
@@ -436,14 +445,13 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
         {!sizeIssue && backgroundValid ? <p><span className="font-medium text-primary">{COPY.thisLook}</span> {projectMethodSettingsSummary(settings)}{measuredMargin ? ` ${COPY.measuredMargin}` : ''}</p> : null}
       </div>
-      {!canWrite ? <div className="flex justify-end">{tryAction}</div> : null}
+      {!canWrite && !inFooter ? <div className="flex justify-end">{tryAction}</div> : null}
     </div>
   </div>;
   return <section aria-labelledby="project-methods-request" className="grid min-w-0 gap-6">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="focus-ring rounded text-sm font-semibold text-primary" data-project-method-step-heading id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
-    </div>
-    {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
+    <h3 className={footerHost ? 'focus-ring sr-only' : 'focus-ring rounded text-sm font-semibold text-primary'} data-project-method-step-heading id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
+    {inFooter ? null : sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
+    {footerPortal}
     {canWrite ? [
       <div className="grid gap-3" key="description">
         <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}

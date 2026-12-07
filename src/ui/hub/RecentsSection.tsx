@@ -51,7 +51,7 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
         <span className="block truncate text-[11px] text-secondary" data-export-receipt-summary={status}>{summary}</span>
         {detail ? <span className="block truncate text-[11px] text-secondary">{detail}</span> : null}
       </span>
-      <span className="numeric shrink-0 text-[10px] text-muted">{formatRecentRelativeTime(receipt.at)}</span>
+      <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(receipt.at)}</span>
     </>
   );
   const row = 'flex w-full min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5 text-left';
@@ -149,7 +149,7 @@ export function RecentsSection({
                 </span>
                 <span className="block px-2 py-1.5">
                   <span className="block truncate text-[11px] font-medium text-primary">{entry.name}</span>
-                  <span className="mt-0.5 flex items-center justify-between gap-2 text-[9px] uppercase tracking-normal text-muted">
+                  <span className="mt-0.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-normal text-muted">
                     <span>{recentFileKindLabel(entry.kind)}</span>
                     <span className="numeric normal-case">{formatRecentRelativeTime(entry.timestamp)}</span>
                   </span>

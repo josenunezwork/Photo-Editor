@@ -20,6 +20,11 @@ export interface ProjectMethodEngineCardProps {
   readonly samples: readonly string[];
   readonly request: string;
   readonly readSource: ProjectMethodSourceReader;
+  /**
+   * Reads a sample without asking for folder access. When given, the card prepares the sample previews on this device as
+   * soon as its terms show, so sharing is one confirmation on one screen. Nothing is sent by preparing.
+   */
+  readonly readSourceQuietly?: ProjectMethodSourceReader;
   readonly lastRun: LastProjectMethodRun | null;
   readonly canUseAuthoredSettings?: boolean;
   readonly onBusy: (busy: boolean) => void;
@@ -65,7 +70,7 @@ export function useProjectMethodAuthoringConnection(enabled = true) {
 const authoringCap = () => Math.min(PROJECT_METHOD_AUTHORING.capMicros,
   generalImageSessionSetup.get()?.maxModelCostMicros ?? PROJECT_METHOD_AUTHORING.capMicros);
 
-export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored }: ProjectMethodEngineCardProps) {
+export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored }: ProjectMethodEngineCardProps) {
   const { connection, client, checkingAuthoring, capMicros, canReserve, recipient } = engine;
   const recipientCopy = projectMethodEngineRecipientCopy(recipient);
   const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
@@ -77,6 +82,8 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
   const pending = projectMethodRunPending(lastRun);
   const lastRunStillPending = () => pending || projectMethodRunPending(readLastProjectMethodRun(project.id));
   const validSampleCount = samples.length >= 3 && samples.length <= 5;
+  const samplesKey = samples.join('\n');
+  const quietTried = useRef<string | null>(null);
   useEffect(() => () => active.current?.abort(), []);
 
   const start = (phase: NonNullable<typeof activity>) => {
@@ -95,13 +102,16 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     setActivity(null);
     onBusy(false);
   };
-  const prepare = async () => {
+  const prepare = async (reader: ProjectMethodSourceReader = readSource, quiet = false) => {
     if (active.current || !client || !canReserve || !validSampleCount || lastRunStillPending()) return;
     const controller = start('preparing');
     try {
-      const prepared = await prepareProjectMethodPreviews(project, samples, readSource, controller.signal);
+      const prepared = await prepareProjectMethodPreviews(project, samples, reader, controller.signal);
       if (!controller.signal.aborted) setPreviews(prepared);
-    } catch { if (!controller.signal.aborted) setRefusal(COPY.enginePreviewFailed); }
+    } catch {
+      // A quiet read that needs folder access leaves Show Sample Previews, which can ask; nothing was sent.
+      if (!controller.signal.aborted && !quiet) setRefusal(COPY.enginePreviewFailed);
+    }
     finally { finish(controller); }
   };
   const confirm = async () => {
@@ -166,9 +176,20 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     onBusy(false);
   };
 
-  if (!__AGENTIC_PROVIDERS__) return null;
   const working = activity === 'writing' || activity === 'trial';
-  const showTerms = client && !working && canReserve && !pending;
+  const showTerms = Boolean(client && !working && canReserve && !pending);
+  const previewsMatch = previews !== null && previews.length === samples.length && previews.every((preview, index) => preview.refId === samples[index]);
+  useEffect(() => {
+    if (previews && !previewsMatch && !active.current) setPreviews(null);
+  }, [previews, previewsMatch]);
+  useEffect(() => {
+    if (!__AGENTIC_PROVIDERS__ || !readSourceQuietly || !showTerms || previews || activity !== null || refusal || !validSampleCount) return;
+    if (quietTried.current === samplesKey) return;
+    quietTried.current = samplesKey;
+    void prepare(readSourceQuietly, true);
+  });
+
+  if (!__AGENTIC_PROVIDERS__) return null;
   const showFallback = !activity && (refusal || client && !canReserve || canUseAuthoredSettings);
   const status = activity === 'preparing' ? COPY.enginePreparing : activity === 'writing' ? COPY.engineWriting(call)
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
@@ -195,11 +216,12 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
       </ul>}
       <p className="text-[11px] text-primary">{recipientCopy.cap(capMicros)}</p>
       <p className="text-[11px] text-secondary">{recipientCopy.capHelp}</p>
+      <p className="text-[11px] text-secondary" data-project-method-engine-when="true">{COPY.engineWhen}</p>
       <div className="flex flex-wrap gap-2">
-        {previews ? <>
-          <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
-          <button className={BUTTON} onClick={() => setPreviews(null)} type="button">{COPY.engineCancelPreviews}</button>
-        </> : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>}
+        {previews && previewsMatch
+          ? <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
+          : activity === 'preparing' ? null
+            : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>}
       </div>
       {!activity && !validSampleCount ? <p className="text-[11px] text-secondary">{COPY.requestSamplesNeeded}</p> : null}
       {!activity && previews && !request.trim() ? <p className="text-[11px] text-secondary">{COPY.engineDescriptionNeeded}</p> : null}

@@ -5,6 +5,7 @@ import { Dialog } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { earlierVersionCount } from './projectPhotoCardMeta';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { ICON_GHOST } from './projectButtonStyles';
 
 export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;
@@ -14,8 +15,6 @@ export interface ProjectQuickLookProps {
   readonly onClose: () => void;
 }
 
-const NAV_BUTTON_CLASS =
-  'focus-ring inline-flex h-8 w-8 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 interface Comparison {
   photoId: string;
@@ -192,7 +191,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           </span>
           <button
             aria-label={COPY.quickLookPrevious}
-            className={NAV_BUTTON_CLASS}
+            className={ICON_GHOST}
             disabled={index <= 0}
             onClick={() => onNavigate('ArrowLeft')}
             type="button"
@@ -201,7 +200,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           </button>
           <button
             aria-label={COPY.quickLookNext}
-            className={NAV_BUTTON_CLASS}
+            className={ICON_GHOST}
             disabled={index < 0 || index >= count - 1}
             onClick={() => onNavigate('ArrowRight')}
             type="button"

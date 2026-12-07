@@ -104,14 +104,14 @@ export function ProjectMethodCapabilitySteps({
                       <span className={enabled ? 'font-medium text-primary' : 'text-secondary'}>{binding.name}</span>
                       {!enabled ? (
                         <span
-                          className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-secondary"
+                          className="rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] font-medium text-secondary"
                           data-project-method-step-off="true"
                         >
                           {COPY.stepOffBadge}
                         </span>
                       ) : null}
                       {binding.inputKind === 'photo-and-set-summary' ? (
-                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-secondary">
+                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-secondary">
                           {COPY.stepUsesSetSummary}
                         </span>
                       ) : null}

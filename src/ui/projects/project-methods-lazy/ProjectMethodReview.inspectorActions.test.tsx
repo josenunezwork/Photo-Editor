@@ -19,7 +19,12 @@ const keep = vi.hoisted(() => vi.fn());
 const ports = vi.hoisted(() => { const single = { estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
-  readMethodCandidate: async () => null,
+  // A tiny stored draft, so each card has the pixels a real card has and its Inspect button is live.
+  readMethodCandidate: async () => {
+    const pixels = { width: 4, height: 4, rgba: new Uint8Array(64) };
+    return { payloadDigest: 'd', receipt: {}, candidate: { source: pixels, preview: pixels, width: 4, height: 4,
+      transform: { scale: 1, translateX: 0, translateY: 0 } } };
+  },
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>(),

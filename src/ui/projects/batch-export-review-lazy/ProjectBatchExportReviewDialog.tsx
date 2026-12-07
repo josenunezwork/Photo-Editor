@@ -48,24 +48,19 @@ import type { BatchExportAuditContext } from './batchExportAudit';
 import { summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
-const PRIMARY_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-action [@media(pointer:coarse)]:min-h-11`;
 const GROUP_CLASS = 'grid gap-3';
 const GROUP_LABEL_CLASS = 'text-[15px] font-semibold leading-5 text-primary';
 const FIELD_LABEL_CLASS = 'text-[12px] font-medium text-secondary';
 const META_CLASS = 'text-[11px] leading-4 text-secondary';
-const GHOST_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50`;
 const INLINE_NOTE_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-panel-raised px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS =
   'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary';
-const CALLOUT_BUTTON_CLASS =
-  'focus-ring min-h-7 shrink-0 whitespace-nowrap rounded border border-border bg-panel px-3 text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackground[]).map(value => ({
   value, label: COPY.backgrounds[value],
 }));
@@ -449,17 +444,17 @@ export function ProjectBatchExportReviewDialog({
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
       footer={
         <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
-          <button className={`${GHOST_BUTTON_CLASS} whitespace-nowrap`} disabled={picking} onClick={onCancel} type="button">
+          <button className={`${GHOST} ${DIALOG_ACTION_HEIGHT_CLASS}`} disabled={picking} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
           {canPickFolder ? (
-            <button className={`${resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
+            <button className={`${resumeFolder ? `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : DIALOG_CANCEL_BUTTON_CLASS}`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
-            className={`${resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS} whitespace-nowrap`}
+            className={`${resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}`}
             data-batch-export-confirm="true"
             disabled={picking || !mayExport}
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' }, captureAuditContext())}
@@ -513,7 +508,7 @@ export function ProjectBatchExportReviewDialog({
             {!showScopeNotice && savedLine ? <span className={`block ${META_CLASS}`}>{savedLine}</span> : null}
           </p>
           {offerKeptOnly ? (
-            <button className={CALLOUT_BUTTON_CLASS} onClick={() => {
+            <button className={SECONDARY} onClick={() => {
               setScopeId('kept');
               scopeTrigger.current?.focus();
             }} type="button">
@@ -702,14 +697,14 @@ export function ProjectBatchExportReviewDialog({
 
         {offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
           <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyWhite}</p>
-          <button type="button" className={CALLOUT_BUTTON_CLASS}
+          <button type="button" className={SECONDARY}
             onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
             {EXPORT_CODEC_COPY.useWhitePng}
           </button>
         </div> : null}
         {lossyWebp && !offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
           <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyTones}</p>
-          <button type="button" className={CALLOUT_BUTTON_CLASS}
+          <button type="button" className={SECONDARY}
             onClick={() => setDraft(current => ({ ...current, quality: MAX_BATCH_EXPORT_QUALITY }))}>
             {EXPORT_CODEC_COPY.useLosslessWebp}
           </button>

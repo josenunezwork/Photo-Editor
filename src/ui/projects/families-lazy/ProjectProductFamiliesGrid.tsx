@@ -743,7 +743,7 @@ export function ProjectProductFamiliesGrid({
           {flagLabel ? (
             <span
               className={
-                'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary '
+                'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[11px] font-semibold text-primary '
                 + (flag === 'pick'
                   ? 'border-accent bg-accent-surface'
                   : 'border-danger bg-danger-surface')
@@ -755,7 +755,7 @@ export function ProjectProductFamiliesGrid({
           ) : null}
           {rating !== null ? (
             <span
-              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
+              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
               data-project-doc-rating-badge={rating.toString()}
             >
               <span aria-hidden="true">{'★'.repeat(rating)}</span>
@@ -1012,7 +1012,7 @@ export function ProjectProductFamiliesGrid({
                   type="button"
                 >
                   <span>{family.label}</span>
-                  <span className="numeric text-[10px] text-secondary">{family.photos.length.toString()}</span>
+                  <span className="numeric text-[11px] text-secondary">{family.photos.length.toString()}</span>
                 </button>
               </li>
             ))}

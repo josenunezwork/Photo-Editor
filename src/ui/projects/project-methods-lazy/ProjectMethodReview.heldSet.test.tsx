@@ -183,7 +183,7 @@ afterEach(() => {
 });
 
 it('filters to held photos via Show Held, keeps J/K within them, removes a card on H, and restores on Show All', async () => {
-  const footer = await setup(10);
+  await setup(10);
   const holdOrdinals = [1, 4, 7];
   for (const ordinal of holdOrdinals) {
     fireEvent.click(within(card(ordinal)).getByRole('button', { name: REVIEW_COPY.hold }));
@@ -194,8 +194,11 @@ it('filters to held photos via Show Held, keeps J/K within them, removes a card 
   expect(nav.getByRole('link', { name: REVIEW_COPY.showHeld(3) })).toBeTruthy();
   fireEvent.click(moreItem(REVIEW_COPY.showHeld(3)));
 
-  // Nav hides while a showOnly filter is active; only the 3 held cards render.
-  expect(screen.queryByRole('navigation', { name: REVIEW_COPY.navigation })).toBeNull();
+  // The strip stays in the held view with a selected Held segment and no Show All; only the 3 held cards render.
+  const heldNav = within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation }));
+  expect(heldNav.getByRole('link', { name: REVIEW_COPY.heldSegment(3) }).getAttribute('aria-current')).toBe('location');
+  expect(heldNav.queryByRole('link', { name: REVIEW_COPY.showHeld(3) })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.undoAllShowAll })).toBeNull();
   expect(visibleCardIds()).toEqual(['p1', 'p4', 'p7']);
 
   // J/K stay within the filtered held list.
@@ -213,8 +216,8 @@ it('filters to held photos via Show Held, keeps J/K within them, removes a card 
   fireEvent.keyDown(card(4), { key: 'h' });
   expect(visibleCardIds()).toEqual(['p1', 'p7']);
 
-  // Show All restores every Ready card and the nav.
-  fireEvent.click(footer.getByRole('button', { name: COPY.undoAllShowAll }));
+  // Choosing Ready leaves the held view: every Ready card and the full strip come back.
+  fireEvent.click(within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation })).getByRole('link', { name: REVIEW_COPY.ready(8, 2) }));
   expect(visibleCardIds()).toHaveLength(10);
   expect(screen.getByRole('navigation', { name: REVIEW_COPY.navigation })).toBeTruthy();
 
@@ -325,9 +328,7 @@ it('marks Ready cards seen at 60% viewport for 500 ms, on focus, or on inspect, 
   expect(footer.queryByText(/not yet seen/i)).toBeNull();
   expect(visibleCardIds()).toEqual(['p0', 'p4']);
 
-  act(() => {
-    fireEvent.click(footer.getByRole('button', { name: COPY.undoAllShowAll }));
-  });
+  fireEvent.click(moreItem(COPY.undoAllShowAll));
   expect(visibleCardIds()).toHaveLength(5);
 });
 

@@ -9,9 +9,9 @@ import { CATALOGUE_CHECK_COPY as COPY } from './catalogueCheckCopy';
 import type { CatalogueFindingKind } from './catalogueFindings';
 import { readCatalogueLookResults, type CatalogueLookResult } from './catalogueLookResults';
 import { CatalogueResultTile, CatalogueTile, type CataloguePreviewCache } from './CatalogueTile';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-secondary';
-const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-1.5 text-xs font-medium text-primary hover:bg-hover aria-pressed:bg-hover';
 const MAKE_CONSISTENT = new Set<CatalogueFindingKind>(['background', 'small-product', 'edge-to-edge', 'off-centre', 'shape', 'corner-logo']);
 
 export default function CatalogueCheckDialog({ project, onClose, onSelect, onMakeConsistent }: {
@@ -119,12 +119,12 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warn" />{COPY.standOutChip(check.different)}
               </span> : null}
             </div>
-            {running ? <button className={BUTTON} ref={progressButton} onClick={() => {
+            {running ? <button className={SECONDARY} ref={progressButton} onClick={() => {
               checkController.current?.abort();
               initialFocus.current?.focus();
               setRunning(false);
             }} type="button">{COPY.cancel}</button>
-              : !check ? <button className={BUTTON} onClick={() => setAttempt(value => value + 1)} type="button">{COPY.resume}</button> : null}
+              : !check ? <button className={SECONDARY} onClick={() => setAttempt(value => value + 1)} type="button">{COPY.resume}</button> : null}
           </div>
           <ToggleGroup items={[{ value: 'storefront', label: COPY.storefront }, { value: 'findings', label: COPY.findings }]}
             label={COPY.view} onValueChange={next => changeView(next === 'findings' ? 'findings' : 'storefront')} value={view} />
@@ -142,8 +142,8 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-primary" id={`catalogue-${kind}`}>{COPY.groups[kind]} · {ids.length}</h3>
             {check ? <div className="flex flex-wrap gap-1">
-              <button className={BUTTON} onClick={() => onSelect(ids)} type="button">{COPY.select}</button>
-              {MAKE_CONSISTENT.has(kind) ? <button className={BUTTON} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button> : null}
+              <button className={SECONDARY} onClick={() => onSelect(ids)} type="button">{COPY.select}</button>
+              {MAKE_CONSISTENT.has(kind) ? <button className={SECONDARY} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button> : null}
             </div> : null}
           </div>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1 rounded bg-border p-1">

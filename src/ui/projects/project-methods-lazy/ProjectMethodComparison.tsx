@@ -75,7 +75,9 @@ export interface ProjectMethodSectionComparisonView {
   readonly view: 'whole' | 'logo';
 }
 
-export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView, onInspect, tabIndex }: {
+export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView, onInspect, inspectUnavailable = false, tabIndex }: {
+  /** The card has no pixels at all, so the corner button cannot open anything. */
+  readonly inspectUnavailable?: boolean;
   readonly onInspect?: (opener: HTMLButtonElement) => void;
   /** Set to -1 by a results section for every card but its active one, so a section is one tab stop. */
   readonly tabIndex?: number;
@@ -103,12 +105,13 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
     ...(comparison.logo ? [{ value: 'logo', label: COPY.logoDetail }] : []),
   ] : null;
   return <>
-    <div className="min-w-0">
+    {/* One row: the name at the left, the view switch at the right. */}
+    <div className="flex min-w-0 items-center gap-2">
       <h4 aria-label={title} className="min-w-0 truncate text-[13px] font-medium text-primary" title={title}>{shortenName(title, NAME_MAX)}</h4>
+      {views ? <div className="shrink-0">
+        <ToggleGroup items={views} label={COPY.viewLabel(title)} onValueChange={next => setView(next as 'whole' | 'detail' | 'logo')} tabIndex={tabIndex} value={active} />
+      </div> : null}
     </div>
-    {views ? <div className="flex min-w-0 justify-end">
-      <ToggleGroup items={views} label={COPY.viewLabel(title)} onValueChange={next => setView(next as 'whole' | 'detail' | 'logo')} tabIndex={tabIndex} value={active} />
-    </div> : null}
     {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
     <div className="grid min-w-0 grid-cols-2 gap-2">
       <figure className={IMAGE_FRAME}>
@@ -121,8 +124,9 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
           : <p className="min-w-0 break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
         <figcaption className={CAPTION}>{COPY.after}</figcaption>
         {/* A native title, not Tooltip: Tooltip needs a TooltipProvider, which not every caller of this card has. */}
-        {onInspect ? <IconButton className={`absolute right-2 top-2 ${OVERLAY}`} label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => onInspect(event.currentTarget)}
-          size="sm" tabIndex={tabIndex} title={PROJECT_METHOD_INSPECTOR_COPY.inspect}>
+        {onInspect ? <IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-40' : ''}`}
+          label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => { if (!inspectUnavailable) onInspect(event.currentTarget); }}
+          size="sm" tabIndex={tabIndex} title={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect}>
           <Maximize2 aria-hidden="true" size={14} />
         </IconButton> : null}
       </figure>

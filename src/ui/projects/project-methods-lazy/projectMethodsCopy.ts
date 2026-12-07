@@ -68,6 +68,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleSuggestionsProvisional: 'Suggestions may change as checks finish.',
   sampleSuggestionChanged: (previous: string, next: string) => `Suggested “${next}” in place of “${previous}” after checking the originals.`,
   sampleSuggestionsChanged: (count: number) => `Updated ${countNoun(count, 'suggestion')} after checking the originals.`,
+  sampleSuggestionDropped: (title: string, reason: string) => `“${title}” isn’t suggested: ${reason}`,
+  sampleSuggestionsDroppedMore: (count: number) => `${countNoun(count, 'other photo')} also didn’t pass.`,
+  sampleTooFewPassed: (count: number) => `Only ${countNoun(count, 'photo')} passed ${count === 1 ? 'its check' : 'their checks'}. Choose ${3 - count === 1 ? 'one more' : `${3 - count} more`}; ${3 - count === 1 ? 'it' : 'they'} will need a check.`,
   sampleSubstituteChecking: 'Checking another photo on this device…',
   sampleSubstitute: (title: string) => `Try “${title}” Instead`,
   sampleSubstituteUsed: (previous: string, next: string) => `Replaced “${previous}” with “${next}”. Kept your other sample comparisons.`,
@@ -128,8 +131,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     return `Your spending limit is below the ${dollars(PROJECT_METHOD_AUTHORING.reserveMicros)} the image engine needs for one step.`;
   },
   engineConfirm: 'Share Samples and Write',
-  engineReviewShare: 'Review Sample Previews',
-  engineCancelPreviews: 'Cancel Previews',
+  engineReviewShare: 'Show Sample Previews',
+  engineWhen: 'Nothing leaves this device until you choose Share Samples and Write. You then check the look on these samples, and Apply Look changes your photos on this device.',
   engineDescriptionNeeded: 'Describe the look before sharing.',
   engineAbsent: 'Writing a look from a description needs the image engine, which this version of the app doesn’t include.',
   enginePreviewFailed: 'A sample preview couldn’t be prepared. Try again or use the controls on this device.',
@@ -371,7 +374,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saving: 'Saving the look…',
   accepting: 'Checking your selections…',
   saveChecking: 'Getting the look ready to save…',
-  saveAcceptNeeded: 'Every sample needs to pass and be accepted before you can save.',
+  saveAcceptNeeded: 'Accept at least 3 samples, and every sample that passed, before you can save.',
+  failedSamplesLeftOut: (count: number) => count === 1
+    ? 'The sample that didn’t pass is left out of the look. It will show under Needs a check when you apply it.'
+    : `The ${count} samples that didn’t pass are left out of the look. They will show under Needs a check when you apply it.`,
   saveNameNeeded: 'Enter a name to save this look.',
   saveLook: 'Save Look',
   saveVersion: 'Save New Version',
@@ -416,7 +422,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   original: 'Original',
-  checkOriginalSize: (width: number, height: number) => `Original · ${dimensionText(width, height)}`,
+  /** A Need a check card's Meta line when the card says nothing its group has not said: the photo's size. */
+  checkPhotoSize: (width: number, height: number) => dimensionText(width, height),
   checkCanvasEnlargement: (width: number, height: number, scale: string) =>
     `Canvas scaling · up to ${scale} for ${dimensionText(width, height)}`,
   resultDraft: 'Draft',

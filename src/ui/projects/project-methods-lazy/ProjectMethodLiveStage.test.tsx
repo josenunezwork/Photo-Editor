@@ -46,7 +46,7 @@ it('renders the active sample once the settings hold still, with the latest sett
   await flush(DEBOUNCE * 2);
   expect(preview).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('img', { name: COPY.imageLabel('Shoe', COPY.after) })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: COPY.before }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
   expect(screen.getByRole('img', { name: COPY.imageLabel('Shoe', COPY.before) })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Bag' }));
@@ -100,4 +100,26 @@ it('shows the held reason for a sample without a result and renders nothing whil
   await flush(DEBOUNCE);
   expect(screen.getByText('Photo could not be read.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: INSPECT.inspect })).toBeNull();
+});
+
+it('draws the preview in the pairs\' language: a thumbnail strip, one Before/After switch and a square stage with no box', async () => {
+  const preview = vi.fn(async (_s: HandBuiltMethodSettings, refId: string) => ({ ...passing, refId }));
+  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a', 'b']} settings={settings} />);
+  await flush(DEBOUNCE);
+  const stage = screen.getByRole('region', { name: COPY.title });
+  // "Nothing is saved" moves to the label's tooltip and the stage's description; it does not go away.
+  expect(stage.getAttribute('aria-describedby')).toBeTruthy();
+  expect(document.getElementById(stage.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.note);
+  expect(stage.className).not.toMatch(/\bborder\b/);
+  const strip = screen.getByRole('group', { name: COPY.samples });
+  const thumbs = Array.from(strip.querySelectorAll('button'));
+  expect(thumbs.map(button => [button.getAttribute('aria-label'), button.getAttribute('title'), button.getAttribute('aria-pressed')]))
+    .toEqual([['Shoe', 'Shoe', 'true'], ['Bag', 'Bag', 'false']]);
+  for (const thumb of thumbs) expect(thumb.className).toMatch(/\bh-12\b.*\bw-12\b/);
+  expect(screen.getByRole('radio', { name: COPY.after }).getAttribute('aria-checked')).toBe('true');
+  const frame = document.querySelector('[data-project-method-live-frame]')!;
+  expect(frame.className).toMatch(/\baspect-square\b/);
+  expect(frame.className).not.toMatch(/\bborder\b|\bh-\[380px\]|\bbg-input\b/);
+  expect(frame.contains(screen.getByRole('radiogroup', { name: COPY.side }))).toBe(true);
+  expect(frame.contains(screen.getByRole('button', { name: INSPECT.inspect }))).toBe(true);
 });

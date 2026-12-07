@@ -6,7 +6,6 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { shortenName } from '@/lib/shell/copyFormat';
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
@@ -804,7 +803,8 @@ describe('Project Detail title row and Options', () => {
     expect(controls.length).toBeGreaterThanOrEqual(8);
     for (const control of controls) {
       // The Sort trigger is the shared Select, whose field fill is overridden to transparent here.
-      const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && control.classList.contains('!bg-transparent')));
+      // The search field is the one visible field here, so its quiet fill stays.
+      const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && (control.classList.contains('!bg-transparent') || control.hasAttribute('data-project-photo-title'))));
       expect(classes.filter(name => ['bg-input', 'bg-action', 'border-border', 'bg-panel-raised'].includes(name)), control.outerHTML.slice(0, 80)).toEqual([]);
     }
     expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
@@ -1614,7 +1614,7 @@ describe('photo manager grid', () => {
     const doorRow = within(familiesRegion).getByRole('region', { name: 'Door Engraving' });
     const notGroupedRow = within(familiesRegion).getByRole('region', { name: 'Not grouped' });
     expect(within(doorRow).queryByRole('button', { name: PRODUCT_FAMILY_COPY.makeFamilyConsistentLabel('Door Engraving') })).toBeNull();
-    expect(within(notGroupedRow).getByText('01-61362GY-A_f1.jpg')).toBeTruthy();
+    expect(notGroupedRow.textContent).toContain('01-61362GY-A_f1.jpg');
 
     // Cull opens on the 3 visible photos in displayed grouped order (Door Engraving pair, then Not grouped).
     await user.click(document.querySelector<HTMLButtonElement>('[data-cull-open="true"]')!);
@@ -1838,7 +1838,8 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
     expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000 px');
     expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639 px');
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
-    expect(keptTitle.textContent).toBe(shortenName(docs[0]!.title, 22));
+    // The name is shortened once, by width (a truncating head and a fixed tail), never cut in the text itself.
+    expect(keptTitle.textContent).toBe(docs[0]!.title);
     expect(keptTitle.textContent).toContain('_f2');
 
     // Auto-square defaults to true when >= 60% of project photos are square (2 of 3 = 66.7%).
@@ -2175,6 +2176,26 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   await waitFor(() => expect(screen.queryByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeNull());
 });
 
+it('does not leave the Make These Consistent hint open over the grid after its dialog closes', async () => {
+  const user = userEvent.setup();
+  const shown = project('methods-hint-close', ['h1', 'h2', 'h3'].map(id => ({ ...versionedDocument(), id, title: id })));
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown);
+  const methodsButton = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+  await user.click(methodsButton);
+  await screen.findByRole('dialog');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // Focus goes back to the button; that return must not open the hint, which would then sit over the photos.
+  await waitFor(() => expect(document.activeElement).toBe(methodsButton));
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(screen.queryByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeNull();
+  // A later hover still shows it.
+  await user.unhover(methodsButton);
+  await user.hover(methodsButton);
+  expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
+});
+
 describe('Project Detail reviewed selection export', () => {
   const copy = BATCH_EXPORT_REVIEW_COPY;
   const originalTabs = useDocumentTabsStore.getState();
@@ -2252,6 +2273,12 @@ describe('Project Detail reviewed selection export', () => {
     vi.restoreAllMocks();
   });
 
+  // Export Reviewed Selection lives in the Review footer's More menu.
+  const openExportReviewed = async () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More review actions' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: GROUP_COPY.exportReviewed }));
+  };
+
   it('exports one mixed selection through the real review and delivery ports', async () => {
     repeatReviewedExportIds = true;
     const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport');
@@ -2281,7 +2308,7 @@ describe('Project Detail reviewed selection export', () => {
     });
     const history = useEditorStore.getState().history;
     loadHead.mockClear();
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     expect(dialog.queryByRole('combobox', { name: copy.sourceLabel })).toBeNull();
     expect(dialog.getByText(copy.unsavedPhotos(1))).toBeTruthy();
@@ -2317,7 +2344,7 @@ describe('Project Detail reviewed selection export', () => {
       photo('unresolved'), undefined, later)).toBe(true);
     expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
       photo('original'), undefined, later)).toBe(true);
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
@@ -2338,7 +2365,7 @@ describe('Project Detail reviewed selection export', () => {
   it.each(['kept', 'original'])('refuses a changed %s head before selection.run', async id => {
     const run = observeSelectionRun();
     const { shown, user, showToast } = await reviewedCatalogue();
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     act(() => useLibraryStore.setState({ projects: [{ ...shown, documents: shown.documents.map(ref => ref.id === id
       ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'replaced-after-review' } } : ref) }] }));
@@ -2350,7 +2377,7 @@ describe('Project Detail reviewed selection export', () => {
   it.each(['decision undone', 'membership swapped'])('refuses an export after %s while the dialog is open', async change => {
     const run = observeSelectionRun();
     const { shown, job, items, user, showToast } = await reviewedCatalogue();
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     if (change === 'decision undone') {
       const store = createProjectMethodGroupDecisions(shown);

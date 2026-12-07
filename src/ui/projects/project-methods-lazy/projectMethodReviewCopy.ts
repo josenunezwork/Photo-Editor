@@ -20,6 +20,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   tryHeldAgain: 'Try Held Again with Other Settings…',
   notYetSeen: (count: number) => `${count} not yet seen · seen means scrolled past, not inspected`,
   showUnseen: 'Show Those',
+  heldSegment: (count: number) => `Held (${count})`,
   unresolvedStatus: (held: number, checks: number) => `${held} held · ${checks} ${checks === 1 ? 'needs' : 'need'} a check`,
   holdNotSaved: 'Hold not saved',
   holdsUnreadable: 'Saved holds could not be read',

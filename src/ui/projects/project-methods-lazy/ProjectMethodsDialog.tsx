@@ -83,6 +83,7 @@ import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
+import { ProjectMethodMiddleName } from './ProjectMethodMiddleName';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
@@ -124,11 +125,12 @@ type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof'
 
 /**
  * Every view shares one frame: the outline holds still while the step inside it changes (W2-1). Short windows keep
- * the dialog's own 12 px margin (not 24 px) so Review still fits two rows of pairs at 1280 × 720.
+ * the dialog's own 12 px margin (not 24 px) so Review's body keeps its height at 1280 × 720, where one full row of
+ * pairs and the top of the next show by decision.
  */
 const FRAME_SIZE_CLASS = 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]';
 /** The Dialog body (its second child) fills the fixed frame, so the footer stays on the bottom edge and the body scrolls. */
-const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1';
+const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1 [overflow:clip]';
 /** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
 /**
@@ -136,7 +138,6 @@ const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
  * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560.
  */
 const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-full max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
-const BACK_GHOST = 'focus-ring inline-flex h-7 w-fit items-center gap-1 rounded pl-1 pr-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
 
@@ -373,6 +374,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [sampleQuery, setSampleQuery] = useState('');
   useEffect(() => { setSampleQuery(''); }, [view, replacing]);
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
+  const [requestFooterHost, setRequestFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [unavailableCount, setUnavailableCount] = useState(0);
   const [roleReturnView, setRoleReturnView] = useState<'list' | 'samples' | null>(null);
@@ -1015,6 +1017,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const suggestionChange = removedSuggestions.length === 1 && addedSuggestions.length === 1
     ? COPY.sampleSuggestionChanged(sampleTitle(removedSuggestions[0]!), sampleTitle(addedSuggestions[0]!))
     : removedSuggestions.length ? COPY.sampleSuggestionsChanged(removedSuggestions.length) : null;
+  // A suggestion is dropped only because its check refused it; say which photo and why, so the count never just falls.
+  const droppedReasons = removedSuggestions.flatMap(id => {
+    const exact = exactSubjects?.get(id);
+    const refusal = exact?.subjectRefusal ?? options?.find(option => option.sample.id === id)?.subjectRefusal;
+    const reason = exact === null ? COPY.sampleCheckUnavailable
+      : refusal ? projectMethodReasonText([refusal.reason], refusal.route) : null;
+    return reason ? [COPY.sampleSuggestionDropped(sampleTitle(id), reason)] : [];
+  });
+  const suggestionNotice = [droppedReasons.length && !addedSuggestions.length ? null : suggestionChange, ...droppedReasons.slice(0, 2),
+    ...(droppedReasons.length > 2 ? [COPY.sampleSuggestionsDroppedMore(droppedReasons.length - 2)] : [])].filter(Boolean).join(' ') || null;
+  const tooFewPassed = !selectedSamples && suggested.length < 3 && allChosenChecked && brandMarksReady
+    && currentInventory?.pending.length === 0;
   const checkedSubstitute = substituteId && exactSubjects?.has(substituteId) ? substituteId : undefined;
   const photoDefaults = useMemo(() => projectMethodDefaults(
     sourcePhotos,
@@ -1167,20 +1181,26 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     applyImportedLook(result.look, 'list');
   };
   const acceptedCount = samples.filter(id => decisions.get(id) === 'accepted').length;
-  const allAccepted = !previousTrials.some(id => samples.includes(id)) && trialProgress === null && trials.length === samples.length && samples.length >= 3 && acceptedCount === samples.length;
+  // A sample that failed its checks is left out of the proof and shows under Needs a check after the run; the Look is
+  // proved on the accepted samples alone, which must still be at least 3. A sample the person rejected still blocks.
+  const failedTrialIds = trials.filter(trial => trial.trial?.result.status !== 'checks-passed' && decisions.get(trial.refId) !== 'accepted')
+    .map(trial => trial.refId);
+  const acceptedTrials = trials.filter(trial => decisions.get(trial.refId) === 'accepted');
+  const allAccepted = !previousTrials.some(id => samples.includes(id)) && trialProgress === null && trials.length === samples.length && samples.length >= 3
+    && acceptedCount >= 3 && acceptedCount + samples.filter(id => failedTrialIds.includes(id)).length === samples.length;
   const remaining = trials.filter(trial => trial.trial?.result.status === 'checks-passed' && !decisions.has(trial.refId) && !previousTrials.includes(trial.refId));
 
   useEffect(() => {
     setProof(null);
     if (view !== 'proof' || !version || !allAccepted) return;
     let current = true;
-    void proveProjectMethod(version, {}, trials).then(proved => {
+    void proveProjectMethod(version, {}, trials.filter(trial => decisions.get(trial.refId) === 'accepted')).then(proved => {
       if (!current) return;
       if (proved) setProof({ version, proof: proved.proof });
       else setMessage(COPY.saveRefused);
     });
     return () => { current = false; };
-  }, [view, version, allAccepted, trials]);
+  }, [view, version, allAccepted, trials, decisions]);
 
   const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
     spend: ProjectMethodAuthoringSpend | null = null, kept: readonly ProjectSampleTrial[] = [], previous: readonly string[] = previousTrials) => {
@@ -1357,8 +1377,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     try {
       // Keep the name and the proof bound to the version that is saved and handed to the run.
       const named = name === version.definition.name ? {
-        context: { version, parameters: {}, samples: trials.flatMap(t => t.witness ? [t.witness] : []) }, proof: proof.proof,
-      } : await proveProjectMethod(version, {}, trials, name);
+        context: { version, parameters: {}, samples: acceptedTrials.flatMap(t => t.witness ? [t.witness] : []) }, proof: proof.proof,
+      } : await proveProjectMethod(version, {}, acceptedTrials, name);
       const sourceProjectName = importedLook?.sourceProjectName ?? base?.sourceProjectName;
       const boundCapIds = named?.context.version.definition.schema === 'general-image-method-v6'
         ? (named.context.version.definition.artifact.capabilities ?? []).map(cap => cap.capabilityId)
@@ -1679,7 +1699,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (button.ownerDocument.activeElement === button) proofAcceptedCount.current?.focus({ preventScroll: true });
   };
   const saveBlocked = !lookName.trim() ? COPY.saveNameNeeded : !allAccepted ? COPY.saveAcceptNeeded : !proof ? COPY.saveChecking : null;
-  const proofStatus = saving ? COPY.saving : accepting ? COPY.accepting : message ?? saveBlocked;
+  const leftOutCount = samples.filter(id => failedTrialIds.includes(id)).length;
+  const proofStatus = saving ? COPY.saving : accepting ? COPY.accepting
+    : message ?? saveBlocked ?? (leftOutCount && trialProgress === null ? COPY.failedSamplesLeftOut(leftOutCount) : null);
   const proofFooter = <div className="flex w-full flex-wrap items-end justify-between gap-3">
     <div className="flex flex-wrap items-center gap-3">
       <p className="focus-ring rounded text-[12px] tabular-nums text-primary" ref={proofAcceptedCount} role="status" tabIndex={-1}>{COPY.acceptedCount(acceptedCount, samples.length)}</p>
@@ -1705,9 +1727,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     <div className="grid gap-0.5">
       <p className="text-[11px] tabular-nums text-secondary" data-project-method-sample-readiness="true" id="project-method-sample-readiness" role="status">
         {sampleCheckStatus ?? COPY.sampleCount(samples.length)}
-        {selection && !selection.canTry ? ` ${samples.length > 5 ? COPY.sampleMaximum : COPY.sampleMinimum}` : ''}
+        {selection && !selection.canTry ? ` ${samples.length > 5 ? COPY.sampleMaximum : tooFewPassed ? COPY.sampleTooFewPassed(suggested.length) : COPY.sampleMinimum}` : ''}
         {sampleCheckStatus && !allChosenChecked && !selectedSamples ? ` ${COPY.sampleSuggestionsProvisional}` : ''}
-        {suggestionChange ? ` ${suggestionChange}` : ''}
+        {suggestionNotice ? ` ${suggestionNotice}` : ''}
       </p>
       {usableOptions.some(option => selection?.uncoveredGroups.includes(option.group)) ? <p className="text-[11px] text-secondary">{selection?.coverageMessage}</p> : null}
       {keptTrials.length && version ? <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p> : null}
@@ -1726,7 +1748,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   if (view === 'role') return <Dialog open title={ROLE_COPY.heading} description={ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
     <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
-      {roleReturnView ? <button className={BACK_GHOST} type="button" onClick={() => setView(roleReturnView)}>
+      {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
         <ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.back}</button> : null}
       <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`} project={project}
         selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} readSource={readSource} onOpenInAsk={onOpenInAsk} />
@@ -1737,9 +1759,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const firstScreen = view === 'list' || (!back && view !== 'review');
   const stepTrailIndex = STEP_TRAIL_INDEX[view];
   const narrowColumn = NARROW_COLUMN_CLASS[view] ?? '';
+  // The visible step title shares the header row with Back and the trail; each step's own heading stays for focus and screen readers.
+  const stepTitle = view === 'samples' ? COPY.samplesTitle : view === 'request' ? (base && settingsFromTeach ? COPY.handTitle : COPY.requestTitle)
+    : view === 'proof' ? COPY.proofTitle : view === 'run' ? COPY.runTitle : null;
   // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
   const backInTitleBar = view === 'review';
-  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={BACK_GHOST}
+  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={GHOST}
         disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
         sampleTrial.current?.abort();
         otherReadController.current?.abort();
@@ -1776,7 +1801,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   return <Dialog open title={COPY.title} description={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
     surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
-    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
@@ -1787,7 +1812,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
       {(back && !backInTitleBar) || stepTrailIndex !== undefined ? <div className="flex min-h-7 items-center justify-between gap-4" data-project-method-step-header="true">
-      {back && !backInTitleBar ? backControl : <span />}
+      {back && !backInTitleBar ? backControl : null}
+      {stepTitle ? <span aria-hidden="true" className="min-w-0 flex-1 truncate text-[15px] font-semibold text-primary" data-project-method-step-title="true">{stepTitle}</span> : <span className="flex-1" />}
       {stepTrailIndex !== undefined ? <ProjectMethodStepTrail current={stepTrailIndex} /> : null}
       </div> : null}
 
@@ -1998,10 +2024,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'other-projects' ? <ProjectMethodOtherProjectsView busy={proofBusy} failed={otherLooksFailed} looks={otherLooks}
         onSelect={look => void chooseOtherProjectLook(look)} /> : null}
 
-      {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
+      {/* Tiles sit on the dialog tone: no section box around the picker (one border level). */}
+      {view === 'samples' ? <section aria-labelledby="project-methods-samples" className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
-          <div className="flex flex-wrap items-center gap-2">
+          <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             {orderedSampleOptions.length > 0 && scopeIds.length >= 3 && !choosingSizeGroup ? <>
               {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
                 {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
@@ -2092,9 +2119,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     {suggestedHere ? <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[11px] text-white">{COPY.suggested}</span> : null}
                     {chosen ? <span aria-hidden="true" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-action text-white"><Check className="h-3 w-3" /></span> : null}
                   </span>
-                  <span className="truncate text-[11px] text-secondary" title={title}>{title}</span>
-                  {note ? <span className="flex items-start gap-1 text-[11px] text-secondary" id={noteId}>
-                    {subjectRefusal && !stillChecking ? <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}{note}</span> : null}
+                  <ProjectMethodMiddleName className="text-[11px] text-secondary" name={title} />
+                  {/* Every tile reserves this line so rows are even; the whole note stays the button's description. */}
+                  <span className="flex min-h-4 min-w-0 items-center gap-1 text-[11px] text-secondary" id={note ? noteId : undefined} title={note ?? undefined}>
+                    {note && subjectRefusal && !stillChecking ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}
+                    {note ? <span className="min-w-0 truncate">{note}</span> : null}</span>
                 </button></li>;
               })}
             </ul>
@@ -2103,7 +2132,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'request' ? <div className={liveStageShown ? 'grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]' : 'contents'}>
-      <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
+      <ProjectMethodRequest project={project} samples={samples} readSource={readSource} readSourceQuietly={readSourceWithoutPrompt}
         settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope || (base && settingsFromTeach))}
         showLogoSettings={Boolean(base && settingsFromTeach)}
         capabilityProofs={reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? base?.versions.at(-1)?.capabilityProofs}
@@ -2118,7 +2147,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}
         onUsePhotoSize={usePhotoSize} onLogosEdited={() => setLogosEdited(true)} sizeScope={sourcePhotos}
-        onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
+        onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} footerHost={requestFooterHost} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
         lastRun={lastEngineRun} canUseAuthoredSettings={!sameHandSettings(settings, mappedSettings)}
         onUseOnDevice={() => applyAuthoredSettings(mappedSettings)}
         onReturnToResults={version && trials.length === samples.length && trials.length > 0 && trials.every(trial => samples.includes(trial.refId))
@@ -2141,7 +2170,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </div> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
-        <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-proof" tabIndex={-1}>{COPY.proofTitle}</h3>
+        <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-proof" tabIndex={-1}>{COPY.proofTitle}</h3>
         {engineSpend ? <p className="text-[11px] text-secondary" role="status">{COPY.engineSpend(engineSpend)}</p> : null}
         <p className="text-[12px] text-secondary">{COPY.proofHelp}</p>
         {noSpareSample ? <p className="text-[12px] text-primary" id="project-method-no-spare-sample" role="status">
@@ -2222,7 +2251,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'run' ? <section aria-labelledby="project-methods-run" className={SECTION}>
-        <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-run" tabIndex={-1}>{COPY.runTitle}</h3>
+        <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-run" tabIndex={-1}>{COPY.runTitle}</h3>
         {!runTarget && !runProgress ? <p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p> : null}
         {runTarget ? <>
           <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p>

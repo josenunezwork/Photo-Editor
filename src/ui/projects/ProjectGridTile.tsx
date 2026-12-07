@@ -3,7 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
@@ -71,8 +71,22 @@ export const LOOK_STATE_DOT_CLASS: Record<Exclude<ProjectPhotoResolvedLookState,
   fixed: 'bg-secondary',
 };
 
-/** Longest caption name shown whole; longer names keep their start and end, where sibling names differ. */
-const CAPTION_NAME_MAX = 22;
+/** The last characters of a caption name that never shrink, so names that differ only at the end stay apart. */
+const CAPTION_NAME_TAIL = 10;
+
+/**
+ * A name shortened once, to the width it has: the head gives way with a single ellipsis and the tail keeps its
+ * last characters. The two spans read as the whole name to a screen reader and to `textContent`.
+ */
+export function ProjectGridName({ name, className = '', skuOf }: { name: string; className?: string; skuOf?: string }) {
+  const chars = Array.from(name);
+  const tail = chars.length > CAPTION_NAME_TAIL ? chars.slice(-CAPTION_NAME_TAIL).join('') : '';
+  const head = tail ? chars.slice(0, chars.length - CAPTION_NAME_TAIL).join('') : name;
+  return <span className={`flex min-w-0 ${className}`} data-project-doc-sku={skuOf}>
+    <span className="min-w-0 truncate">{head}</span>
+    {tail ? <span className="shrink-0 whitespace-pre">{tail}</span> : null}
+  </span>;
+}
 
 /** A state as a dot and a word on the caption, so nothing sits over the photo. */
 export function ProjectGridLookState({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
@@ -95,15 +109,15 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
 
-  return <div className={`relative flex min-w-0 items-center gap-1.5 px-2 ${showProductSlot ? 'h-10' : 'h-7'}`}
+  return <div className={`relative mt-2 flex min-w-0 items-center gap-1.5 ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
-      <button className="focus-ring peer block w-full truncate rounded text-left text-[12px] font-medium leading-[15px] text-primary"
+      <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
         aria-label={productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : undefined}
         data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
         onClick={event => { if (event.detail === 0) onRename?.(); }}
         onKeyDown={event => { if (event.key === 'F2' && onRename) { event.preventDefault(); onRename(); } }}>
-        {productLabel ? <span data-project-doc-sku={photo.id}>{shortenName(productLabel, CAPTION_NAME_MAX)}</span> : shortenName(photo.title, CAPTION_NAME_MAX)}
+        <ProjectGridName name={productLabel ?? photo.title} skuOf={productLabel ? photo.id : undefined} />
       </button>
       <span aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-primary shadow-lg peer-focus-visible:block">
@@ -111,7 +125,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
       </span>
       <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
         {lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
-        {productLabel ? <span className="min-w-0 flex-1 truncate text-secondary">{shortenName(photo.title, CAPTION_NAME_MAX)}</span> : null}
+        {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
     </div>
@@ -164,7 +178,7 @@ function ProjectGridTileView({
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
-            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-primary"
+            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] shadow-sm font-medium text-primary"
             data-project-doc-badge={ref.source.kind}
           >
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
@@ -174,7 +188,7 @@ function ProjectGridTileView({
           <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
             {showEditedBadge ? (
               <span
-                className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-secondary"
+                className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] shadow-sm font-medium text-secondary"
                 data-project-edited={edited ? ref.id : undefined}
                 data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}
               >
@@ -190,7 +204,7 @@ function ProjectGridTileView({
         {flagLabel ? (
           <span
             className={
-              'pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[9px] shadow-sm font-semibold text-primary ' +
+              'pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[11px] shadow-sm font-semibold text-primary ' +
               (flag === 'pick'
                 ? 'border-accent bg-accent-surface'
                 : 'border-danger bg-danger-surface')
@@ -206,7 +220,7 @@ function ProjectGridTileView({
             an sr-only sibling and the glyphs become decoration. */}
         {rating !== null ? (
           <span
-            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
+            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
             data-project-doc-rating-badge={rating.toString()}
           >
             <span aria-hidden="true">{'★'.repeat(rating)}</span>

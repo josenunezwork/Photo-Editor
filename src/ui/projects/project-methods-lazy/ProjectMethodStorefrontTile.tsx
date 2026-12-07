@@ -28,7 +28,7 @@ export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, 
       {after ? <RgbaView className="absolute inset-0 block h-full w-full" label={`${title} ${COPY.after}`} pixels={after} />
         : <p className="flex h-full items-center justify-center px-1 text-center text-[11px] text-secondary">{fallback}</p>}
       {guides ? <ProjectMethodGuideLines guides={guides} /> : null}
-      {held ? <span className="absolute right-1 top-1 rounded bg-black/70 px-1 text-[10px] font-medium text-white">{REVIEW_COPY.heldBadge}</span> : null}
+      {held ? <span className="absolute right-1 top-1 rounded bg-black/70 px-1 text-[11px] font-medium text-white">{REVIEW_COPY.heldBadge}</span> : null}
     </div>
     <p className="truncate text-[11px] text-secondary" title={title}>{title}</p>
     {onInspect || onHold ? <div className="flex flex-wrap gap-1">

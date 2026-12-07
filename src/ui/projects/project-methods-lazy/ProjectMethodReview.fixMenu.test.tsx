@@ -186,6 +186,11 @@ it('offers Fix this photo on a Need-a-check card', async () => {
 });
 
 const GROUP_COPY = { exportReviewed: 'Export Reviewed Selection…' };
+// Export Reviewed lives in the footer's More menu.
+const moreItem = async (name: string) => {
+  fireEvent.keyDown(screen.getByRole('button', { name: 'More review actions' }), { key: 'Enter' });
+  return screen.findByRole('menuitem', { name });
+};
 
 it('shows Export Reviewed Selection when the only resolution is a Use the original fix, and passes that photo', async () => {
   const user = userEvent.setup();
@@ -196,11 +201,14 @@ it('shows Export Reviewed Selection when the only resolution is a Use the origin
   await user.click(await trigger(0));
   await user.click(await screen.findByRole('menuitem', { name: FIX_COPY.original }));
   await waitFor(() => expect(fixes()).toHaveLength(1));
-  fireEvent.click(await within(footer).findByRole('button', { name: GROUP_COPY.exportReviewed }));
+  fireEvent.click(await moreItem(GROUP_COPY.exportReviewed));
   expect(onExportReviewed).toHaveBeenCalledExactlyOnceWith([], [id(0)], expect.any(String), expect.any(Boolean));
   await user.click(await trigger(0));
   await user.click(await screen.findByRole('menuitem', { name: FIX_COPY.clear }));
-  await waitFor(() => expect(within(footer).queryByRole('button', { name: GROUP_COPY.exportReviewed })).toBeNull());
+  await waitFor(() => expect(fixes()).toHaveLength(0));
+  fireEvent.keyDown(screen.getByRole('button', { name: 'More review actions' }), { key: 'Enter' });
+  await screen.findAllByRole('menuitem');
+  expect(screen.queryByRole('menuitem', { name: GROUP_COPY.exportReviewed })).toBeNull();
 });
 
 it('shows no Export Reviewed Selection without fixes, kept photos or group decisions', async () => {

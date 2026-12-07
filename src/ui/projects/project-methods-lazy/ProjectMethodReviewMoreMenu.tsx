@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ChevronDown } from 'lucide-react';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 /** Review chrome recipes (W1-1): ghost actions for toolbars and the footer, and a segmented strip of section links. */
-export const REVIEW_GHOST = 'focus-ring inline-flex min-h-8 items-center rounded border border-transparent px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
-export const REVIEW_GHOST_TOGGLE = `${REVIEW_GHOST} h-7 min-h-7 aria-pressed:bg-accent-surface aria-pressed:text-primary`;
 export const REVIEW_SEGMENTS = 'control-track inline-flex overflow-hidden rounded border border-control bg-input';
 export const REVIEW_SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center whitespace-nowrap border-r border-border px-3 text-[12px] font-medium tabular-nums text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary aria-[current=location]:bg-active aria-[current=location]:text-primary';
 
@@ -26,7 +26,7 @@ export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonl
   if (!items.length) return null;
   return <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
     <DropdownMenu.Trigger asChild>
-      <button aria-label={REVIEW_COPY.moreLabel} className={REVIEW_GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}</button>
+      <button aria-label={REVIEW_COPY.moreLabel} className={GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}<ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" /></button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30" side="top" sideOffset={6}>

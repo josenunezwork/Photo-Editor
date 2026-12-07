@@ -7,6 +7,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
+import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 
 /**
  * `Fix this photo…` on a Review card: the person's own way out when a result is wrong, recorded in the Fix ledger.
@@ -126,7 +127,6 @@ export function openProjectMethodFixMenu(card: HTMLElement): boolean {
 }
 
 /** A ghost "…" button: no fill until hover or open, so a card's one named action stays the visible one. */
-const TRIGGER = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-hover data-[state=open]:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
 
 export interface ProjectMethodFixMenuProps {
@@ -158,7 +158,7 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
     {recorded ? <span className="text-[12px] font-medium text-primary" data-project-method-fix-recorded={recorded}>{FIX_COPY.recorded[recorded]}</span> : null}
     <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenu.Trigger asChild>
-        <button className={TRIGGER} data-project-method-fix-menu="true" disabled={disabled} ref={bindTrigger} tabIndex={tabIndex} title={FIX_COPY.trigger} type="button">
+        <button className={ICON_GHOST} data-project-method-fix-menu="true" disabled={disabled} ref={bindTrigger} tabIndex={tabIndex} title={FIX_COPY.trigger} type="button">
           <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
           <span className="sr-only">{FIX_COPY.trigger}</span>
         </button>

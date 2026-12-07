@@ -117,19 +117,22 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, centerOn
  * The two either/or choices of an inspector's top bar: Fit | 100% and Before | After (| Split when the caller has an
  * S shortcut). The shortcut letters live in the tooltips, not in a line of text above the photo.
  */
-export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide, allowSplit = false }: {
+export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide, allowSplit = false, actualDisabledReason }: {
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
   readonly onMode: (mode: InspectorMode) => void;
   readonly onSide: (side: InspectorSide) => void;
   /** Offers the Split item; only callers with an S shortcut pass it. */
   readonly allowSplit?: boolean;
+  /** When set, 100% is disabled and this sentence is its reason (only a draft is on screen). */
+  readonly actualDisabledReason?: string;
 }) {
   return <TooltipProvider>
     <div className="flex items-center gap-2">
       <ToggleGroup label={COPY.zoomGroup} value={mode} onValueChange={value => onMode(value as InspectorMode)} items={[
         { value: 'fit', label: COPY.fit, tooltip: 'Fit the photo in the window (F)' },
-        { value: 'actual', label: COPY.actual, tooltip: 'One result pixel per screen pixel (F)' },
+        { value: 'actual', label: COPY.actual, tooltip: 'One result pixel per screen pixel (F)',
+          ...(actualDisabledReason ? { disabled: true, disabledReason: actualDisabledReason } : {}) },
       ]} />
       <ToggleGroup label={COPY.sideGroup} value={side} onValueChange={value => onSide(value as InspectorSide)} items={[
         { value: 'before', label: COPY.before, tooltip: 'Show the original (B)' },

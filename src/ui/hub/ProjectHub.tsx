@@ -53,6 +53,7 @@ import {
   showHubQuickActions,
   showHubSearch,
 } from './hubModel';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -179,7 +180,6 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
   return enabled && waiting;
 }
 
-const NOTICE_BUTTON = 'focus-ring min-h-7 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /**
  * The startup recovery notice. The status line is always mounted (empty when there is nothing to
@@ -193,9 +193,9 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
       <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
-          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' border border-control bg-input text-primary hover:bg-hover'}
+          <button aria-disabled={notice.busy} className={SECONDARY}
             onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
-          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' text-secondary hover:bg-hover hover:text-primary'}
+          <button aria-disabled={notice.busy} className={GHOST}
             onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
         </span>
       ) : null}
@@ -908,7 +908,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     <>
                       {projectResults.length ? (
                         <div aria-label="Projects" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Projects
                           </div>
                           {projectResults.map(renderSearchRow)}
@@ -916,7 +916,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {documentResults.length ? (
                         <div aria-label="Documents" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Documents
                           </div>
                           {documentResults.map(renderSearchRow)}
@@ -924,7 +924,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {recentResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             {PROJECT_HUB_SEARCH_COPY.recentsGroup}
                           </div>
                           {recentResults.map(renderSearchRow)}

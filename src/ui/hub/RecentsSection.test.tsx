@@ -30,7 +30,7 @@ it('uses the shared empty state with one primary that opens the photo picker', (
   const { container } = render(<TooltipProvider><RecentsSection recentPreview={[]} recentAssets={{}}
     onOpenRecent={vi.fn()} onOpenFilePicker={onOpenFilePicker} /></TooltipProvider>);
   expect(screen.getByRole('heading', { name: COPY.emptyTitle })).toBeTruthy();
-  expect(container.querySelector('[data-recents-empty] .border')).toBeNull();
+  expect(container.querySelector('[data-recents-empty] :not(button).border')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.startAction }));
   expect(onOpenFilePicker).toHaveBeenCalledTimes(1);
 });

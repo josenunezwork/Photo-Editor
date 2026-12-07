@@ -1,8 +1,8 @@
 import type { RefObject } from 'react';
 import type { ProjectVersionSaveView } from './useProjectVersionSaveWorkflow';
 import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
+import { SECONDARY } from './projectButtonStyles';
 
-const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover';
 export function ProjectVersionSaveNotice({ view, resultRef, onRetry, onDismiss, onViewVersions }: {
   view: ProjectVersionSaveView | null;
   resultRef: RefObject<HTMLElement>;
@@ -19,10 +19,10 @@ export function ProjectVersionSaveNotice({ view, resultRef, onRetry, onDismiss, 
       <p className="text-[11px] leading-4 text-secondary">{COPY.viewNotice}</p>
       <div className="flex flex-wrap gap-2">
         {view.phase === 'blocked' && onRetry ? (
-          <button className={BUTTON} onClick={() => onRetry(view)} type="button">{COPY.retry}</button>
+          <button className={SECONDARY} onClick={() => onRetry(view)} type="button">{COPY.retry}</button>
         ) : null}
-        <button className={BUTTON} onClick={() => onViewVersions(view)} type="button">{COPY.view}</button>
-        <button className={BUTTON} onClick={event => onDismiss(view, event.currentTarget)} type="button">{COPY.dismiss}</button>
+        <button className={SECONDARY} onClick={() => onViewVersions(view)} type="button">{COPY.view}</button>
+        <button className={SECONDARY} onClick={event => onDismiss(view, event.currentTarget)} type="button">{COPY.dismiss}</button>
       </div>
     </> : null}
   </section>;

@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide } from './ProjectMethodInspectorViewport';
+import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ChevronLeft } from 'lucide-react';
 import { Tooltip, TooltipProvider } from '@/ui/primitives';
@@ -44,6 +45,8 @@ interface InspectorProps {
   readonly prefetch?: ProjectMethodInspectorPrefetch;
   /** Review's own Open in Editor handler for this photo; the button is the opener it returns focus to. */
   readonly onOpenInEditor?: (opener: HTMLButtonElement) => void;
+  /** Reads the prepared draft, shown when no full-size raster exists. */
+  readonly readDraft?: ProjectMethodInspectorDraftReader;
 }
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="link"]';
@@ -54,7 +57,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   const {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
     held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
-    onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor,
+    onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
   } = props;
   const editorButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -155,13 +158,13 @@ export function ProjectMethodInspector(props: InspectorProps) {
         <Dialog.Description className="sr-only" id="method-inspector-help">{COPY.help}</Dialog.Description>
         <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
           keeping={keeping} mode={mode} side={side} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
-          nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} />
+          nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} />
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch'> & {
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft'> & {
   readonly guides: ProjectMethodGuides | null;
   readonly keeping: boolean;
   readonly mode: InspectorMode;
@@ -191,7 +194,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, control
     const neighbours = [nextOrdinal, previousOrdinal].filter((value): value is number => value !== undefined);
     if (loaded && neighbours.length) prefetchRef.current?.(neighbours);
   }, [loaded, nextOrdinal, previousOrdinal]);
-  if ((!rasters && !(keeping && result)) || load === null) return <p className="p-4 text-[13px]" role="status">{COPY.unavailable} · {COPY.draft}</p>;
+  if ((!rasters && !(keeping && result)) || load === null) return <ProjectMethodInspectorDraft ordinal={ordinal} read={readDraft} mode={mode} side={side} controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} />;
   if (!result) return <p className="p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures)}</p>;
   return <>

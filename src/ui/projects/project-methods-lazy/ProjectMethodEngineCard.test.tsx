@@ -215,7 +215,8 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
-  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Try on Samples is portaled to the dialog footer, after the engine status.
+  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
@@ -254,8 +255,7 @@ it('keeps the description through a lost connection and sends it only after prev
   expect(screen.getByText(COPY.engineSends(ids.length, PROJECT_METHOD_AUTHORING.previewEdge))).toBeTruthy();
   expect(screen.getByText(COPY.engineCap(defaultCap))).toBeTruthy();
   expect(screen.getByText(COPY.engineCapHelp)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.engineReviewShare }));
+  expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
   expect((await screen.findAllByRole('img')).map(img => img.getAttribute('src'))).toEqual(previews.map(preview => preview.copy.dataUrl));
   const confirm = screen.getByRole('button', { name: COPY.engineConfirm });
   fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: '  ' } });
@@ -301,7 +301,7 @@ it('keeps the paid receipt and gives a matching method its own message without r
 });
 
 async function reviewAndConfirm() {
-  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+  // In the dialog the previews are prepared on this device as the terms show; sharing is the one confirmation.
   await screen.findAllByRole('img');
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
 }
@@ -436,14 +436,34 @@ it('uses a changed engine limit in the visible terms and requires a full reserva
   expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ capMicros: 800_000, confirmed: true, recipient: 'openai' });
 });
 
-it('discards the reviewed copies when the preview review is cancelled', async () => {
-  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+it('shows one consent screen: previews prepared on this device, what leaves and when, and one Share button', async () => {
+  const quiet = vi.fn();
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} readSourceQuietly={quiet}
+    request={request} samples={ids} />);
+  // The exact copies that would be shared appear without a separate review step, and nothing is sent yet.
+  const shown = await screen.findAllByRole('img');
+  expect(shown.map(img => img.getAttribute('src'))).toEqual(previews.map(preview => preview.copy.dataUrl));
+  expect(mocks.prepare).toHaveBeenCalledOnce();
+  expect(mocks.prepare.mock.calls[0]?.[2]).toBe(quiet);
+  expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
+  expect(screen.getByText(COPY.engineSends(ids.length, PROJECT_METHOD_AUTHORING.previewEdge))).toBeTruthy();
+  expect(screen.getByText(COPY.engineWhen)).toBeTruthy();
+  expect(mocks.author).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
+  await waitFor(() => expect(mocks.author).toHaveBeenCalledOnce());
+  expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ samples: previews.map(preview => preview.copy), confirmed: true });
+});
+
+it('falls back to Show Sample Previews, which may ask for folder access, when the quiet read fails', async () => {
+  mocks.prepare.mockRejectedValueOnce(new Error('Needs folder access'));
+  const reader = vi.fn();
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={reader} readSourceQuietly={vi.fn()}
+    request={request} samples={ids} />);
+  const show = await screen.findByRole('button', { name: COPY.engineReviewShare });
+  expect(screen.queryByText(COPY.enginePreviewFailed)).toBeNull();
+  fireEvent.click(show);
   await screen.findAllByRole('img');
-  fireEvent.click(screen.getByRole('button', { name: COPY.engineCancelPreviews }));
-  expect(screen.queryAllByRole('img')).toHaveLength(0);
-  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
-  expect(screen.getByRole('button', { name: COPY.engineReviewShare })).toBeTruthy();
+  expect(mocks.prepare.mock.calls[1]?.[2]).toBe(reader);
   expect(mocks.author).not.toHaveBeenCalled();
 });
 
@@ -613,7 +633,7 @@ it('restores a finished uncertain charge on reopen and dismisses only the tab’
   first.unmount();
   await openRequest();
   expect(screen.getByText(COPY.engineChargeUnconfirmed)).toBeTruthy();
-  expect(await screen.findByRole('button', { name: COPY.engineReviewShare })).toHaveProperty('disabled', false);
+  expect(await screen.findByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineDismissReceipt }));
   expect(screen.queryByText(COPY.engineChargeUnconfirmed)).toBeNull();
   expect(readLastProjectMethodRun(project.id)).toBeNull();
