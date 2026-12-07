@@ -9,8 +9,10 @@ import type { GeneralImageSessionSetup } from './generalImageSessionSetup';
  */
 export const FRESH_SEND_IMAGE_ALLOWANCE_MICROS = 2_000_000;
 
-/** `unknown`: no paired engine has described itself yet, so nothing can be said either way. */
-/** `consent-declined`: paid images are on in Preferences, but the last request this tab sent turned them off. */
+/**
+ * `unknown`: no paired engine has described itself yet, so nothing can be said either way.
+ * `consent-declined`: paid images are on in Preferences, but the last request this tab sent turned them off.
+ */
 export type GeneralImageRouteOfferBlocker = GeneralImageImageRouteBlocker | 'consent-declined' | 'unknown';
 
 export interface GeneralImageRouteOfferInput {
