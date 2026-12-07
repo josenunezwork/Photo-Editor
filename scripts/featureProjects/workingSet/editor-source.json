@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "03c51cf1da9e67cabb294ed15609d9883664d6a9",
-  "editorRevision": "03c51cf1da9e67cabb294ed15609d9883664d6a9",
+  "qualifiedBase": "e90267671e07d33e8eff9919502bfa57a7eb7950",
+  "editorRevision": "e90267671e07d33e8eff9919502bfa57a7eb7950",
   "files": [
     {
       "path": "index.html",
@@ -10926,8 +10926,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx",
-      "sha256": "364bcc1160135b43003eb83db3fca337d6beae7dcc415e1a7fa79f0bff8162e8",
-      "bytes": 6008
+      "sha256": "62dcbc0174a923e9248c5957937aa5baa9fd6d9c2e2ea1a1773bc6d30a12d175",
+      "bytes": 6544
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx",
@@ -10961,8 +10961,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "4cbd70d1c2bedd3502c5747276fb44a51c5e591e7eccbfc0cddc15aa6c830896",
-      "bytes": 113750
+      "sha256": "2782f2f07020571f2acea5fe502fd0f55c8d8a1fc5aab901080e2dcbdf819197",
+      "bytes": 113900
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -13605,6 +13605,11 @@
       "bytes": 12031
     },
     {
+      "path": "src/ui/canvas/overlay/ResultSplitCompare.tsx",
+      "sha256": "00a1166ea511e4edd7dde56fc170b37d187ed98317f467d31299014b3957ea65",
+      "bytes": 11337
+    },
+    {
       "path": "src/ui/canvas/overlay/StraightPaintPreview.tsx",
       "sha256": "5dc5b7153437a7c41e9e31a96a741173cc6c50605c3fbc0951f04321a426a90f",
       "bytes": 1503
@@ -13651,8 +13656,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
-      "sha256": "68b256f60678629d33c8a1445ce6366811b3cdaec41c632f87254be96664689a",
-      "bytes": 15157
+      "sha256": "c12daaa1384ee0937e4a059341a7107f809d3b6c4211b4a0ba846e5f9fcaf341",
+      "bytes": 15171
     },
     {
       "path": "src/ui/canvas/overlay/pixelProvenancePlacement.ts",
@@ -13663,6 +13668,16 @@
       "path": "src/ui/canvas/overlay/quickMaskOverlay.ts",
       "sha256": "a139950009aa73d14c61ac793ddf87949a0d103bed7e438be878df73e4a82020",
       "bytes": 8841
+    },
+    {
+      "path": "src/ui/canvas/overlay/resultSplitCompareCopy.ts",
+      "sha256": "9b4bfff92d71d611655dd28efa2b36a3a29a3b5d21eae29062118a2ff250f6d7",
+      "bytes": 491
+    },
+    {
+      "path": "src/ui/canvas/overlay/resultSplitGeometry.ts",
+      "sha256": "9deee4f4f87bbae3eb283d3249aee1ff19a68567ed600c6ea058284d2aced471",
+      "bytes": 4838
     },
     {
       "path": "src/ui/canvas/overlay/selectionDragOverlay.ts",
