@@ -433,6 +433,36 @@ export function fitSurfaceArtwork(asset: Size, corners: QuadCorners, insetPx: nu
   return a && b && c && d ? [a, b, c, d] : null;
 }
 
+/**
+ * The footprint of an old mark inside a measured panel, as a perspective-locked sub-quad,
+ * when that footprint is a small part of the panel (a nameplate on a door). Returns null
+ * when the mark spans at least half the panel or is too small to trust, so full-panel
+ * replacements keep fitting the whole panel.
+ */
+export function oldMarkSubQuad(panel: QuadCorners, mask: Uint8Array, width: number, height: number): QuadCorners | null {
+  const project = homographyFromUnitSquare(panel);
+  const inverse = project ? invertHomography(project) : null;
+  if (!project || !inverse || mask.length !== width * height) return null;
+  let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (mask[y * width + x]! === 0) continue;
+    const uv = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 });
+    if (!uv) continue;
+    uMin = Math.min(uMin, uv.x); uMax = Math.max(uMax, uv.x);
+    vMin = Math.min(vMin, uv.y); vMax = Math.max(vMax, uv.y);
+  }
+  if (!Number.isFinite(uMin)) return null;
+  uMin = Math.max(0, uMin); vMin = Math.max(0, vMin);
+  uMax = Math.min(1, uMax); vMax = Math.min(1, vMax);
+  const du = uMax - uMin, dv = vMax - vMin;
+  if (du < 0.06 || dv < 0.04 || du * dv >= 0.5) return null;
+  const a = applyHomography(project, { x: uMin, y: vMin });
+  const b = applyHomography(project, { x: uMax, y: vMin });
+  const c = applyHomography(project, { x: uMax, y: vMax });
+  const d = applyHomography(project, { x: uMin, y: vMax });
+  return a && b && c && d ? [a, b, c, d] : null;
+}
+
 // ── 4. Sampling and Surface Shading ───────────────────────────────────────────
 
 function cubicWeight(index: number, t: number): number {
@@ -571,10 +601,14 @@ function hasInterleavedPrint(source: RgbaImage, box: BrandMarkBox, valid: Float3
   const vr = rr / count - (sr / count) ** 2;
   const vg = gg / count - (sg / count) ** 2;
   const cov = rg / count - sr * sg / (count * count);
-  const minorVariance = (vr + vg - Math.hypot(vr - vg, 2 * cov)) / 2;
-  // Shading one material, including its transition to neutral hardware, follows
-  // one chroma axis. Require independent colour variation before removing detail.
-  if (minorVariance < 0.02 ** 2) return false;
+  const spread = Math.hypot(vr - vg, 2 * cov);
+  const minorVariance = (vr + vg - spread) / 2;
+  const majorVariance = (vr + vg + spread) / 2;
+  // Shading one material follows one chroma axis with little spread along it. A
+  // two-colour print also lies on one axis (any mix of two colours is collinear in
+  // chromaticity) but spreads widely along it; the repeated-transition test below
+  // separates that from a few broad material joins.
+  if (minorVariance < 0.02 ** 2 && majorVariance < 0.05 ** 2) return false;
   for (const horizontal of [true, false]) {
     const lines = horizontal ? height : width;
     const length = horizontal ? width : height;
@@ -801,6 +835,30 @@ function measureSurfaceLight(
   return { smooth, grain, reference: count ? sum / count : 0 };
 }
 
+/** 2x2 structure-tensor coherence in [0, 1] of a relief map: ~1 for one dominant orientation, ~0 for isotropic residue. */
+function reliefCoherence(relief: Float32Array, width: number, height: number, sigma: number): Float32Array {
+  const jxx = new Float32Array(relief.length);
+  const jyy = new Float32Array(relief.length);
+  const jxy = new Float32Array(relief.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    const gx = (relief[y * width + Math.min(width - 1, x + 1)]! - relief[y * width + Math.max(0, x - 1)]!) / 2;
+    const gy = (relief[Math.min(height - 1, y + 1) * width + x]! - relief[Math.max(0, y - 1) * width + x]!) / 2;
+    jxx[i] = gx * gx;
+    jyy[i] = gy * gy;
+    jxy[i] = gx * gy;
+  }
+  const bxx = gaussianBlurSeparable(jxx, width, height, sigma);
+  const byy = gaussianBlurSeparable(jyy, width, height, sigma);
+  const bxy = gaussianBlurSeparable(jxy, width, height, sigma);
+  const out = new Float32Array(relief.length);
+  for (let i = 0; i < out.length; i++) {
+    const trace = bxx[i]! + byy[i]!;
+    out[i] = ((bxx[i]! - byy[i]!) ** 2 + 4 * bxy[i]! ** 2) / (trace * trace + 1e-12);
+  }
+  return out;
+}
+
 export interface FlatSurfaceShadingField {
   readonly width: number;
   readonly height: number;
@@ -916,6 +974,15 @@ export function measureFlatSurfaceShading(
   const reliefMod = new Float32Array(countTotal).fill(1);
   const microGrain = new Float32Array(countTotal);
 
+  const relief = new Float32Array(countTotal);
+  if (uniformMaterial) {
+    for (let i = 0; i < countTotal; i++) {
+      if (!blurValid[i] || smoothDensity[i]! <= 1e-6 || fineDensity[i]! <= 1e-6) continue;
+      relief[i] = fine[i]! / fineDensity[i]! - smooth[i]! / smoothDensity[i]!;
+    }
+  }
+  const coherence = uniformMaterial ? reliefCoherence(relief, width, height, sigmaBroad) : null;
+
   for (let i = 0; i < countTotal; i++) {
     if (!valid[i]) continue;
     const localSmooth = smoothDensity[i]! > 1e-6 ? smooth[i]! / smoothDensity[i]! : reference;
@@ -934,7 +1001,10 @@ export function measureFlatSurfaceShading(
     const rawBroad = (Math.max(0.002, localSmooth) / reference) ** 0.6;
     broadShade[i] = 1 + w * (clamp(rawBroad, 0.78, 1.18) - 1);
     const reliefRatio = (localFine - localSmooth) / Math.max(reference, 0.04);
-    reliefMod[i] = 1 + w * (clamp(1 + 0.24 * reliefRatio, 0.82, 1.14) - 1);
+    // Directional relief (brush lines, ribs) is real surface structure; isotropic residue
+    // (an erased glyph's luminance ghost) is not, so it must not imprint on the new mark.
+    const coherent = clamp((coherence![i]! - 0.25) / 0.15, 0, 1);
+    reliefMod[i] = 1 + w * coherent * (clamp(1 + 0.24 * reliefRatio, 0.82, 1.14) - 1);
     microGrain[i] = w * clamp(rawGrain * 0.45, -0.025, 0.025);
   }
 

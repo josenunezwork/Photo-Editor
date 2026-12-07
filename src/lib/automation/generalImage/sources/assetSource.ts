@@ -19,6 +19,7 @@ import {
   fitBrandMarkToSlot,
   fitSurfaceArtwork,
   measureFlatSurfaceShading,
+  oldMarkSubQuad,
   measurePlacedArtworkGradientCorrelation,
   measureSurfacePanel,
   paintBrandMark,
@@ -505,7 +506,8 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     const imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
     const panel = mattePanel ?? imagePanel;
     if (panel) {
-      corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
+      const nameplate = oldMarkInfo.activePixels > 0 ? oldMarkSubQuad(panel, oldMarkInfo.mask, width, height) : null;
+      corners = nameplate ? fitSurfaceArtwork(asset, nameplate, 0) : fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
       usedMeasuredPanel = true;
       detectedPanelCorners = imagePanel ?? undefined;
     } else {
@@ -643,7 +645,8 @@ export function replayLocalMarkReplaceCrop(input: {
   const imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
   const panel = mattePanel ?? imagePanel;
   if (panel) {
-    corners = fitSurfaceArtwork(asset, panel, input.insetPx ?? 2);
+    const nameplate = oldMarkInfo.activePixels > 0 ? oldMarkSubQuad(panel, oldMarkInfo.mask, width, height) : null;
+    corners = nameplate ? fitSurfaceArtwork(asset, nameplate, 0) : fitSurfaceArtwork(asset, panel, input.insetPx ?? 2);
     usedMeasuredPanel = true;
   } else {
     const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;

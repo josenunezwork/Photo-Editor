@@ -96,7 +96,7 @@ describe('layerProgramContract', () => {
       ['NormRect left ≥ right', plan({ ...crop, box: { ...box, left: box.right } })],
       ['corner-inset with a box', plan(null, [{
         id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
-        source: { asset: 'logo', fit: 'corner-inset', box }, detail: 'none', blend: null,
+        source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none', blend: null,
       }])],
       ['all-zero expansion', plan({ ...expansion, expand: { left: 0, top: 0, right: 0, bottom: 0 } })],
       ['non-ID named subject in the shared matte schema', plan({ ...frame, subject: { part: '' } })],
@@ -105,6 +105,27 @@ describe('layerProgramContract', () => {
       expect(validate({ proposal }), name).toBe(true);
       expect(parseGeneralImageLayerProgramReply(proposal), name).toBeNull();
     }
+  });
+
+  it('admits an optional print or decal finish on a logo source and still admits one without it', () => {
+    const context = { ...planContext, scene: { ...baseScene, logoReference: true } };
+    const validate = new Ajv().compile(generalImageLayerProgramSchema(context, false));
+    const plan = (source: Record<string, unknown>) => ({
+      kind: 'layer-program-plan', intent: [{ id: 'badge', say: 'Add the badge.', layerId: 'logo' }],
+      queries: [], post: [], reframe: null, summary: 'Add the badge.',
+      pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', blend: null, source }],
+    });
+    for (const finish of ['decal', 'print', null]) {
+      const proposal = plan({ asset: 'logo', fit: 'mark', finish, box: null });
+      expect(validate({ proposal }), String(finish)).toBe(true);
+    }
+    // Strict structured outputs make every property required and nullable, so finish must be sent (as null) too; the parser still reads absent as null.
+    expect(validate({ proposal: plan({ asset: 'logo', fit: 'mark', box: null }) })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(plan({ asset: 'logo', fit: 'mark', box: null }))).not.toBeNull();
+    expect(validate({ proposal: plan({ asset: 'logo', fit: 'mark', finish: 'gloss', box: null }) })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(plan({ asset: 'logo', fit: 'mark', finish: 'decal', box: null }))).toMatchObject({
+      pre: [{ source: { asset: 'logo', fit: 'mark', finish: 'decal' } }],
+    });
   });
 
   it('offers the studio shadow to the planner on a plain backdrop and enforces its parameter bounds', () => {

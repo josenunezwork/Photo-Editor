@@ -2261,6 +2261,7 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
       properties: {
         asset: { type: 'string' },
         fit: { type: 'string', enum: ['contain', 'mark', 'corner-inset'] },
+        finish: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['print', 'decal'] }] },
         box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
       },
     });
