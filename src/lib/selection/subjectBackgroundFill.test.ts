@@ -591,7 +591,8 @@ describe('subjectBackgroundFill', () => {
         expect('shadowFootprint' in fullAsk ? sha256(fullAsk.shadowFootprint) : '', 'full-res Smirnoff shadow').toBe('a300a578b9571fedf9583526cbf56f86e09eb33a23a4d657fef245d5117deae3');
       }
     }
-  }, 30_000);
+    // Six decodes and an 18 MP render: measured past 40 s when other suites share the machine.
+  }, 240_000);
 });
 
 

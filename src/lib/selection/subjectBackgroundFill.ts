@@ -4,9 +4,10 @@ import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/l
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { erfApprox, supportReachLimits, traceComponentBaseSupports } from './groundedContactShadow';
+import { buildRebuiltShadowField } from './groundedContactShadow';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
+export { buildRebuiltShadowField, type RebuiltShadowStats } from './groundedContactShadow';
 export { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from './subjectMattePreparation';
 
 export type ContactShadowPolicy = 'keep' | 'rebuild' | 'none';
@@ -105,15 +106,54 @@ export function parseHexBackgroundColor(hex: string): [number, number, number] {
   ];
 }
 
+type Rgb8 = readonly [number, number, number];
+const WHITE: Rgb8 = [255, 255, 255];
+
+function linearBackground(background: Rgb8): readonly [number, number, number] {
+  return [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!];
+}
+
 /**
- * Unmixes background colour spill across soft cutout edges in linear light and normalizes
- * pure backdrop transmission inside clear glass when a studio-sweep model is available.
+ * Byte coverage as `0..1`. A plain loop: `Float32Array.from(bytes, fn)` goes through the iterator
+ * protocol and measured about 50 times slower on a 12 MP matte.
  */
+function unitCoverage(coverage8: Uint8Array): Float32Array {
+  const out = new Float32Array(coverage8.length);
+  for (let i = 0; i < out.length; i += 1) out[i] = coverage8[i]! / 255;
+  return out;
+}
+
+/**
+ * How a source pixel compares with the modelled sweep behind it. Writes the summed linear-light
+ * ratio, then the smallest and largest sRGB ratio across the three channels, into `out`.
+ */
+function measureAgainstSweep(rgba: Uint8Array, p: number, bPix: Float64Array, out: Float64Array): void {
+  let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
+  for (let c = 0; c < 3; c += 1) {
+    const sRatio = rgba[p + c]! / Math.max(1, bPix[c]!);
+    rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
+    const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
+    ratioSum += SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
+  }
+  out[0] = ratioSum; out[1] = rMin; out[2] = rMax;
+}
+
+/** Luma the pixel lost against the sweep (sRGB units, `0` when it is not darker). */
+function lumaDropAgainstSweep(rgba: Uint8Array, p: number, bPix: Float64Array): number {
+  const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
+  const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
+  return bLum > pLum ? bLum - pLum : 0;
+}
+
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
   [-1, -1], [1, -1], [-1, 1], [1, 1],
 ] as const;
 
+/**
+ * Unmixes background colour spill across soft cutout edges in linear light and normalizes
+ * pure backdrop transmission inside clear glass when a studio-sweep model is available.
+ */
 export function decontaminateSubjectForeground(input: {
   readonly width: number;
   readonly height: number;
@@ -128,14 +168,13 @@ export function decontaminateSubjectForeground(input: {
   readonly preserveOpaqueInterior?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
-  const bg = input.background ?? [255, 255, 255];
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
     throw new RangeError('Source RGBA and subjectAlpha dimensions do not match.');
   }
   if (input.sourceAlphaCutout) {
     const foreground = rgba.slice();
-    const alpha = Float32Array.from(subjectAlpha, coverage => coverage / 255);
+    const alpha = unitCoverage(subjectAlpha);
     if (toneLuts) {
       for (let i = 0; i < foreground.length; i += 4) {
         foreground[i] = toneLuts[0][foreground[i]!]!;
@@ -145,7 +184,7 @@ export function decontaminateSubjectForeground(input: {
     }
     return { foreground, alpha };
   }
-  const targetLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
+  const targetLin = linearBackground(input.background ?? WHITE);
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
   const normalizeGlass = sweep && !input.preserveOpaqueInterior;
@@ -163,9 +202,13 @@ export function decontaminateSubjectForeground(input: {
   }
 
   const search = Math.max(3, Math.min(10, Math.round(Math.min(width, height) / 450)));
-  const bPix = new Float64Array(3);
-  const interiorMatte = input.preserveOpaqueInterior
-    ? squaredDistanceTransform(Uint8Array.from(subjectAlpha, a => Number(a < 128)), width, height) : null;
+  const bPix = new Float64Array(3), bgArr = new Float64Array(3);
+  let interiorMatte: Float64Array | null = null;
+  if (input.preserveOpaqueInterior) {
+    const outside = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 128) outside[i] = 1;
+    interiorMatte = squaredDistanceTransform(outside, width, height);
+  }
   const edgeWidth = Math.max(2, Math.min(10, Math.round(Math.min(width, height) / 400)));
   if (interiorMatte) {
     for (let i = 0; i < n; i++) if (interiorMatte[i]! > edgeWidth * edgeWidth) alpha[i] = 1;
@@ -268,7 +311,7 @@ export function decontaminateSubjectForeground(input: {
         bgLin2 = SRGB8_TO_LINEAR[rgba[bp + 2]!]!;
       }
       const p = i * 4;
-      const bgArr = [bgLin0, bgLin1, bgLin2];
+      bgArr[0] = bgLin0; bgArr[1] = bgLin1; bgArr[2] = bgLin2;
       if (interiorMatte && nearestCore >= 0 && nearestBg >= 0) {
         let projection = 0, contrast = 0, residual = 0;
         for (let c = 0; c < 3; c++) {
@@ -321,122 +364,6 @@ export function decontaminateSubjectForeground(input: {
   }
 
   return { foreground, alpha, glassModified };
-}
-
-export interface RebuiltShadowStats {
-  multiSupportComponents: number;
-}
-
-export function buildRebuiltShadowField(
-  alpha: Float32Array,
-  width: number,
-  height: number,
-  shadowStrength = 1,
-  allowNearBottom = false,
-  stats?: RebuiltShadowStats,
-): Float32Array {
-  if (stats) stats.multiSupportComponents = 0;
-  const peak = Math.max(0.05, Math.min(0.65, 0.26 * (Number.isFinite(shadowStrength) ? shadowStrength : 1)));
-  const n = width * height;
-  const half = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (alpha[i]! >= 0.5) half[i] = 1;
-  const { labels, components } = labelComponents(half, width, height, 8);
-  const darkening = new Float32Array(n);
-  if (components.length === 0) return darkening;
-  const maxPixels = components.reduce((best, part) => Math.max(best, part.pixels), 0);
-  const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
-  const bottomSkipBand = allowNearBottom ? Math.min(borderBand, 4) : borderBand;
-
-  for (const part of components) {
-    if (part.pixels < maxPixels * 0.02) continue;
-    const bottom = part.box.y + part.box.height - 1;
-    if (bottom >= height - bottomSkipBand) continue;
-    const trace = traceComponentBaseSupports(labels, part.id, part.box, width);
-    if (trace.multiSupport) {
-      if (stats) stats.multiSupportComponents++;
-      const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
-      const sigmaX = soft;
-      const invDenom = 1 / (Math.SQRT2 * sigmaX);
-      const reachX = Math.ceil(sigmaX * 2.8), reachY = Math.ceil(soft * 2.2);
-      const sigmaUp = Math.min(1.5, soft * 0.2), upMargin = Math.ceil(sigmaUp * 2);
-      const yMax = height - 1 - (allowNearBottom ? 0 : borderBand);
-      const segments = trace.segments;
-      const bx0 = Math.max(borderBand, segments[0]!.start - reachX);
-      const bx1 = Math.min(width - 1 - borderBand, segments[segments.length - 1]!.end - 1 + reachX);
-      let by0 = height, by1 = -1;
-      for (const segment of segments) {
-        for (const floor of segment.columns) by0 = Math.min(by0, floor - upMargin);
-        by1 = Math.max(by1, segment.bottom + reachY);
-      }
-      by0 = Math.max(borderBand, by0);
-      by1 = Math.min(yMax, by1);
-      if (bx1 < bx0 || by1 < by0) continue;
-      const boxWidth = bx1 - bx0 + 1;
-      // The feet of one silhouette add up; the silhouette then meets other components by maximum, as a
-      // single-support shadow does, so a detached part keeps exactly the shadow it had.
-      const own = new Float32Array(boxWidth * (by1 - by0 + 1));
-      segments.forEach((segment, index) => {
-        const limit = supportReachLimits(segments, index);
-        const x0 = Math.max(bx0, segment.start - Math.min(reachX, limit.left));
-        const x1 = Math.min(bx1, segment.end - 1 + Math.min(reachX, limit.right));
-        for (let x = x0; x <= x1; x++) {
-          const coverage = 0.5 * (erfApprox((x + 0.5 - segment.start) * invDenom) - erfApprox((x + 0.5 - segment.end) * invDenom));
-          if (coverage <= 1e-4) continue;
-          // Beside a foot the shadow lies on the floor at the foot's lowest contact, never up its side.
-          const floor = x >= segment.start && x < segment.end ? segment.columns[x - segment.start]! : segment.bottom;
-          const y0 = Math.max(by0, Math.floor(floor - upMargin));
-          const y1 = Math.min(by1, floor + reachY);
-          for (let y = y0; y <= y1; y++) {
-            const i = y * width + x;
-            if (alpha[i]! >= 0.5) continue;
-            const dy = (y - floor) / (y < floor ? sigmaUp : soft);
-            const climb = y < floor ? Math.max(0, 1 + (y - floor) / (sigmaUp * 2)) : 1;
-            const j = (y - by0) * boxWidth + (x - bx0);
-            own[j] = Math.min(peak, own[j]! + peak * coverage * Math.exp(-0.5 * dy * dy) * climb * (1 - alpha[i]!));
-          }
-        }
-      });
-      for (let y = by0; y <= by1; y++) {
-        for (let x = bx0; x <= bx1; x++) {
-          const value = own[(y - by0) * boxWidth + (x - bx0)]!;
-          const i = y * width + x;
-          if (value > darkening[i]!) darkening[i] = value;
-        }
-      }
-      continue;
-    }
-    const slabHeight = Math.max(3, Math.round(part.box.height * 0.035));
-    const slabTop = Math.max(part.box.y, bottom - slabHeight);
-    let minCol = width, maxCol = -1;
-    for (let y = slabTop; y <= bottom; y += 1) {
-      for (let x = part.box.x; x < part.box.x + part.box.width; x += 1) {
-        if (labels[y * width + x] === part.id) {
-          if (x < minCol) minCol = x;
-          if (x > maxCol) maxCol = x;
-        }
-      }
-    }
-    if (maxCol < minCol) continue;
-    const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
-    const reachX = Math.ceil(soft * 3.2), reachY = Math.ceil(soft * 2.2);
-    const y0 = Math.max(borderBand, Math.floor(slabTop - soft));
-    const y1 = Math.min(height - 1 - (allowNearBottom ? 0 : borderBand), bottom + reachY);
-    const x0 = Math.max(borderBand, minCol - reachX), x1 = Math.min(width - 1 - borderBand, maxCol + reachX);
-    const cx = (minCol + maxCol) / 2, halfSpan = Math.max(2, (maxCol - minCol) / 2);
-    for (let y = y0; y <= y1; y += 1) {
-      const climb = y < slabTop ? Math.max(0, 1 - (slabTop - y) / soft) : 1;
-      const dy = (y - bottom) / soft;
-      for (let x = x0; x <= x1; x += 1) {
-        const i = y * width + x;
-        if (alpha[i]! >= 0.5) continue;
-        const dx = Math.max(0, Math.abs(x - cx) - halfSpan * 0.85) / (soft * 1.6);
-        const d2 = dx * dx + dy * dy;
-        const val = peak * Math.exp(-0.5 * d2) * climb * (1 - alpha[i]!);
-        if (val > darkening[i]!) darkening[i] = val;
-      }
-    }
-  }
-  return darkening;
 }
 
 /**
@@ -663,7 +590,7 @@ function applyShadowToBackground(
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
-  const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
+  const bgLin = linearBackground(background);
   const borderFade = Math.max(8, Math.round(Math.min(width, height) * 0.045));
 
   for (let y = 0; y < height; y += 1) {
@@ -695,8 +622,7 @@ function applyShadowToBackground(
 export function addSubjectContactShadow(
   width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, strength: number,
 ): Uint8Array {
-  const alpha = Float32Array.from(subjectAlpha, value => value / 255);
-  const darkening = buildRebuiltShadowField(alpha, width, height, strength, true);
+  const darkening = buildRebuiltShadowField(unitCoverage(subjectAlpha), width, height, strength, true);
   const output = rgba.slice();
   for (let i = 0; i < darkening.length; i += 1) {
     const dark = darkening[i]!;
@@ -715,12 +641,12 @@ export function addSubjectContactShadow(
  */
 export function replaceSubjectBackground(options: SubjectBackgroundFillOptions): SubjectBackgroundFillResult {
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
-  const background = options.background ?? [255, 255, 255];
+  const background = options.background ?? WHITE;
   const n = width * height;
   const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
     refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha,
     sourceAlphaCutout: options.sourceAlphaCutout });
-  const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
+  const bgLin = linearBackground(background);
   const out = new Uint8Array(n * 4);
 
   for (let i = 0; i < n; i += 1) {
@@ -751,7 +677,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     const maxReach = bbox ? Math.max(8, Math.round(Math.max(bbox.width, bbox.height) * 0.065)) : 24;
     const darkening = new Float32Array(n);
     const srgbDrop = filterStrokes ? new Float32Array(n) : null;
-    const bPix = new Float64Array(3);
+    const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
     for (let y = 0; y < height; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
@@ -765,18 +691,9 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         if (!filterStrokes && !sweep.sweepShadow[wi]) continue;
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
-        let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
-        for (let c = 0; c < 3; c += 1) {
-          const sRatio = rgba[p + c]! / Math.max(1, bPix[c]!);
-          rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
-          const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
-          ratioSum += SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
-        }
-        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) {
-          const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
-          const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
-          if (bLum > pLum) srgbDrop[i] = bLum - pLum;
-        }
+        measureAgainstSweep(rgba, p, bPix, measured);
+        const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
+        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[i] = lumaDropAgainstSweep(rgba, p, bPix);
         if (!sweep.sweepShadow[wi]) continue;
         if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
@@ -843,7 +760,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubjectResult;
 export function frameSubjectOnBackground(input: FramedSubjectInput, includeResampledSource = true): Omit<FramedSubjectResult, 'resampledSource'> & Partial<Pick<FramedSubjectResult, 'resampledSource'>> {
   const { width: sw, height: sh, rgba, subjectAlpha, targetSize, shadow = 'keep', sweep = null } = input;
-  const background = input.background ?? [255, 255, 255];
+  const background = input.background ?? WHITE;
   const targetFill = input.targetFill ?? 0.85;
   const sourceSize = { width: sw, height: sh };
   const sourceBbox = wholeProductBounds(subjectAlpha, sourceSize);
@@ -874,15 +791,10 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     outRgba[i * 4 + 3] = 255;
   }
   const outAlpha = new Float32Array(dn);
-  const outFg = new Uint8Array(dn * 4);
-  for (let i = 0; i < dn; i += 1) {
-    outFg[i * 4] = background[0];
-    outFg[i * 4 + 1] = background[1];
-    outFg[i * 4 + 2] = background[2];
-    outFg[i * 4 + 3] = 255;
-  }
+  // Both planes start as the opaque backdrop.
+  const outFg = outRgba.slice();
 
-  const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
+  const bgLin = linearBackground(background);
   const xw = resampleAxisWeights(dw, sw, transform.scale, transform.translateX, input.preserveFramingDetail);
   const yw = resampleAxisWeights(dh, sh, transform.scale, transform.translateY, input.preserveFramingDetail);
 
@@ -960,7 +872,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const cast = input.castShadow;
     const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
-    const bPix = new Float64Array(3);
+    const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
     if (cast) bPix.set(cast.backdrop);
 
@@ -989,18 +901,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         if (!filterStrokes && !isSweepShadow && !castCoverage) continue;
         if (sweep) sampleStudioSweepAt(sweep, wx, wy, bPix);
         const sp = (sy * sw + sx) * 4;
-        let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
-        for (let c = 0; c < 3; c += 1) {
-          const sRatio = rgba[sp + c]! / Math.max(1, bPix[c]!);
-          rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
-          const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
-          ratioSum += SRGB8_TO_LINEAR[rgba[sp + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
-        }
-        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) {
-          const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
-          const pLum = 0.299 * rgba[sp]! + 0.587 * rgba[sp + 1]! + 0.114 * rgba[sp + 2]!;
-          if (bLum > pLum) srgbDrop[di] = bLum - pLum;
-        }
+        measureAgainstSweep(rgba, sp, bPix, measured);
+        const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
+        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[di] = lumaDropAgainstSweep(rgba, sp, bPix);
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
         if (castDarkening && castCoverage) {
