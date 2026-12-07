@@ -256,9 +256,10 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    expect(card.querySelector('[data-general-image-paid-hold="start-again"]')?.textContent).toBe('1 image · up to $1.50 held');
-    fireEvent.click(screen.getByRole('button', { name: COPY.startAgain }));
+    // ASKTOUR2: the failure card's Try Again is the one retry after a failure; it discloses the same hold.
+    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
+    expect(document.querySelector('[data-general-image-paid-hold="failure-retry"]')?.textContent).toBe('1 image · up to $1.50 held');
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     expect(vi.mocked(task.controller.start).mock.calls[1]![0].candidateCount).toBe(1);
   });
@@ -402,6 +403,21 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     );
   });
 
+  it('ASKTOUR2: a failure whose card offers Try Again shows one retry, not Start Again beside it', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable',
+        source: sourceAsset, goal: 'Make locker glass look real.', canContinue: false, error: 'The planner did not answer.',
+      });
+    });
+    const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
+    expect(card.querySelector('[data-general-image-terminal-spend="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-general-image-failure-action="try-again"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Try Again' })).toHaveLength(1);
+  });
+
   it('renders spent, nothing held, and Start Again outside collapsed Details after failure without a result', async () => {
     const task = await startPaidTask();
     act(() => {
@@ -429,7 +445,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(details.contains(card)).toBe(false);
     expect(card.querySelector('[data-general-image-terminal-spend="true"]')?.textContent).toContain('$0.05');
     expect(card.querySelector('[data-general-image-terminal-last-result="true"]')).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.startAgain })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u })).toHaveLength(1);
     // Strictly one accent button in the panel.
     expect(accentButtons().length).toBeLessThanOrEqual(1);
   });
@@ -779,17 +795,15 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(assignments.size).toBe(1);
 
     const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(true);
-    expect(card.textContent).toContain('$0.70 left of $2.00; one image needs $1.50 held.');
-
-    // ActionBar Try Again must also be disabled by the $0.70 remaining allowance.
-    const tryAgain = screen.getByRole('button', { name: 'Try Again' }) as HTMLButtonElement;
-    expect(tryAgain.disabled).toBe(true);
+    // ASKTOUR2: the failure's one retry (Start Again, or the card's Try Again when it offers one) is refused by the $0.70 left.
+    const retries = screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u }) as HTMLButtonElement[];
+    expect(retries).toHaveLength(1);
+    expect(retries[0]!.disabled).toBe(true);
+    expect(document.body.textContent).toContain('$0.70 left of $2.00; one image needs $1.50 held.');
+    void card;
 
     // Even attempting clicks must never create a fresh $2.00 assignment or dispatch another $1.50 hold.
-    fireEvent.click(startAgain);
-    fireEvent.click(tryAgain);
+    for (const retry of retries) fireEvent.click(retry);
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(assignments.size).toBe(1);
     expect(imageDispatches).toBe(1);
@@ -823,9 +837,9 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(false);
-    fireEvent.click(startAgain);
+    const [startAgain] = screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u }) as HTMLButtonElement[];
+    expect(startAgain!.disabled).toBe(false);
+    fireEvent.click(startAgain!);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     const retryInput = vi.mocked(task.controller.start).mock.calls[1]![0];
     expect(retryInput.assignmentId).toBe('asg-1');
