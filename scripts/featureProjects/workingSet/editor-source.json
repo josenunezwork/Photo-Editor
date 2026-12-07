@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "83921e424072eb45277d02777d5561eb4886bbca",
-  "editorRevision": "83921e424072eb45277d02777d5561eb4886bbca",
+  "qualifiedBase": "09fec6f7fdbf77d2df9d0e3cd8a3afd519ea0775",
+  "editorRevision": "09fec6f7fdbf77d2df9d0e3cd8a3afd519ea0775",
   "files": [
     {
       "path": "index.html",
@@ -8026,8 +8026,8 @@
     },
     {
       "path": "src/lib/document/documentGeometry.ts",
-      "sha256": "ef9cf62382cfc44424a056952bf9c5aaf58316f5cdc392ebc78a727588a1b6b9",
-      "bytes": 25487
+      "sha256": "0a127d09b2dfb91c417fb5c5ef5ec87ac147bc46d378dfb141bc9442c7b32a51",
+      "bytes": 24994
     },
     {
       "path": "src/lib/document/documentPresets.ts",
@@ -8041,8 +8041,8 @@
     },
     {
       "path": "src/lib/document/documentStats.ts",
-      "sha256": "85845e020e1afbf7009824f5c4c13918cf95fdb0d2690fb1edee9ef32720f651",
-      "bytes": 9021
+      "sha256": "eefe3f0ca1ae74c2b7af7c8f27b609268d25d26cd3ba12c9e17c091283f6efbb",
+      "bytes": 9495
     },
     {
       "path": "src/lib/document/documentTabLabels.ts",
@@ -8331,8 +8331,8 @@
     },
     {
       "path": "src/lib/history/historyBookmarks.ts",
-      "sha256": "e035ad6d868dcad4c19f83a3ba671e1a010d4f8e94bd1a69107f45c7ffe0b6b4",
-      "bytes": 19940
+      "sha256": "9cc184e9a3bd8d3ae7211733986f94c3d7f910b31158d93effa4a597d383e66d",
+      "bytes": 20492
     },
     {
       "path": "src/lib/history/historyClearCopy.ts",
