@@ -157,7 +157,7 @@ describe('Gemini image service', () => {
   it.each([undefined, { ...capturedUsage, output_tokens_by_modality: [{ modality: 'image', tokens: 1341 }] }])('retains the bound when usage is missing or inconsistent (%j)', async usage => {
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage }) : catalog());
     const result = await service(fetcher).imageEdit(request, signal());
-    expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
+    expect(result).toMatchObject({ chargedMicros: 598_848, costStatus: 'upper-bound' });
     expect(result).not.toHaveProperty('usage');
     expect(result).not.toHaveProperty('usageStatus');
   });
@@ -215,7 +215,7 @@ describe('Gemini image service', () => {
     await expect(pending).rejects.toMatchObject({
       name: 'ImageServiceFailure',
       dispatch: 'sent',
-      receipt: { chargedMicros: 795_456, costStatus: 'upper-bound', reservedMicros: cap },
+      receipt: { chargedMicros: 598_848, costStatus: 'upper-bound', reservedMicros: cap },
     });
   });
   it('aborts the catalog lookup when its last waiter cancels', async () => {
@@ -344,13 +344,15 @@ describe('Gemini scope-specific pricing', () => {
         thinking_level: item.expectedThinking,
         tool_choice: 'none',
       });
+      // Single-target removal, clean-plate and harmonise crops drop the mask image (igwire); the brief names the area instead.
+      const maskFree = item.cropOnly && (item.patchKind === 'remove' || item.patchKind === 'clean-plate' || item.patchKind === 'paste-harmonize');
       if (item.expectedOrder === 'text-first') {
-        expect(sentBody!.input.map(p => p.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+        expect(sentBody!.input.map(p => p.type)).toEqual(maskFree ? ['text', 'text', 'image'] : ['text', 'text', 'image', 'text', 'image']);
         expect(sentBody!.input[0]!.text).toMatch(/^Edit Image 1 in place to return the /u);
         expect(sentBody!.input[1]!.text).toMatch(/^Image 1: source photograph/u);
         textFirstCount += 1;
       } else {
-        expect(sentBody!.input.map(p => p.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+        expect(sentBody!.input.map(p => p.type)).toEqual(maskFree ? ['text', 'image', 'text'] : ['text', 'image', 'text', 'image', 'text']);
         expect(sentBody!.input[0]!.text).toMatch(/^Image 1: source photograph/u);
         expect(sentBody!.input.at(-1)!.text).toMatch(/^Edit Image 1 in place to return the /u);
         imageFirstCount += 1;
@@ -359,7 +361,9 @@ describe('Gemini scope-specific pricing', () => {
         const sourceHeader = sentBody!.input.find(part => part.text?.startsWith('Image 1: '))!.text!;
         const dimensions = /\((\d+)x(\d+) px\)/u.exec(sourceHeader)!;
         const textBytes = sentBody!.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
-        expect(quote).toBe(geminiRegionalLowCostBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking));
+        const sentBound = geminiRegionalLowCostBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking)!;
+        // The quote is fixed before the wire is built; a mask-free call sends one image fewer, so it stays covered.
+        if (maskFree) expect(quote).toBeGreaterThanOrEqual(sentBound); else expect(quote).toBe(sentBound);
         expect(quote).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
         quotes.set(item.patchKind, quote);
       }
@@ -423,7 +427,7 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 99, 99, 99, 33, 33, 33, 33, 33]);
   const expected = Uint8Array.from(rgba); expected.set([99, 99, 99, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
-  expect(result).toMatchObject({ chargedMicros: 812_256, costStatus: 'upper-bound' });
+  expect(result).toMatchObject({ chargedMicros: 615_648, costStatus: 'upper-bound' });
   expect(result).not.toHaveProperty('usage');
   expect(result).not.toHaveProperty('reservedMicros');
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), carrierRegistrationChecked: 1, boundarySpillChecked: 1, outsideFeatherMaxDelta: 0, detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
@@ -509,7 +513,7 @@ it.each([
   const expected = Uint8Array.from(rgba); expected.set([99, 99, 99, 99], 4);
   expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), carrierRegistrationChecked: 1, boundarySpillChecked: 1, outsideFeatherMaxDelta: 0, detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
-  expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
+  expect(result).toMatchObject({ chargedMicros: 598_848, costStatus: 'upper-bound' });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   const wrong = jpeg.encode({ width: otherWidth, height: otherHeight, data: new Uint8Array(otherWidth * otherHeight * 4) }, 80).data;
   expect(hasExpectedGeminiJpegGeometry(wrong, carrierWidth, carrierHeight)).toBe(false);

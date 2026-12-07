@@ -234,7 +234,8 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) m[(y * w + x) * 4 + 3] = 255;
       return m;
     };
-    // T1 warehouse bank (840x634 inside 1380x698): padded crop > 1024 -> 2K 3:2 (2528x1696).
+    // T1 warehouse bank (840x634 inside 1380x698): padded crop > 1024 -> 2K 3:2 (2528x1696), the closest admitted ratio
+    // whose window exceeds 1024 px (4:3 and 5:4 windows stay under 1024 in this 698 px tall frame).
     const t1 = selectGeminiFullFramePlan(1380, 698, rectMask(1380, 698, 500, 32, 840, 634), 'Make the glass look real.', 'auto', 'auto');
     expect(t1?.imageSize).toBe('2K');
     expect(t1?.canvas).toMatchObject({ width: 2528, height: 1696 });
@@ -449,8 +450,10 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
     expect(sent).toHaveLength(1);
     const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
-    expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+    // A single-target clean plate drops the mask image and names the area in the brief (igwire).
+    expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image']);
     const brief = body.input[0]!.text!;
+    expect(brief).toMatch(/Inside the marked area at x \d+–\d+, y \d+–\d+ px of Image 1/u);
     expect(body.input[1]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
     expect(brief).toMatch(new RegExp(`^Edit Image 1 in place to return the ${w}x${h} px photograph`, 'u'));
     expect(brief).toContain('leaving the reconstructed surface blank');

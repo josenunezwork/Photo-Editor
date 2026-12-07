@@ -1,3 +1,4 @@
+import jpeg from 'jpeg-js';
 import { detectPaidPatchKind, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { GeminiThinkingLevel } from './imagePrices';
 
@@ -75,6 +76,8 @@ export function geminiEditInput(options: {
   readonly height: number;
   readonly focused: boolean;
   readonly sourcePngBase64: string;
+  /** The encoding of `sourcePngBase64`; regional crops are sent as JPEG (see geminiRegionalSourceJpeg). */
+  readonly sourceMimeType?: 'image/png' | 'image/jpeg';
   readonly maskPngBase64: string | null;
   readonly context?: readonly GeminiEditInputPart[];
   readonly prompt: string;
@@ -84,7 +87,7 @@ export function geminiEditInput(options: {
 }): GeminiEditInputPart[] {
   const media: GeminiEditInputPart[] = [
     { type: 'text', text: sourceLabel(options.width, options.height, options.focused) },
-    { type: 'image', mime_type: 'image/png', data: options.sourcePngBase64 },
+    { type: 'image', mime_type: options.sourceMimeType ?? 'image/png', data: options.sourcePngBase64 },
   ];
   let nextImage = 2;
   if (options.maskPngBase64 !== null) {
@@ -102,4 +105,92 @@ export function geminiEditInput(options: {
   const order = options.order ?? geminiEditInputOrderForPatchKind(resolvedKind, options.regionalDefault);
   const promptPart: GeminiEditInputPart = { type: 'text', text: options.prompt };
   return order === 'text-first' ? [promptPart, ...media] : [...media, promptPart];
+}
+
+/** JPEG quality for regional source crops: a 1K photographic crop encodes to roughly 150–300 KB instead of 2–3 MB of PNG. */
+export const GEMINI_REGIONAL_SOURCE_JPEG_QUALITY = 92;
+
+/**
+ * Encodes an opaque regional carrier as baseline JPEG q=92. Returns null when any pixel is not fully opaque, because JPEG
+ * has no alpha and the caller must then keep the lossless PNG. Gemini answers in JPEG anyway; the device registers,
+ * drift-corrects and pixel-locks the reply against the exact source, so the transport loss never reaches the result.
+ */
+export function geminiRegionalSourceJpeg(rgba: Uint8Array, width: number, height: number): string | null {
+  if (rgba.length !== width * height * 4) return null;
+  for (let index = 3; index < rgba.length; index += 4) if (rgba[index] !== 255) return null;
+  const encoded = jpeg.encode({ data: rgba, width, height }, GEMINI_REGIONAL_SOURCE_JPEG_QUALITY);
+  return Buffer.from(encoded.data).toString('base64');
+}
+
+/** Patch kinds whose single target the crop itself makes obvious; the black/white mask image is dropped for them by default. */
+export const GEMINI_MASK_FREE_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate', 'paste-harmonize']);
+/** Mask components smaller than this many carrier pixels (anti-aliasing specks) do not make a target ambiguous. */
+const MIN_MASK_COMPONENT_PIXELS = 24;
+
+/**
+ * Counts 8-connected mask regions of at least MIN_MASK_COMPONENT_PIXELS pixels, stopping at 2. `channel` 3 reads an
+ * alpha mask; 0 reads a carrier guide (grey in RGB, opaque alpha).
+ */
+export function geminiRegionalMaskComponents(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): number {
+  const count = width * height;
+  if (mask.length !== count * 4) return 0;
+  const seen = new Uint8Array(count);
+  const stack = new Int32Array(count);
+  let components = 0;
+  for (let start = 0; start < count; start += 1) {
+    if (seen[start] || mask[start * 4 + channel] === 0) continue;
+    let top = 0, size = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top > 0) {
+      const index = stack[--top]!;
+      size += 1;
+      const x = index % width, y = (index - x) / width;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const next = ny * width + nx;
+        if (seen[next] || mask[next * 4 + channel] === 0) continue;
+        seen[next] = 1; stack[top++] = next;
+      }
+    }
+    if (size >= MIN_MASK_COMPONENT_PIXELS && ++components >= 2) return components;
+  }
+  return components;
+}
+
+/**
+ * True when the mask image must accompany a regional edit: every kind outside GEMINI_MASK_FREE_PATCH_KINDS (surgical
+ * collars, additions, relighting, outpainting), or a spatially ambiguous target (two or more separate regions). Probe
+ * 2026-12-06: the extra black/white image made exterior drift 3.5x worse on a single planted mark (outMAE 13.5 vs 3.8).
+ */
+export function geminiRegionalMaskImageNeeded(kind: PaidPatchKind | undefined, mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): boolean {
+  return kind === undefined || !GEMINI_MASK_FREE_PATCH_KINDS.has(kind) || geminiRegionalMaskComponents(mask, width, height, channel) >= 2;
+}
+
+/** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
+export function geminiMaskBox(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): Readonly<{ x: number; y: number; width: number; height: number }> | null {
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (mask[(y * width + x) * 4 + channel] === 0) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+const MASK_TARGET_RE = /Inside the white (?:patch )?mask of Image 2, /u;
+const UNMASKED_PIXELS_RE = /\bunmasked pixels\b/gu;
+const UNMASKED_SURROUND_RE = /\bunmasked surround\b/gu;
+
+/**
+ * Rewrites a mask-referencing paid brief (remove, clean-plate, paste-harmonize templates) to anchor the edit on a pixel box
+ * of Image 1 instead of the absent mask image. Returns null when the brief does not carry the expected template phrase,
+ * so the caller keeps the mask rather than send an instruction that points at nothing.
+ */
+export function geminiMaskFreeBrief(brief: string, box: Readonly<{ x: number; y: number; width: number; height: number }>): string | null {
+  if (!MASK_TARGET_RE.test(brief)) return null;
+  const area = `Inside the marked area at x ${String(box.x)}–${String(box.x + box.width)}, y ${String(box.y)}–${String(box.y + box.height)} px of Image 1 (the defect this crop is centred on), `;
+  return brief.replace(MASK_TARGET_RE, area).replace(UNMASKED_PIXELS_RE, 'pixels outside that area').replace(UNMASKED_SURROUND_RE, 'surround');
 }
