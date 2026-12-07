@@ -129,6 +129,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   cancel: 'Cancel',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   zipInstead: 'Download as ZIP',
+  nothingToExport: 'No Photos to Export',
   zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
   keptScopeChanged: 'The kept photos changed while choosing a folder. Review the photos before exporting.',

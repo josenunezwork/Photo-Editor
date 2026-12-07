@@ -3,7 +3,8 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import type { ProjectMethodSizeGroup, ProjectMethodSizeSplit } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { PRIMARY } from './projectMethodsStyles';
 
 const EVIDENCE_LIMIT = 4;
 const OTHERS_EVIDENCE_LIMIT = 3;
@@ -54,7 +55,7 @@ export function ProjectMethodMixedSizesPrompt({ split, documentById, onChooseGro
             <p className="text-[12px] font-medium tabular-nums text-primary">{COPY.mixedSizesGroupSummary(count, width, height)}</p>
             <ThumbnailStrip documentById={documentById} ids={group.photoIds} />
           </div>
-          <button className={`${BUTTON} w-fit`} onClick={() => onChooseGroup(group)} type="button">
+          <button className={`${SECONDARY_LIFTED} w-fit`} onClick={() => onChooseGroup(group)} type="button">
             {COPY.startWithSizeGroup(count, duplicateCount, width, height)}
           </button>
         </div>;
@@ -86,10 +87,10 @@ export function ProjectMethodUncoveredSizeGroups({ groups, donorName, donorSize,
           <ThumbnailStrip documentById={documentById} heightClass="h-11 w-11" ids={group.photoIds} />
           <div className="min-w-0">
             <p className="text-[12px] font-medium tabular-nums text-primary">{COPY.mixedSizesGroupSummary(count, width, height)}</p>
-            <p className="text-[11px] text-secondary">{COPY.unmatchedSizeGroupHint(donorName, group.size.width, group.size.height)}</p>
+            <p className="text-[11px] text-secondary">{COPY.unmatchedSizeGroupHint(donorName, group.size.width, group.size.height, group.displaySize)}</p>
           </div>
         </div>
-        <button className={BUTTON} onClick={() => onStartGroup(group)} type="button">{label}</button>
+        <button className={SECONDARY_LIFTED} onClick={() => onStartGroup(group)} type="button">{label}</button>
       </div>;
     })}
   </div>;

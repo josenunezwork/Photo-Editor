@@ -1295,8 +1295,11 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(1) }));
     rerender(<ProjectBatchExportReviewDialog {...settings} />);
-    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) });
+    // An empty scope shows one disabled action that says why, not three near-identical ones.
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: COPY.nothingToExport });
     expect(confirm.disabled).toBe(true);
+    expect(document.querySelector('[data-batch-export-zip]')).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.saveToFolder(0) })).toBeNull();
     await user.click(confirm);
     expect(onConfirm).not.toHaveBeenCalled();
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes['edited-kept'], 1));

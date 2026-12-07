@@ -448,7 +448,8 @@ export function ProjectBatchExportReviewDialog({
             {COPY.cancel}
           </button>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
-          {canPickFolder ? (
+          {/* An empty scope has nothing to choose between: one disabled action that says why. */}
+          {canPickFolder && count > 0 ? (
             <button className={`${resumeFolder ? `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : DIALOG_CANCEL_BUTTON_CLASS}`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
@@ -460,9 +461,9 @@ export function ProjectBatchExportReviewDialog({
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' }, captureAuditContext())}
             type="button"
           >
-            {individual ? COPY.confirm(count) : COPY.zip(count)}
+            {count === 0 ? COPY.nothingToExport : individual ? COPY.confirm(count) : COPY.zip(count)}
           </button>
-          {individual ? (
+          {individual && count > 0 ? (
             <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport}
               data-batch-export-zip="true" onClick={() => submit({ kind: 'zip' }, captureAuditContext())} type="button">
               {COPY.zipInstead}

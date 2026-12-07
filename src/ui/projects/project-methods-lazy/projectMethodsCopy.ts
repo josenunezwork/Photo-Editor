@@ -110,8 +110,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
   applyLookToSizeGroup: (count: number, width: number, height: number) =>
     `Apply a look to the ${countNoun(count, 'photo')} at ${dimensionText(width, height, '')}…`,
-  unmatchedSizeGroupHint: (donorName: string, width: number, height: number) =>
-    `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
+  /** `photo` is the group's most common photo size, shown on the line above; the result size differs from it when the photos vary a little. */
+  unmatchedSizeGroupHint: (donorName: string, width: number, height: number, photo?: { readonly width: number; readonly height: number }) =>
+    photo && (photo.width !== width || photo.height !== height)
+      ? `Starts with the same margin, background and shadow as “${donorName}”. Results will be ${dimensionText(width, height)}.`
+      : `Starts with the same margin, background and shadow as “${donorName}” at ${dimensionText(width, height)}.`,
   runSizeGroup: (count: number, width: number, height: number) =>
     `The ${countNoun(count, 'photo')} at ${dimensionText(width, height)}`,
   // Request
@@ -385,7 +388,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
-  saved: (name: string, version: number) => `Saved ${name}, version ${version}`,
   // Run
   runTitle: 'Apply the Saved Look',
   loadingSavedLook: 'Loading the saved look…',

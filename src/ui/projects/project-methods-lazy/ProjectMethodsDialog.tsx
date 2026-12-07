@@ -134,10 +134,11 @@ const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1 [overflow:clip]';
 /** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
 /**
- * Short views centre one column instead of stretching a single row across the frame: Apply at 560 px; Saved Looks at
- * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560.
+ * Short views centre one column instead of stretching a single row across the frame. Saved Looks is 720 px, because its
+ * four header actions and a look row's three buttons wrap into a second line at 560; Apply matches it, so Back and the
+ * step trail hold their place between the two.
  */
-const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-full max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
+const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-full max-w-[720px]', list: 'mx-auto w-full max-w-[720px]' };
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
 
@@ -1422,7 +1423,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         return;
       }
       const savedVersion = named.context.version;
-      setMessage(COPY.saved(savedVersion.definition.name, savedVersion.version));
+      // Apply opens next and its card already names the look and version, so no second line repeats it under the card.
+      setMessage(null);
       pendingAutoNewScope.current = false;
       const savedSizeChoice = !fixedScope && sizeChoice ? { photoIds: scopeIds, choice: sizeChoice } : undefined;
       if (savedSizeChoice) setRunScope('size-choice');
