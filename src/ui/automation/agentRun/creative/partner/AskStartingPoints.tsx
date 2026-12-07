@@ -68,6 +68,7 @@ export const ASK_STARTER_CHIP_CLASS = 'focus-ring inline-flex h-7 items-center r
 export function AskStartingPoints({
   area,
   engineStarters,
+  engineNote = null,
   engineEstimate,
   renderStarter,
   renderTileStarter = renderStarter,
@@ -90,6 +91,8 @@ export function AskStartingPoints({
   onMoreMoodsOpenChange?: (open: boolean) => void;
   area: boolean;
   engineStarters: readonly AskStarter[];
+  /** One plain line under the engine's starting points saying why some are not offered. */
+  engineNote?: string | null;
   engineEstimate?: ReactNode;
   renderStarter: (starter: AskStarter) => ReactNode;
   renderTileStarter?: (starter: AskStarter, room: AskStarterTileRoom) => ReactNode;
@@ -169,6 +172,7 @@ export function AskStartingPoints({
       <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.withEngine}</p>
       {engineEstimate}
       <div className="flex flex-wrap gap-2">{engineStarters.map(renderStarter)}</div>
+      {engineNote ? <p data-ask-engine-note="true" className="text-[11px] leading-4 text-secondary">{engineNote}</p> : null}
     </div> : null;
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="grid gap-3">
     {introduced ? <p data-ask-intro="true" className="text-[13px] leading-5 text-primary">{intro}</p> : null}

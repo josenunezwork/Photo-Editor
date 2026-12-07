@@ -477,6 +477,20 @@ export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
 ]);
 
+/**
+ * One line in place of the image-service starting points when the engine is paired but that route is closed. It
+ * names what is missing and offers no button: nothing here can be started until the cause changes.
+ */
+export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
+  'consent-off': 'Place in a Scene and Remove use paid image generation. Turn it on in Preferences.',
+  'consent-declined': 'Place in a Scene and Remove use paid image generation, which your last request turned off. Type a request to allow it again.',
+  'service-unavailable': 'This engine has no image service, so Place in a Scene and Remove are not offered.',
+  'provider-error': 'The image service is refusing requests, so Place in a Scene and Remove are not offered.',
+  'no-headroom': 'The image allowance is too small for Place in a Scene and Remove. Raise it when you send a request.',
+  'scope-refused': null,
+  unknown: null,
+} as const);
+
 
 const ASK_LAYER_REASON_COPY = {
   'layer-count': 'more layers than quick edits can handle',

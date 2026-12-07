@@ -5,6 +5,7 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as REC
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 
 export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request' | 'pair-again' | 'new-request';
 
@@ -54,7 +55,13 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
     ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError);
 }
 
+/** A scene request the engine refuses at admission: its summary is closed copy, and the same words are refused again. */
+function sceneRefused(view: GeneralImageTaskView): boolean {
+  return view.phase === 'unsupported' && view.terminalReason === 'planner-unsupported' && view.summary === SCENE_STAGING_COPY.unsupported;
+}
+
 function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: boolean): string {
+  if (sceneRefused(view)) return view.summary;
   if (view.terminalReason === 'planner-unsupported'
     && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice
@@ -132,7 +139,7 @@ export function generalImageFailureHelp(
     )
   ) {
     action = 'try-on-device';
-  } else if (view.imageServiceFailure || view.terminalReason === 'glass-pane-limit') {
+  } else if (view.imageServiceFailure || view.terminalReason === 'glass-pane-limit' || sceneRefused(view)) {
     action = 'change-request';
   } else if (options.canRetry) {
     action = 'try-again';
