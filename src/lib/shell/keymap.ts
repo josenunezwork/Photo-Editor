@@ -955,7 +955,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         const bracket = bracketDirection(event);
 
         if (alt && !shift) {
-          if (key === 'i') {
+          const letter = optionChordLetter(event);
+
+          if (letter === 'i') {
             if (hasDocument && admitEdit()) {
               dialogs.openImageSize?.();
             }
@@ -963,7 +965,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
-          if (key === 'c') {
+          if (letter === 'c') {
             if (hasDocument && admitEdit()) {
               dialogs.openCanvasSize?.();
             }
@@ -971,7 +973,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
-          if (key === 'g') {
+          if (letter === 'g') {
             const activeLayer = activeLayerOf(store.document);
             if (store.document && activeLayer && (activeLayer.clipToBelow || canLayerClipToBelow(store.document.layers, activeLayer.id)) && admitEdit()) {
               store.setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow);
@@ -1459,6 +1461,19 @@ function bracketDirection(event: Pick<KeyboardEvent, 'code' | 'key'>): -1 | 1 | 
   }
 
   return null;
+}
+
+/**
+ * The letter of a chord that includes Option. macOS applies Option to the reported character
+ * even while Cmd is held (Option+I is a dead key, Option+C is 'ç', Option+G is '©'), so `key`
+ * alone never matched there. A reported ASCII letter wins, so a remapped layout keeps its own
+ * letters; only a replaced character falls back to the physical key.
+ */
+function optionChordLetter(event: Pick<KeyboardEvent, 'code' | 'key'>): string {
+  const key = event.key.toLowerCase();
+  if (/^[a-z]$/.test(key)) return key;
+
+  return /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase() ?? key;
 }
 
 /** Return the id of the layer one step below (-1) or above (+1) the active layer in stack order. */
