@@ -1,0 +1,1 @@
+{ "lane": "w1-facehand", "files": ["src/lib/automation/generalImage/methodLocalSam.ts"], "kind": "identity-change", "reason": "Subject admission now ignores person/animal detections below the 0.65 protection score or smaller than a speck, so a saved Look can pass a photo it previously held as person-or-animal." }
