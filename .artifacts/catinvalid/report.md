@@ -55,7 +55,7 @@ Scheduler job `803f01f8de574ecf957731871d0dd3e7` exited **0** at revision `9d565
 
 Each task used one existing validation retry before its first draft, then one critic call. The archive has four raw planner replies and two critic replies. **Image calls: 0; settled spend: $0.00; held spend: $0.00; hard lane cap: $1.00.** No additional paid run was needed. This is a two-request delivery smoke check, not a comparative quality or latency estimate; no rubric gain, confidence interval or detectable effect is claimed.
 
-The named source photos are 1000 × 1000, not 12 MP. Full outputs plus native 1:1 top/edge and feet/logo crops were inspected. See [visual-review.json](visual-review.json) for permanent crop paths. All raw replies, images, worker receipts, crops and scheduler receipt are archived under `/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/`.
+The named source photos are 1000 × 1000, not 12 MP. Full outputs plus native 1:1 top/edge and feet/logo crops were inspected. See [visual-review.json](visual-review.json) for permanent crop paths. All raw replies, images, worker receipts, crops and scheduler receipt are archived under `~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/`.
 
 The later `b9956a09c` change only preserves diagnostics in receipts; it leaves the live-tested prompt, corrective feedback, admission and rendering unchanged. Its recovered-diagnostic path was verified with the captured response shapes and a $0 real worker/client/evaluator roundtrip: two worker events, two evaluator CLI events and two structured evaluator receipts. This fixture is explicitly offline, not another live planner result. See [evaluator-diagnostics.json](evaluator-diagnostics.json).
 

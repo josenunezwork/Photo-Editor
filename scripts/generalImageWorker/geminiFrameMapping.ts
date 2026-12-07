@@ -11,7 +11,8 @@ export interface GeminiFrameMapping {
   readonly offsetX: number;
   readonly offsetY: number;
 }
-const MAX_CARRIER_PIXELS = 2528 * 1696;
+// The largest documented 2K canvas (4:3, 2400x1792); 3:2 2528x1696 was the only 2K carrier before all ten ratios.
+const MAX_CARRIER_PIXELS = 2400 * 1792;
 const linear = Float64Array.from({ length: 256 }, (_, value) => {
   const srgb = value / 255;
   return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;

@@ -6,6 +6,7 @@ import {
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
+import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { layerSourceNeedsTiles, renderFeatheredSourceTiles } from '@/lib/automation/generalImage/layerSourceTiling';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -15,6 +16,139 @@ import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REV
 import type { GeneralImageComputeRunner } from './service';
 
 const DONOR_INPAINT_PY = packedDonorInpaintSource();
+
+/** measuredMarkRemoval.py removalMethod for exemplar patch synthesis (no LaMa). */
+export const PATCH_SYNTHESIS_REMOVAL_METHOD = 4;
+
+const THIN_STROKE_MAX_PX = 20;
+const THIN_MIN_ELONGATION = 4;
+
+/** Mean stroke width (2·area / edge length) and elongation (length / width) of the nonzero matte. */
+export function measureMatteStroke(alpha: Uint8Array, width: number, height: number): { area: number; strokeWidth: number; elongation: number } {
+  let area = 0, edge = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!alpha[i]) continue;
+      area++;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1
+        || !alpha[i - 1] || !alpha[i + 1] || !alpha[i - width] || !alpha[i + width]) edge++;
+    }
+  }
+  if (area === 0 || edge === 0) return { area, strokeWidth: 0, elongation: 0 };
+  const strokeWidth = Math.max(1, (2 * area) / edge);
+  return { area, strokeWidth, elongation: area / strokeWidth / strokeWidth };
+}
+
+function boxSum(integral: Float64Array, width: number, x0: number, y0: number, x1: number, y1: number): number {
+  const w = width + 1;
+  return integral[y1 * w + x1]! - integral[y0 * w + x1]! - integral[y1 * w + x0]! + integral[y0 * w + x0]!;
+}
+
+/**
+ * The cast shadow attached to one side of a removal matte, when it is clearly darker than the local surround there.
+ * Returns a 0/1 plane, or null when no side carries a convincing shadow.
+ */
+export function attachedCastShadow(rgba: Uint8Array, matte: Uint8Array, width: number, height: number): Uint8Array | null {
+  const pixels = width * height;
+  if (rgba.length !== pixels * 4 || matte.length !== pixels) return null;
+  const near = dilateSquare(matte, width, height, 8);
+  const inner = dilateSquare(matte, width, height, 10);
+  const outer = dilateSquare(matte, width, height, 22);
+  const lum = new Float32Array(pixels);
+  for (let i = 0; i < pixels; i++) lum[i] = 0.299 * rgba[i * 4]! + 0.587 * rgba[i * 4 + 1]! + 0.114 * rgba[i * 4 + 2]!;
+  // Integral images of the surround (10..22 px out, opaque) so each ring pixel compares with its own neighbourhood.
+  const w1 = width + 1;
+  const sumL = new Float64Array(w1 * (height + 1)), sumN = new Float64Array(w1 * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let rowL = 0, rowN = 0;
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (outer[i] && !inner[i] && rgba[i * 4 + 3]! >= 240) { rowL += lum[i]!; rowN++; }
+      sumL[(y + 1) * w1 + x + 1] = sumL[y * w1 + x + 1]! + rowL;
+      sumN[(y + 1) * w1 + x + 1] = sumN[y * w1 + x + 1]! + rowN;
+    }
+  }
+  const R = 18;
+  const dark = new Uint8Array(pixels);
+  // Side tallies: 0 right of the matte, 1 left, 2 below, 3 above.
+  const ringBySide = [0, 0, 0, 0], darkBySide = [0, 0, 0, 0];
+  const sides = new Uint8Array(pixels);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!near[i] || matte[i] || rgba[i * 4 + 3]! < 240) continue;
+      let mask = 0;
+      for (let k = 1; k <= 8; k++) {
+        if (x - k >= 0 && matte[i - k]) mask |= 1;
+        if (x + k < width && matte[i + k]) mask |= 2;
+        if (y - k >= 0 && matte[i - k * width]) mask |= 4;
+        if (y + k < height && matte[i + k * width]) mask |= 8;
+      }
+      if (!mask) continue;
+      sides[i] = mask;
+      const x0 = Math.max(0, x - R), y0 = Math.max(0, y - R), x1 = Math.min(width, x + R + 1), y1 = Math.min(height, y + R + 1);
+      const n = boxSum(sumN, width, x0, y0, x1, y1);
+      if (n < 24) continue;
+      const local = boxSum(sumL, width, x0, y0, x1, y1) / n;
+      const isDark = lum[i]! < local - Math.max(18, local * 0.18);
+      if (isDark) dark[i] = 1;
+      for (let s = 0; s < 4; s++) {
+        if (!(mask & (1 << s))) continue;
+        ringBySide[s]!++;
+        if (isDark) darkBySide[s]!++;
+      }
+    }
+  }
+  let best = -1;
+  for (let s = 0; s < 4; s++) {
+    const opposite = s ^ 1;
+    const fraction = ringBySide[s]! > 0 ? darkBySide[s]! / ringBySide[s]! : 0;
+    if (darkBySide[s]! >= 24 && fraction >= 0.25 && darkBySide[s]! >= 2 * darkBySide[opposite]!
+      && (best < 0 || darkBySide[s]! > darkBySide[best]!)) best = s;
+  }
+  if (best < 0) return null;
+  const shadow = new Uint8Array(pixels);
+  let count = 0;
+  for (let i = 0; i < pixels; i++) if (dark[i] && sides[i]! & (1 << best)) { shadow[i] = 1; count++; }
+  if (count === 0) return null;
+  const grown = dilateSquare(shadow, width, height, 2);
+  for (let i = 0; i < pixels; i++) if (matte[i] || !near[i]) grown[i] = 0;
+  return grown;
+}
+
+export interface ThinRemovalMatte {
+  /** 0/255 plane: the original matte (every soft pixel at full strength), its growth and any attached cast shadow. */
+  readonly alpha: Uint8Array;
+  readonly strokeWidth: number;
+  readonly grownPx: number;
+  readonly shadowPixels: number;
+}
+
+/**
+ * Widens a long thin removal matte (a cable, a scratch, a strand) before inpainting, so the inpainter never reads the
+ * structure's own bright or soft rim as context, and adds its attached cast shadow. Null for anything that is not thin.
+ */
+export function growThinRemovalMatte(rgba: Uint8Array, alpha: Uint8Array, width: number, height: number): ThinRemovalMatte | null {
+  if (alpha.length !== width * height) return null;
+  const binary = Uint8Array.from(alpha, value => (value > 0 ? 1 : 0));
+  const { area, strokeWidth, elongation } = measureMatteStroke(binary, width, height);
+  if (area < 16 || strokeWidth >= THIN_STROKE_MAX_PX || elongation < THIN_MIN_ELONGATION) return null;
+  const grownPx = strokeWidth < 8 ? 4 : strokeWidth < 14 ? 5 : 6;
+  const grown = dilateSquare(binary, width, height, grownPx);
+  const shadow = rgba.length === width * height * 4 ? attachedCastShadow(rgba, grown, width, height) : null;
+  let shadowPixels = 0;
+  const out = new Uint8Array(alpha.length);
+  for (let i = 0; i < out.length; i++) {
+    if (shadow?.[i]) shadowPixels++;
+    if (grown[i] || shadow?.[i]) out[i] = 255;
+  }
+  return { alpha: out, strokeWidth: Math.round(strokeWidth * 10) / 10, grownPx, shadowPixels };
+}
+
+function thinMatteMeasurements(thin: ThinRemovalMatte | null): Record<string, number> {
+  return thin ? { thinMatteStrokePx: thin.strokeWidth, thinMatteGrowPx: thin.grownPx, thinMatteShadowPixels: thin.shadowPixels } : {};
+}
 
 /** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
@@ -158,8 +292,11 @@ async function executeTiledLama(
 ): Promise<GeneralImageLayerSourceResult> {
   const { width, height } = request.crop;
   const source = decodeGeneralImagePixels(request.crop);
-  const pending = decodeGeneralImageBytes(request.alpha8Base64, width * height);
-  if (!source || !pending) return refused('lama', 'Invalid LaMa source or inpaint mask.');
+  const decodedMask = decodeGeneralImageBytes(request.alpha8Base64, width * height);
+  if (!source || !decodedMask) return refused('lama', 'Invalid LaMa source or inpaint mask.');
+  // A thin structure's soft rim must sit inside the hole, or LaMa rebuilds a ghost of it from that context.
+  const thin = growThinRemovalMatte(source, decodedMask, width, height);
+  const pending = thin ? thin.alpha.slice() : decodedMask;
   const bounds = alphaBoundingBox(pending, request.crop);
   if (!bounds) return refused('lama', 'LaMa requires a nonempty target mask.');
   const insufficientContext = 'LaMa requires visible unmasked context around the target mask.';
@@ -255,7 +392,7 @@ async function executeTiledLama(
   if (!pixels) return refused('lama', 'Could not encode the reconstructed region.');
   return Object.freeze({
     kind: 'pixels', pixels, summary: 'Inpainted masked region with LaMa.',
-    measurements: { inpaintPixels: written, lamaTiles: completed },
+    measurements: { inpaintPixels: written, lamaTiles: completed, ...thinMatteMeasurements(thin) },
   });
 }
 
@@ -371,6 +508,7 @@ export async function executeWorkerLayerSource(
   }
 
   let experimentReq: GeneralImageExperimentRequest;
+  let removeMarkThin: ThinRemovalMatte | null = null;
   if (request.kind === 'recolor-surface') {
     const maskAsset = alphaAssetFromBase64('mask', 'Target mask', request.crop.width, request.crop.height, request.alpha8Base64);
     if (!maskAsset) return refused(request.kind, 'Invalid recolor target mask.');
@@ -391,9 +529,14 @@ export async function executeWorkerLayerSource(
       assets,
     };
   } else if (request.kind === 'remove-mark') {
-    const maskAsset = alphaAssetFromBase64('mask', 'Mark area', request.crop.width, request.crop.height, request.alpha8Base64);
+    const { width, height } = request.crop;
+    const decodedMark = decodeGeneralImageBytes(request.alpha8Base64, width * height);
+    const cropRgba = decodeGeneralImagePixels(request.crop);
+    if (!decodedMark || !cropRgba) return refused(request.kind, 'Invalid mark-removal mask.');
+    removeMarkThin = growThinRemovalMatte(cropRgba, decodedMark, width, height);
+    const mark = removeMarkThin ? removeMarkThin.alpha : decodedMark;
+    const maskAsset = alphaAssetFromBase64('mask', 'Mark area', width, height, Buffer.from(mark).toString('base64'));
     if (!maskAsset) return refused(request.kind, 'Invalid mark-removal mask.');
-    const mark = decodeGeneralImageBytes(request.alpha8Base64, request.crop.width * request.crop.height)!;
     const bounds = alphaBoundingBox(mark, request.crop);
     // The embedded one-call helper cannot tile. The separate LaMa source can handle this refusal.
     const canInpaint = request.inpaintQualified && advertised.includes('lama') && bounds !== null
@@ -455,11 +598,19 @@ export async function executeWorkerLayerSource(
     return refused(request.kind, reason);
   }
 
-  const measurements = outcome.report.measurements;
+  const measurements = request.kind === 'remove-mark'
+    ? { ...outcome.report.measurements, ...thinMatteMeasurements(removeMarkThin) }
+    : outcome.report.measurements;
   const summary = outcome.report.summary || 'Worker source completed.';
 
   if (request.kind === 'remove-mark' && measurements.removalMethod === 0) {
     return refused(request.kind, summary);
+  }
+  // Patch synthesis looks blocky beside a real inpainter. inpaintQualified is set by the competition exactly when it
+  // also runs a LaMa candidate on this region (compete.ts pushMeasuredRemoval), so a method-4 result is not offered there.
+  if (request.kind === 'remove-mark' && measurements.removalMethod === PATCH_SYNTHESIS_REMOVAL_METHOD
+    && request.inpaintQualified && advertised.includes('lama')) {
+    return refused(request.kind, 'Patch synthesis is not offered when LaMa can inpaint the region.');
   }
   if (request.kind === 'donor') {
     if (measurements.donorApplied !== 1 || (request.requireVerified !== false && measurements.donorVerified === 0)) {

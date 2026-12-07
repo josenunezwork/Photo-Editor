@@ -19,6 +19,7 @@
  * the editor's client only pairs with 48732, so the tool's own requests are redirected, and its containers carry their
  * own label so neither worker reconciles the other's away.
  */
+import { homedir } from 'node:os';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -40,7 +41,7 @@ import { createGeneralImageWorkerService } from './service';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const WORKER_PORT = 48732;
-const DEFAULT_SOCKET = '/Users/josenunez/.colima/gimpshop-image-agent/docker.sock';
+const DEFAULT_SOCKET = `${homedir()}/.colima/gimpshop-image-agent/docker.sock`;
 const exec = promisify(execFile);
 
 export interface LiveTaskOptions {

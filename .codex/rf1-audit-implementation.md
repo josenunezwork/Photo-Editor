@@ -7,7 +7,7 @@
 
 Read `AGENTS.md`, `PLAN.md`, ADR 0068, and the applicable playbooks in
 `docs/agents/`. The reviewed audit is retained at
-`/Users/josenunez/Documents/Photo Editor Refactor Audit 2026-09-07`;
+`~/Documents/Photo Editor Refactor Audit 2026-09-07`;
 `WORK_PACKETS.md` and `POST_LANDING_REVIEW.md` take precedence over earlier
 agent reports. This record tracks implementation rather than reopening that audit.
 

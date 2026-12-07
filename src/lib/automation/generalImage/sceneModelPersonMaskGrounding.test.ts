@@ -85,7 +85,6 @@ describe('find grounding with a person mask', () => {
 
   it('grows a short SAM-text matte over the red ring for a removal, and only for a removal', async () => {
     const tight = maskOf((x, y) => Math.hypot(x - 90, y - 45) <= 8);
-    const sticker = maskOf((x, y) => Math.hypot(x - 90, y - 45) <= 10);
     const stickerQuery = { kind: 'find', noun: 'red SALE sticker', count: 'one' } as const;
     const tools = () => ({ segmentText: vi.fn(async () => [raw(tight)]) });
 

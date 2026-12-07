@@ -258,7 +258,7 @@ The root is already reserved, at two altitudes. `scripts/chunk-policy.ts:120` re
 
 ### 1.13 What was accepted from the five judged proposals
 
-The raw synthesis's CR3 block is `/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:46-51`. This spec keeps:
+The raw synthesis's CR3 block is `/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:46-51`. This spec keeps:
 
 - **The Live Dial** (`fleet-proposals.md:118-127`): a 0–200% canvas-edge strength axis, full-canvas speculative render, clamp/reparse/fingerprint, and one History entry;
 - **Scrub, Don't Approve** (`:243-252`): rAF drag, displayed-frame inspection seam, and plan-bound first cut;

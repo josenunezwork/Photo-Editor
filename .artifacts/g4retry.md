@@ -34,7 +34,7 @@ Six production `tryCleanPlate` cases exercise the actual cascade, preparation, r
 
 ## Zero-dollar saved-response replay
 
-`g4retry/replay.json` records the exact results. Named inputs live under `/Users/josenunez/.gimpshop-tools/paid-receipts/`; no fixture root was walked. The real Gemini adapter received mocked fetch replies and the real Ask controller ran with an in-memory worker ledger. A planted central edit avoided no-op rejection; it was not an original source-photo quality evaluation.
+`g4retry/replay.json` records the exact results. Named inputs live under `~/.gimpshop-tools/paid-receipts/`; no fixture root was walked. The real Gemini adapter received mocked fetch replies and the real Ask controller ran with an in-memory worker ledger. A planted central edit avoided no-op rejection; it was not an original source-photo quality evaluation.
 
 - remwire `04-shadow-04` then `05-periodic-27`: two dispatches, two receipts, 15,077 + 46,644 = 61,721 micros, one retry journal event. Output hash equals the one-call 05 result exactly; zero outside-mask byte changes.
 - All five saved non-empty replies (01, 02, 05, 06, 07): one dispatch each. Frozen base versions of both changed runtime modules were loaded and logged; all five output hashes, charges and dispatch counts match. Accepted-worse = 0; product-detail changed bytes = 0; outside-mask changed bytes = 0.

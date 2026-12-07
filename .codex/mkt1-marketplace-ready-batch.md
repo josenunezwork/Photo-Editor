@@ -223,7 +223,7 @@ files. Integration is serial: **A → B → C**. Lane D lives outside git.
 | A — core (TypeScript) | `src/lib/marketplace/**` (profiles, checker, layout, resample and composite, shadow presets, report schema and types, morphology if needed) and its `*.test.ts` |
 | B — cutout stage (Python) | `scripts/generalImageWorker/marketplaceCutout.py`, `marketplaceCutout_test.py`, `marketplaceCutoutChild.py` (the JSON-lines child) |
 | C — batch CLI | `scripts/marketplace-batch.ts`, `scripts/marketplaceBatch/**` (decode, segmentation orchestration, Python child client, export, report and CSV writer, contact sheet) and its tests; the `marketplace:batch` npm script line in `package.json`; any `typecheck:scripts` or lint registration the new files need |
-| D — bench (outside git) | `/Users/josenunez/Projects/Photo Editor Research/marketplace-bench/` except `downloads/` (which the data phase owns) |
+| D — bench (outside git) | `~/Projects/Photo Editor Research/marketplace-bench/` except `downloads/` (which the data phase owns) |
 
 Interface pins, which let lanes run in parallel:
 

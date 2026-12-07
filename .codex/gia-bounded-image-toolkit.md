@@ -35,13 +35,13 @@ The default image remained `sha256:2508fa97ac0bb924072547d3de6fec8d7f16df4879935
 
 ## Fresh persistent recovery execution
 
-[Runtime recovery](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/RECOVERY.json>) confirms that exact image
+[Runtime recovery](<~/Projects/Photo Editor Research/20261102-recovery/runtime/RECOVERY.json>) confirms that exact image
 `sha256:840975610e5ef29a32bd768720bf15a7dffc1679c454a6b55811b7c39d3d20bc`
 survived in the existing Colima VM and was used without a rebuild. At source
 `2c1d89c9afae4532a15949623f372314ae013248`, two real-image programs ran through
 `GeneralImageDockerRunner`: the chair recolor took 1.300 seconds and the planar
 label artwork took 0.780 seconds. Their outputs matched prior reported hashes.
-The fresh [receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/runs/recovery-2026-11-03T02-10-09.033Z/receipt.json>)
+The fresh [receipt](<~/Projects/Photo Editor Research/20261102-recovery/runtime/runs/recovery-2026-11-03T02-10-09.033Z/receipt.json>)
 has SHA-256 `dc642ab61601d6a00ade1ba0706d9039f4037c7b1847de96fbc22c9452bef60d`
 and retains current input/program/output identities, exact tool discovery and
 container confinement. The default image remained unchanged; cleanup completed.

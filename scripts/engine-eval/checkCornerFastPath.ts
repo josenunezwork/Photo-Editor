@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -26,7 +27,7 @@ const RUN_KEYS = [
   'C20-74fca4467ee3ebe9', 'C21-e6eb043fd68fc1b4', 'C22-1e8441781adf6620',
   'C23-20e2f83f9d086d8a', 'C24-48bd8b56338a1380',
 ] as const;
-const CAPTURE = '/Users/josenunez/.gimpshop-worktrees/cx-abrun3/.tmp/abrun3-codex-capture';
+const CAPTURE = `${homedir()}/.gimpshop-worktrees/cx-abrun3/.tmp/abrun3-codex-capture`;
 const COMPETE = 'src/lib/automation/generalImage/sources/compete.ts';
 const repo = resolve(import.meta.dirname, '../..');
 const sha = (raster: Raster) => createHash('sha256').update(raster.data).digest('hex');

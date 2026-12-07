@@ -211,7 +211,7 @@ three modes rather than weakening the oracle or the CP18 classifier.
 All receipts, the reproducible TypeScript source-graph audit, the emitted-JS
 inspector, the complete 132-row inventory, the full per-chunk raw/gzip table,
 and CP18's three empty-Hub request receipts are retained at:
-`/Users/josenunez/.gimpshop-worktrees/rf3-receipts/evidence/`.
+`~/.gimpshop-worktrees/rf3-receipts/evidence/`.
 The complete inventories are `constraint4-source-graph.md` / `.json` and
 `per-chunk-bytes.md`; `audit.mts` and `inspect-dist.cjs` record the methods.
 Earlier incomplete exploratory audit receipts in `/tmp` are superseded and are

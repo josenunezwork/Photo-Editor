@@ -112,7 +112,7 @@ allowed only for the current invocation with original focus ownership, never aft
 dismissal, another action or backgrounding.
 
 Qualification uses one private server and fresh append-only attempts under
-`/Users/josenunez/Projects/Photo Editor Research/image-size-pack-20261106/qualification/bulk-selection`.
+`~/Projects/Photo Editor Research/image-size-pack-20261106/qualification/bulk-selection`.
 Normal mixed ready/held UI: select all ready, deselect one, ZIP and supported
 directory exact-subset membership/bytes; selection before inspection with truthful
 visits; preview preservation, source/size invalidation, Stop and late messages;
@@ -122,7 +122,7 @@ Measure actual actions only; optional inspection separately from required action
 Retain before/after screenshots, failed attempts, raw gates and exact source pins.
 
 Final gates use Node 24.20.0 at
-`/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin`; record zlib.
+`~/.npm/_npx/387698761821791d/node_modules/node/bin`; record zlib.
 Compare frozen-base and final bundles on that same runtime, distinct from the
 first lane Node 26 measurements. Existing bundle hold remains root's later decision;
 no unrelated reclamation or raised budgets. External user-chosen folder writes
@@ -133,7 +133,7 @@ reviews final UX/quality before publication; local freeze is not publication.
 ## Local qualification receipt — 2026-11-06
 
 External evidence root:
-`/Users/josenunez/Projects/Photo Editor Research/image-size-pack-20261106/qualification/implementation/astra-20261106T183529`.
+`~/Projects/Photo Editor Research/image-size-pack-20261106/qualification/implementation/astra-20261106T183529`.
 `NORMAL-ENTRY.md` in its parent gives the normal launch and restart instructions.
 The final local commit is pinned in the external `freeze.json`; this spec does
 not assert integration or independent frozen-commit acceptance.
@@ -190,7 +190,7 @@ Uncommitted local follow-up on `codex/image-size-pack-bulk-selection-20261106`,
 base `dd753ec0510e84e8f01577119e66bf3e521408a1`. Root retains the final review,
 commit/freeze and integration decision. The earlier receipt above is preserved
 byte-for-byte. Fresh evidence and append-only attempts are under
-`/Users/josenunez/Projects/Photo Editor Research/image-size-pack-20261106/qualification/bulk-selection/sol-20261106T1920`;
+`~/Projects/Photo Editor Research/image-size-pack-20261106/qualification/bulk-selection/sol-20261106T1920`;
 `../HANDOFF.md` provides the integration handoff.
 
 - UI-local `model.ts:resultBinding` binds selection to the settled generation and
@@ -522,7 +522,7 @@ is held. Two sources × (Full HD landscape, Full HD portrait, 1080-square) reser
 Never infer that arbitrary two-source/three-target batches fit.
 
 Fresh append-only evidence is under
-`/Users/josenunez/Projects/Photo Editor Research/image-size-pack-20261106/qualification/full-hd`.
+`~/Projects/Photo Editor Research/image-size-pack-20261106/qualification/full-hd`.
 `HANDOFF.md` and `freeze.json` there bind the clean local commit, commands,
 diagnostics, allocations, source/output hashes and emission measurements.
 Qualification uses Node 24.20.0 and zlib 1.3.2.1-motley-42c2f19. Root independently

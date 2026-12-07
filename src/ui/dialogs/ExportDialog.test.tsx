@@ -277,7 +277,7 @@ function renderExportDialog(options: RenderExportOptions = {}) {
 }
 
 it('switches the shown white matte to PNG only on explicit request', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const onBackgroundChange = vi.fn();
   const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg', onBackgroundChange });
 
@@ -292,7 +292,7 @@ it('switches the shown white matte to PNG only on explicit request', async () =>
 });
 
 it('switches lossy WebP to full quality without starting an export', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const onQualityChange = vi.fn();
   const { onSubmit } = renderExportDialog({ initialFormat: 'webp', initialQuality: 0.90, onQualityChange });
 
@@ -390,7 +390,7 @@ describe('ExportDialog', () => {
   };
 
   it('loads legacy Last used settings without admitting another photo’s authored metadata', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     localStorage.setItem('gimpshop:export-last-used:v1', JSON.stringify({
       ...rememberedJpeg, sourceName: 'Campaign', metadataPolicy: 'keep',
       metadata: { author: 'Previous author', copyright: 'Previous rights', description: 'Previous description' },
@@ -416,7 +416,7 @@ describe('ExportDialog', () => {
     { dismissal: 'Close', button: EXPORT_IMAGE_COPY.close },
     { dismissal: 'Escape', button: null },
   ])('discards size and preset changes after $dismissal before exporting the next photo', async ({ button }) => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     const onOpenChange = vi.fn();
     const props = {
@@ -453,7 +453,7 @@ describe('ExportDialog', () => {
   });
 
   it('ignores legacy autosaved drafts, while remembering per-format edits during the current visit', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     localStorage.setItem('gimpshop:export-last:jpeg', JSON.stringify({
       quality: 0.65, scale: 0.6, background: 'black', metadataPolicy: 'strip-all',
     }));
@@ -475,7 +475,7 @@ describe('ExportDialog', () => {
   });
 
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions();
     const onOpenChange = vi.fn();
     const props = { actions, onOpenChange, onSubmit: vi.fn(requestDownloads) };
@@ -502,7 +502,7 @@ describe('ExportDialog', () => {
   });
 
   it('applies the remembered long edge once per visit and preserves edits on source refresh', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions();
     const onSubmit = vi.fn(requestDownloads);
     const props = { actions, onOpenChange: vi.fn(), onSubmit, documentWidth: 2_000, documentHeight: 1_341 };
@@ -541,7 +541,7 @@ describe('ExportDialog', () => {
   });
 
   it.each(['reopen', 'reselect'] as const)('restores the Last used byte limit on %s and submits it after scaling', async (route) => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     const props = { actions: createCanvasActions(), onOpenChange: vi.fn(), onSubmit };
     const view = render(<ExportHarness {...props} />);
@@ -582,7 +582,7 @@ describe('ExportDialog', () => {
   });
 
   it('applies a Last used preset saved without a byte limit', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     expect(saveLastExportPreset(rememberedJpeg)).toBe(true);
     try {
@@ -622,7 +622,7 @@ describe('ExportDialog', () => {
   });
 
   it('fits a bounded whole-image preview and offers a native region without encoding the full photograph', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });
     class PreviewWorker {
@@ -673,7 +673,7 @@ describe('ExportDialog', () => {
   });
 
   it('fills Web and Shop fields and saves edits to the chosen local preset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 6000, documentHeight: 4000 });
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
@@ -697,7 +697,7 @@ describe('ExportDialog', () => {
   });
 
   it('names a saved PNG preset override for the JPEG and white fill it actually delivers', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 800 });
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     await user.selectOptions(presets, 'png');
@@ -718,7 +718,7 @@ describe('ExportDialog', () => {
   });
 
   it('replaces the square preset label when a scale edit produces different dimensions', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 1000 });
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     await user.selectOptions(presets, 'shop');
@@ -742,7 +742,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps another photo’s authored metadata out of a legacy quick preset export', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const original = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!;
     localStorage.setItem('gimpshop:export-quick-presets:v1', JSON.stringify([{
       ...original, sourceName: 'Earlier photo', metadata: { author: 'Earlier photo author' },
@@ -756,7 +756,7 @@ describe('ExportDialog', () => {
   });
 
   it('restores a single PNG when reapplying the preset after adding a companion format', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog();
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     await user.selectOptions(presets, 'png');
@@ -772,7 +772,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps the Web size limit when saving a non-size change on a smaller photo', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 525, documentHeight: 639 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
@@ -794,7 +794,7 @@ describe('ExportDialog', () => {
   });
 
   it('saves an edited long edge as a pixel cap on differently sized photos', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
@@ -817,7 +817,7 @@ describe('ExportDialog', () => {
   });
 
   it('hands off the edited long edge for Last used before saving any preset changes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
@@ -831,7 +831,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps the edited long edge on its own queue row', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
@@ -849,7 +849,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps explicit percentage sizing when the scale returns to the preset’s former value', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
@@ -868,7 +868,7 @@ describe('ExportDialog', () => {
   });
 
   it('saves a manually edited preset scale without a pixel target', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 800, documentHeight: 528 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
@@ -892,7 +892,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps the Web long edge within the cap after the displayed scale is rounded', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 10_217, documentHeight: 128 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     expect(Number(screen.getByRole<HTMLInputElement>('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).value)).toBeLessThanOrEqual(2048);
@@ -901,7 +901,7 @@ describe('ExportDialog', () => {
   });
 
   it('labels a pending capture as loading and offers retry only after a terminal failure', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let rejectCapture!: (reason: Error) => void;
     const actions = createCanvasActions();
     vi.mocked(actions.snapshotComposite).mockReturnValueOnce(new Promise((_resolve, reject) => { rejectCapture = reject; }));
@@ -926,7 +926,7 @@ describe('ExportDialog', () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL });
 
     try {
-      const user = userEvent.setup();
+      const user = userEvent.setup({ delay: null });
       renderExportDialog({ initialFormat: 'jpeg' });
 
       const encoded = await screen.findByRole('img', { name: 'Campaign encoded export preview' });
@@ -973,7 +973,7 @@ describe('ExportDialog', () => {
   });
 
   it('rebuilds the encoded preview with the latest quality setting', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog({ initialFormat: 'jpeg' });
 
     await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
@@ -990,7 +990,7 @@ describe('ExportDialog', () => {
   });
 
   it('switches formats and exposes only the controls each encoder can honor', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onQualityChange = vi.fn();
     renderExportDialog({ onQualityChange });
 
@@ -1072,7 +1072,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps a blank size draft from resetting the queue and reverts it on Escape', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
@@ -1088,7 +1088,7 @@ describe('ExportDialog', () => {
   });
 
   it('commits a valid size draft with Enter without submitting the export form', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
@@ -1103,7 +1103,7 @@ describe('ExportDialog', () => {
   });
 
   it('commits a width draft before submitting the canonical export target', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     const width = screen.getByRole('spinbutton', { name: 'Width' });
@@ -1124,7 +1124,7 @@ describe('ExportDialog', () => {
   });
 
   it('submits the canonical descriptor and retains success until explicit Done', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ initialFileName: 'campaign.jpg', onOpenChange, onSubmit });
@@ -1149,7 +1149,7 @@ describe('ExportDialog', () => {
   });
 
   it('forwards entered authoring metadata on a supported format', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
 
@@ -1179,7 +1179,7 @@ describe('ExportDialog', () => {
   });
 
   it('locks 16-bit TIFF to one native-size target and forwards the deep bit depth', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({
       actions: createCanvasActions(true),
@@ -1233,7 +1233,7 @@ describe('ExportDialog', () => {
   });
 
   it('rejects a duplicate responsive scale and keeps the invalid queue from submitting', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
 
@@ -1257,7 +1257,7 @@ describe('ExportDialog', () => {
     // each disable themselves once their scale is queued and the
     // Scale/Width/Height fields edit the SELECTED target rather than creating
     // one, so a 320/640/960/1280/1920 ladder stopped at four.
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog();
 
     const queueCount = () =>
@@ -1291,7 +1291,7 @@ describe('ExportDialog', () => {
   });
 
   it('captures and submits the selected export scope rather than silently using the document', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions();
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ actions, hasSelection: true, onSubmit });
@@ -1315,7 +1315,7 @@ describe('ExportDialog', () => {
   });
 
   it('routes Cancel and the close affordance through the parent dismissal callback', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     renderExportDialog({ onOpenChange });
 
@@ -1328,7 +1328,7 @@ describe('ExportDialog', () => {
   });
 
   it('blocks duplicate submission and dismissal while an export is still encoding', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     let resolveSubmit: (() => void) | null = null;
     const pendingSubmit = new Promise<void>((resolve) => {
@@ -1363,7 +1363,7 @@ describe('ExportDialog', () => {
   });
 
   it('shows a rejected export and does not dismiss the workspace', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
       controls.onProgress(0, targets.length, 0);
@@ -1384,7 +1384,7 @@ describe('ExportDialog', () => {
   it('names the file a queued export is on and stops it at the file boundary', async () => {
     // f1 — a queue of up to eight composites reported a flat "Encoding…", closed
     // every exit for its whole duration, and never said how many files it wrote.
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     let releasePause: (() => void) | undefined;
     const paused = new Promise<void>((resolve) => {
@@ -1452,7 +1452,7 @@ describe('ExportDialog', () => {
   });
 
   it('settles into Done after Stop arrives while the final queued file settles', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     let releaseFinalFile: (() => void) | undefined;
     const finalFileSettled = new Promise<void>((resolve) => {
@@ -1489,7 +1489,7 @@ describe('ExportDialog', () => {
   });
 
   it('leads a part-way failed queue with the count it actually wrote', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     const onSubmit = vi.fn(async (
       { targets }: ExportSubmission,
@@ -1515,7 +1515,7 @@ describe('ExportDialog', () => {
   });
 
   it('stops a single file before any download is requested', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let resolveSubmit: (() => void) | undefined;
     const pendingSubmit = new Promise<void>((resolve) => {
       resolveSubmit = resolve;
@@ -1545,7 +1545,7 @@ describe('ExportDialog', () => {
     // after sRGB encoding, "not 16 independent bits of scene information, and
     // the feature is not described as such". The enabled tooltip described it
     // as exactly that.
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
 
     await user.hover(screen.getByRole('radio', { name: '16-bit' }));
@@ -1619,7 +1619,7 @@ describe('ExportDialog', () => {
     // Everything configured here — the size queue, the metadata, the scope —
     // lives in this one surface, so dismissing on the Escape that was meant to
     // undo a mistyped width discarded all of it.
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     renderExportDialog({ onOpenChange });
 
@@ -1636,7 +1636,7 @@ describe('ExportDialog', () => {
   });
 
   it('keeps format, quality and dimensions before independently collapsed advanced controls', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog({ initialFormat: 'jpeg', expandOptions: false });
     const width = await screen.findByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
     expect(screen.getByRole('combobox', { name: 'Export format' })).toBeTruthy();
@@ -1678,7 +1678,7 @@ describe('ExportDialog', () => {
   it('lets a refused export state its whole reason instead of one clipped line', async () => {
     // The footer's file-name preview is truncated on purpose; the refusal reason
     // beside it is the one string the operator has to read in full.
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const reason = EXPORT_DELIVERY_COPY.deepUnavailable;
     const onSubmit = vi.fn(async () => {
       throw new ExportRefusal(reason);
@@ -1714,7 +1714,7 @@ describe('ExportDialog', () => {
  */
 describe('Export for Web names the reason a queue control is refused', () => {
   it('tells a 16-bit TIFF user why the size queue is locked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
 
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
@@ -1844,7 +1844,7 @@ describe('Export for Web keeps the preview it promises in view', () => {
  */
 describe('Export for Web speaks its queue progress instead of writing it on the button it disabled', () => {
   it('mounts the region empty, counts native requests and falls silent when a refusal speaks', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let release: (() => void) | undefined;
     const paused = new Promise<void>((resolve) => {
       release = resolve;
@@ -1898,7 +1898,7 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
 
 describe('ExportDialog exact source and visit ownership', () => {
   it('drops authored fields when refreshing to a replacement with the same name and ID', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog();
     await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
     const author = screen.getByRole('textbox', { name: 'Author' });
@@ -1913,7 +1913,7 @@ describe('ExportDialog exact source and visit ownership', () => {
   });
 
   it('retires an away-and-back source until explicit refresh while preserving settings', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn<ExportDialogProps['onSubmit']>(async () => undefined);
     const { actions } = renderExportDialog({ onSubmit });
     await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalled());
@@ -1941,7 +1941,7 @@ describe('ExportDialog exact source and visit ownership', () => {
   });
 
   it('keeps the captured prefix factual when the source changes during a held file', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let settle!: () => void;
     const held = new Promise<void>((resolve) => { settle = resolve; });
     const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
@@ -1968,7 +1968,7 @@ describe('ExportDialog exact source and visit ownership', () => {
   });
 
   it('ignores old held completion after close and reopen', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let settle!: () => void;
     let oldControls!: ExportBatchControls;
     const held = new Promise<void>((resolve) => { settle = resolve; });
@@ -1994,7 +1994,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   async function pendingDelivery() {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -2089,7 +2089,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
   });
 
   it('does not restore primary focus when Stop aborts a queue whose final file still completes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -2122,7 +2122,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
   });
 
   it.each(['download-requested', 'request-unconfirmed'] as const)('shows compact completion only for a clean requested download, with %s evidence', async (status) => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
       controls.onDelivery(0, { status, fileName: request.targets[0]!.fileName, byteSize: 2048 });
     });
@@ -2145,7 +2145,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
   });
 
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     const onOpenChange = vi.fn();
     renderExportDialog({ onSubmit, onOpenChange });
@@ -2175,7 +2175,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
   });
 
   it('retains detached details across close/reopen without restoring live recovery authority', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     const actions = createCanvasActions();
     const onOpenChange = vi.fn();
@@ -2201,7 +2201,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
   });
 
   it('keeps progress observational when the submitter returns no native handoff evidence', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
       controls.onProgress(targets.length, targets.length, null);
     });
@@ -2215,7 +2215,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
 
 describe('ExportDialog explicit uncertain delivery decisions', () => {
   it('requires a separate retry gesture, preserves earlier uncertainty after refusal and omits without downloading', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
       if (onSubmit.mock.calls.length === 1) {
         controls.onProgress(0, targets.length, 0);
@@ -2269,7 +2269,7 @@ describe('Export for Web in Essentials', () => {
   const footerSummary = () => screen.getByRole('dialog').querySelector('footer .truncate')?.textContent;
 
   it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog();
 
     expect(form()).toBe('simple');
@@ -2303,7 +2303,7 @@ describe('Export for Web in Essentials', () => {
   });
 
   it('switches to the full form with More export options, remembers it, and Pro never shows the switch', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const first = renderExportDialog();
 
     await user.click(moreOptions());
@@ -2354,7 +2354,7 @@ describe('Export for Web in Essentials', () => {
   it('keeps the active-layer copy suffix visible in the export preview', async () => {
     const name = 'Long original product name in an export preview copy 2';
     localStorage.setItem('gimpshop:exportMoreOptions', 'true');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderExportDialog({ activeLayerExportable: true, activeLayerName: name });
 
     await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
@@ -2371,7 +2371,7 @@ describe('Export for Web in Essentials', () => {
     const exportButton = () => screen.getByRole('button', { name: new RegExp('^' + exportSelectedActionLabel(4), 'u') });
 
     // Full form: configure and export.
-    let user = userEvent.setup();
+    let user = userEvent.setup({ delay: null });
     localStorage.setItem('gimpshop:exportMoreOptions', 'true');
     renderExportDialog({ activeLayerExportable: true, activeLayerName: 'Hero', onSubmit: record });
     expect(form()).toBe('full');
@@ -2383,7 +2383,7 @@ describe('Export for Web in Essentials', () => {
     // Clear remembered sizing so both independent setups begin at native size.
     localStorage.removeItem('gimpshop:export-last:png');
     // Same state, then the simple form: it says what it is not showing and exports the same request.
-    user = userEvent.setup();
+    user = userEvent.setup({ delay: null });
     renderExportDialog({ activeLayerExportable: true, activeLayerName: 'Hero', onSubmit: record });
     await configureInFullForm(user);
     await user.click(moreOptions());

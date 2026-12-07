@@ -86,6 +86,36 @@ describe('Gemini outbound request bytes', () => {
     expect({ padded, fullFrame }).toEqual({ padded: 'f1038ddd2a584d50ded722f37b7728d3b2ebb8926bb221cc9000b2adba3fc136', fullFrame: '360b7936a3e4e582a9b79f92c59816c9435eb79a240b4cdff3fa0078f1d6239f' });
   });
 
+  it('pins the regional removal wire: one JPEG q=92 crop, no mask image, box-anchored brief (igwire, 2026-12-06)', async () => {
+    // Deliberate pin change: regional removal, clean-plate and harmonise crops moved from RGBA PNG source + black/white mask
+    // PNG to a single JPEG q=92 source with the mask area named in text (live probe: the mask image tripled exterior drift).
+    const width = 400, height = 300;
+    const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([(x * 7 + y * 3) % 256, (x * 2 + y * 11) % 256, (x * 5 + 40) % 256, 255], offset);
+      if (x >= 180 && x < 220 && y >= 130 && y < 160) maskBytes[offset + 3] = 255;
+    }
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    const digest = await outboundDigest(adapter, {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
+      source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(width, height, maskBytes)!, id: 'mask', name: 'Mask', role: 'mask' },
+      imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
+    }, sent);
+    const body = JSON.parse(sent[0]!) as { input: { type: string; mime_type?: string; text?: string }[] };
+    expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
+    expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* Inside the marked area at x \d+–\d+, y \d+–\d+ px of Image 1/u);
+    expect(digest).toBe('ffa7dc51c216182f9463d06542c5de74e88f11e5310a129fbf2680c2df0ad9bf');
+  });
+
   it('admits one host-verified samePhotoReference as Image 3 on cropOnly inside the regional bound and rejects cross-photo or tampered digests fail-closed with 0 network calls', async () => {
     const width = 640, height = 640;
     const sourceBytes = new Uint8Array(width * height * 4);

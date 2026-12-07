@@ -107,6 +107,6 @@ No ADR, CHANGELOG, PLAN, docs index or pin was changed. No spec file requires a 
 
 No lint, pins, gate, whole suite, paid engine run, provider call or photographic-output evaluation was performed. The full generalImage runtime/worker suites are not required by this UI-only diff. The production builds are measurement artifacts, not a bundle-budget or landing-gate qualification. All started Vite/preview/Chromium processes are stopped. No push occurred and no other checkout was edited.
 
-Raw numeric data and inherited history are in `.artifacts/famwindow.json`. Logs, generated screenshots and build artifacts are under ignored `.tmp/famwindowr2/`. The one browser script (functional and production modes) is `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/cx-famwindowr2/check.cjs`.
+Raw numeric data and inherited history are in `.artifacts/famwindow.json`. Logs, generated screenshots and build artifacts are under ignored `.tmp/famwindowr2/`. The one browser script (functional and production modes) is `/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/cx-famwindowr2/check.cjs`.
 
 Co-Authored-By: Codex <noreply@openai.com>
