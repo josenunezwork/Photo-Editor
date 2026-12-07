@@ -1216,6 +1216,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The existing sheet import runs only when a person chooses Apply to Other Photos.
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts' },
+  // The series review screens and their controller load when a person opens a series; the controller
+  // registry, contact sheet and saved-review cards stay with Ask.
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesComparisonReview.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesGroupReview.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesKeepReview.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts' },
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },

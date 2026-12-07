@@ -265,9 +265,9 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 600, height: 600, left: 0, right: 800, width: 800, x: 0, y: 0, toJSON: () => ({}) });
     workspace.append(stack);
     render(<AskExperience {...props(await drafted())} />);
-    expect(bar().style.top).toBe('var(--canvas-draft-top, 48px)');
+    expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
     await act(async () => { stack.remove(); await Promise.resolve(); });
-    expect(bar().style.top).toBe('var(--canvas-draft-top, 48px)');
+    expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
     expect(bar().style.transform).toBe('');
   });
 });

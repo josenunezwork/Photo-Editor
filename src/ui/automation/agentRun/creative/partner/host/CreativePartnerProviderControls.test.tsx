@@ -24,7 +24,7 @@ describe('Ask provider presentation', () => {
     render(<CreativePartnerProviderControls controls={controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
       sourceLabel="Photo" mode="setup" onCancel={vi.fn()} />);
     await waitFor(() => expect(keys.list).toHaveBeenCalledOnce());
-    fireEvent.click(screen.getByRole('button', { name: COPY.model }));
+    fireEvent.click(screen.getByRole('radio', { name: COPY.model }));
     expect(controls.setRoute).toHaveBeenCalledExactlyOnceWith('model');
     expect(controls.approve).not.toHaveBeenCalled(); expect(keys.save).not.toHaveBeenCalled();
     expect(screen.queryByRole('checkbox')).toBeNull();
@@ -55,8 +55,9 @@ describe('Ask provider presentation', () => {
     const { controls } = fixture(false);
     const mounted = render(<CreativePartnerProviderControls controls={controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
       sourceLabel="Photo" mode="setup" onCancel={vi.fn()} />);
-    const model = screen.getByRole('button', { name: COPY.model }) as HTMLButtonElement;
-    expect(model.disabled).toBe(true);
+    // The segmented control draws an unavailable segment as an aria-disabled button whose name ends "Unavailable.".
+    const model = screen.getByRole('button', { name: `${COPY.model}. Unavailable.` }) as HTMLButtonElement;
+    expect(model.getAttribute('aria-disabled')).toBe('true');
     expect(keys.list).not.toHaveBeenCalled();
     // G18: the explaining sentence rendered four lines below, bound to nothing.
     const reason = model.getAttribute('aria-describedby');
@@ -69,7 +70,7 @@ describe('Ask provider presentation', () => {
     const available = fixture(true);
     render(<CreativePartnerProviderControls controls={available.controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
       sourceLabel="Photo" mode="setup" onCancel={vi.fn()} />);
-    expect(screen.getByRole('button', { name: COPY.model }).getAttribute('aria-describedby')).toBeNull();
+    expect(screen.getByRole('radio', { name: COPY.model }).getAttribute('aria-describedby')).toBeNull();
     expect(screen.queryByText(COPY.modelUnavailable)).toBeNull();
   });
 });

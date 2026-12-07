@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { generalImagePresentedPhase, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
-import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
+import type { GeneralImageCanvasReview, GeneralImageCheckedAlternative } from './GeneralImageCanvasResult';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
@@ -34,7 +34,7 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly directionInputRef?: RefObject<HTMLInputElement> }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement> }) {
   const [composing, setComposing] = useState(false);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
@@ -62,6 +62,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const canKeep = !props.resultSwapPending && canKeepGeneralImageSelection(props);
   // Keep one accent button in the panel at a time; continuation, stopped, failed, and keepable states keep the input button plain.
   const directionActionClass = result || continuation || phase === 'failed' || canKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
+  // Keep holds the accent only on a settled draft with no checked alternative (generalImageDraftSettle).
+  const keepAccent = (props.keepPrimary ?? true) && !props.criticWarning && !(result && props.checkedAlternative);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
   const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
   // One Stop control renders either among decisions or, while answering, beside the answer field.
@@ -168,7 +170,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
       {active && !props.selected ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
-      {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} className={props.criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}
+      {result && props.checkedAlternative && !props.resultOnPhoto ? <button type="button" data-general-image-checked-alternative="true" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={props.checkedAlternative.onShow}>{props.checkedAlternative.label}</button> : null}
+      {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}
         title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{COPY.keep}</button> : null}
       {!props.resultOnPhoto && props.criticWarning && canKeep ? <p data-general-image-critic-warning="true" role="status" className="w-full rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{props.criticWarning}</p> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}

@@ -259,3 +259,19 @@ it('uses consistent Title Case labels and a stable header badge width across pro
     expect(label).not.toMatch(/engine (off|ready|found|blocked|needs|working|interrupted|full|replay)/);
   }
 });
+
+it('names the localhost mismatch and links to the same page on the engine address', () => {
+  absent.phase = 'proof-required'; absent.worker = null;
+  vi.stubGlobal('location', { hostname: 'localhost', protocol: 'http:', port: '5000', pathname: '/app/', search: '?p=1', hash: '#project-hub' });
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getByText(/open on localhost, but the engine connects through 127\.0\.0\.1/u)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Open this page on 127.0.0.1' }).getAttribute('href')).toBe('http://127.0.0.1:5000/app/?p=1#project-hub');
+});
+
+it('shows no host hint when the page is already on the engine address', () => {
+  absent.phase = 'proof-required'; absent.worker = null;
+  vi.stubGlobal('location', { hostname: '127.0.0.1', protocol: 'http:', port: '5000', pathname: '/', search: '', hash: '' });
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.getByText(COPY.proofRequired)).toBeTruthy();
+});

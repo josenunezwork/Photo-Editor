@@ -1,3 +1,4 @@
+import { CircleHelp, Pipette } from 'lucide-react';
 import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
@@ -95,6 +96,8 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
   </div>;
 }
 
+const CURVE_GHOST_BUTTON_CLASS = 'focus-ring h-7 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
+
 interface CurvesWidgetProps {
   nodeId?: string;
   createGesture: EffectGestureFactory<CurveMap>;
@@ -142,21 +145,28 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-inset p-2" data-editor-control-shortcuts="true" onKeyDownCapture={event => {
+    // Flat: the graph is the one raised surface; Channel and preset share the row above it.
+    <div className="space-y-2" data-editor-control-shortcuts="true" onKeyDownCapture={event => {
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
       <div className="space-y-2" data-tone-primary="curves">
-      <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-        <span className="text-[11px] text-muted">Channel</span>
+      <div className="grid grid-cols-2 gap-2" data-curve-controls-row="true">
         <Select
           label={CURVE_EDIT_COPY.channel}
           onChange={(next) => editing.changeChannel(next as CurveChannel)}
           options={TONE_CHANNELS.map((entry) => ({ value: entry, label: entry === 'value' ? CURVE_EDIT_COPY.rgb : CHANNEL_LABELS[entry] }))}
           value={channel}
         />
+        <Select label={CURVE_EDIT_COPY.presets} value="choose"
+          options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
+          onChange={value => {
+            const preset = CURVE_PRESETS.find(entry => entry.value === value);
+            if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
+          }} />
       </div>
+      <div className="relative">
       <svg
-        className="h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded border border-border bg-input"
+        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded border border-border bg-panel-raised"
         preserveAspectRatio="none"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -227,23 +237,22 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
+      <Tooltip content={CURVE_EDIT_COPY.picker} side="left">
+        <button ref={pickerButton} type="button" aria-pressed={picking} aria-label={CURVE_EDIT_COPY.picker}
+          disabled={!input.sample || !input.layer}
+          className={'focus-ring absolute left-1 top-1 grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
+            + (picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
+          data-curve-picker-toggle="true"
+          onClick={() => setPicking(value => !value)}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
+      </Tooltip>
       </div>
-      <Select label={CURVE_EDIT_COPY.presets} value="choose"
-        options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
-        onChange={value => {
-          const preset = CURVE_PRESETS.find(entry => entry.value === value);
-          if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
-        }} />
-      <button ref={pickerButton} type="button" aria-pressed={picking}
-        disabled={!input.sample || !input.layer}
-        className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover disabled:opacity-50"
-        onClick={() => setPicking(value => !value)}>{CURVE_EDIT_COPY.picker}</button>
+      </div>
       {picking && input.sample && input.layer ? <CurvePhotoPicker curves={curves} editing={editing}
         layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
         onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex items-center gap-1">
         <button
-          className="focus-ring h-7 whitespace-nowrap rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          className={CURVE_GHOST_BUTTON_CLASS + ' disabled:cursor-not-allowed disabled:opacity-40'}
           disabled={points.length >= 64}
           onClick={addKeyboardPoint}
           type="button"
@@ -251,17 +260,23 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           {CURVE_EDIT_COPY.add}
         </button>
         <button
-          className="focus-ring h-7 whitespace-nowrap rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className={CURVE_GHOST_BUTTON_CLASS}
           onClick={() => editing.updatePoints(identityPoints, null)}
           type="button"
         >
           {CURVE_EDIT_COPY.resetChannel}
         </button>
-        <div aria-atomic="true" aria-live="polite" className="numeric col-span-2 text-right text-[11px] text-muted" role="status">
+        <div aria-atomic="true" aria-live="polite" className="numeric min-w-0 flex-1 text-right text-[11px] text-secondary" role="status">
           {curvePointCount(points.length)}
         </div>
+        <Tooltip content={CURVE_EDIT_COPY.help} side="left">
+          <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}
+            className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            data-curve-help="true" type="button"><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>
+        </Tooltip>
       </div>
-      <div aria-atomic="true" aria-live="polite" className="text-[11px] leading-4 text-secondary" id={feedbackId} role="status">
+      {/* The instructions stay the graph's description; they take space only while there is feedback to show. */}
+      <div aria-atomic="true" aria-live="polite" className={editing.feedback ? 'text-[11px] leading-4 text-secondary' : 'sr-only'} id={feedbackId} role="status">
         {editing.feedback || CURVE_EDIT_COPY.help}
       </div>
       {selectedPoint ? (

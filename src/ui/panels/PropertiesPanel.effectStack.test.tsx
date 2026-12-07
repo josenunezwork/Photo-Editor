@@ -107,7 +107,7 @@ function renderEffectStack(): EffectStackFixture {
 
   // The two high-denominator sections explicitly deferred by IMP59 stay closed.
   expect(button('Position & transform 0, 0 · 160×90').getAttribute('aria-expanded')).toBe('false');
-  expect(button('Layer Styles 0 styles').getAttribute('aria-expanded')).toBe('false');
+  expect(button('Layer styles 0 styles').getAttribute('aria-expanded')).toBe('false');
 
   return {
     brightnessId: brightness.id,
@@ -383,7 +383,9 @@ describe('PropertiesPanel effects card copy', () => {
       </CanvasActionsProvider>,
     );
 
-    expect(screen.getByText('No adjustments or filters yet')).toBeTruthy();
+    // One Meta line over the quick adds; the header's "None yet" carries the count.
+    expect(screen.getByText('Start with one of these')).toBeTruthy();
+    expect(screen.getAllByText('None yet')).toHaveLength(1);
     // The dashed box that used to sit directly under the card's own empty state.
     expect(screen.queryByText('Select or add an adjustment node')).toBeNull();
   });

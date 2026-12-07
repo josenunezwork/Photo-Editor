@@ -7,8 +7,9 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
-export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
-export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+/** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
+export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
@@ -109,7 +110,6 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
-  composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
@@ -149,6 +149,10 @@ export const ASK_COPY = Object.freeze({
   constraintQuestion: (words: readonly string[]) => words.length > 0
     ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
     : 'Which requirement should this draft follow?',
+  partsQuestion: (parts: readonly string[], starters: readonly string[]) => `This asks for ${parts.length.toString()} changes: ${parts.map(part => `“${part}”`).join(', ')}. ${starters.length === 0
+    ? 'Say each one in a few words, one at a time.'
+    : starters.length === parts.length ? `Quick edits can make them as ${starters.join(' and ')}.` : `Quick edits can make ${starters.join(' and ')}; say the rest in a few words.`}`,
+  partsBoth: (count: number) => count === 2 ? 'Do Both' : `Do All ${count.toString()}`,
   temperatureQuestion: 'Would you like the photo warmer or cooler?',
   warmerAnswer: { label: 'Warmer', words: 'Make it warmer' },
   coolerAnswer: { label: 'Cooler', words: 'Make it cooler' },
@@ -357,6 +361,11 @@ export function askCharacterCount(length: number, limit: number): string {
   return `${length.toString()} / ${limit.toString()}`;
 }
 
+/** The send button's tooltip carries the keyboard hint, so the composer needs no hint line of its own. */
+export function askSendTooltip(keyTitle: string): string {
+  return `${keyTitle}. ${ASK_COPY.shortcut}`;
+}
+
 /**
  * The composer field's name, in one place.
  *
@@ -460,8 +469,8 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
 
 /**
  * Requests only the image service can serve (GIA-ASK decision 3): offered beside the engine's own starters only while
- * the engine is connected and the person's remembered setup lets the image service edit the photo. Each leaves the
- * cursor where the person names the scene or the thing to remove.
+ * the engine is connected and says the image route is available. Each leaves the cursor where the person names the
+ * scene or the thing to remove.
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
   Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),

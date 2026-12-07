@@ -1,36 +1,37 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
 import { AskDraftBar, askDraftBarLayout, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
 import { ASK_COPY } from './askCopy';
+import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); act(() => useEditorStore.setState({ document: null, showRulers: true })); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
-describe('canvas width steps', () => {
+describe('bar width steps', () => {
   it.each([
-    ['stacked', 760, true, false],
-    ['shortBefore', 800, true, false],
-    ['percent', 740, false, true],
-    ['slider', 700, 96, 128],
+    ['stacked', 440, true, false],
+    ['percent', 560, false, true],
+    ['slider', 600, 88, 112],
   ] as const)('%s changes at %s in both directions', (field, edge, below, above) => {
     expect(askDraftBarLayout(edge)[field]).toBe(above);
     expect(askDraftBarLayout(edge - 1)[field]).toBe(below);
     expect(askDraftBarLayout(edge)[field]).toBe(above);
   });
 
-  it('gives narrow canvases a full reply row and keeps wide controls beside it', () => {
-    expect(askDraftBarLayout(639)).toEqual({ stacked: true, shortBefore: true, percent: false, slider: 96 });
-    expect(askDraftBarLayout(1100)).toEqual({ stacked: false, shortBefore: false, percent: true, slider: 128 });
+  it('stacks only a bar too narrow for one row and gives the full 640 px bar every control', () => {
+    expect(askDraftBarLayout(400)).toEqual({ stacked: true, percent: false, slider: 88 });
+    expect(askDraftBarLayout(640)).toEqual({ stacked: false, percent: true, slider: 112 });
   });
 });
 
 function mountBar(width = 640) {
   const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host);
   let currentWidth = width;
-  vi.spyOn(host, 'getBoundingClientRect').mockImplementation(() => ({ width: currentWidth, top: 0 } as DOMRect));
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.dataset.askDraftBar ? { width: currentWidth, top: 0 } as DOMRect : rect.call(this);
+  });
   const observers: ResizeObserverCallback[] = [];
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { observers.push(callback); }
@@ -49,38 +50,42 @@ function mountBar(width = 640) {
   } };
 }
 
-it('measures the portal container, restores labels as it grows, and retains accessible values', () => {
+it('floats in the bottom-centre seat as one 40 px row with Keep the only filled control', () => {
   const { bar, resize } = mountBar();
-  expect(bar.style.width).toBe('calc(100% - 32px)');
-  expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('96px');
-  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('none');
+  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
+  expect(bar.style.left).toBe('var(--canvas-draft-x, 50%)');
+  expect(bar.style.width).toBe('var(--canvas-draft-width, calc(100% - 24px))');
+  expect(bar.style.maxWidth).toBe('640px');
+  expect(bar.style.top).toBe('');
+  for (const token of ['floating-material', 'rounded-floating', 'min-h-10', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
+  expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('112px');
+  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('block');
+  // Before keeps its full accessible name and shortcut; its visible label is the short one at every width.
   const before = within(bar).getByRole('button', { name: ASK_COPY.holdBefore });
   expect(before.textContent).toBe(ASK_COPY.before);
   expect(within(bar).getByRole('slider').getAttribute('aria-valuetext')).toBe(ASK_COPY.strengthValue(100));
   expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
-  expect(bar.querySelector('[data-ask-draft-status]')?.className).toContain('border-ask');
-  expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('line-clamp-2');
+  expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('truncate');
   expect(bar.querySelector('[data-ask-draft-name]')?.querySelector('.sr-only')).toBeNull();
+  // "Draft" is a quiet Meta label, never a coral chip.
+  const status = bar.querySelector<HTMLElement>('[data-ask-draft-status]')!;
+  expect(status.textContent).toBe(ASK_DRAFT_BAR_COPY.draft);
+  expect(status.className).toContain('text-[11px]');
+  expect(status.className).not.toMatch(/ask/);
   const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
   const discard = within(bar).getByRole('button', { name: ASK_COPY.discard });
-  for (const button of [keep, discard]) {
-    expect(button.className).toContain('shrink-0'); expect(button.className).toContain('whitespace-nowrap');
+  const filled = [...bar.querySelectorAll('button')].filter(button => /(?:^|\s)bg-(?!accent-surface)/.test(button.className.replace(/(?:hover|aria-pressed):bg-\S+/g, '')));
+  expect(filled).toEqual([keep]);
+  expect(keep.className).toContain('bg-ask-action');
+  for (const button of [before, discard, keep]) {
+    expect(button.className).toContain('h-7'); expect(button.className).toContain('shrink-0'); expect(button.className).toContain('whitespace-nowrap');
+    expect(button.className).toContain('[@media(pointer:coarse)]:min-h-11');
   }
-  resize(1100);
-  expect(before.textContent).toBe(ASK_COPY.holdBefore);
-  expect(bar.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
-  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('block');
-  expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('128px');
-  expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
-  expect(within(bar).getByRole('button', { name: ASK_COPY.keep })).toBe(keep);
-  resize(639);
-  expect(bar.style.width).toBe('calc(100% - 32px)');
+  resize(400);
   expect(bar.className).toContain('grid-cols-1');
-  expect(before.className).toContain('whitespace-nowrap');
-  expect(keep.className).toContain('shrink-0');
-  expect(discard.className).toContain('shrink-0');
-  expect(before.textContent).toBe(ASK_COPY.before);
-  resize(640);
+  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('none');
+  expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('88px');
+  expect(within(bar).getByRole('button', { name: ASK_COPY.keep })).toBe(keep);
   expect(before.textContent).toBe(ASK_COPY.before);
 });
 
@@ -93,13 +98,13 @@ function addToast(host: HTMLElement, bottom = 102) {
 
 it('keeps its shared seat when toasts arrive and leave', async () => {
   const { host, bar } = mountBar();
-  expect(bar.style.top).toBe('var(--canvas-draft-top, 48px)');
+  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
   let toast!: HTMLElement;
   await act(async () => { toast = addToast(host); });
-  expect(bar.style.top).toBe('var(--canvas-draft-top, 48px)');
+  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
   expect(bar.style.transform).toBe('');
   await act(async () => { toast.remove(); });
-  expect(bar.style.top).toBe('var(--canvas-draft-top, 48px)');
+  expect(bar.style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
 });
 
 it('retains checking, before and no-change explanations when the draft subtitle is compacted', () => {
@@ -107,9 +112,10 @@ it('retains checking, before and no-change explanations when the draft subtitle 
   for (const change of [{ keep: { ...props.keep, checking: true } }, { holding: true }, { keep: { ...props.keep, samePhoto: true } }, { keep: { ...props.keep, pending: true } }]) {
     rendered.rerender(<AskDraftBar {...props} {...change} />);
     expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
+    expect(bar.querySelector('[data-ask-draft-status]')?.textContent).not.toBe(ASK_DRAFT_BAR_COPY.draft);
   }
   rendered.rerender(<AskDraftBar {...props} />);
-  expect(bar.querySelector('[data-ask-draft-status]')?.className).toContain('border-ask');
+  expect(bar.querySelector('[data-ask-draft-status]')?.textContent).toBe(ASK_DRAFT_BAR_COPY.draft);
 });
 
 it('shortens only overflowing multi-clause replies, at a clause boundary', () => {
@@ -120,35 +126,24 @@ it('shortens only overflowing multi-clause replies, at a clause boundary', () =>
   expect(askDraftBarReply(clauses[0]!, true)).toBe(clauses[0]);
 });
 
-it('remeasures the full reply and keeps it available when the visible summary fits', () => {
+it('remeasures the full reply on one line and keeps it available when the visible summary fits', () => {
   const { bar, props, rendered, resize } = mountBar(572);
   const name = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'].join(', ');
+  const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
+  Object.defineProperty(visible, 'clientWidth', { configurable: true, value: 180 });
   rendered.rerender(<AskDraftBar {...props} name={name} />);
   const full = bar.querySelector<HTMLElement>('[data-ask-full-draft-name]')!;
-  const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
-  Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 48 });
-  resize(764);
-  expect(visible.firstElementChild?.textContent).toBe(askDraftBarReply(name, true));
-  expect(visible.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+  Object.defineProperty(full, 'scrollWidth', { configurable: true, value: 360 });
+  resize(600);
+  expect(visible.querySelector(':scope > span:not([data-ask-full-draft-name]):not(.sr-only)')?.textContent).toBe(askDraftBarReply(name, true));
   expect(visible.parentElement?.getAttribute('data-ask-name-truncated')).toBe('true');
   expect(visible.title).toBe(name);
   expect(visible.querySelector('.sr-only')?.textContent).toBe(name);
   expect(full.getAttribute('aria-hidden')).toBe('true');
-  Object.defineProperty(full, 'scrollHeight', { configurable: true, value: 32 });
+  expect(full.className).toContain('whitespace-nowrap');
+  Object.defineProperty(full, 'scrollWidth', { configurable: true, value: 170 });
   resize(572);
-  expect(visible.textContent).toBe(name);
   expect(visible.querySelector('.sr-only')).toBeNull();
-  expect(visible.firstElementChild?.hasAttribute('aria-hidden')).toBe(false);
   expect(visible.parentElement?.hasAttribute('data-ask-name-truncated')).toBe(false);
   expect(visible.title).toBe(name);
-});
-
-it('insets and centers the draft bar clear of the 28px vertical ruler at both desktop viewport widths', () => {
-  act(() => useEditorStore.setState({ document: createBlankDocument(120, 80, 'Photo'), showRulers: true }));
-  const { bar, resize } = mountBar(1016);
-  expect(bar.style.left).toBe('calc(50% + 14px)');
-  expect(bar.style.width).toBe('calc(100% - 60px)');
-  resize(856);
-  expect(bar.style.left).toBe('calc(50% + 14px)');
-  expect(bar.style.width).toBe('calc(100% - 60px)');
 });

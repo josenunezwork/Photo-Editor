@@ -15,6 +15,20 @@ export function engineSetupCommand(folder: string | null, script: 'engine' | 'en
 
 const connected = 'The image engine is ready.';
 
+export interface EngineHostMismatch { readonly sentence: string; readonly linkText: string; readonly href: string }
+
+/**
+ * The engine pairs with this editor only on its own loopback address (127.0.0.1); a page opened on `localhost` (or the
+ * IPv6 loopback) is a different origin and never receives the pairing offer. Returns the same page on the address the
+ * engine expects, or null when the page is already there or is not on a loopback name.
+ */
+export function engineHostMismatch(page: Pick<Location, 'hostname' | 'protocol' | 'port' | 'pathname' | 'search' | 'hash'> | null = typeof window === 'undefined' ? null : window.location): EngineHostMismatch | null {
+  if (page === null || !['localhost', '[::1]', '::1'].includes(page.hostname) || !['http:', 'https:'].includes(page.protocol)) return null;
+  const expected = new URL(GENERAL_IMAGE_WORKER_ORIGIN).hostname;
+  const href = `${page.protocol}//${expected}${page.port ? `:${page.port}` : ''}${page.pathname}${page.search}${page.hash}`;
+  return { sentence: `This page is open on ${page.hostname}, but the engine connects through ${expected}.`, linkText: `Open this page on ${expected}`, href };
+}
+
 /** Names every planner the engine can set up a look with, in the words the sharing sentence uses for each. */
 export function engineMethodUnavailable(): string {
   const names = PROJECT_METHOD_AUTHORING_RECIPIENTS.map(recipient => PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES[recipient]);

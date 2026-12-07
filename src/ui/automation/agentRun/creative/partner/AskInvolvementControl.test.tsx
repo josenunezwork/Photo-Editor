@@ -1,10 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskInvolvementControl, type AskInvolvementControlProps } from './AskInvolvementControl';
 import { ASK_COPY, ASK_MODE_COPY, ASK_REFUSAL_COPY } from './askCopy';
 
 afterEach(cleanup);
+
+/** jsdom lacks the pointer and scroll APIs Radix Select reads while it opens. */
+function polyfillRadixSelect(): void {
+  const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
+  proto.hasPointerCapture ??= () => false;
+  proto.setPointerCapture ??= () => undefined;
+  proto.releasePointerCapture ??= () => undefined;
+  proto.scrollIntoView ??= () => undefined;
+}
+
+/** The `Select` primitive opens from the keyboard: focus the trigger, press Enter, then choose an option by name. */
+function choose(trigger: HTMLElement, name: string): void {
+  polyfillRadixSelect();
+  act(() => { trigger.focus(); });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  fireEvent.click(screen.getByRole('option', { name }));
+}
 
 function props(overrides: Partial<AskInvolvementControlProps> = {}): AskInvolvementControlProps {
   return { involvement: { selected: 'collaborate', effective: 'collaborate', pending: null, revision: 0, qualified: ['collaborate'] },
@@ -41,12 +58,10 @@ describe('Ask involvement availability and meaning', () => {
       qualified: ['guide', 'collaborate', 'finish-draft'] } });
     render(<AskInvolvementControl {...input} />);
     const select = screen.getByRole('combobox', { name: ASK_COPY.involvement });
-    expect((select as HTMLSelectElement).value).toBe('finish-draft');
+    expect(select.textContent).toContain(ASK_MODE_COPY['finish-draft'].label);
     expect(screen.getByText(`${ASK_COPY.pendingMode} ${ASK_COPY.finishMeaning}`)).not.toBeNull();
-    fireEvent.change(select, { target: { value: 'guide' } });
+    choose(select, ASK_MODE_COPY.guide.label);
     expect(input.onChange).toHaveBeenCalledExactlyOnceWith('guide');
-    fireEvent.change(select, { target: { value: 'unqualified' } });
-    expect(input.onChange).toHaveBeenCalledTimes(1);
   });
 
   it('explains unavailable mode changes and refuses synthetic selection while disabled', () => {
@@ -54,9 +69,10 @@ describe('Ask involvement availability and meaning', () => {
       qualified: ['guide', 'collaborate'] }, availability: { enabled: false, reason: 'busy' } });
     render(<AskInvolvementControl {...input} />);
     const select = screen.getByRole('combobox');
-    expect((select as HTMLSelectElement).disabled).toBe(true);
+    expect((select as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(ASK_REFUSAL_COPY.busy)).not.toBeNull();
-    fireEvent.change(select, { target: { value: 'guide' } });
+    fireEvent.keyDown(select, { key: 'Enter' });
+    expect(screen.queryByRole('option')).toBeNull();
     expect(input.onChange).not.toHaveBeenCalled();
 
     // F6-4 — the refusal must be reachable through the control, not only visible

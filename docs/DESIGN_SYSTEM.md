@@ -34,6 +34,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --ask-action:            #ff7a50;
 --ask-action-hover:      #ff9674;
 --on-ask-action:          #2a160e;
+--ask-glow:               rgba(255, 122, 80, 0.22);
 --action:                #0071e3;
 --action-hover:          #0072e4;
 --action-border:         #54a7ff;
@@ -113,6 +114,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --ask-action: #ff7a50;
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
+  --ask-glow: rgba(255, 122, 80, 0.22);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;

@@ -41,7 +41,9 @@ export function formatSendCardPaidHoldDisclosure(
     && Number.isSafeInteger(typicalImageMicros) && typicalImageMicros > 0
     ? ` · usually about ${generalImageMoney(typicalImageMicros)}`
     : '';
-  return `${baseSummary}${remaining}${typical}`;
+  // "Held" read as already charged: say it is a reservation and that only the reported use is paid.
+  const reserved = baseSummary.replace(/ held$/u, ' reserved, you pay only what is used');
+  return `${reserved}${remaining.replace(/ of (.+)$/u, ' · $1 left')}${typical}`;
 }
 
 /** Shared adjacent hold disclosure rendered beside every control that can start paid image work. */

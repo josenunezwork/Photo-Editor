@@ -1,6 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { Columns2, Grid3X3, Maximize2, Ruler, ZoomIn, ZoomOut } from 'lucide-react';
+import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import {
@@ -17,7 +18,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
-import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';
+import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
@@ -43,7 +44,43 @@ export interface CanvasViewBarProps {
   readonly guideEditIsActive: () => boolean;
 }
 
+/**
+ * A pressed view toggle (Compare, Rulers, Pixel grid) is the tinted accent
+ * surface, not the icon button's shared active slab with its blue edge: on a
+ * floating bar over a photo that slab reads as a second selection.
+ */
+const PRESSED_VIEW_TOGGLE_CLASS = '!border-transparent !bg-accent-surface !text-primary !shadow-none';
+
+/**
+ * Publishes the bar's own measured width on the root element, so the bell and
+ * the bottom-centre action bar can stand clear of its left end (E2-1). A
+ * hidden bar measures 0; unmounting removes the property.
+ */
+function usePublishedViewBarWidth() {
+  const barRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const root = globalThis.document.documentElement;
+    if (!bar) return;
+    const publish = () => {
+      const text = `${Math.ceil(bar.getBoundingClientRect().width).toString()}px`;
+      if (root.style.getPropertyValue(VIEW_BAR_WIDTH_VARIABLE) !== text) root.style.setProperty(VIEW_BAR_WIDTH_VARIABLE, text);
+    };
+    publish();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
+    observer?.observe(bar);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty(VIEW_BAR_WIDTH_VARIABLE);
+    };
+  }, []);
+
+  return barRef;
+}
+
 export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBarProps) {
+  const barRef = usePublishedViewBarWidth();
   const document = useEditorStore((state) => state.document);
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const showRulers = useEditorStore((state) => state.showRulers);
@@ -104,7 +141,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
 
   return (
     <div
-      className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 [@media(min-width:700px)_and_(pointer:coarse)]:gap-0.5"
+      className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-0.5 overflow-x-auto rounded-floating p-1 shadow-xl shadow-black/20 ring-1 ring-inset ring-border sm:max-w-[calc(100%-5.25rem)] [@media(min-width:700px)_and_(pointer:coarse)]:gap-0.5"
       // Every interactive control in here carries the product's 44 px coarse
       // floor, byte for byte the strings the crop pair already uses: on a
       // tablet this bar is the only zoom, fit, compare and rulers route
@@ -125,6 +162,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       // slack and collapses to zero when there is not, so the row scrolls
       // from its first control.
       data-canvas-bottom-controls="true"
+      ref={barRef}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
@@ -137,14 +175,14 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
           aria-disabled={!document || undefined}
           aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
           aria-valuetext={!document ? '--' : undefined}
-          className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:ring-1 [@media(pointer:coarse)]:ring-inset [@media(pointer:coarse)]:ring-border"
+          className="focus-ring relative h-7 w-[58px] shrink-0 rounded [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:ring-1 [@media(pointer:coarse)]:ring-inset [@media(pointer:coarse)]:ring-border"
           role={!document ? 'spinbutton' : undefined}
           tabIndex={!document ? 0 : undefined}
         >
           <input
             aria-label={zoomInputMeta.ariaLabel}
             aria-describedby={zoomDraft.notice ? zoomDraft.noticeId : undefined}
-            className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             disabled={!document}
             inputMode="decimal"
             onBlur={zoomDraft.onBlur}
@@ -158,7 +196,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
             ref={zoomDraft.inputRef}
             value={document ? zoomDraft.value : ''}
           />
-          <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted">
+          <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] text-muted">
             %
           </span>
         </div>
@@ -181,7 +219,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       <Tooltip content={actualSizeMeta.tooltip} side="top">
         <button
           aria-label={actualSizeMeta.label}
-          className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
+          className="focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
           disabled={!document}
           onClick={() => {
             actualSize();
@@ -196,7 +234,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       <TooltipIconButton
         active={comparisonActive}
         aria-keyshortcuts={compareEffectsPeek ? undefined : SHORTCUTS.compareEffects}
-        className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
         disabled={comparisonMeta.disabled}
         label={compareEffectsPeek ? 'Release Before-effects peek' : comparisonMeta.hudLabel}
         onClick={() => {
@@ -214,11 +252,11 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       >
         <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
-      <TooltipIconButton active={showRulers} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
+      <TooltipIconButton active={showRulers} className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', showRulers && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
         <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
-      <TooltipIconButton active={showPixelGrid} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
+      <TooltipIconButton active={showPixelGrid} className={clsx('[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11', showPixelGrid && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
         <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
       {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
