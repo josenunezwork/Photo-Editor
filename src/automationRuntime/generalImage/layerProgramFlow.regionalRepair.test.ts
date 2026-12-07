@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { removalHighPassStd, repairFlattensRemoval, runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
+import { regionalAfterFreeTurnAllowed, removalHighPassStd, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
 
 const FINDING = 'cable left as flat brown silhouette with white fringe';
@@ -255,17 +255,12 @@ describe('live-run gaps (watch and sneaker)', () => {
     const texturedStd = removalHighPassStd(textured, roi, alpha), flatStd = removalHighPassStd(flat, roi, alpha);
     expect(texturedStd).toBeGreaterThan(3.5);
     expect(flatStd).toBeLessThan(1.2);
-    const crop = (raster: { width: number; data: Uint8Array }) => {
-      const data = new Uint8Array(roi.width * roi.height * 4);
-      for (let y = 0; y < roi.height; y++) data.set(raster.data.subarray(((y + roi.y) * raster.width + roi.x) * 4, ((y + roi.y) * raster.width + roi.x + roi.width) * 4), y * roi.width * 4);
-      return { width: roi.width, height: roi.height, data };
-    };
     // A textured photo surround: the flat fill loses; the textured draft stays.
-    expect(repairFlattensRemoval(textured, flat, roi, alpha, crop(textured))).toBe(true);
-    expect(repairFlattensRemoval(textured, textured, roi, alpha, crop(textured))).toBe(false);
-    expect(repairFlattensRemoval(flat, textured, roi, alpha, crop(textured))).toBe(false);
+    expect(repairFlattensRemoval(textured, flat, roi, alpha, textured)).toBe(true);
+    expect(repairFlattensRemoval(textured, textured, roi, alpha, textured)).toBe(false);
+    expect(repairFlattensRemoval(flat, textured, roi, alpha, textured)).toBe(false);
     // A flat photo surround: texture in the prior draft is residue, so a flat fill may replace it.
-    expect(repairFlattensRemoval(textured, flat, roi, alpha, crop(flat))).toBe(false);
+    expect(repairFlattensRemoval(textured, flat, roi, alpha, flat)).toBe(false);
   });
 });
 
@@ -276,4 +271,71 @@ it('the scene-model resolver passes a part\'s fringe growth into the grounded ou
   const model = { groundPartQuery: async () => ({ status: 'resolved', parts: [part] }) } as unknown as Parameters<typeof createSceneModelQueryResolver>[0];
   const outcome = await createSceneModelQueryResolver(model)({ id: 'q1', query: { kind: 'find', noun: 'sticker', count: 'one' } } as never, new AbortController().signal);
   expect(outcome).toMatchObject({ kind: 'resolved', fringeGrowth: { grownPx: 12, ringResidueBefore: 40, ringResidueAfter: 2 } });
+});
+
+describe('review round 3', () => {
+  const W = 64;
+  const raster = (pixel: (x: number, y: number) => number) => {
+    const data = new Uint8Array(W * W * 4);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const v = pixel(x, y); data.set([v, v, v, 255], (y * W + x) * 4); }
+    return { width: W, height: W, data };
+  };
+  const noise = (x: number, y: number, amp: number) => 128 + Math.round(((((y * W + x) * 7919) % 13) - 6) * amp);
+
+  it('reads a flat wall with one hard edge as flat (block median, not one std)', () => {
+    const wall = raster(x => (x < 32 ? 60 : 200));
+    const roi = { x: 24, y: 24, width: 16, height: 16 };
+    const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+    expect(surroundTextureStd(wall, roi, alpha)!).toBeLessThan(1.5);
+    expect(surroundTextureStd(raster((x, y) => noise(x, y, 1.5)), roi, alpha)!).toBeGreaterThan(3);
+  });
+
+  it('measures a ring outside a tight rectangular matte that fills its crop', () => {
+    const roi = { x: 20, y: 20, width: 20, height: 20 };
+    const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+    const textured = raster((x, y) => noise(x, y, 1.5));
+    const flatFill = raster((x, y) => (x >= 20 && x < 40 && y >= 20 && y < 40 ? 128 : noise(x, y, 1.5)));
+    expect(repairFlattensRemoval(textured, flatFill, roi, alpha, textured)).toBe(true);
+  });
+
+  it('measures a touch-up\'s coverage on the written alpha, not its bounding box', () => {
+    const roi = { x: 0, y: 0, width: 10, height: 10 };
+    const alpha = new Uint8Array(100);
+    for (let x = 0; x < 10; x++) alpha[x] = 255; // a thin top row only
+    const size = { width: 10, height: 10 };
+    expect(writtenAlphaCoverage(roi, alpha, size, { left: 0, top: 0, right: 10_000, bottom: 2_000 })).toBe(1);
+    expect(writtenAlphaCoverage(roi, alpha, size, { left: 0, top: 5_000, right: 10_000, bottom: 10_000 })).toBe(0);
+    expect(writtenAlphaCoverage(roi, new Uint8Array(100), size, { left: 0, top: 0, right: 10_000, bottom: 10_000 })).toBeNull();
+  });
+
+  it('a grouped assessment is not a free attempt; a single-finding turn or an earlier free rung is', () => {
+    expect(regionalAfterFreeTurnAllowed(finding, { freeAttemptMade: false, assessTogether: true })).toBe(false);
+    expect(regionalAfterFreeTurnAllowed(finding, { freeAttemptMade: true, assessTogether: true })).toBe(true);
+    expect(regionalAfterFreeTurnAllowed(finding, { freeAttemptMade: false, assessTogether: false })).toBe(true);
+    expect(regionalAfterFreeTurnAllowed({ ...finding, about: 'intent' }, { freeAttemptMade: true, assessTogether: false })).toBe(false);
+  });
+
+  it('the texture guard does not undo a paid patch that won the paid comparison', async () => {
+    const { input, f, mask, dispatches } = setup();
+    const local = input.runSource!;
+    const outcome = await runLayerProgramFlow({ ...input, runSource: (operation, crop, ...rest) => {
+      const result = local(operation, crop, ...rest);
+      if ('generative' in operation) return result;
+      // A textured local fill inside the matte; the paid patch is flat.
+      return Promise.resolve(result).then(out => {
+        const data = out.data.slice();
+        for (let y = 0; y < out.height; y++) for (let x = 0; x < out.width; x++) {
+          const gx = x + out.roi.x, gy = y + out.roi.y;
+          if (mask[gy * size.width + gx]) { const v = noise(gx, gy, 3); data.set([v, v, v, 255], (y * out.width + x) * 4); }
+        }
+        return { ...out, data };
+      });
+    } });
+    expect(dispatches).toHaveLength(1);
+    const raster = finalRaster(outcome)!;
+    let paidInside = 0;
+    for (let i = 0; i < mask.length; i++) if (mask[i] && raster.data[i * 4] === 124) paidInside++;
+    expect(paidInside, JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`))).toBeGreaterThan(0);
+    void f;
+  });
 });

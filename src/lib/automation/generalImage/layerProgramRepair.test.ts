@@ -1253,16 +1253,17 @@ describe('measured mark residue after a removal', () => {
 });
 
 describe('flat touch-up over a removal (watch)', () => {
-  it('skips a match-ring touch-up whose box covers most of the removal layer', () => {
+  it('allows a match-ring touch-up only when its share of the written alpha is known and small', () => {
     const layer = { id: 'l-cable', kind: 'patch', where: { part: 'cable' }, source: { inpaint: 'lama' }, detail: 'none' } as const;
     const program = { intent: [{ id: 'i', layerId: 'l-cable', say: 'Remove the cable.' }], queries: [], reframe: null, attempts: [], steerEpoch: 0,
       pre: [layer], post: [] } as unknown as LayerProgram;
     const box = { left: 4000, top: 4000, right: 6000, bottom: 6000 };
     const doubt: Doubt = { layerId: 'l-cable', primitive: 'seam', about: 'what', box, from: 'review', gating: true, note: 'Flat seam.' };
     const unavailableSources = new Set(['source:inpaint:donor', 'source:inpaint:lama']);
-    const plain = nextRepairWithContext(program, doubt, { unavailableSources });
-    expect(plain).toMatchObject({ rung: 'host:touch-up-over', patch: { source: { fill: 'match-ring' } } });
-    const guarded = nextRepairWithContext(program, doubt, { unavailableSources, removalLayerBox: () => box });
-    expect(guarded).not.toMatchObject({ action: 'touch-up-over' });
+    expect(nextRepairWithContext(program, doubt, { unavailableSources })).toMatchObject({ rung: 'host:touch-up-over', patch: { source: { fill: 'match-ring' } } });
+    expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => 0.2 })).toMatchObject({ action: 'touch-up-over' });
+    expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => 0.8 })).not.toMatchObject({ action: 'touch-up-over' });
+    // Unknown coverage (no retained patch) fails closed.
+    expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => null })).not.toMatchObject({ action: 'touch-up-over' });
   });
 });
