@@ -29,6 +29,14 @@ export function fitsLibraryThumbnailBudget(value: string): boolean {
 const LOCAL_LIBRARY_THUMBNAIL_DATA_URL = /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/iu;
 
 /**
+ * `true` only for a base64 PNG, JPEG or WebP data URL, the formats the local thumbnail pipeline writes.
+ * Any other scheme would make an `<img>` fetch. It does not check size: see {@link isBoundedLocalLibraryThumbnail}.
+ */
+export function isLocalLibraryImageDataUrl(value: string): boolean {
+  return LOCAL_LIBRARY_THUMBNAIL_DATA_URL.test(value);
+}
+
+/**
  * Returns a thumbnail only when it is safe to use as a local Library image
  * source. Library metadata is persistent and can be imported, so callers must
  * not rely on its size cap alone: arbitrary URL schemes would otherwise cause
@@ -41,7 +49,7 @@ const LOCAL_LIBRARY_THUMBNAIL_DATA_URL = /^data:image\/(?:png|jpe?g|webp);base64
 export function isBoundedLocalLibraryThumbnail(value: unknown): value is string {
   return typeof value === 'string'
     && fitsLibraryThumbnailBudget(value)
-    && LOCAL_LIBRARY_THUMBNAIL_DATA_URL.test(value);
+    && isLocalLibraryImageDataUrl(value);
 }
 
 /**
