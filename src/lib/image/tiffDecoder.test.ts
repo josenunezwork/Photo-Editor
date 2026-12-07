@@ -29,15 +29,37 @@ function windowMean(data: Uint8Array, width: number, height: number, cx: number,
   return sum / count;
 }
 
+const ROUND3_PROFILED = ['tiff-adobergb8.tif', 'tiff-prophoto16.tif'];
+const ROUND3_REFUSED = ['tiff-float32.tif'];
+const ROUND3 = new Set([...ROUND3_PROFILED, ...ROUND3_REFUSED]);
+
 describe('decodeTiff on the compatibility corpus', () => {
   it('covers every TIFF in the manifest', () => {
     expect(corpusTiffs.map((entry) => entry.file).sort()).toEqual([
-      'name-long.tiff', 'name-upper.TIF', 'tiff-cmyk8.tif', 'tiff-multipage.tif', 'tiff-rgb16-deflate.tif',
+      'name-long.tiff', 'name-upper.TIF', 'tiff-adobergb8.tif', 'tiff-cmyk8.tif', 'tiff-float32.tif', 'tiff-multipage.tif',
+      'tiff-photoshop-layers.tif', 'tiff-prophoto16.tif', 'tiff-rgb16-deflate.tif',
       'tiff-rgb16-lzw.tif', 'tiff-rgb16.tif', 'tiff-rgb8-deflate.tif', 'tiff-rgb8-lzw.tif', 'tiff-rgb8.tif', 'tiff-rgba8-lzw.tif',
     ]);
   });
 
-  it.each(corpusTiffs.map((entry) => [entry.file, entry] as const))('%s decodes to the manifest size and sample values', (_name, entry) => {
+  // Corpus round 2 files that need colour management or float samples: compatibility round 3
+  // (lane compat-r3, stacked on this one) applies the profile and decodes float. Until then this
+  // round's decoder must say what it did, not pass silently: a profiled file opens at its size with
+  // the not-applied warning, and float samples are a typed refusal.
+  it.each(ROUND3_PROFILED.map((file) => [file] as const))('%s opens at its size and says its profile was not applied', (file) => {
+    const entry = corpusTiffs.find((candidate) => candidate.file === file)!;
+    const decoded = decodeTiff(new Uint8Array(readFileSync(join(CORPUS, file))));
+    expect([decoded.width, decoded.height]).toEqual([entry.expected.width, entry.expected.height]);
+    expect(decoded.warnings).toEqual(['The embedded colour profile was not applied; the colours were read as sRGB.']);
+  });
+
+  it.each(ROUND3_REFUSED.map((file) => [file] as const))('%s is refused with a typed unsupported error', (file) => {
+    const bytes = new Uint8Array(readFileSync(join(CORPUS, file)));
+    expect(() => decodeTiff(bytes)).toThrow(TiffDecodeError);
+    try { decodeTiff(bytes); } catch (error) { expect((error as TiffDecodeError).code).toBe('unsupported'); }
+  });
+
+  it.each(corpusTiffs.filter((entry) => !ROUND3.has(entry.file)).map((entry) => [entry.file, entry] as const))('%s decodes to the manifest size and sample values', (_name, entry) => {
     const bytes = new Uint8Array(readFileSync(join(CORPUS, entry.file)));
     expect(readTiffDimensions(bytes)).toEqual({ width: entry.expected.width, height: entry.expected.height });
     const decoded = decodeTiff(bytes);
