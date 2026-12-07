@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1bd8033bc6b2673a04c5774ce9c8d148f3d46c87",
-  "editorRevision": "1bd8033bc6b2673a04c5774ce9c8d148f3d46c87",
+  "qualifiedBase": "8e9adb673eda6dec2fc0c2ad5875cdc388bc61a0",
+  "editorRevision": "8e9adb673eda6dec2fc0c2ad5875cdc388bc61a0",
   "files": [
     {
       "path": "index.html",
@@ -2821,8 +2821,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "8291414fe615cca20c8f78816d63d0d8d845145e90196edf64ad9a398b80b6e8",
-      "bytes": 47414
+      "sha256": "cf9305697df58792e0f3baa191fb390af8162f8303639986a50255471d41aadc",
+      "bytes": 48373
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "683525f321d34728fb48de780ca40d3d359d566b84d03b75b48041e372f62b00",
-      "bytes": 284829
+      "sha256": "692d6e89c1665b588432a5d4faaab6e57bfcfd642bb6aeab16fd9a68df7bd26e",
+      "bytes": 292779
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -5571,13 +5571,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "c76e7efe3276a75a831a6acfe3cc308fb139395bed7f914f48993ad7c2255e59",
-      "bytes": 26733
+      "sha256": "e5d57b56ed6bfb542cfc7c3910393f211cffb3770ef60ffe2bfeb54eb503ecd2",
+      "bytes": 27214
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
-      "sha256": "6013a8a75ee4fd0dac6d9dea63fabd96333685d6437ca2e5a4263fb23ea57d0b",
-      "bytes": 12740
+      "sha256": "dea7f47e891c0a4898153c691a764e6bff1d017ccec2652e3479ac1e2e78142a",
+      "bytes": 13582
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceTiling.ts",
@@ -6426,8 +6426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "24fbc7ad0e026365517fecda1d90b4f02cfce114b22c23cdb809b46035bf7a05",
-      "bytes": 21887
+      "sha256": "5b57b433fa56b1be45c4429f51c31c0b6f5e689a1865bdbb094aa5821449caaf",
+      "bytes": 24208
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/types.ts",
-      "sha256": "c51e16c35038a998b6252c5f52f27f6299dabd002b8bd11c3cc534a7b411927b",
-      "bytes": 9932
+      "sha256": "c6a16bfa3f70b09bbf74a048da25cec45f85cf3c2aed5e2bc53bcfd2ab0f9c92",
+      "bytes": 10256
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
