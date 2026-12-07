@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { ASK_CONTROL_CLASS } from './askCopy';
+import { ASK_MENU_ROW_CLASS } from './askCopy';
 
 /**
  * More Options' own close, for an option that starts something outside the disclosure — in the conversation or the
@@ -15,7 +15,9 @@ export function useCloseAskOptions(): () => void {
 }
 
 /** An option that always starts what it names: it closes More Options, then acts. */
-export function AskOptionAction({ onAction, children }: Readonly<{ onAction: () => void; children: ReactNode }>) {
+export function AskOptionAction({ onAction, children, tone = 'default' }: Readonly<{ onAction: () => void; children: ReactNode;
+  /** `stop` sets Stop apart from the launchers around it: it ends work rather than opening something. */ tone?: 'default' | 'stop' }>) {
   const closeOptions = useCloseAskOptions();
-  return <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { closeOptions(); onAction(); }}>{children}</button>;
+  return <button type="button" data-ask-option-tone={tone === 'stop' ? 'stop' : undefined}
+    className={tone === 'stop' ? `${ASK_MENU_ROW_CLASS} !text-danger` : ASK_MENU_ROW_CLASS} onClick={() => { closeOptions(); onAction(); }}>{children}</button>;
 }

@@ -94,7 +94,11 @@ import {
   isStructuralLineProtectionNoun,
 } from './structuralLineProtection';
 import { formatSceneModelSummary } from './sceneModelProtocol';
+import { GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS } from './deliveryGateTypes';
 import type { GeneralImagePixels, GeneralImagePreview } from './types';
+
+// The delivery gate asks SAM for these exact strings; the same text shares the worker's SAM text cache.
+const PROTECTION_FACE_PROMPT = GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS[1];
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants, fingerprints, and mask helpers — Thresholds, priorities, corner specks, shadows, and plane masks.
@@ -406,6 +410,11 @@ function isAdmittedTextMask(mask: SceneRawSegmentMask): boolean {
   return !mask.unreliable && !mask.cleanupGuarded && mask.score >= SCENE_MODEL_LIMITS.minSamScore;
 }
 
+// A 0.55-0.79 detection (a small plug, a thin cable) is real often enough to use, but only where the person's own
+// pointer box agrees: at least this much of the mask lies inside the near box.
+const MIN_SAM_CORROBORATED_SCORE = 0.55;
+const MIN_NEAR_OVERLAP_FOR_WEAK_MASK = 0.45;
+
 // A conjunct that names an effect of the object (its shadow, glow) is measured by the matte steps, never detected alone.
 const EFFECT_CONJUNCT_RE = /\b(?:shadows?|reflections?|halos?|outlines?|glow|fringe|residue|ghosts?)\b/iu;
 
@@ -417,20 +426,27 @@ export function targetConjuncts(noun: string): readonly string[] | null {
   return parts.length >= 2 ? [...new Set(parts)].slice(0, 4) : null;
 }
 
-/** One mask covering every admitted instance of every conjunct; null unless each conjunct was found. */
+/**
+ * One mask covering every admitted instance of every conjunct. Without a scope each conjunct must be found; inside a
+ * near/within scope a partial union is returned (it can only cover less than the scope, never widen it). The score is
+ * the weakest strong (>= minSamScore) mask; a corroborated weak mask never lowers it below the admission floor.
+ */
 function unionConjunctMasks(
   answers: readonly (readonly SceneRawSegmentMask[] | null)[], label: string,
+  admit: (mask: SceneRawSegmentMask) => boolean, scoped: boolean,
 ): readonly SceneRawSegmentMask[] | null {
-  const found = answers.map(masks => masks?.filter(isAdmittedTextMask).slice(0, 4) ?? []);
-  if (found.some(masks => !masks.length)) return null;
-  const first = found[0]![0]!;
+  const found = answers.map(masks => masks?.filter(admit).slice(0, 4) ?? []);
+  const present = found.filter(masks => masks.length > 0);
+  if (!present.length || (!scoped && present.length < found.length)) return null;
+  const first = present[0]![0]!;
   const alpha = new Uint8Array(first.width * first.height);
   let score = 1;
-  for (const mask of found.flat()) {
+  for (const mask of present.flat()) {
     if (mask.width !== first.width || mask.height !== first.height) return null;
     for (let i = 0; i < alpha.length; i++) if (mask.alpha[i]! > alpha[i]!) alpha[i] = mask.alpha[i]!;
-    score = Math.min(score, mask.score);
+    if (mask.score >= SCENE_MODEL_LIMITS.minSamScore) score = Math.min(score, mask.score);
   }
+  if (score === 1 && !present.flat().some(mask => mask.score === 1)) score = SCENE_MODEL_LIMITS.minSamScore;
   return Object.freeze([Object.freeze({ alpha, width: first.width, height: first.height, score, scoreKind: first.scoreKind, label })]);
 }
 
@@ -1079,7 +1095,7 @@ class SceneModelImpl implements SceneModel {
         const people = await this.tools.segmentText('person', activeSignal).catch(() => null);
         const admittedPeople = admit(people);
         const faces = forProtection && !admittedPeople.length
-          ? await this.tools.segmentText('face', activeSignal).catch(() => null) : undefined;
+          ? await this.tools.segmentText(PROTECTION_FACE_PROMPT, activeSignal).catch(() => null) : undefined;
         admittedPeople.push(...admit(faces ?? null));
         const checkedPeople = admittedPeople.length > 0
           || (people?.length === 0 && (faces === undefined || faces?.length === 0));
@@ -1355,9 +1371,24 @@ class SceneModelImpl implements SceneModel {
     return union > 0 ? inter / union : 0;
   }
 
+  /** Working-size alpha for a raw detector mask. */
+  private rawToWorkingAlpha(raw: SceneRawSegmentMask): Uint8Array {
+    return raw.width === this.workingSize.width && raw.height === this.workingSize.height
+      ? raw.alpha.slice()
+      : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+  }
+
+  /** A 0.55-0.79 reliable detection whose mask lies mostly inside the person's near box. */
+  private isCorroboratedWeakMask(raw: SceneRawSegmentMask, nearBox: ScenePixelBox | null): boolean {
+    return nearBox !== null && !raw.unreliable && !raw.cleanupGuarded && raw.score >= MIN_SAM_CORROBORATED_SCORE
+      && this.boxOverlapFraction(this.rawToWorkingAlpha(raw), nearBox) >= MIN_NEAR_OVERLAP_FOR_WEAK_MASK;
+  }
+
   /**
    * Resolves an interactive box-seeded segmenter query (`segmentBox`) clipped to `withinMask`.
    * Used both when text segmentation misses and when an ambiguous noun carries a `near` seed box.
+   * Every candidate is ranked by 0.5 * IoU-with-the-box + 0.5 * score; a 0.55-0.79 candidate is admitted only
+   * when most of it lies inside the box it was seeded from.
    */
   private async resolveSamBoxMask(
     near: SceneNormalizedBox,
@@ -1367,22 +1398,24 @@ class SceneModelImpl implements SceneModel {
   ): Promise<{ readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true } | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
-    const best = boxMasks?.find(m => !m.unreliable && !m.cleanupGuarded && m.score >= SCENE_MODEL_LIMITS.minSamScore);
-    if (!best) return null;
-    const base = best.width === this.workingSize.width && best.height === this.workingSize.height
-      ? best.alpha.slice()
-      : upsampleAlpha8Bilinear(best.alpha, best.width, best.height, this.workingSize.width, this.workingSize.height);
-    let pixels = 0;
-    if (withinMask) {
+    if (!boxMasks?.length) return null;
+    const nearBox = normalizedBoxToPixelBox(near, this.workingSize);
+    let best: { raw: SceneRawSegmentMask; base: Uint8Array; rank: number } | null = null;
+    for (const raw of boxMasks) {
+      if (raw.unreliable || raw.cleanupGuarded || raw.score < MIN_SAM_CORROBORATED_SCORE) continue;
+      const base = this.rawToWorkingAlpha(raw);
+      let pixels = 0;
       for (let i = 0; i < base.length; i++) {
-        const v = Math.min(base[i]!, withinMask[i]!);
-        base[i] = v;
-        if (v >= 128) pixels++;
+        if (withinMask) base[i] = Math.min(base[i]!, withinMask[i]!);
+        if (base[i]! >= 128) pixels++;
       }
-    } else {
-      for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
+      if (pixels < 4) continue;
+      if (raw.score < SCENE_MODEL_LIMITS.minSamScore
+        && this.boxOverlapFraction(base, nearBox) < MIN_NEAR_OVERLAP_FOR_WEAK_MASK) continue;
+      const rank = 0.5 * this.maskBoxIoU(base, nearBox) + 0.5 * raw.score;
+      if (!best || rank > best.rank) best = { raw, base, rank };
     }
-    return pixels >= 4 ? { alpha: base, score: best.score, scoreKind: best.scoreKind, alreadyGrown: best.alreadyGrown } : null;
+    return best ? { alpha: best.base, score: best.raw.score, scoreKind: best.raw.scoreKind, alreadyGrown: best.raw.alreadyGrown } : null;
   }
 
   private matchExistingPartsForNoun(noun: string, confirmation = false): readonly ScenePart[] {
@@ -1823,15 +1856,18 @@ class SceneModelImpl implements SceneModel {
     const textMasks = async (noun: string) => {
       const whole = await askDetector(noun);
       if (whole?.some(isAdmittedTextMask) || noun !== query.noun) return whole;
+      const admitPart = (mask: SceneRawSegmentMask) => isAdmittedTextMask(mask)
+        || this.isCorroboratedWeakMask(mask, nearBox);
       const conjuncts = targetConjuncts(noun);
       if (!conjuncts) return whole;
       // The detector can miss a plural ("plugs") it finds in the singular ("plug"); live 2026-12-07.
       const askConjunct = async (part: string) => {
         const found = await askDetector(part);
         const singular = part.replace(/(?<=[^s])s$/iu, '');
-        return found?.some(isAdmittedTextMask) || singular === part ? found : await askDetector(singular);
+        return found?.some(admitPart) || singular === part ? found : await askDetector(singular);
       };
-      return unionConjunctMasks(await Promise.all(conjuncts.map(askConjunct)), noun) ?? whole;
+      return unionConjunctMasks(await Promise.all(conjuncts.map(askConjunct)), noun, admitPart,
+        Boolean(nearBox || withinPart)) ?? whole;
     };
     const achromatic = context?.nativeMarkRemoval && !query.within && !query.near
       ? explicitAchromaticCaption(query.noun, context.goal) : null;
@@ -2102,7 +2138,7 @@ class SceneModelImpl implements SceneModel {
       check = { segmentText, detections: (async () => {
         const people = await segmentText('person', signal).catch(() => null);
         signal.throwIfAborted();
-        const faces = await segmentText('face', signal).catch(() => null);
+        const faces = await segmentText(PROTECTION_FACE_PROMPT, signal).catch(() => null);
         signal.throwIfAborted();
         return [people, faces];
       })() };
@@ -2140,7 +2176,7 @@ class SceneModelImpl implements SceneModel {
   ): Promise<boolean> {
     // The planner can ground the mark before its protection query. Probe without changing the scene on decline.
     const targets = parts.map(part => part.mask.resolveWorkingMask());
-    for (const noun of ['person', 'face']) {
+    for (const noun of ['person', PROTECTION_FACE_PROMPT]) {
       const detections = await textMasks(noun);
       if (!detections) return false;
       for (const raw of detections) {
@@ -2311,10 +2347,8 @@ class SceneModelImpl implements SceneModel {
           readonly nearIoU: number;
         }[] = [];
         for (const raw of rawMasks) {
-          if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
-          const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
-            ? raw.alpha.slice()
-            : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+          if (raw.unreliable || raw.cleanupGuarded || raw.score < MIN_SAM_CORROBORATED_SCORE) continue;
+          const base = this.rawToWorkingAlpha(raw);
           let pixels = 0;
           if (withinMask) {
             for (let i = 0; i < base.length; i++) {
@@ -2329,6 +2363,8 @@ class SceneModelImpl implements SceneModel {
           const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
           const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
           if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
+          // 0.55-0.79: usable only when it sits inside the person's near box (a low uncorroborated mask is refused).
+          if (raw.score < SCENE_MODEL_LIMITS.minSamScore && !(nearBox && nearOverlap >= MIN_NEAR_OVERLAP_FOR_WEAK_MASK)) continue;
           scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
         }
         if (scored.length > 0) {

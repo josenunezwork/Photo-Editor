@@ -117,7 +117,9 @@ describe('canvas view bar', () => {
 
     expect(rulers.getAttribute('aria-pressed')).toBe('true');
     expect(rulers.classList.contains('!bg-accent-surface')).toBe(true);
-    expect(rulers.classList.contains('!shadow-none')).toBe(true);
+    // The pressed fill drops the shadow only while unfocused, so the keyboard focus ring survives.
+    expect(rulers.classList.contains('!shadow-none')).toBe(false);
+    expect(rulers.classList.contains('[&:not(:focus-visible)]:!shadow-none')).toBe(true);
     // An unpressed toggle stays a plain ghost icon.
     expect(grid.getAttribute('aria-pressed')).toBe('false');
     expect(grid.classList.contains('!bg-accent-surface')).toBe(false);

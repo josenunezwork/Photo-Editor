@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap } from './geminiImageService';
-import { geminiMaskFreeBrief, geminiRegionalCoreGate, geminiRegionalMaskImageNeeded } from './geminiEditInput';
+import { geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded } from './geminiEditInput';
 import { paidPatchPrompt } from './paidPatchPrompt';
 
 const model = 'gemini-nano-banana-2.1';
@@ -52,38 +52,45 @@ function segmentDistance(x: number, y: number, ax: number, ay: number, bx: numbe
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
-describe('core-only mask-free gate', () => {
+describe('regional mask-free gate', () => {
   // A diagonal cable: thin core, and the zone (core + ~64 px relight band) that fills its box well past 0.6.
   const cable = (x: number, y: number) => segmentDistance(x, y, 620, 420, 690, 490) <= 12;
   const cableZone = (x: number, y: number) => segmentDistance(x, y, 620, 420, 690, 490) <= 76;
 
-  it('the fat zone alone passes the old gate (the defect), the core does not', () => {
+  it('decides on the zone that would be sent; the core only places the location word', () => {
     const w = 400, h = 400, zone = new Uint8Array(w * h * 4), core = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (segmentDistance(x, y, 100, 100, 170, 170) <= 76) zone[(y * w + x) * 4 + 3] = 255;
       if (segmentDistance(x, y, 100, 100, 170, 170) <= 12) core[y * w + x] = 255;
     }
     expect(geminiRegionalMaskImageNeeded('remove', zone, w, h)).toBe(false);
-    expect(geminiRegionalCoreGate('remove', core, null, w, h).maskImageNeeded).toBe(true);
+    expect(geminiRegionalCoreBox(core, w, h)).toEqual(expect.objectContaining({ x: expect.any(Number), width: expect.any(Number) }));
+    expect(geminiRegionalCoreBox(new Uint8Array(w * h), w, h)).toBeNull();
   });
 
-  it('keeps the mask image for a diagonal cable whose relight-fattened zone fills its box', async () => {
+  // Live check 10 (cable photo): the core-only gate sent this box-like zone as the mask image and the carrier reframed or
+  // erased a neighbour on 3 of 4 calls; the mask-free brief was accepted. A blob mask carries no shape the brief lacks.
+  it('sends a diagonal cable mask-free when its relight-fattened zone fills its box, with or without a soft zone', async () => {
     const withCore = await send(scene(1400, 1000, cableZone, cable));
-    expect(images(withCore.body)).toEqual(['image/jpeg', 'image/png']);
-    // No soft zone: the historical zone-only gate (and wire) are unchanged.
+    expect(images(withCore.body)).toEqual(['image/jpeg']);
+    expect(briefOf(withCore.body)).toContain('On the single defect in the centre of Image 1');
     const zoneOnly = await send(scene(1400, 1000, cableZone));
     expect(images(zoneOnly.body)).toEqual(['image/jpeg']);
   });
 
-  it('keeps the mask image when a protected part lies within 24 px of a compact core, and drops it otherwise', async () => {
+  it('keeps the mask image when the zone that would be sent is itself ambiguous (two regions)', async () => {
+    const two = (x: number, y: number) => Math.hypot(x - 600, y - 500) <= 40 || Math.hypot(x - 800, y - 500) <= 40;
+    const { body } = await send(scene(1400, 1000, two, two));
+    expect(images(body)).toEqual(['image/jpeg', 'image/png']);
+  });
+
+  it('a protected part beside a compact zone no longer forces the mask image; the brief keeps neighbours', async () => {
     const blob = (x: number, y: number) => Math.hypot(x - 700, y - 500) <= 40;
     const zone = (x: number, y: number) => Math.hypot(x - 700, y - 500) <= 104;
     const nearPart = (x: number, y: number) => x >= 752 && x < 800 && y >= 480 && y < 520;
     const near = await send(scene(1400, 1000, (x, y) => zone(x, y) && !nearPart(x, y), blob, nearPart));
-    expect(images(near.body)).toEqual(['image/jpeg', 'image/png']);
-    const clear = await send(scene(1400, 1000, zone, blob));
-    expect(images(clear.body)).toEqual(['image/jpeg']);
-    const brief = briefOf(clear.body);
+    expect(images(near.body)).toEqual(['image/jpeg']);
+    const brief = briefOf(near.body);
     expect(brief).toContain('On the single defect in the centre of Image 1, leaving every neighbouring object exactly as it is, remove that defect');
     expect(brief).not.toMatch(/\bx \d+|\d+ px of Image 1|Image 2|mask|\bmarked\b/u);
   });

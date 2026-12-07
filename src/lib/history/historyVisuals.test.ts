@@ -14,6 +14,23 @@ describe('HistoryThumbnailCache', () => {
     vi.useRealTimers();
   });
 
+  it('does not abort a later manual capture of a key whose automatic capture already finished', async () => {
+    vi.useFakeTimers();
+    const cache = new HistoryThumbnailCache();
+    cache.schedule('k', async () => ({ dataUrl: dataUrl(64) }));
+    await vi.runAllTimersAsync();
+    expect(cache.status('k')).toBe('ready');
+    cache.retain(new Set());
+    let manualSignal: AbortSignal | null = null as AbortSignal | null;
+    cache.request('k', (signal) => { manualSignal = signal; return new Promise(() => undefined); });
+    expect(cache.status('k')).toBe('pending');
+
+    cache.cancelScheduledCapture();
+
+    expect(manualSignal?.aborted).toBe(false);
+    expect(cache.status('k')).toBe('pending');
+  });
+
   it('publishes an edit synchronously without starting thumbnail capture', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Idle history source'));
     const cache = useEditorStore.getState().historyThumbnailCache;

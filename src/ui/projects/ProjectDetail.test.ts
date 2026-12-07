@@ -223,18 +223,12 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(linkedOpen.indexOf('if (!guarded.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });
 
-  it('offers Stop at the coarse-pointer floor while an import owner is preparing or adding', () => {
-    const branch = PROJECT_DETAIL_SOURCE.slice(
-      PROJECT_DETAIL_SOURCE.indexOf('{ingestPhase ? ('),
-    ).slice(0, 1_200);
-    expect(branch).toContain('data-ingest-stop="true"');
-    expect(branch).toContain('onClick={stopIngest}');
+  it('offers Stop in the status band while an import owner is preparing or adding', () => {
+    // The import's progress and Stop live in the one status band (catalogue-flow/CatalogueBand), which carries
+    // data-ingest-stop on its primary and the project button recipe's coarse-pointer floor.
+    expect(PROJECT_DETAIL_SOURCE).toContain('onStopImport: stopIngest,');
+    expect(PROJECT_DETAIL_SOURCE).toContain('importing: ingestPhase ? {');
     expect(PROJECT_DETAIL_SOURCE).toContain('owner.controller.abort()');
-    // The BACKTICK is the assertion, not the `${…}` text. A `${…}` inside a
-    // double-quoted className ships those literal characters to the DOM and
-    // still type-checks clean, so pinning the interpolation alone would stay
-    // green on exactly the mutant it exists to catch.
-    expect(branch).toContain('className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS}');
     expect(PROJECT_DETAIL_SOURCE).toContain('signal: owner.controller.signal');
   });
 

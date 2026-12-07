@@ -302,6 +302,19 @@ it('drops late options and starts fresh checks when the sample scope changes', a
   expect(chosen().sort()).toEqual(['a', 'b', 'c']);
 });
 
+it('labels every flagged tile the same when most photos share one reason, with the reason said once above the grid', async () => {
+  const { photos, workers } = stubPickerChecks();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  for (let index = 0; index < 3; index++) {
+    await waitFor(() => expect(workers[0]?.reads()).toHaveLength(index + 1));
+    workers[0]!.finish(refusal);
+  }
+  await waitFor(() => expect(document.querySelector('[data-project-method-sample-shared-reason]')).not.toBeNull());
+  const marks = [...document.querySelectorAll<HTMLElement>('[data-project-method-sample-status="needs-check"]')];
+  expect(marks.length).toBeGreaterThanOrEqual(3);
+  for (const mark of marks) expect(mark.textContent).toBe(COPY.sampleNeedsCheckShort);
+});
+
 it('suggests three samples at once without waiting for originals, checks only chosen samples, and swaps a refused suggestion', async () => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
@@ -320,6 +333,11 @@ it('suggests three samples at once without waiting for originals, checks only ch
   expect(workers[0]!.reads()).toEqual(['a', 'c', 'b']);
   workers[0]!.finish(refusal);
   expect(within(tile('b')).getByText(warning)).toBeTruthy();
+  // The tile shows a short mark; the whole reason is its description and its hover text, never a cut-off line.
+  const mark = tile('b').querySelector<HTMLElement>('[data-project-method-sample-status="needs-check"]')!;
+  expect(mark.textContent).toBe(COPY.sampleNeedsCheckShort);
+  expect(mark.getAttribute('title')).toBe(warning);
+  expect(document.getElementById(tile('b').getAttribute('aria-describedby')!)?.className).toContain('sr-only');
   expect(suggestions()).toEqual(['a', 'c', 'd']);
   expect(chosen().sort()).toEqual(['a', 'c', 'd']);
   expect(screen.getByText(text => text.includes(COPY.sampleSuggestionChanged('Photo b', 'Photo d')))).toBeTruthy();
@@ -328,6 +346,11 @@ it('suggests three samples at once without waiting for originals, checks only ch
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
   fireEvent.click(proceed);
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
+  // The stepper marks Samples done and Look current.
+  const trail = screen.getByRole('list', { name: COPY.stepTrailLabel });
+  expect([...trail.querySelectorAll('[data-project-method-step-state]')].map(step => step.getAttribute('data-project-method-step-state')))
+    .toEqual(['done', 'current', 'upcoming', 'upcoming']);
+  expect(within(trail).getAllByRole('listitem')[0]!.textContent).toContain(COPY.stepDone);
 });
 
 it('checks newly chosen photos, skips unselected ones, and keeps an in-flight check across document metadata updates', async () => {
@@ -382,7 +405,11 @@ it('says which suggestion was dropped and why, and how many more to choose, when
   await waitFor(() => expect(suggestions()).toEqual(['a', 'c']));
   const readiness = document.querySelector('[data-project-method-sample-readiness]')!.textContent!;
   const reason = projectMethodReasonText(['more-than-one-product'], 'busy-scene');
-  expect(readiness).toContain(COPY.sampleSuggestionDropped('Photo b', reason));
+  // The footer says the count and what is needed; the photo's own reason lives on its tile.
+  expect(readiness.startsWith(COPY.sampleChosenOfMinimum(2))).toBe(true);
+  expect(readiness).toContain(COPY.sampleSuggestionsDropped(1));
+  expect(readiness).not.toContain(reason);
+  expect(document.getElementById(tile('b').getAttribute('aria-describedby')!)?.textContent).toBe(COPY.sampleNeedsCheck(reason));
   expect(readiness).toContain(COPY.sampleTooFewPassed(2));
   expect(readiness).not.toContain(COPY.sampleMinimum);
   expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', true);

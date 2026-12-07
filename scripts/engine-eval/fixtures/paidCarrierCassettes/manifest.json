@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "synthetic": true,
+  "cassettes": [
+    {
+      "name": "accepted-removal",
+      "describes": "clean return: the dark mark is gone, the bowl beside it is untouched",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "alignment-outside-mask-refusal",
+      "describes": "the carrier also erased the bowl outside the mask",
+      "verdict": "refused",
+      "rejectedCheck": "alignment-outside-mask"
+    },
+    {
+      "name": "soft-zone-shadow-tail",
+      "describes": "a shadow tail beside the mark, covered by the soft zone, is cleaned along with the mark",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "invented-detail-refusal",
+      "describes": "the carrier fills the mark with high-contrast specks (invented hardware-like detail)",
+      "verdict": "refused",
+      "rejectedCheck": "hallucination"
+    },
+    {
+      "name": "exterior-residual-refusal",
+      "describes": "the carrier brightened the whole upper exterior while leaving the mask neighbourhood matching",
+      "verdict": "refused",
+      "rejectedCheck": "exterior-residual"
+    }
+  ]
+}

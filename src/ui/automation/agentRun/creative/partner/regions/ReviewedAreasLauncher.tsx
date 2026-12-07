@@ -6,7 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { AcceptedRegionInspectionV1 } from '@/ui/canvas/agent/creativePartnerReviewedRegionInspection';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_MENU_ROW_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1 } from './reviewedAreasTypes';
 import { REVIEWED_AREAS_COPY as COPY } from './reviewedAreasCopy';
 
@@ -195,7 +195,7 @@ export function ReviewedAreasLauncher(props: Props) {
     if (!loaded || event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     event.preventDefault(); event.stopPropagation(); close(event.target instanceof Element ? event.target : null);
   }}>
-    <button ref={trigger} type="button" className={ASK_CONTROL_CLASS} aria-expanded={loaded !== null}
+    <button ref={trigger} type="button" className={ASK_MENU_ROW_CLASS} aria-expanded={loaded !== null}
       aria-controls={loaded ? id : undefined} onClick={event => { if (loaded) close(event.currentTarget); else open(); }}>{loaded ? COPY.close : COPY.open}</button>
     {loaded ? <div id={id} className="grid min-w-0 gap-2 rounded border border-border p-2">
       {Body ? <Body snapshot={loaded.visit.snapshot} retired={loaded.visit.retired} onInspect={inspect} canUse={canUse} onUse={useRegion} />

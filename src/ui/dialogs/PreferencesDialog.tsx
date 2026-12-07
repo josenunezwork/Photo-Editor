@@ -90,7 +90,7 @@ export function PreferencesDialog({
                   aria-label={'Use ' + option.label + ' workspace'}
                   aria-pressed={active}
                   className={clsx(
-                    'focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
+                    'group focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
                     active
                       ? 'border-accent bg-accent-surface text-primary'
                       : 'border-border bg-input text-secondary',
@@ -104,7 +104,7 @@ export function PreferencesDialog({
                     {option.label}
                     {active ? <Check aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-accent-hover" /> : null}
                   </span>
-                  <span className="mt-1.5 block text-[11px] leading-4 text-muted">{option.description}</span>
+                  <span className="mt-1.5 block text-[11px] leading-4 text-muted group-hover:text-primary">{option.description}</span>
                 </button>
               );
             })}

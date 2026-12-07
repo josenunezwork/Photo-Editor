@@ -180,6 +180,8 @@ async function openImageFileInternal(
   const sourceProvenancePromise = pickedFile === file
     ? createRasterSourceProvenance(file, sourceImportMode, content)
     : pickedFile.arrayBuffer().then(original => createRasterSourceProvenance(pickedFile, sourceImportMode, original));
+  // Observed below; this keeps an early decode failure from leaving it unhandled.
+  sourceProvenancePromise.catch(() => undefined);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
   const request = { file, ...target, preview: false };
@@ -193,12 +195,20 @@ async function openImageFileInternal(
     ?? await decodeExactPng(target, sourceBytes)
     ?? (typeof createImageBitmap === 'function' ? { bitmap: await decodeWithBrowser(file, target, sourceBytes) } : null);
   if (!surface) return loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise);
+  let sourceProvenance = null as Awaited<typeof sourceProvenancePromise> | null;
+  try {
+    sourceProvenance = await sourceProvenancePromise;
+  } catch (error) {
+    // The decoded bitmap is not yet owned by a caller; release it.
+    closeBitmap(surface.bitmap);
+    throw error;
+  }
   return {
     ...surface, width: target.width, height: target.height,
     originalWidth: dimensions.width, originalHeight: dimensions.height,
     name: documentNameFromFile(file), resized: target.resized,
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
-    dpi, sourceProvenance: await sourceProvenancePromise,
+    dpi, sourceProvenance,
   };
 }
 
