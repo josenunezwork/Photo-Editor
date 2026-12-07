@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { joinCopyList } from './layerCopyList';
 
 export interface LayerMergeDownSummary {
   activeLayerId: string;
@@ -22,22 +23,6 @@ export interface LayerMergeDownActionMeta {
   disabled: boolean;
   disabledReason?: string;
   label: string;
-}
-
-function formatList(items: string[]): string {
-  if (items.length === 0) {
-    return '';
-  }
-
-  if (items.length === 1) {
-    return items[0];
-  }
-
-  if (items.length === 2) {
-    return items[0] + ' and ' + items[1];
-  }
-
-  return items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
 }
 
 function quoted(value: string): string {
@@ -136,7 +121,7 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
   ].filter((part): part is string => part !== null);
   const mergedLayerName = lowerLayer.name + ' merged';
   const bakeSentence = bakedParts.length > 0
-    ? ' This bakes ' + formatList(bakedParts) + ' into pixels.'
+    ? ' This bakes ' + joinCopyList(bakedParts) + ' into pixels.'
     : '';
   const hiddenSentence = hiddenSourceCount > 0
     ? ' ' + countNoun(hiddenSourceCount, 'hidden source layer') + ' will be discarded without contributing visible pixels.'

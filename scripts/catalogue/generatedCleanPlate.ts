@@ -21,8 +21,8 @@ import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppres
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
-const SURFACE_HINT = 'shadow-free untinted factory finish, recessed moulding, and crisp original black lettering on clean white labels';
-const SURFACE_HINT_WITH_REFERENCE = 'untinted factory finish, moulding, crisp black lettering on white labels, and hardware matching Image 3';
+const CLEAN_PLATE_BRIEF = { taskClass: 'remove-mark', target: 'marking', surface: 'untinted factory finish' } as const;
+const CLEAN_PLATE_REFERENCE_PARTS = 'the hardware, matching Image 3';
 const DONOR_MIN_EDGE = 64;
 const DONOR_MIN_ASPECT = 0.45;
 const DONOR_GRADIENT_THRESHOLD = 14;
@@ -376,7 +376,8 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
     kind: 'remove',
     width: carrierWidth,
     height: carrierHeight,
-    detail: samePhotoReference ? SURFACE_HINT_WITH_REFERENCE : SURFACE_HINT,
+    ...CLEAN_PLATE_BRIEF,
+    ...(samePhotoReference ? { preserve: CLEAN_PLATE_REFERENCE_PARTS } : {}),
   });
   const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt, patchKind: 'remove',
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',

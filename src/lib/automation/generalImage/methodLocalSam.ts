@@ -12,6 +12,7 @@ import {
   countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
+import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
 import {
   buildCapabilityDefinitionFromBinding,
   type LocalMethodCapabilitySessionHandle,
@@ -54,6 +55,21 @@ export interface SubjectAdmissionRecord {
 const PRODUCT_NOUNS = ['product', 'footwear', 'bottle', 'container', 'bag', 'item'] as const;
 const EXCLUDED_NOUNS = ['person', 'animal'] as const;
 const GENERIC_NOUNS = new Set(['product', 'object', 'item']);
+
+/** A speck below this many pixels (or this fraction of the frame, whichever is smaller) is detector noise, not a person or animal. */
+const EXCLUDED_MIN_PIXELS = 32, EXCLUDED_MIN_FRACTION = 5e-4;
+
+/**
+ * Person and animal detections that may exclude or refuse a subject: confident enough (the same floor that protects
+ * people elsewhere) and more than a speck. A 0.3 "animal" blob on a product photo is not a reason to hold it.
+ */
+export function confidentExclusions<T extends { mask: Uint8Array; score: number }>(detections: readonly T[]): T[] {
+  return detections.filter(entry => {
+    if (entry.score < SCENE_MODEL_LIMITS.minSamPersonProtectionScore) return false;
+    const area = maskArea(entry.mask);
+    return area >= Math.min(EXCLUDED_MIN_PIXELS, EXCLUDED_MIN_FRACTION * entry.mask.length);
+  });
+}
 
 const maskArea = (mask: Uint8Array) => mask.reduce((area, value) => area + Number(value >= 128), 0);
 
@@ -410,7 +426,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         attempts.push({ route: 'sam31-text', reason: 'person-or-animal', prompt: noun });
         return refuse('sam31-text', 'person-or-animal');
       }
-      const masks = decode(response);
+      const masks = confidentExclusions(decode(response));
       if (options.onSceneEvidence && noun === 'person') hasPerson = masks.some(entry => entry.mask.includes(255));
       excluded.push(...masks.map(entry => toWorking(entry.mask)));
     }

@@ -167,6 +167,14 @@ class DetectionScoreTransferParity(unittest.TestCase):
         big_box = [{'score': 0.9, 'bbox': {'x': 100, 'y': 100, 'width': 500, 'height': 500}, 'area': 250000}]
         self.assertFalse(native.should_run_adaptive_text(big_box, 1000, 1000, 'mailbox'))
 
+    def test_strict_threshold_guard_for_animal_face_and_hand_prompts(self):
+        # A watch dial scored 0.94 as a bare "face"; people, animals, faces and hands never drop below the strict floor.
+        for strict in ('animal', 'animals', 'face', 'human face', 'faces', 'hand', 'human hand', 'hands'):
+            self.assertTrue(native.is_strict_prompt(strict), strict)
+            self.assertFalse(native.should_run_adaptive_text([], 1024, 1024, strict), strict)
+        for adaptive in ('watch dial', 'badge', 'logo', 'window'):
+            self.assertFalse(native.is_strict_prompt(adaptive), adaptive)
+
     def test_2x2_tiles_overlap_and_nms_prefers_unclipped_detections(self):
         import numpy as np
         tiles = native.compute_2x2_tiles(1000, 1000)

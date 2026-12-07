@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { automationJobsLauncherPositionClass } from '@/automationRuntime/AutomationWorkspaceHost';
 
 import {
+  AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS,
   AUTOMATION_JOBS_LAUNCHER_SEAT,
+  JOBS_LAUNCHER_ROW_RESERVE_REM,
   AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS,
   CANVAS_PEEK_INSET_VARIABLE,
   CANVAS_VIEW_BAR_SELECTOR,
@@ -155,6 +157,9 @@ describe('canvas bottom-right corner seats', () => {
     expect(stripBarInset).toBe(0.75);
     // The strip's reserve covers the bell and air on both of its sides.
     expect(stripReserve).toBeGreaterThanOrEqual(bellAir! + NOTIFICATION_TRIGGER_WIDTH_REM + 0.375);
+    // ...and the Jobs launcher capsule that now stands left of the bell on the row.
+    expect(stripReserve).toBeGreaterThanOrEqual(bellAir! + NOTIFICATION_TRIGGER_WIDTH_REM + JOBS_LAUNCHER_ROW_RESERVE_REM);
+    expect(AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS).toContain('var(' + VIEW_BAR_WIDTH_VARIABLE + ',0px)+0.375rem+2.25rem+0.375rem');
     // The bar publishes that width, and removes it when it goes.
     expect(VIEW_BAR_WIDTH_VARIABLE).toBe('--canvas-view-bar-w');
     expect(CANVAS_VIEW_BAR).toContain('root.style.setProperty(VIEW_BAR_WIDTH_VARIABLE, text)');
@@ -234,7 +239,7 @@ describe('canvas bottom-right corner seats', () => {
     // bytes. It concatenates the two class strings whole — Tailwind cannot see
     // a class built by interpolating a `calc()` body — so no copy of the
     // arithmetic survives in the host.
-    expect(JOBS_LAUNCHER_HOST).toContain("import { AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
+    expect(JOBS_LAUNCHER_HOST).toContain("import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
     expect(JOBS_LAUNCHER_HOST).not.toContain('bottom-[calc(var(--editor-bottom-gutter');
   });
 

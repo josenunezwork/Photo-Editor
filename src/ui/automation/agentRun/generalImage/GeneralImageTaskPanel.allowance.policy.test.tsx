@@ -17,9 +17,6 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { ENGINE_IMAGE_RECEIPT_STORAGE_KEY, recordImageServiceReceipts } from './generalImageEstimate';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
-vi.mock('./generalImageOriginalReferenceIntake', () => ({
-  generalImageOriginalReferenceIntake: vi.fn(async () => null),
-}));
 
 const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
 const sourceAsset: GeneralImageAsset = { id: 'source', name: 'lockers.webp', role: 'source', ...sourcePixels };

@@ -3,8 +3,6 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   showAlternative: 'Show Alternative',
   preparingAlternative: 'Preparing alternative…',
   optionsLabel: 'Number of image engine options',
-  unknownCost: 'Costs about three times as much; allow about three times the time.',
-  cost: (micros: number) => `${generalImageMoney(micros * 3)} reserved for three images; the provider’s final charge could be higher. Allow about three times the time.`,
   drafts: 'Draft options',
   localOption: (number: number, option?: string) => {
     const labels: Readonly<Record<string, string>> = {
@@ -29,7 +27,6 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   filmstrip: 'Image options',
   option: (number: number) => `Option ${String(number)}`,
   keys: 'Hover to compare. Use ← / → or 1–3 to choose.',
-  tryMore: 'Try 3 more',
   ready: (ready: number, requested: number, sent?: number) => {
     const words = (count: number) => ['Zero', 'One', 'Two', 'Three'][count] ?? String(count);
     const missing = requested - ready;
@@ -45,7 +42,4 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
     return `Option ${String(option)} could not be made: ${reason}. ${dispatch === 'notSent' ? 'Nothing was sent; its image reservation was released.' : 'Its image reservation remains counted; retrying adds another image request.'}`;
   },
   choose: 'Choose the option you like, then Keep.',
-  insufficient: 'Three options exceed the remaining image spending limit. Choose one option or change the limit.',
-  unavailable: 'Three options are unavailable with this engine or request. Choose one option to continue.',
-  moreDirection: 'Make three more alternatives for the same request. Keep the original source and task permissions.',
 } as const;

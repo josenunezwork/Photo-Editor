@@ -260,6 +260,16 @@ describe('general image protocol', () => {
       { cropOnly: true, mask: null }, { cropOnly: true, approvedReferenceDigests: [] }, { patchKind: 'unknown' }, { patchKind: 123 }]) {
       expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
     }
+    // softZone is admitted only on crop-only remove or clean-plate requests with a mask, on the source grid.
+    const softZone = encodeGeneralImagePixels(2, 1, new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]))!;
+    const wrongSizeSoftZone = encodeGeneralImagePixels(1, 1, new Uint8Array([255, 0, 0, 255]))!;
+    expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, patchKind: 'remove', softZone })).toMatchObject({ softZone });
+    expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, patchKind: 'clean-plate', softZone })).toMatchObject({ softZone });
+    for (const invalid of [{ patchKind: 'remove', softZone }, { cropOnly: true, softZone }, { cropOnly: true, patchKind: 'surgical-repair', softZone },
+      { cropOnly: true, patchKind: 'remove', mask: null, softZone }, { cropOnly: true, patchKind: 'remove', softZone: wrongSizeSoftZone },
+      { cropOnly: true, patchKind: 'remove', softZone: { width: 2, height: 1, rgbaBase64: 'x' } }]) {
+      expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
+    }
     // surgicalCheckpoint is admitted only on crop-only surgical-repair requests with matching dimensions.
     const checkpoint = encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))!;
     const wrongSizeCheckpoint = encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 255]))!;

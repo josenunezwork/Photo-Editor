@@ -58,6 +58,7 @@ import {
   type ProjectMutationResult,
   type VersionSaveEvictionOptionsV1,
 } from '@/lib/library/libraryDb';
+import type { ProjectDocumentVersionNextV1 } from '@/lib/library/libraryVersionActions';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
@@ -440,17 +441,7 @@ interface LibraryState {
   pushDocumentVersion: (
     projectId: string,
     refId: string,
-    next: {
-      tileDocumentId: string;
-      estimatedBytes: number;
-      fidelity?: SnapshotFidelity;
-      thumbnail?: string | null;
-      title?: string;
-      width?: number;
-      height?: number;
-      layerCount?: number;
-      revision?: number;
-    },
+    next: ProjectDocumentVersionNextV1,
     options?: VersionSaveEvictionOptionsV1,
   ) => Promise<ProjectMutationResult>;
   /** Pins (“keep forever”) or unpins a saved document version so retention pruning never removes it. */
@@ -475,17 +466,7 @@ interface LibraryState {
   pushDocumentVersionIfCapacity: (
     projectId: string,
     refId: string,
-    next: {
-      tileDocumentId: string;
-      estimatedBytes: number;
-      fidelity?: SnapshotFidelity;
-      thumbnail?: string | null;
-      title?: string;
-      width?: number;
-      height?: number;
-      layerCount?: number;
-      revision?: number;
-    },
+    next: ProjectDocumentVersionNextV1,
     options?: CapacitySafeVersionOptionsV1,
   ) => Promise<CapacitySafeVersionResultV1>;
   /**
@@ -499,17 +480,7 @@ interface LibraryState {
   pushDocumentVersionModeV1: (
     projectId: string,
     refId: string,
-    next: {
-      tileDocumentId: string;
-      estimatedBytes: number;
-      fidelity?: SnapshotFidelity;
-      thumbnail?: string | null;
-      title?: string;
-      width?: number;
-      height?: number;
-      layerCount?: number;
-      revision?: number;
-    },
+    next: ProjectDocumentVersionNextV1,
     versionId: string,
     options: CapacitySafeVersionOptionsV1,
   ) => Promise<CapacitySafeVersionResultV1>;
@@ -660,6 +631,21 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
+/** The side table as read, plus any record cached after `before` was captured: a save that landed mid-read. */
+function mergeHydratedRecentAssets(
+  stored: Record<string, RecentAsset>,
+  before: Record<string, RecentAsset>,
+  current: Record<string, RecentAsset>,
+): Record<string, RecentAsset> {
+  if (before === current) return stored;
+  const merged = { ...stored };
+  for (const [id, asset] of Object.entries(current)) {
+    const read = stored[id];
+    if (asset !== before[id] && (!read || asset.updatedAt >= read.updatedAt)) merged[id] = asset;
+  }
+  return merged;
+}
+
 function mergeHydratedProjects(stored: LibraryProject[], before: LibraryProject[], current: LibraryProject[]): LibraryProject[] {
   if (before === current) return sortByUpdatedDesc(stored);
   const byId = new Map(stored.map(project => [project.id, project]));
@@ -676,6 +662,27 @@ function mergeHydratedProjects(stored: LibraryProject[], before: LibraryProject[
 /** Keeps edit ordering monotonic even when rapid callers captured the same clock tick. */
 function bumpedUpdatedAt(project: LibraryProject, now: number): number {
   return Math.max(now, project.updatedAt + 1);
+}
+
+/**
+ * Rewrites one photo in a single project write and bumps `updatedAt`. Nothing is
+ * written when the photo is gone or `update` returns `null` for it.
+ */
+function mutateProjectDocument(
+  projectId: string,
+  refId: string,
+  now: number,
+  update: (document: LibraryDocumentRef) => LibraryDocumentRef | null,
+): Promise<ProjectMutationResult> {
+  return mutateProject(projectId, (project) => {
+    const target = project.documents.find((document) => document.id === refId);
+    if (!target || update(target) === null) return null;
+    return {
+      ...project,
+      updatedAt: bumpedUpdatedAt(project, now),
+      documents: project.documents.map((document) => (document.id === refId ? update(document) ?? document : document)),
+    };
+  });
 }
 
 /** Mirrors the durable result of `mutateProject` into the hydrated cache. */
@@ -705,6 +712,7 @@ export function subscribeLibraryProjectRefresh(): () => void {
   let refreshAll = false;
   let active = true;
   let reading = false;
+  let hints = 0;
   let timer: number | undefined;
 
   const schedule = () => {
@@ -718,6 +726,8 @@ export function subscribeLibraryProjectRefresh(): () => void {
     refreshAll = false;
     pending.clear();
     const before = useLibraryStore.getState().projects;
+    const hintsAtStart = hints;
+    let failed = false;
     try {
       const projects = all ? await loadProjectsStrict() : [
         ...before.filter(project => !ids.includes(project.id)),
@@ -731,13 +741,21 @@ export function subscribeLibraryProjectRefresh(): () => void {
         refreshAll ||= all;
         for (const id of ids) pending.add(id);
       }
-    } catch { /* Leave the last usable cache in place for a later hint or return to the tab. */ }
-    finally {
+    } catch {
+      // Leave the last usable cache in place and keep what was asked for, so the
+      // next hint or return to the tab reads it again. Dropping it would leave
+      // these projects stale until a peer happened to write them once more.
+      failed = true;
+      refreshAll ||= all;
+      for (const id of ids) pending.add(id);
+    } finally {
       reading = false;
-      schedule();
+      // A failed read waits for a new hint instead of retrying storage every 100 ms.
+      if (!failed || hints !== hintsAtStart) schedule();
     }
   };
   const unsubscribe = subscribeLibraryChanges(change => {
+    hints += 1;
     if (!change) refreshAll = true;
     else if (change.kind === 'project-changed' || change.kind === 'photo-head-changed') pending.add(change.projectId);
     schedule();
@@ -780,6 +798,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
     })() : null;
     const cleanupAtStart = get().pendingProjectCleanup;
+    const recentAssetsAtStart = get().recentAssets;
     let projectsAtStart = get().projects;
     let deletionsAtStart = projectDeletionRevision;
     if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
@@ -808,7 +827,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hydrationStatus: 'ready',
           hydrationFailure: null,
           projects: mergeHydratedProjects(projects, projectsAtStart, state.projects),
-          recentAssets: byId,
+          recentAssets: mergeHydratedRecentAssets(byId, recentAssetsAtStart, state.recentAssets),
           // A deletion/retry can settle while hydration reads an older journal.
           pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
             ? pendingProjectCleanup : state.pendingProjectCleanup,
@@ -938,7 +957,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   deleteProject: async (id, expectedIncarnation) => {
     const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt: Date.now() }), expectedIncarnation);
-    if (result.status !== 'changed') return;
+    if (result.status !== 'changed') {
+      // Nothing was deleted here, but the row this read is the durable one: another tab
+      // may already have trashed or destroyed the project this cache still shows as live.
+      if (result.status === 'missing') projectDeletionRevision += 1;
+      set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
+      return;
+    }
     projectDeletionRevision += 1;
     void import('@/lib/library/projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(id, result.project.createdAt)).catch(() => undefined);
     set(state => ({
@@ -1054,54 +1079,22 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setDocumentRating: async (projectId, refId, rating) => {
-    const now = Date.now();
-    const result = await mutateProject(projectId, (project) => {
-      if (!project.documents.some((document) => document.id === refId)) {
-        return null;
-      }
-      return {
-        ...project,
-        updatedAt: bumpedUpdatedAt(project, now),
-        documents: project.documents.map((document) => {
-          if (document.id !== refId) {
-            return document;
-          }
-          const updated: LibraryDocumentRef = { ...document };
-          if (rating === null) {
-            delete updated.rating;
-          } else {
-            updated.rating = rating;
-          }
-          return updated;
-        }),
-      };
+    const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+      const updated: LibraryDocumentRef = { ...document };
+      if (rating === null) delete updated.rating;
+      else updated.rating = rating;
+      return updated;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
   },
 
   setDocumentFlag: async (projectId, refId, flag) => {
-    const now = Date.now();
-    const result = await mutateProject(projectId, (project) => {
-      if (!project.documents.some((document) => document.id === refId)) {
-        return null;
-      }
-      return {
-        ...project,
-        updatedAt: bumpedUpdatedAt(project, now),
-        documents: project.documents.map((document) => {
-          if (document.id !== refId) {
-            return document;
-          }
-          const updated: LibraryDocumentRef = { ...document };
-          if (flag === null) {
-            delete updated.flag;
-          } else {
-            updated.flag = flag;
-          }
-          return updated;
-        }),
-      };
+    const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+      const updated: LibraryDocumentRef = { ...document };
+      if (flag === null) delete updated.flag;
+      else updated.flag = flag;
+      return updated;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     return result;
@@ -1193,35 +1186,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setDocumentVersionPinned: async (projectId, refId, versionId, pinned) => {
-    const now = Date.now();
-    const result = await mutateProject(projectId, (project) => {
-      const ref = project.documents.find((document) => document.id === refId);
-      const target = ref?.versions?.find((version) => version.id === versionId);
-      if (!ref || !target || Boolean(target.pinned) === pinned) {
-        return null;
-      }
+    const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+      const target = document.versions?.find((version) => version.id === versionId);
+      if (!document.versions || !target || Boolean(target.pinned) === pinned) return null;
       return {
-        ...project,
-        updatedAt: bumpedUpdatedAt(project, now),
-        documents: project.documents.map((document) => {
-          if (document.id !== refId || !document.versions) {
-            return document;
-          }
-          return {
-            ...document,
-            versions: document.versions.map((version) => {
-              if (version.id !== versionId) {
-                return version;
-              }
-              const updated = { ...version };
-              if (pinned) {
-                updated.pinned = true;
-              } else {
-                delete updated.pinned;
-              }
-              return updated;
-            }),
-          };
+        ...document,
+        versions: document.versions.map((version) => {
+          if (version.id !== versionId) return version;
+          const updated = { ...version };
+          if (pinned) updated.pinned = true;
+          else delete updated.pinned;
+          return updated;
         }),
       };
     });

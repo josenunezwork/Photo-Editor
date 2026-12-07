@@ -6,6 +6,7 @@ import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from '@/lib/auto
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { screenedPoissonBlend, type SeamRefinement } from '@/lib/automation/generalImage/screenedPoissonBlend';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import type { PaidPatchKind } from './paidPatchPrompt';
 import { isRecord } from '@/lib/guards';
@@ -92,8 +93,8 @@ export interface PaidCarrierComposition {
   readonly checkpoint?: () => void;
   /**
    * Optional soft zone on the target grid: `target.mask` is then the whole authorised zone, `core` is always taken,
-   * zone minus core keeps source bytes unless the generated pixel differs by more than 3 sigma of ring noise, and
-   * protected pixels are never written. Omitted (or null) leaves the composition byte-identical to before.
+   * zone minus core fades from source to generated over 2 to 4 sigma of ring noise (see `weightGenerativeSoftZone`),
+   * and protected pixels are never written. Omitted (or null) leaves the composition byte-identical to before.
    */
   readonly softZone?: GenerativeSoftZone | null;
   /**
@@ -318,50 +319,106 @@ export interface GenerativeSoftZone {
 
 const SOFT_ZONE_RING_PX = 6;
 const SOFT_ZONE_SIGMA_FLOOR = 1;
-const SOFT_ZONE_NOISE_MULTIPLE = 3;
+/** Soft-zone weight ramp in ring-noise sigmas: 0 at or below the low end, 1 at or above the high end, smoothstep between. */
+const SOFT_ZONE_WEIGHT_LOW_SIGMA = 2;
+const SOFT_ZONE_WEIGHT_HIGH_SIGMA = 4;
+/** The per-pixel departure is averaged over this radius inside the soft zone so carrier noise cannot dither the ramp. */
+const SOFT_ZONE_DIFF_RADIUS = 2;
 /** Below this many clean ring samples the noise estimate is not trusted and no soft-zone pixel is taken. */
 const SOFT_ZONE_MIN_RING_SAMPLES = 64;
+const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinearChannel(byte / 255));
 
 function maxChannelStep(a: Uint8Array, b: Uint8Array, pixel: number): number {
   const p = pixel * 4;
   return Math.max(Math.abs(a[p]! - b[p]!), Math.abs(a[p + 1]! - b[p + 1]!), Math.abs(a[p + 2]! - b[p + 2]!));
 }
 
+/** Mean of `values` over the `radius` box, counting only pixels where `on` is set (0 where none are). */
+function maskedBoxMean(values: Float32Array, on: Uint8Array, width: number, height: number, radius: number): Float32Array {
+  const horizontalSum = new Float32Array(values.length), horizontalCount = new Uint16Array(values.length);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      let sum = 0, count = 0;
+      for (let dx = Math.max(0, x - radius); dx <= Math.min(width - 1, x + radius); dx++) {
+        if (on[row + dx]) { sum += values[row + dx]!; count++; }
+      }
+      horizontalSum[row + x] = sum;
+      horizontalCount[row + x] = count;
+    }
+  }
+  const out = new Float32Array(values.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    let sum = 0, count = 0;
+    for (let dy = Math.max(0, y - radius); dy <= Math.min(height - 1, y + radius); dy++) {
+      sum += horizontalSum[dy * width + x]!;
+      count += horizontalCount[dy * width + x]!;
+    }
+    out[y * width + x] = count ? sum / count : 0;
+  }
+  return out;
+}
+
 /**
- * Soft-zone weighting. Inside zone minus core, a generated pixel is taken only where it differs from the source by
- * more than 3 sigma of the ring noise (the generated-vs-source residual on the clean ring just outside the zone), so a
- * cast shadow or halo the core matte missed is removed while quiet surface keeps its source bytes. The core is always
- * taken; protected pixels are never in the result. Pass the generated pixels after drift correction. With fewer than
- * 64 clean ring samples no soft-zone pixel is taken. Returns the write scope (one byte per pixel) for the later stages.
+ * Soft-zone weighting. Inside zone minus core, each pixel's departure of the generated pixel from the source (signed,
+ * averaged over a 2 px radius inside the soft zone) is read against the ring noise sigma (the same averaged residual on
+ * the clean ring just outside the zone, measured before any lock): the generated pixel is taken with a smoothstep weight
+ * that is 0 at or below 2 sigma and 1 at or above 4 sigma, mixed with the source in linear light. So a cast shadow or halo
+ * the core matte missed is removed, its faint tail fades into the source with no step, and quiet surface keeps its
+ * source bytes. The core is always taken; protected pixels are never in the result. Pass the generated pixels after
+ * drift correction. With fewer than 64 clean ring samples no soft-zone pixel is taken. Returns the write scope (one byte
+ * per pixel) and `generated` with the partial weights already mixed in (a new array), for the later stages.
  */
-export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, softZone: GenerativeSoftZone, width: number, height: number): { write: Uint8Array; measurements: Record<string, number> } {
+export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, softZone: GenerativeSoftZone, width: number, height: number): { write: Uint8Array; generated: Uint8Array; measurements: Record<string, number> } {
   const pixels = width * height, { core, protectedPixels } = softZone;
   if (zone.length !== pixels || core.length !== pixels || protectedPixels && protectedPixels.length !== pixels
     || source.length !== pixels * 4 || generated.length !== pixels * 4) throw new Error('Soft-zone masks must use the target grid.');
   const inZone = Uint8Array.from(zone, (value, i) => value && !protectedPixels?.[i] && source[i * 4 + 3] ? 1 : 0);
-  const ring = dilateSquare(inZone, width, height, SOFT_ZONE_RING_PX);
-  const residuals: number[] = [];
+  const grownZone = dilateSquare(inZone, width, height, SOFT_ZONE_RING_PX);
+  const ring = Uint8Array.from(grownZone, (value, i) => value && !zone[i] && !protectedPixels?.[i] && source[i * 4 + 3] ? 1 : 0);
+  const soft = Uint8Array.from(inZone, (value, i) => value && !core[i] ? 1 : 0);
+  // Signed per-channel departures, averaged over a small box separately inside the soft zone and on the clean ring: a
+  // cast shadow is low-frequency and survives the average, carrier noise does not, and the ring sigma is measured on the
+  // same averaged signal so the two are comparable.
+  const departure = new Float32Array(pixels), ringResidual = new Float32Array(pixels);
+  const signed = [0, 1, 2].map(() => new Float32Array(pixels));
   for (let i = 0; i < pixels; i++) {
-    if (ring[i] && !zone[i] && !protectedPixels?.[i] && source[i * 4 + 3]) residuals.push(maxChannelStep(source, generated, i));
+    if (!soft[i] && !ring[i]) continue;
+    for (let c = 0; c < 3; c++) signed[c]![i] = generated[i * 4 + c]! - source[i * 4 + c]!;
   }
+  for (const channel of signed) {
+    const inside = maskedBoxMean(channel, soft, width, height, SOFT_ZONE_DIFF_RADIUS);
+    const outside = maskedBoxMean(channel, ring, width, height, SOFT_ZONE_DIFF_RADIUS);
+    for (let i = 0; i < pixels; i++) {
+      if (soft[i]) departure[i] = Math.max(departure[i]!, Math.abs(inside[i]!));
+      else if (ring[i]) ringResidual[i] = Math.max(ringResidual[i]!, Math.abs(outside[i]!));
+    }
+  }
+  const residuals: number[] = [];
+  for (let i = 0; i < pixels; i++) if (ring[i]) residuals.push(ringResidual[i]!);
   const trusted = residuals.length >= SOFT_ZONE_MIN_RING_SAMPLES;
   residuals.sort((a, b) => a - b);
   const median = residuals.length ? residuals[residuals.length >> 1]! : 0;
   const sigma = Math.max(SOFT_ZONE_SIGMA_FLOOR, 1.4826 * median);
-  const threshold = SOFT_ZONE_NOISE_MULTIPLE * sigma;
-  const taken = new Uint8Array(pixels);
-  for (let i = 0; i < pixels; i++) {
-    if (trusted && inZone[i] && !core[i] && maxChannelStep(source, generated, i) > threshold) taken[i] = 1;
-  }
-  // One pixel of growth inside the soft zone closes speckle at a halo's soft edge before the seam blend.
-  const grown = dilateSquare(taken, width, height, 1);
-  const write = new Uint8Array(pixels);
+  const low = SOFT_ZONE_WEIGHT_LOW_SIGMA * sigma, high = SOFT_ZONE_WEIGHT_HIGH_SIGMA * sigma;
+  const write = new Uint8Array(pixels), weighted = generated.slice();
   let kept = 0, takenCount = 0, coreCount = 0;
   for (let i = 0; i < pixels; i++) {
     if (!inZone[i]) continue;
-    if (core[i]) { write[i] = 255; coreCount++; } else if (grown[i]) { write[i] = 255; takenCount++; } else kept++;
+    if (core[i]) { write[i] = 255; coreCount++; continue; }
+    const t = Math.min(1, Math.max(0, (departure[i]! - low) / (high - low)));
+    const weight = trusted ? t * t * (3 - 2 * t) : 0;
+    if (weight <= 0) { kept++; continue; }
+    write[i] = 255;
+    takenCount++;
+    if (weight < 1) {
+      for (let c = 0; c < 3; c++) {
+        const p = i * 4 + c;
+        weighted[p] = Math.round(linearToSrgbChannel((1 - weight) * SRGB_TO_LINEAR[source[p]!]! + weight * SRGB_TO_LINEAR[generated[p]!]!) * 255);
+      }
+    }
   }
-  return { write, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneSigma: Math.round(sigma * 100) / 100, softZoneRingSamples: residuals.length } };
+  return { write, generated: weighted, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneSigma: Math.round(sigma * 100) / 100, softZoneRingSamples: residuals.length } };
 }
 
 function alphaMask(plane: Uint8Array): Uint8Array {
@@ -427,10 +484,12 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
     driftApplied = before.samples >= 32 && after.mean < before.mean && after.p95 <= before.p95;
   }
   Object.assign(measurements, drift.measurements, { driftApplied: driftApplied ? 1 : 0 });
-  const generated = driftApplied ? drift.pixels : (drift.pixels.fill(0), candidate.slice());
+  let generated = driftApplied ? drift.pixels : (drift.pixels.fill(0), candidate.slice());
   let write: Uint8Array = editable;
   if (input.core) {
     const weighted = weightGenerativeSoftZone(source, generated, editable, { core: input.core, protectedPixels }, width, height);
+    generated.fill(0);
+    generated = weighted.generated;
     write = weighted.write;
     Object.assign(measurements, weighted.measurements);
   }
@@ -486,6 +545,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
   let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
   let preRegisteredPixels: Uint8Array | null = null;
   let alignedPixels: Uint8Array | null = null;
+  let softenedPixels: Uint8Array | null = null;
   let guarded: ReturnType<typeof guardGenerativeDetail>;
   let output: Uint8Array;
   const lockMeasurements: Record<string, number> = {};
@@ -594,14 +654,16 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     }
     // Soft zone: narrow the write scope to core plus the soft-zone pixels the carrier really changed, minus protected.
     let lockMask = target.mask;
+    let candidate = registration.pixels;
     if (softZone && target.mask !== null) {
       const zonePlane = Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!);
       const weighted = weightGenerativeSoftZone(target.source, registration.pixels, zonePlane, softZone, target.width, target.height);
       lockMask = alphaMask(weighted.write);
+      softenedPixels = candidate = weighted.generated;
       Object.assign(lockMeasurements, weighted.measurements);
     }
     // Integrate seams in linear light and restore detail/grain before the single inward lock.
-    const pasted = pasteGeminiFullFrame(registration.pixels, target.source, lockMask, target.width, target.height, 0);
+    const pasted = pasteGeminiFullFrame(candidate, target.source, lockMask, target.width, target.height, 0);
     const prompt = input.prompt ?? '';
     const isRelight = input.patchKind === 'composite-relight' || input.patchKind === 'paste-harmonize';
     const isRemovalPatch = input.patchKind === 'remove' || input.patchKind === 'clean-plate';
@@ -679,7 +741,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
           > smoothBoundaryStepMean(seamBlended, authorizedMask, target.width, target.height) + 1;
       const inwardFeatherPx = isRemovalPatch || sourceHasBoundaryStep ? 0 : GEMINI_PASTE_FEATHER_PIXELS;
       const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, lockMask, target.width, target.height, inwardFeatherPx);
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, lockMask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
+      const spill = detectBoundarySpillDiscontinuity(target.source, candidate, lockMask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
         if (trace) trace.rejectedCheck = 'boundary-spill';
@@ -714,7 +776,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       }
       output = focus ? pasteGeminiFocusWindow(locked.pixels, source, mask!, focus, 0) : locked.pixels;
     }
-  } finally { frame.fill(0); preRegisteredPixels?.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); }
+  } finally { frame.fill(0); preRegisteredPixels?.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); softenedPixels?.fill(0); }
   if (mask !== null) {
     lockMeasurements.outsideFeatherMaxDelta = verifyCandidatePixelLock(source, output, inwardFeatherWeights(mask, width, height, GEMINI_PASTE_FEATHER_PIXELS));
   }

@@ -27,7 +27,7 @@ import {
   shouldEscalateRemoval,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
-import type { Layer, MatteExpr, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteExpr, PartId, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
@@ -1268,6 +1268,37 @@ function regionalRepairDetail(instruction: string): string {
   return instruction.replace(/[.!?;\s]+/gu, ' ').trim().slice(0, 320);
 }
 
+/**
+ * The nouns a removal layer's target was grounded from: every included part of `where` (union members, the kept
+ * side of `minus`, each `intersect` operand), never an excluded, ringed or picked part. Null when none was a text find.
+ */
+export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer: Pick<Layer, 'where'>): string | null {
+  const ids: PartId[] = [];
+  const visit = (expr: MatteExpr): void => {
+    if ('part' in expr) ids.push(expr.part);
+    else if ('union' in expr) expr.union.forEach(visit);
+    else if ('intersect' in expr) expr.intersect.forEach(visit);
+    else if ('minus' in expr) visit(expr.minus[0]);
+  };
+  visit(layer.where);
+  const nouns = [...new Set(ids.flatMap(id => {
+    const query = program.queries.find(entry => entry.id === id)?.query;
+    return query?.kind === 'find' && query.noun.trim() ? [query.noun.trim()] : [];
+  }))];
+  return nouns.length ? nouns.join(' and ') : null;
+}
+
+/**
+ * What the one regional paid call is asked to leave no trace of: the grounded target when it has a name. A finding
+ * describes what is wrong ("the cable and both plugs remain clearly visible as ghosts"), and an image model given
+ * that sentence can redraw the parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them).
+ */
+function regionalRemovalInstruction(program: LayerProgram, layerId: string, note: string): string {
+  const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
+  const target = layer ? removalTargetNoun(program, layer) : null;
+  return `surrounding surface texture with no trace of ${target ? `the ${target}` : note}`;
+}
+
 /** Which route takes a removal layer's pass-1 draft, read once per draft. */
 type Pass1WitnessRoute = 'none' | 'witness' | 'clean-plate' | 'review' | 'sham' | 'runner';
 const PASS1_WITNESS_ROUTE_REASON: Readonly<Record<Pass1WitnessRoute, string>> = {
@@ -1297,7 +1328,7 @@ function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): vo
  */
 export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene): string {
   const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
-  const clean = (text: string) => text.replace(/["“”.!?;:]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 60);
+  const clean = (text: string, max = 60) => text.replace(/["“”.!?;:]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, max);
   const partOf = (ref: PartRef) =>
     scene.parts.find(part => ('part' in ref ? part.id === ref.part : part.pick === ref.pick));
   const nounOf = (ref: PartRef): string | null => {
@@ -1310,8 +1341,11 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   const targets: Array<PartRef> = [];
   collectMatteParts(layer?.where, targets);
   const targetNouns = [...new Set(targets.map(nounOf).filter((noun): noun is string => noun !== null))].slice(0, 2);
-  const target = targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
-    : 'the removed object';
+  // The same grounded noun the review-finding route names (every included text find); part labels only without one.
+  const named = layer ? removalTargetNoun(program, layer) : null;
+  const target = named ? `the ${clean(named, 120).replace(/^(?:the|a|an)\s+/iu, '')}`
+    : targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
+      : 'the removed object';
   const protectedRefs: Array<PartRef> = [];
   collectMatteParts(layer?.protect, protectedRefs);
   const targetParts = targets.map(partOf).filter(part => part !== undefined);
@@ -4833,7 +4867,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const draft = execution ?? bestExecution;
       const refusal = regionalRepairRefusal(draftProgram, step.layerId, draft);
       if (!refusal && await dispatchRegionalRepair('review-finding', draftProgram, step.layerId,
-        `surrounding surface texture with no trace of ${step.doubt.note}`, draft)) {
+        regionalRemovalInstruction(draftProgram, step.layerId, step.doubt.note), draft)) {
         const dispatchHalted = checkLive(program);
         if (dispatchHalted) return dispatchHalted;
         evaluatingRepair = bestExecution !== null;
@@ -5003,7 +5037,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         return false;
       }
       const dispatched = await dispatchRegionalRepair('review-finding', program, layerId,
-        `surrounding surface texture with no trace of ${repairDoubt.note}`, repairDraft);
+        regionalRemovalInstruction(program, layerId, repairDoubt.note), repairDraft);
       if (dispatched) {
         evaluatingRepair = bestExecution !== null;
         onProgram?.(program);

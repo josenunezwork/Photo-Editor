@@ -439,6 +439,25 @@ function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): R
   return { width, height, data };
 }
 
+/** Projects a crop-local soft zone onto the stage grid as RGBA: red = core, green = protected (null when it does not fit). */
+function encodeSoftZonePixels(
+  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array }>,
+  crop: Readonly<{ width: number; height: number; roi: PixelRect }>,
+  stage: Readonly<{ width: number; height: number }>,
+): GeneralImagePixels | null {
+  const { width, height, roi } = crop;
+  if (softZone.core.length !== width * height || softZone.protect.length !== width * height
+    || roi.x < 0 || roi.y < 0 || roi.x + width > stage.width || roi.y + height > stage.height) return null;
+  const rgba = new Uint8Array(stage.width * stage.height * 4);
+  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const from = y * width + x, to = ((roi.y + y) * stage.width + roi.x + x) * 4;
+    if (softZone.core[from]) rgba[to] = 255;
+    if (softZone.protect[from]) rgba[to + 1] = 255;
+  }
+  return encodeGeneralImagePixels(stage.width, stage.height, rgba);
+}
+
 function generativeLayerIds(program: LayerProgram): Set<string> {
   return new Set([...program.pre, ...program.post]
     .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
@@ -982,6 +1001,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
+        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
       }>,
       frame: GeneralImageRetainedFrame | null,
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
@@ -1069,6 +1089,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         ? encodeGeneralImagePixels(source.width, source.height, surgicalCheckpointRaster.data)
         : null;
       if (surgicalCheckpointRaster && !surgicalCheckpoint) throw new Error('Could not encode surgical checkpoint pixels.');
+      // A crop-only removal's soft zone on the source grid (red = core, green = protected) for the carrier composition.
+      const softZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && req.softZone && serviceMask
+        && !frame && !framedInput && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
+        && source.width * source.height * 3 <= GENERAL_IMAGE_LIMITS.maxTotalPixels
+        ? encodeSoftZonePixels(req.softZone, crop, stageSize) : null;
 
       const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
         {
@@ -1082,6 +1107,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...(patchKind ? { patchKind } : {}),
           ...(framedInput ? { framedInput } : {}),
           ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),
+          ...(softZone ? { softZone } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
           imageService: activeImageService,

@@ -17,6 +17,8 @@ interface FittedLine {
   readonly offset: number;
 }
 
+const RELAXED_STRONG_FLOOR = 5;
+const CHROMA_EDGE_WEIGHT = 0.7;
 const ANGLE_BINS = 180;
 const COS_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.cos(i * Math.PI / ANGLE_BINS));
 const SIN_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.sin(i * Math.PI / ANGLE_BINS));
@@ -131,12 +133,49 @@ function validateQuadGeometry(
   return { areaRatio };
 }
 
-function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBox) {
+type SideName = 'top' | 'bottom' | 'left' | 'right';
+const SIDE_NAMES: readonly SideName[] = ['top', 'bottom', 'left', 'right'];
+
+function sideOfEdgePixel(x: number, y: number, gx: number, gy: number, cx: number, cy: number): SideName {
+  if (Math.abs(gy) >= Math.abs(gx)) return y < cy ? 'top' : 'bottom';
+  return x < cx ? 'left' : 'right';
+}
+
+function smooth3x3(src: Float32Array, gw: number, gh: number): Float32Array {
+  const tmp = new Float32Array(gw * gh);
+  const out = new Float32Array(gw * gh);
+  for (let y = 0; y < gh; y++) {
+    const row = y * gw;
+    for (let x = 0; x < gw; x++) {
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x + 1 < gw ? x + 1 : gw - 1;
+      tmp[row + x] = (src[row + xm]! + 2 * src[row + x]! + src[row + xp]!) * 0.25;
+    }
+  }
+  for (let y = 0; y < gh; y++) {
+    const ym = (y > 0 ? y - 1 : 0) * gw;
+    const yc = y * gw;
+    const yp = (y + 1 < gh ? y + 1 : gh - 1) * gw;
+    for (let x = 0; x < gw; x++) {
+      out[yc + x] = (tmp[ym + x]! + 2 * tmp[yc + x]! + tmp[yp + x]!) * 0.25;
+    }
+  }
+  return out;
+}
+
+/**
+ * `relaxed` is the second-chance mode: gradients come from the strongest of the luma and the
+ * three colour channels (chromatic edges with no luma step register) and the strong-edge floor
+ * drops so a softly shadowed side can still vote. The first pass keeps the luma-only behaviour
+ * unchanged, so every panel it finds is found exactly as before.
+ */
+function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBox, relaxed: boolean) {
   const maxEdge = Math.max(box.width, box.height);
   const scale = maxEdge > 192 ? 192 / maxEdge : 1;
   const gw = Math.max(24, Math.round(box.width * scale));
   const gh = Math.max(24, Math.round(box.height * scale));
   const lum = new Float32Array(gw * gh);
+  const chan = relaxed ? [new Float32Array(gw * gh), new Float32Array(gw * gh), new Float32Array(gw * gh)] : null;
   const valid = new Uint8Array(gw * gh);
 
   for (let gy = 0; gy < gh; gy++) {
@@ -146,6 +185,7 @@ function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBo
       const sx0 = box.x + Math.floor(gx * box.width / gw);
       const sx1 = Math.max(sx0 + 1, box.x + Math.floor((gx + 1) * box.width / gw));
       let sum = 0;
+      let sumR = 0, sumG = 0, sumB = 0;
       let count = 0;
       let allValid = 1;
       for (let sy = sy0; sy < sy1; sy++) {
@@ -157,11 +197,21 @@ function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBo
             allValid = 0;
           }
           sum += srgbLuma(source.data, off);
+          if (chan) {
+            sumR += source.data[off]!;
+            sumG += source.data[off + 1]!;
+            sumB += source.data[off + 2]!;
+          }
           count++;
         }
       }
       const gi = gy * gw + gx;
       lum[gi] = count > 0 ? sum / count : 0;
+      if (chan) {
+        chan[0]![gi] = count > 0 ? sumR / count : 0;
+        chan[1]![gi] = count > 0 ? sumG / count : 0;
+        chan[2]![gi] = count > 0 ? sumB / count : 0;
+      }
       valid[gi] = allValid ? 255 : 0;
     }
   }
@@ -186,29 +236,17 @@ function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBo
   }
 
   // Light 3x3 binomial smooth suppresses pixel sensor noise before Sobel edge extraction.
-  const tmp = new Float32Array(gw * gh);
-  const smooth = new Float32Array(gw * gh);
-  for (let y = 0; y < gh; y++) {
-    const row = y * gw;
-    for (let x = 0; x < gw; x++) {
-      const xm = x > 0 ? x - 1 : 0;
-      const xp = x + 1 < gw ? x + 1 : gw - 1;
-      tmp[row + x] = (lum[row + xm]! + 2 * lum[row + x]! + lum[row + xp]!) * 0.25;
-    }
-  }
-  for (let y = 0; y < gh; y++) {
-    const ym = (y > 0 ? y - 1 : 0) * gw;
-    const yc = y * gw;
-    const yp = (y + 1 < gh ? y + 1 : gh - 1) * gw;
-    for (let x = 0; x < gw; x++) {
-      smooth[yc + x] = (tmp[ym + x]! + 2 * tmp[yc + x]! + tmp[yp + x]!) * 0.25;
-    }
-  }
+  const smooth = smooth3x3(lum, gw, gh);
+  const smoothChan = chan ? chan.map(c => smooth3x3(c, gw, gh)) : null;
 
   const gxArr = new Float32Array(gw * gh);
   const gyArr = new Float32Array(gw * gh);
   const magArr = new Float32Array(gw * gh);
+  const strongFloor = relaxed ? RELAXED_STRONG_FLOOR : 14;
   const strongMags: number[] = [];
+  const sideMags: Record<SideName, number[]> = { top: [], bottom: [], left: [], right: [] };
+  const cxGrid = gw * 0.5;
+  const cyGrid = gh * 0.5;
 
   for (let y = 1; y < gh - 1; y++) {
     const r0 = (y - 1) * gw;
@@ -217,24 +255,48 @@ function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBo
     for (let x = 1; x < gw - 1; x++) {
       const i = r1 + x;
       if (!interior[i]) continue;
-      const gx = (
-        -smooth[r0 + x - 1]! + smooth[r0 + x + 1]!
-        - 2 * smooth[r1 + x - 1]! + 2 * smooth[r1 + x + 1]!
-        - smooth[r2 + x - 1]! + smooth[r2 + x + 1]!
-      ) * 0.25;
-      const gy = (
-        -smooth[r0 + x - 1]! - 2 * smooth[r0 + x]! - smooth[r0 + x + 1]!
-        + smooth[r2 + x - 1]! + 2 * smooth[r2 + x]! + smooth[r2 + x + 1]!
-      ) * 0.25;
-      const mag = Math.hypot(gx, gy);
+      const sobel = (plane: Float32Array): readonly [number, number] => [
+        (
+          -plane[r0 + x - 1]! + plane[r0 + x + 1]!
+          - 2 * plane[r1 + x - 1]! + 2 * plane[r1 + x + 1]!
+          - plane[r2 + x - 1]! + plane[r2 + x + 1]!
+        ) * 0.25,
+        (
+          -plane[r0 + x - 1]! - 2 * plane[r0 + x]! - plane[r0 + x + 1]!
+          + plane[r2 + x - 1]! + 2 * plane[r2 + x]! + plane[r2 + x + 1]!
+        ) * 0.25,
+      ];
+      let [gx, gy] = sobel(smooth);
+      let mag = Math.hypot(gx, gy);
+      if (smoothChan) {
+        // Colour-gradient mode: a channel edge counts at 0.7 weight, so grey edges stay luma-led.
+        for (const plane of smoothChan) {
+          const [cgx, cgy] = sobel(plane);
+          const cmag = Math.hypot(cgx, cgy) * CHROMA_EDGE_WEIGHT;
+          if (cmag > mag) {
+            mag = cmag;
+            gx = cgx * CHROMA_EDGE_WEIGHT;
+            gy = cgy * CHROMA_EDGE_WEIGHT;
+          }
+        }
+      }
       gxArr[i] = gx;
       gyArr[i] = gy;
       magArr[i] = mag;
-      if (mag >= 14) strongMags.push(mag);
+      if (mag >= strongFloor) {
+        strongMags.push(mag);
+        sideMags[sideOfEdgePixel(x, y, gx, gy, cxGrid, cyGrid)].push(mag);
+      }
     }
   }
 
-  return { gw, gh, scale, lum, valid, interior, gxArr, gyArr, magArr, strongMags };
+  const rgbAt = smoothChan === null
+    ? null
+    : (x: number, y: number): readonly [number, number, number] => {
+      const gi = y * gw + x;
+      return [chan![0]![gi]!, chan![1]![gi]!, chan![2]![gi]!];
+    };
+  return { gw, gh, scale, lum, rgbAt, valid, interior, gxArr, gyArr, magArr, strongMags, sideMags };
 }
 
 interface DirectionalLineBuckets {
@@ -251,7 +313,7 @@ function extractOrientedHoughLines(
   gxArr: Float32Array,
   gyArr: Float32Array,
   magArr: Float32Array,
-  magThresh: number,
+  magThresh: Readonly<Record<SideName, number>>,
 ): DirectionalLineBuckets {
   const cx = gw * 0.5;
   const cy = gh * 0.5;
@@ -265,9 +327,10 @@ function extractOrientedHoughLines(
     for (let x = 2; x < gw - 2; x++) {
       const i = row + x;
       const mag = magArr[i]!;
-      if (!interior[i] || mag < magThresh) continue;
+      if (!interior[i]) continue;
       const gx = gxArr[i]!;
       const gy = gyArr[i]!;
+      if (mag < magThresh[sideOfEdgePixel(x, y, gx, gy, cx, cy)]) continue;
       // Quantize gradient normal to 4 axial/diagonal directions for 1-pixel non-maximum suppression.
       const ax = Math.abs(gx);
       const ay = Math.abs(gy);
@@ -317,7 +380,13 @@ function extractOrientedHoughLines(
   // Collect local maxima with circular wrap in angle (theta + pi flips rho sign).
   // Keeping 180-deg orientation preserves mixed-polarity edges across variegated surrounds,
   // while a 4 px minimum rho separation lets sharp panel edges survive beside outer contact shadows.
-  const minPeakVal = Math.min(magThresh, 80) * 4;
+  const minPeakBySide = {
+    top: Math.min(magThresh.top, 80) * 4,
+    bottom: Math.min(magThresh.bottom, 80) * 4,
+    left: Math.min(magThresh.left, 80) * 4,
+    right: Math.min(magThresh.right, 80) * 4,
+  };
+  const minPeakVal = Math.min(minPeakBySide.top, minPeakBySide.bottom, minPeakBySide.left, minPeakBySide.right);
   const peaks: NormalLine[] = [];
   for (let a = 0; a < ANGLE_BINS; a++) {
     for (let r = 1; r < rhoBins - 1; r++) {
@@ -384,12 +453,14 @@ function extractOrientedHoughLines(
       && left.length >= maxPerBucket && right.length >= maxPerBucket) break;
     if (Math.abs(candidate.ny) >= Math.abs(candidate.nx)) {
       const yAtCenter = cy + candidate.rho / candidate.ny;
-      if (yAtCenter < cy) tryPush(top, candidate);
-      else tryPush(bottom, candidate);
+      if (yAtCenter < cy) {
+        if (candidate.weight >= minPeakBySide.top) tryPush(top, candidate);
+      } else if (candidate.weight >= minPeakBySide.bottom) tryPush(bottom, candidate);
     } else {
       const xAtCenter = cx + candidate.rho / candidate.nx;
-      if (xAtCenter < cx) tryPush(left, candidate);
-      else tryPush(right, candidate);
+      if (xAtCenter < cx) {
+        if (candidate.weight >= minPeakBySide.left) tryPush(left, candidate);
+      } else if (candidate.weight >= minPeakBySide.right) tryPush(right, candidate);
     }
   }
   return { top, bottom, left, right };
@@ -405,6 +476,7 @@ function scoreCoarseEdge(
   a: Point,
   b: Point,
   minSupportMag: number,
+  minMeanContrast = 16,
 ): { readonly coverage: number; readonly meanContrast: number; readonly rms: number; readonly polarityCoherence: number } | null {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -471,7 +543,7 @@ function scoreCoarseEdge(
   const rms = Math.sqrt(mse);
   if (rms > 0.85) return null;
   const meanContrast = sumContrast / supported;
-  if (meanContrast < 16) return null;
+  if (meanContrast < minMeanContrast) return null;
   const polarityCoherence = Math.abs(signedVotes) / supported;
   if (polarityCoherence < 0.5) return null;
   return { coverage, meanContrast, rms, polarityCoherence };
@@ -483,6 +555,8 @@ function fitNativeImageEdge(
   box: BrandMarkBox,
   start: Point,
   end: Point,
+  relaxed = false,
+  minGrad = 12,
 ): FittedLine | null {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
@@ -523,18 +597,34 @@ function fitNativeImageEdge(
     const r0 = (y - 1) * width;
     const r1 = y * width;
     const r2 = (y + 1) * width;
-    const l00 = srgbLuma(data, (r0 + x - 1) * 4);
-    const l01 = srgbLuma(data, (r0 + x) * 4);
-    const l02 = srgbLuma(data, (r0 + x + 1) * 4);
-    const l10 = srgbLuma(data, (r1 + x - 1) * 4);
-    const l12 = srgbLuma(data, (r1 + x + 1) * 4);
-    const l20 = srgbLuma(data, (r2 + x - 1) * 4);
-    const l21 = srgbLuma(data, (r2 + x) * 4);
-    const l22 = srgbLuma(data, (r2 + x + 1) * 4);
-    const gx = (-l00 + l02 - 2 * l10 + 2 * l12 - l20 + l22) * 0.25;
-    const gy = (-l00 - 2 * l01 - l02 + l20 + 2 * l21 + l22) * 0.25;
-    const mag = Math.hypot(gx, gy);
-    if (mag < 12) return { aligned: 0, signed: 0 };
+    const sobelOf = (value: (offset: number) => number): readonly [number, number] => {
+      const v00 = value((r0 + x - 1) * 4);
+      const v01 = value((r0 + x) * 4);
+      const v02 = value((r0 + x + 1) * 4);
+      const v10 = value((r1 + x - 1) * 4);
+      const v12 = value((r1 + x + 1) * 4);
+      const v20 = value((r2 + x - 1) * 4);
+      const v21 = value((r2 + x) * 4);
+      const v22 = value((r2 + x + 1) * 4);
+      return [
+        (-v00 + v02 - 2 * v10 + 2 * v12 - v20 + v22) * 0.25,
+        (-v00 - 2 * v01 - v02 + v20 + 2 * v21 + v22) * 0.25,
+      ];
+    };
+    let [gx, gy] = sobelOf(offset => srgbLuma(data, offset));
+    let mag = Math.hypot(gx, gy);
+    if (relaxed) {
+      for (let c = 0; c < 3; c++) {
+        const [cgx, cgy] = sobelOf(offset => data[offset + c]!);
+        const cmag = Math.hypot(cgx, cgy) * CHROMA_EDGE_WEIGHT;
+        if (cmag > mag) {
+          mag = cmag;
+          gx = cgx * CHROMA_EDGE_WEIGHT;
+          gy = cgy * CHROMA_EDGE_WEIGHT;
+        }
+      }
+    }
+    if (mag < minGrad) return { aligned: 0, signed: 0 };
     const signed = gx * nx + gy * ny;
     const aligned = Math.abs(signed);
     return aligned >= mag * 0.85 ? { aligned, signed } : { aligned: 0, signed: 0 };
@@ -566,7 +656,7 @@ function fitNativeImageEdge(
         bestT = t;
       }
     }
-    if (bestT < 0 || bestAligned < 12) continue;
+    if (bestT < 0 || bestAligned < minGrad) continue;
     // Parabolic sub-pixel peak refinement in pixel-center coordinates.
     const leftGrad = bestT > crossMinBound
       ? alignedGradAt(acrossRows ? bestT - 1 : s, acrossRows ? s : bestT - 1).aligned
@@ -584,7 +674,7 @@ function fitNativeImageEdge(
 
   const count = alongSamples.length;
   if (count < Math.max(6, totalPositions * 0.70)) return null;
-  if (sumGrad / count < 14) return null;
+  if (sumGrad / count < minGrad * (14 / 12)) return null;
   if (Math.abs(signedVotes) / count < 0.5) return null;
 
   const fitOls = (indices: readonly number[]) => {
@@ -632,14 +722,40 @@ function fitNativeImageEdge(
     : { normalX: -refined.slope, normalY: 1, offset: intercept };
 }
 
+/** Interior bands (in the quad's own unit coordinates) that hold exempted straight compartment seams. */
+interface SeamBands {
+  readonly v: readonly (readonly [number, number])[];
+  readonly u: readonly (readonly [number, number])[];
+}
+
+const NO_SEAMS: SeamBands = { v: [], u: [] };
+
+/** Groups consecutive flagged sample indices; each group is one seam candidate. */
+function clusterRuns(flagged: readonly number[]): readonly (readonly [number, number])[] {
+  const runs: [number, number][] = [];
+  for (const index of flagged) {
+    const last = runs[runs.length - 1];
+    if (last && index - last[1] <= 1) last[1] = index;
+    else runs.push([index, index]);
+  }
+  return runs;
+}
+
+/**
+ * Returns `null` when the interior is not a clean planar surface. In `relaxed` mode up to two
+ * thin straight rows and two thin straight columns of strong edges (door or slat seams aligned
+ * with the quad's own axes) are exempted, and returned as bands so the illumination-plane
+ * check can skip them as well; any denser or wider structure still rejects the quad.
+ */
 function interiorHasPlanarCoherence(
   corners: QuadCorners,
   gw: number,
   gh: number,
   magArr: Float32Array,
-): boolean {
+  relaxed = false,
+): SeamBands | null {
   const project = homographyFromUnitSquare(corners);
-  if (!project) return false;
+  if (!project) return null;
   // Measure high-contrast interior stroke density on the smoothed grid across the panel
   // interior, staying at least 3.5 grid pixels inside the boundary to clear the panel's
   // own Sobel halo while catching swallowed panel edges from frame-line jumps.
@@ -650,36 +766,76 @@ function interiorHasPlanarCoherence(
   const padV = Math.min(0.15, Math.max(0.08, 3.5 / Math.max(1, edgeH)));
   const samplesU = 36;
   const samplesV = 24;
-  let total = 0;
-  let strong = 0;
+  const strongCell = new Uint8Array(samplesU * samplesV);
+  const validCell = new Uint8Array(samplesU * samplesV);
   const colStrong = new Uint16Array(samplesU);
   const colTotal = new Uint16Array(samplesU);
+  const rowStrongCount = new Uint16Array(samplesV);
+  const rowTotalCount = new Uint16Array(samplesV);
   for (let iv = 0; iv < samplesV; iv++) {
     const v = padV + (1 - 2 * padV) * (iv / (samplesV - 1));
-    let rowStrong = 0;
-    let rowTotal = 0;
     for (let iu = 0; iu < samplesU; iu++) {
       const u = padU + (1 - 2 * padU) * (iu / (samplesU - 1));
       const p = applyHomography(project, { x: u, y: v });
-      if (!p) return false;
+      if (!p) return null;
       const x = Math.floor(p.x);
       const y = Math.floor(p.y);
       if (x < 1 || x >= gw - 1 || y < 1 || y >= gh - 1) continue;
-      total++;
-      rowTotal++;
+      validCell[iv * samplesU + iu] = 1;
+      rowTotalCount[iv] = rowTotalCount[iv]! + 1;
       colTotal[iu] = colTotal[iu]! + 1;
       if (magArr[y * gw + x]! >= 16) {
-        strong++;
-        rowStrong++;
+        strongCell[iv * samplesU + iu] = 1;
+        rowStrongCount[iv] = rowStrongCount[iv]! + 1;
         colStrong[iu] = colStrong[iu]! + 1;
       }
     }
-    if (rowTotal >= 12 && rowStrong / rowTotal >= 0.45) return false;
   }
+  const flaggedRows: number[] = [];
+  for (let iv = 0; iv < samplesV; iv++) {
+    if (rowTotalCount[iv]! >= 12 && rowStrongCount[iv]! / rowTotalCount[iv]! >= 0.45) flaggedRows.push(iv);
+  }
+  const flaggedCols: number[] = [];
   for (let iu = 0; iu < samplesU; iu++) {
-    if (colTotal[iu]! >= 10 && colStrong[iu]! / colTotal[iu]! >= 0.45) return false;
+    if (colTotal[iu]! >= 10 && colStrong[iu]! / colTotal[iu]! >= 0.45) flaggedCols.push(iu);
   }
-  return total >= 100 && strong / total <= 0.06;
+  let seams = NO_SEAMS;
+  const exemptRow = new Uint8Array(samplesV);
+  const exemptCol = new Uint8Array(samplesU);
+  if (flaggedRows.length || flaggedCols.length) {
+    if (!relaxed) return null;
+    const rowRuns = clusterRuns(flaggedRows);
+    const colRuns = clusterRuns(flaggedCols);
+    if (rowRuns.length > 2 || colRuns.length > 2) return null;
+    if (rowRuns.some(([first, last]) => last - first + 1 > 3)) return null;
+    if (colRuns.some(([first, last]) => last - first + 1 > 4)) return null;
+    // A seam's Sobel halo spills one sample each way; exempt it with the seam itself.
+    for (const [first, last] of rowRuns) {
+      for (let iv = Math.max(0, first - 1); iv <= Math.min(samplesV - 1, last + 1); iv++) exemptRow[iv] = 1;
+    }
+    for (const [first, last] of colRuns) {
+      for (let iu = Math.max(0, first - 1); iu <= Math.min(samplesU - 1, last + 1); iu++) exemptCol[iu] = 1;
+    }
+    const vAt = (iv: number) => padV + (1 - 2 * padV) * (iv / (samplesV - 1));
+    const uAt = (iu: number) => padU + (1 - 2 * padU) * (iu / (samplesU - 1));
+    const stepV = (1 - 2 * padV) / (samplesV - 1);
+    const stepU = (1 - 2 * padU) / (samplesU - 1);
+    seams = {
+      v: rowRuns.map(([first, last]) => [vAt(first) - stepV * 1.5, vAt(last) + stepV * 1.5] as const),
+      u: colRuns.map(([first, last]) => [uAt(first) - stepU * 1.5, uAt(last) + stepU * 1.5] as const),
+    };
+  }
+  let total = 0;
+  let strong = 0;
+  for (let iv = 0; iv < samplesV; iv++) {
+    if (exemptRow[iv]) continue;
+    for (let iu = 0; iu < samplesU; iu++) {
+      if (exemptCol[iu] || !validCell[iv * samplesU + iu]) continue;
+      total++;
+      strong += strongCell[iv * samplesU + iu]!;
+    }
+  }
+  return total >= 100 && strong / total <= 0.06 ? seams : null;
 }
 
 function fitLinearIlluminationPlane(
@@ -710,6 +866,16 @@ function fitLinearIlluminationPlane(
   return (u: number, v: number) => c0 + c1 * (u - 0.5) + c2 * (v - 0.5);
 }
 
+/** Extra evidence the relaxed pass hands to the planar-coherence check. */
+interface RelaxedSurfaceEvidence {
+  readonly sampleRgb: ((x: number, y: number) => readonly [number, number, number]) | null;
+  readonly seams: SeamBands;
+}
+
+function inBands(bands: readonly (readonly [number, number])[], value: number): boolean {
+  return bands.some(([lo, hi]) => value >= lo && value <= hi);
+}
+
 /**
  * Truth-free photometric coherence check that rejects background frame-line locks.
  * A true planar panel follows a smooth linear illumination plane right up to all four
@@ -722,6 +888,7 @@ function quadHasCoherentPlanarSurface(
   width: number,
   height: number,
   sampleLuma: (x: number, y: number) => number,
+  relaxed: RelaxedSurfaceEvidence | null = null,
 ): boolean {
   const project = homographyFromUnitSquare(corners);
   if (!project) return false;
@@ -752,6 +919,7 @@ function quadHasCoherentPlanarSurface(
   const edgeH = Math.min(Math.hypot(bl.x - tl.x, bl.y - tl.y), Math.hypot(br.x - tr.x, br.y - tr.y));
   const edgeMedResiduals: number[] = [];
   const edgeMedSteps: number[] = [];
+  const sampleRgb = relaxed?.sampleRgb ?? null;
 
   for (let e = 0; e < 4; e++) {
     const perpLen = e === 0 || e === 2 ? edgeH : edgeW;
@@ -761,6 +929,7 @@ function quadHasCoherentPlanarSurface(
     const padOut = Math.min(0.06, 3.0 / Math.max(1, perpLen));
     const residuals: number[] = [];
     const steps: number[] = [];
+    const channelSteps: number[][] = [[], [], []];
     for (let s = 0; s < 20; s++) {
       const t = 0.12 + 0.76 * (s / 19);
       for (const depth of [padIn, Math.min(0.14, padIn + 0.04)]) {
@@ -786,17 +955,34 @@ function quadHasCoherentPlanarSurface(
       const oy = Math.floor(pOut.y);
       if (ix >= 0 && ix < width && iy >= 0 && iy < height && ox >= 0 && ox < width && oy >= 0 && oy < height) {
         steps.push(sampleLuma(ix, iy) - sampleLuma(ox, oy));
+        if (sampleRgb) {
+          const inside = sampleRgb(ix, iy);
+          const outside = sampleRgb(ox, oy);
+          for (let c = 0; c < 3; c++) channelSteps[c]!.push(inside[c]! - outside[c]!);
+        }
       }
     }
     if (residuals.length < 20 || steps.length < 12) return false;
     residuals.sort((a, b) => a - b);
     steps.sort((a, b) => a - b);
-    const medStep = Math.abs(steps[steps.length >> 1]!);
-    if (medStep < 12) return false;
+    let medStep = Math.abs(steps[steps.length >> 1]!);
+    if (sampleRgb) {
+      // A chromatic boundary can hide behind an equal luma: take the strongest channel step at 0.7 weight.
+      for (const list of channelSteps) {
+        list.sort((a, b) => a - b);
+        medStep = Math.max(medStep, Math.abs(list[list.length >> 1]!) * CHROMA_EDGE_WEIGHT);
+      }
+    }
+    if (!relaxed && medStep < 12) return false;
     edgeMedResiduals.push(residuals[residuals.length >> 1]!);
     edgeMedSteps.push(medStep);
   }
 
+  if (relaxed) {
+    // Tolerate exactly one softly shadowed side (step 4..12); the other three keep the strict >= 12 bar.
+    const weak = edgeMedSteps.filter(step => step < 12);
+    if (weak.length > 1 || (weak.length === 1 && weak[0]! < 4)) return false;
+  }
   const meanStep = (edgeMedSteps[0]! + edgeMedSteps[1]! + edgeMedSteps[2]! + edgeMedSteps[3]!) * 0.25;
   const edgeLimit = Math.min(34, Math.max(14, meanStep * 0.35));
   if (edgeMedResiduals.some(med => med > edgeLimit)) return false;
@@ -808,6 +994,7 @@ function quadHasCoherentPlanarSurface(
     const v = padV + (1 - 2 * padV) * (iv / 23);
     for (let iu = 0; iu < 32; iu++) {
       const u = padU + (1 - 2 * padU) * (iu / 31);
+      if (relaxed && (inBands(relaxed.seams.v, v) || inBands(relaxed.seams.u, u))) continue;
       const p = applyHomography(project, { x: u, y: v });
       if (!p) return false;
       const x = Math.floor(p.x);
@@ -885,6 +1072,10 @@ function quadClearsMask(
  * axis-aligned or notched selection box. Returns `null` when no genuinely tilted planar
  * surface has strong, coherent 4-edge support inside `mask === 255`, preserving the
  * caller's flat fallback.
+ *
+ * Two passes: the strict luma-only pass is the original detector and decides every panel it
+ * can. Only when it finds nothing does a relaxed pass run, with colour gradients, a threshold
+ * per side, one softly shadowed side tolerated, and parallel compartment seams exempted.
  */
 export function detectImageSurfacePanel(
   source: RgbaImage,
@@ -893,25 +1084,56 @@ export function detectImageSurfacePanel(
 ): QuadCorners | null {
   if (box.width < 24 || box.height < 24) return null;
   if (mask.length !== source.width * source.height || source.data.length !== mask.length * 4) return null;
+  return detectPanelPass(source, mask, box, false) ?? detectPanelPass(source, mask, box, true);
+}
 
-  const grid = buildAnalysisGrid(source, mask, box);
-  const minEdgePixels = Math.max(40, Math.round((grid.gw + grid.gh) * 0.4));
-  if (grid.strongMags.length < minEdgePixels) return null;
-  grid.strongMags.sort((a, b) => a - b);
-  const p80 = grid.strongMags[Math.floor(grid.strongMags.length * 0.8)]!;
-  const magThresh = Math.max(14, Math.min(32, p80 * 0.35));
+function sideThresholds(grid: ReturnType<typeof buildAnalysisGrid>, relaxed: boolean): Record<SideName, number> | null {
+  if (!relaxed) {
+    const minEdgePixels = Math.max(40, Math.round((grid.gw + grid.gh) * 0.4));
+    if (grid.strongMags.length < minEdgePixels) return null;
+    grid.strongMags.sort((a, b) => a - b);
+    const p80 = grid.strongMags[Math.floor(grid.strongMags.length * 0.8)]!;
+    const magThresh = Math.max(14, Math.min(32, p80 * 0.35));
+    return { top: magThresh, bottom: magThresh, left: magThresh, right: magThresh };
+  }
+  // Each side sets its own bar from its own edge strength, so a bright side cannot starve a shadowed one.
+  const minSidePixels = Math.max(12, Math.round((grid.gw + grid.gh) * 0.1));
+  const result = { top: 0, bottom: 0, left: 0, right: 0 };
+  for (const side of SIDE_NAMES) {
+    const mags = grid.sideMags[side];
+    if (mags.length < minSidePixels) return null;
+    mags.sort((a, b) => a - b);
+    const p80 = mags[Math.floor(mags.length * 0.8)]!;
+    result[side] = Math.max(RELAXED_STRONG_FLOOR, Math.min(32, p80 * 0.35));
+  }
+  return result;
+}
+
+function detectPanelPass(
+  source: RgbaImage,
+  mask: Uint8Array,
+  box: BrandMarkBox,
+  relaxed: boolean,
+): QuadCorners | null {
+  const grid = buildAnalysisGrid(source, mask, box, relaxed);
+  const thresholds = sideThresholds(grid, relaxed);
+  if (!thresholds) return null;
 
   const { top: topLines, bottom: bottomLines, left: leftLines, right: rightLines } = extractOrientedHoughLines(
-    grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, magThresh,
+    grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, thresholds,
   );
   if (!topLines.length || !bottomLines.length || !leftLines.length || !rightLines.length) return null;
 
   const cx = grid.gw * 0.5;
   const cy = grid.gh * 0.5;
-  const minSupportMag = Math.max(12, Math.min(24, magThresh * 0.6));
+  const supportOf = (side: SideName) => Math.max(relaxed ? RELAXED_STRONG_FLOOR : 12, Math.min(24, thresholds[side] * 0.6));
+  const minSupport = { top: supportOf('top'), bottom: supportOf('bottom'), left: supportOf('left'), right: supportOf('right') };
+  const contrastFloor = (side: SideName) => (relaxed ? Math.min(16, minSupport[side] * 1.3) : 16);
   const sampleGridLuma = (x: number, y: number) => grid.lum[y * grid.gw + x]!;
   let bestScore = -1;
   let bestCoarse: QuadCorners | null = null;
+  let bestSeams: SeamBands = NO_SEAMS;
+  let bestEdgeContrast: readonly [number, number, number, number] = [16, 16, 16, 16];
 
   for (const top of topLines) {
     for (const bottom of bottomLines) {
@@ -930,17 +1152,22 @@ export function detectImageSurfacePanel(
           if (!geom) continue;
           if (!quadClearsMask(candidate, grid.valid, { width: grid.gw, height: grid.gh })) continue;
 
-          const eTop = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, tl, tr, minSupportMag);
+          const scoreEdge = (a: Point, b: Point, side: SideName) => scoreCoarseEdge(
+            grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, a, b, minSupport[side], contrastFloor(side),
+          );
+          const eTop = scoreEdge(tl, tr, 'top');
           if (!eTop) continue;
-          const eRight = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, tr, br, minSupportMag);
+          const eRight = scoreEdge(tr, br, 'right');
           if (!eRight) continue;
-          const eBottom = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, br, bl, minSupportMag);
+          const eBottom = scoreEdge(br, bl, 'bottom');
           if (!eBottom) continue;
-          const eLeft = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, bl, tl, minSupportMag);
+          const eLeft = scoreEdge(bl, tl, 'left');
           if (!eLeft) continue;
 
-          if (!interiorHasPlanarCoherence(candidate, grid.gw, grid.gh, grid.magArr)) continue;
-          if (!quadHasCoherentPlanarSurface(candidate, grid.gw, grid.gh, sampleGridLuma)) continue;
+          const seams = interiorHasPlanarCoherence(candidate, grid.gw, grid.gh, grid.magArr, relaxed);
+          if (!seams) continue;
+          const evidence = relaxed ? { sampleRgb: grid.rgbAt, seams } : null;
+          if (!quadHasCoherentPlanarSurface(candidate, grid.gw, grid.gh, sampleGridLuma, evidence)) continue;
 
           const minCov = Math.min(eTop.coverage, eRight.coverage, eBottom.coverage, eLeft.coverage);
           const meanContrast = (eTop.meanContrast + eRight.meanContrast + eBottom.meanContrast + eLeft.meanContrast) * 0.25;
@@ -948,6 +1175,8 @@ export function detectImageSurfacePanel(
           if (score > bestScore) {
             bestScore = score;
             bestCoarse = candidate;
+            bestSeams = seams;
+            bestEdgeContrast = [eTop.meanContrast, eRight.meanContrast, eBottom.meanContrast, eLeft.meanContrast];
           }
         }
       }
@@ -965,10 +1194,12 @@ export function detectImageSurfacePanel(
     { x: box.x + bestCoarse[3].x * invScaleX, y: box.y + bestCoarse[3].y * invScaleY },
   ];
 
-  const topFit = fitNativeImageEdge(source, mask, box, mapped[0], mapped[1]);
-  const rightFit = fitNativeImageEdge(source, mask, box, mapped[1], mapped[2]);
-  const bottomFit = fitNativeImageEdge(source, mask, box, mapped[2], mapped[3]);
-  const leftFit = fitNativeImageEdge(source, mask, box, mapped[3], mapped[0]);
+  // Relaxed refinement scales its per-pixel bar to what the coarse edge really delivered.
+  const gradFloor = (i: number) => (relaxed ? Math.max(4, Math.min(12, bestEdgeContrast[i]! * 0.5)) : 12);
+  const topFit = fitNativeImageEdge(source, mask, box, mapped[0], mapped[1], relaxed, gradFloor(0));
+  const rightFit = fitNativeImageEdge(source, mask, box, mapped[1], mapped[2], relaxed, gradFloor(1));
+  const bottomFit = fitNativeImageEdge(source, mask, box, mapped[2], mapped[3], relaxed, gradFloor(2));
+  const leftFit = fitNativeImageEdge(source, mask, box, mapped[3], mapped[0], relaxed, gradFloor(3));
   if (!topFit || !rightFit || !bottomFit || !leftFit) return null;
 
   const tl = intersectFittedLines(leftFit, topFit);
@@ -986,7 +1217,18 @@ export function detectImageSurfacePanel(
   }
   if (!validateQuadGeometry(refined, box.width, box.height, box.x, box.y)) return null;
   if (!quadClearsMask(refined, mask, source, true)) return null;
-  if (!quadHasCoherentPlanarSurface(refined, source.width, source.height, (x, y) => srgbLuma(source.data, (y * source.width + x) * 4))) {
+  const nativeRgb = (x: number, y: number): readonly [number, number, number] => {
+    const o = (y * source.width + x) * 4;
+    return [source.data[o]!, source.data[o + 1]!, source.data[o + 2]!];
+  };
+  const nativeEvidence = relaxed ? { sampleRgb: nativeRgb, seams: bestSeams } : null;
+  if (!quadHasCoherentPlanarSurface(
+    refined,
+    source.width,
+    source.height,
+    (x, y) => srgbLuma(source.data, (y * source.width + x) * 4),
+    nativeEvidence,
+  )) {
     return null;
   }
   return refined;

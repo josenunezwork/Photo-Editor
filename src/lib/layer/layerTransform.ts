@@ -218,7 +218,7 @@ export function integerSourceToDocumentOffset(layer: RasterLayerGeometry): Point
   return !layer.quad && Math.abs(layer.rotation) <= 1e-12
     && source.w === layer.size.w && source.h === layer.size.h
     && Number.isInteger(x) && Number.isInteger(y)
-    ? layer.offset : null;
+    ? { x, y } : null;
 }
 
 /** Maps a document point through inverse rotation and display scale to source pixels. */

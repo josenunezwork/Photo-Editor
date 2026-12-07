@@ -13,10 +13,12 @@ import {
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import {
   MARK_CONTOUR_LIMIT,
+  measureMarkContourAgreement,
   measureRetainedMarkContour,
   measureSymmetricBoundarySeam,
 } from './generatedDraftSelection';
 import { measureOuterMarkInk, traceOuterMarkInk } from './outerMarkInk';
+import { fitSurroundPlane, labPlanes, measureBoundarySeam } from './removalWitnessKernel';
 
 const OUTER_RING_MIN_PAD = 2;
 const OUTER_RING_MAX_PAD = 20;
@@ -673,9 +675,40 @@ const WITNESS_HALO_MIN_PIXELS = 12;
 const WITNESS_SEAM_MIN_PAIRS = 16;
 const WITNESS_SEAM_RATIO = 1.8;
 const WITNESS_SEAM_FLOOR = 5;
+/** Gradient-invariant seam bars, in CIE L* / (a*, b*) units. */
+const WITNESS_LAB_SEAM_FLOOR = 2.5;
+const WITNESS_CHROMA_SEAM_FLOOR = 3;
+const WITNESS_COHERENT_SEAM_MIN = 3;
+const WITNESS_COHERENT_SEAM_RATIO = 0.6;
+/**
+ * An inverted outline is drawn by the fill itself (crossing photo texture cancels in the sum), so it
+ * needs half the retained-contour bar.
+ */
+const WITNESS_INVERTED_CONTOUR_LIMIT = MARK_CONTOUR_LIMIT / 2;
+const WITNESS_CHROMA_HALO_MIN_DEVIATION = 6;
+const WITNESS_CHROMA_HALO_MIN_FRACTION = 0.3;
+const WITNESS_CHROMA_AXIS_MIN = 8;
+const WITNESS_SMEAR_MIN_INTERIOR = 48;
+const WITNESS_SMEAR_MIN_DEPARTURE = 6;
+const WITNESS_SMEAR_SPREAD_RATIO = 1.2;
+const WITNESS_SHADOW_BAND_PX = 10;
+const WITNESS_SHADOW_RING_START = 12;
+const WITNESS_SHADOW_RING_END = 24;
+const WITNESS_SHADOW_MIN_DROP = 4;
+const WITNESS_SHADOW_MIN_RATIO = 0.45;
+const WITNESS_SHADOW_MAX_RATIO = 0.95;
+const WITNESS_SHADOW_MIN_FRACTION = 0.12;
+const WITNESS_SHADOW_MIN_PIXELS = 24;
 const CHAMFER_INF = 1 << 28;
 
-export type RemovalDraftDefectKind = 'contour' | 'halo' | 'seam' | 'texture-collapse';
+export type RemovalDraftDefectKind =
+  | 'contour'
+  | 'halo'
+  | 'seam'
+  | 'texture-collapse'
+  | 'chroma-halo'
+  | 'interior-smear'
+  | 'cast-shadow';
 
 export interface RemovalDraftDefectInput {
   readonly before: Raster;
@@ -702,6 +735,23 @@ export interface RemovalDraftDefectScores {
   readonly interiorHighPassStd: number | null;
   readonly surroundHighPassStd: number | null;
   readonly textureRatio: number | null;
+  /** |outline agreement| when the draft redraws the mark's outline with the step inverted; null otherwise. */
+  readonly invertedContour: number | null;
+  /** Share of one side's 1-2 px rim whose Lab chroma departs from the surround toward the mark's hue. */
+  readonly chromaHaloFraction: number;
+  readonly chromaHaloPixels: number;
+  /** Gradient-invariant (slope-extrapolated) seam in L*, its surround floor, the (a*, b*) seam and its floor. */
+  readonly labSeamStep: number;
+  readonly labSeamFloor: number;
+  readonly chromaSeamStep: number;
+  readonly chromaSeamFloor: number;
+  /** |Mean signed inward L* step| across the edge: a fill whose tone is offset as a whole. */
+  readonly coherentSeamStep: number;
+  /** Interior L* median departure from the surround plane, net of the just-outside ring; and the plane's spread. */
+  readonly interiorDeparture: number | null;
+  readonly surroundPlaneSpread: number | null;
+  /** Share of the 1-10 px exterior band that is a chroma-preserving partial darkening of the surround plane. */
+  readonly castShadowFraction: number;
 }
 
 export interface RemovalDraftDefectWitness {
@@ -804,6 +854,9 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
   const empty: RemovalDraftDefectScores = {
     maskPixels, maxInscribedRadius: 0, thinRegion: false, retainedContour: null, haloFraction: 0, haloPixels: 0,
     seamStep: 0, surroundStep: 0, interiorHighPassStd: null, surroundHighPassStd: null, textureRatio: null,
+    invertedContour: null, chromaHaloFraction: 0, chromaHaloPixels: 0, labSeamStep: 0, labSeamFloor: 0,
+    chromaSeamStep: 0, chromaSeamFloor: 0, coherentSeamStep: 0, interiorDeparture: null, surroundPlaneSpread: null,
+    castShadowFraction: 0,
   };
   if (
     maskPixels < WITNESS_MIN_MASK_PIXELS || maskPixels === n
@@ -861,16 +914,37 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
   const bh = Math.ceil(height / WITNESS_BLOCK_PX);
   const far: number[][][] = Array.from({ length: bw * bh }, () => [[], [], []]);
   const farLuma: number[][] = Array.from({ length: bw * bh }, () => []);
+  const farChroma: number[][][] = Array.from({ length: bw * bh }, () => [[], []]);
+  // Lab is read only inside the matte and out to the cast-shadow ring.
+  const labReach = Math.max(surroundRadius, WITNESS_SHADOW_RING_END) + 1;
+  let bandCount = 0;
+  for (let i = 0; i < n; i += 1) if (mask[i] === 1 || dOut[i]! <= labReach) bandCount += 1;
+  const band = new Int32Array(bandCount);
+  for (let i = 0, t = 0; i < n; i += 1) if (mask[i] === 1 || dOut[i]! <= labReach) band[t++] = i;
+  const labBefore = labPlanes(before, band);
+  const labDraft = labPlanes(draft, band);
   const farStart = Math.min(6, surroundRadius - 2);
+  // The far-ring model is detrended by a robust luma plane: block medians are stored net of the plane and
+  // re-shifted to each queried pixel, so a steep smooth sweep is not read as a halo or as foreign structure.
+  const farRing = (i: number) => dOut[i]! >= farStart && dOut[i]! <= surroundRadius;
+  const lumaTrend = fitSurroundPlane(lumaBefore, farRing, width, height, band);
+  const trendAt = (i: number) => {
+    if (!lumaTrend) return 0;
+    const x = i % width;
+    return lumaTrend.at(x, (i - x) / width);
+  };
   for (let i = 0; i < n; i += 1) {
-    if (dOut[i]! < farStart || dOut[i]! > surroundRadius) continue;
+    if (!farRing(i)) continue;
     const x = i % width;
     const b = Math.floor((i - x) / width / WITNESS_BLOCK_PX) * bw + Math.floor(x / WITNESS_BLOCK_PX);
     const o = i * 4;
-    far[b]![0]!.push(before.data[o]!);
-    far[b]![1]!.push(before.data[o + 1]!);
-    far[b]![2]!.push(before.data[o + 2]!);
-    farLuma[b]!.push(lumaBefore[i]!);
+    const trend = trendAt(i);
+    far[b]![0]!.push(before.data[o]! - trend);
+    far[b]![1]!.push(before.data[o + 1]! - trend);
+    far[b]![2]!.push(before.data[o + 2]! - trend);
+    farLuma[b]!.push(lumaBefore[i]! - trend);
+    farChroma[b]![0]!.push(labBefore.a[i]!);
+    farChroma[b]![1]!.push(labBefore.b[i]!);
   }
   const farModel = far.map((channels, b) => (channels[0]!.length >= WITNESS_MIN_BLOCK_SAMPLES
     ? { median: channels.map(c => medianInPlace(c)), spread: robustStd(farLuma[b]!) } : null));
@@ -883,6 +957,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     const bx = Math.floor(x / WITNESS_BLOCK_PX);
     const by = Math.floor((i - x) / width / WITNESS_BLOCK_PX);
     const o = i * 4;
+    const trend = trendAt(i);
     let best = Infinity;
     let bestLimit = WITNESS_HALO_MIN_DEVIATION;
     for (let ny = Math.max(0, by - 1); ny <= Math.min(bh - 1, by + 1); ny += 1) {
@@ -890,9 +965,9 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
         const model = farModel[ny * bw + nx];
         if (!model) continue;
         const dev = Math.max(
-          Math.abs(draft.data[o]! - model.median[0]!),
-          Math.abs(draft.data[o + 1]! - model.median[1]!),
-          Math.abs(draft.data[o + 2]! - model.median[2]!),
+          Math.abs(draft.data[o]! - trend - model.median[0]!),
+          Math.abs(draft.data[o + 1]! - trend - model.median[1]!),
+          Math.abs(draft.data[o + 2]! - trend - model.median[2]!),
         );
         const limit = Math.max(WITNESS_HALO_MIN_DEVIATION, 3 * model.spread + 10);
         if (dev - limit < best - bestLimit) { best = dev; bestLimit = limit; }
@@ -916,6 +991,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     const x = o % width;
     const bx = Math.floor(x / WITNESS_BLOCK_PX), by = Math.floor((o - x) / width / WITNESS_BLOCK_PX);
     const at = o * 4;
+    const trend = trendAt(o);
     let seen = false;
     // Same neighbourhood search as the halo test: the closest surround model among the 3x3 blocks.
     for (let ny = Math.max(0, by - 1); ny <= Math.min(bh - 1, by + 1); ny += 1) {
@@ -923,8 +999,8 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
         const model = farModel[ny * bw + nx];
         if (!model) continue;
         seen = true;
-        const dev = Math.max(Math.abs(before.data[at]! - model.median[0]!), Math.abs(before.data[at + 1]! - model.median[1]!),
-          Math.abs(before.data[at + 2]! - model.median[2]!));
+        const dev = Math.max(Math.abs(before.data[at]! - trend - model.median[0]!),
+          Math.abs(before.data[at + 1]! - trend - model.median[1]!), Math.abs(before.data[at + 2]! - trend - model.median[2]!));
         if (dev <= Math.max(WITNESS_HALO_MIN_DEVIATION, 3 * model.spread + 10)) return true;
       }
     }
@@ -953,14 +1029,136 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
 
   // Retained outline of the removed mark (same measure the paid selection uses).
   const core = input.core && input.core.length === n ? input.core : input.matte.alpha;
-  const retainedContour = measureRetainedMarkContour(before, draft, core, true);
-  const contour = retainedContour !== null && retainedContour > MARK_CONTOUR_LIMIT && retainedContour <= 1;
+  // The same outline drawn with the step inverted (a dark fill over a light object) is a silhouette too.
+  const agreement = measureMarkContourAgreement(before, draft, core, true);
+  const retainedContour = agreement?.signed ?? null;
+  const invertedContour = agreement?.inverted ? agreement.unsigned : null;
+  const contour = (retainedContour !== null && retainedContour > MARK_CONTOUR_LIMIT && retainedContour <= 1)
+    || (invertedContour !== null && invertedContour > WITNESS_INVERTED_CONTOUR_LIMIT && invertedContour <= 1);
+
+  // Gradient-invariant seam in L* and (a*, b*): a sweep reads ~0, a step (also an isoluminant one) does not.
+  const labSeam = measureBoundarySeam({
+    draft: labDraft, source: labBefore, mask, width, height, exteriorIsSurround,
+    surround: i => dOut[i]! >= 2 && dOut[i]! <= surroundRadius, candidates: band,
+  });
+  const labSeamDefect = labSeam.pairs >= WITNESS_SEAM_MIN_PAIRS && labSeam.floorPairs >= WITNESS_SEAM_MIN_PAIRS && (
+    labSeam.lumaStep >= WITNESS_SEAM_RATIO * labSeam.lumaFloor + WITNESS_LAB_SEAM_FLOOR
+    || labSeam.chromaStep >= WITNESS_SEAM_RATIO * labSeam.chromaFloor + WITNESS_CHROMA_SEAM_FLOOR
+    || labSeam.lumaCoherent >= Math.max(WITNESS_COHERENT_SEAM_MIN, WITNESS_COHERENT_SEAM_RATIO * labSeam.lumaFloor));
+
+  // Tight-rim chroma halo: per side (1-2 px out, 1-2 px in), Lab chroma departure from the far-ring block
+  // median, projected on the mark's own hue axis when the mark is chromatic.
+  const farChromaModel = farChroma.map(([a, b]) => (a!.length >= WITNESS_MIN_BLOCK_SAMPLES
+    ? { a: medianInPlace(a!.slice()), b: medianInPlace(b!.slice()), spread: Math.max(robustStd(a!), robustStd(b!)) } : null));
+  let markA = 0, markB = 0, markCount = 0;
+  for (let t = 0; t < band.length; t += 1) {
+    const i = band[t]!;
+    if (!(core[i]! >= 128) || dIn[i]! < 2) continue;
+    markA += labBefore.a[i]!; markB += labBefore.b[i]!; markCount += 1;
+  }
+  const farAll = farChromaModel.filter(m => m !== null);
+  const farA = farAll.length ? medianInPlace(farAll.map(m => m.a)) : 0;
+  const farB = farAll.length ? medianInPlace(farAll.map(m => m.b)) : 0;
+  const axisA = markCount ? markA / markCount - farA : 0;
+  const axisB = markCount ? markB / markCount - farB : 0;
+  const axisLength = Math.hypot(axisA, axisB);
+  const axis = axisLength >= WITNESS_CHROMA_AXIS_MIN ? [axisA / axisLength, axisB / axisLength] as const : null;
+  const rimFlagged = [0, 0];
+  const rimTotal = [0, 0];
+  for (let t = 0; t < band.length; t += 1) {
+    const i = band[t]!;
+    const side = mask[i] ? (dIn[i]! >= 1 && dIn[i]! <= 2 ? 1 : -1) : (dOut[i]! >= 1 && dOut[i]! <= 2 ? 0 : -1);
+    if (side < 0) continue;
+    const x = i % width;
+    const bx = Math.floor(x / WITNESS_BLOCK_PX);
+    const by = Math.floor((i - x) / width / WITNESS_BLOCK_PX);
+    let best: { ra: number; rb: number; spread: number } | null = null;
+    for (let ny = Math.max(0, by - 1); ny <= Math.min(bh - 1, by + 1); ny += 1) {
+      for (let nx = Math.max(0, bx - 1); nx <= Math.min(bw - 1, bx + 1); nx += 1) {
+        const model = farChromaModel[ny * bw + nx];
+        if (!model) continue;
+        const ra = labDraft.a[i]! - model.a, rb = labDraft.b[i]! - model.b;
+        if (!best || Math.hypot(ra, rb) < Math.hypot(best.ra, best.rb)) best = { ra, rb, spread: model.spread };
+      }
+    }
+    if (!best) continue;
+    rimTotal[side]! += 1;
+    const departure = axis ? best.ra * axis[0] + best.rb * axis[1] : Math.hypot(best.ra, best.rb);
+    if (departure > Math.max(WITNESS_CHROMA_HALO_MIN_DEVIATION, 3 * best.spread + 3)) rimFlagged[side]! += 1;
+  }
+  let chromaHaloFraction = 0;
+  let chromaHaloPixels = 0;
+  for (const side of [0, 1]) {
+    if (rimTotal[side]! < WITNESS_HALO_MIN_PIXELS) continue;
+    const fraction = rimFlagged[side]! / rimTotal[side]!;
+    if (fraction > chromaHaloFraction) { chromaHaloFraction = fraction; chromaHaloPixels = rimFlagged[side]!; }
+  }
+  const chromaHalo = chromaHaloPixels >= WITNESS_HALO_MIN_PIXELS && chromaHaloFraction >= WITNESS_CHROMA_HALO_MIN_FRACTION;
+
+  // Detrended interior smear: the fill's interior L* median against an affine plane fitted to the far ring,
+  // net of what the just-outside ring already departs (so a curved backdrop is not read as a smear).
+  const surroundPlane = fitSurroundPlane(labBefore.l, farRing, width, height, band);
+  let interiorDeparture: number | null = null;
+  if (surroundPlane) {
+    const inner: number[] = [];
+    const nearRing: number[] = [];
+    for (let t = 0; t < band.length; t += 1) {
+      const i = band[t]!;
+      const x = i % width;
+      const y = (i - x) / width;
+      if (mask[i] && dIn[i]! >= 3) inner.push(labDraft.l[i]! - surroundPlane.at(x, y));
+      else if (!mask[i] && dOut[i]! >= 1 && dOut[i]! <= 4 && exteriorIsSurround(i)) nearRing.push(labDraft.l[i]! - surroundPlane.at(x, y));
+    }
+    if (inner.length >= WITNESS_SMEAR_MIN_INTERIOR && nearRing.length >= WITNESS_SMEAR_MIN_INTERIOR) {
+      interiorDeparture = medianInPlace(inner) - medianInPlace(nearRing);
+    }
+  }
+  const interiorSmear = interiorDeparture !== null && surroundPlane !== null
+    && Math.abs(interiorDeparture) >= Math.max(WITNESS_SMEAR_MIN_DEPARTURE, WITNESS_SMEAR_SPREAD_RATIO * surroundPlane.spread);
+
+  // Exterior cast-shadow residue: a partial, chroma-preserving darkening of the surround plane hugging the matte.
+  const shadowRingEnd = Math.max(surroundRadius, WITNESS_SHADOW_RING_END);
+  const shadowRing = (i: number) => dOut[i]! >= WITNESS_SHADOW_RING_START && dOut[i]! <= shadowRingEnd;
+  const shadowPlane = fitSurroundPlane(labBefore.l, shadowRing, width, height, band);
+  let castShadowFraction = 0;
+  let castShadow = false;
+  if (shadowPlane) {
+    const ringA: number[] = [], ringB: number[] = [];
+    for (let t = 0; t < band.length; t += 1) if (shadowRing(band[t]!)) { ringA.push(labBefore.a[band[t]!]!); ringB.push(labBefore.b[band[t]!]!); }
+    const planeA = medianInPlace(ringA.slice()), planeB = medianInPlace(ringB.slice());
+    const chromaSpread = Math.max(robustStd(ringA), robustStd(ringB));
+    const drop = Math.max(WITNESS_SHADOW_MIN_DROP, 2.5 * shadowPlane.spread);
+    const shaded = (i: number) => {
+      const x = i % width;
+      const expected = shadowPlane.at(x, (i - x) / width);
+      const l = labDraft.l[i]!;
+      if (expected <= 0 || l > expected - drop) return false;
+      const ratio = l / expected;
+      if (ratio < WITNESS_SHADOW_MIN_RATIO || ratio > WITNESS_SHADOW_MAX_RATIO) return false;
+      // A shadow keeps the hue: chroma shrinks with lightness instead of turning.
+      return Math.hypot(labDraft.a[i]! - ratio * planeA, labDraft.b[i]! - ratio * planeB) <= Math.max(6, 3 * chromaSpread);
+    };
+    let bandPixels = 0, bandShaded = 0, ring = 0, ringShaded = 0;
+    for (let t = 0; t < band.length; t += 1) {
+      const i = band[t]!;
+      if (mask[i]) continue;
+      if (dOut[i]! >= 1 && dOut[i]! <= WITNESS_SHADOW_BAND_PX) { bandPixels += 1; if (shaded(i)) bandShaded += 1; }
+      else if (shadowRing(i)) { ring += 1; if (shaded(i)) ringShaded += 1; }
+    }
+    castShadowFraction = bandPixels ? bandShaded / bandPixels : 0;
+    const ringFraction = ring ? ringShaded / ring : 0;
+    castShadow = bandShaded >= WITNESS_SHADOW_MIN_PIXELS && castShadowFraction >= WITNESS_SHADOW_MIN_FRACTION
+      && castShadowFraction >= 3 * ringFraction;
+  }
 
   const kinds: RemovalDraftDefectKind[] = [];
   if (contour) kinds.push('contour');
   if (halo) kinds.push('halo');
-  if (seam) kinds.push('seam');
+  if (seam || labSeamDefect) kinds.push('seam');
   if (textureCollapse) kinds.push('texture-collapse');
+  if (chromaHalo) kinds.push('chroma-halo');
+  if (interiorSmear) kinds.push('interior-smear');
+  if (castShadow) kinds.push('cast-shadow');
   const scores: RemovalDraftDefectScores = {
     maskPixels,
     maxInscribedRadius: round4(maxInscribedRadius),
@@ -973,6 +1171,17 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     interiorHighPassStd: interiorHighPassStd === null ? null : round4(interiorHighPassStd),
     surroundHighPassStd: surroundHighPassStd === null ? null : round4(surroundHighPassStd),
     textureRatio: textureRatio === null ? null : round4(textureRatio),
+    invertedContour: invertedContour === null ? null : round4(invertedContour),
+    chromaHaloFraction: round4(chromaHaloFraction),
+    chromaHaloPixels,
+    labSeamStep: round4(labSeam.lumaStep),
+    labSeamFloor: round4(labSeam.lumaFloor),
+    chromaSeamStep: round4(labSeam.chromaStep),
+    chromaSeamFloor: round4(labSeam.chromaFloor),
+    coherentSeamStep: round4(labSeam.lumaCoherent),
+    interiorDeparture: interiorDeparture === null ? null : round4(interiorDeparture),
+    surroundPlaneSpread: surroundPlane === null ? null : round4(surroundPlane.spread),
+    castShadowFraction: round4(castShadowFraction),
   };
   return Object.freeze({ defect: kinds.length > 0, kinds: Object.freeze(kinds), scores: Object.freeze(scores) });
 }
@@ -988,9 +1197,14 @@ export function shouldEscalateRemoval(
   const s = draftSignals.scores;
   const detail = draftSignals.kinds.map((kind) => {
     switch (kind) {
-      case 'contour': return `contour retained ${s.retainedContour}`;
+      case 'contour': return s.invertedContour !== null && !(s.retainedContour !== null && s.retainedContour > MARK_CONTOUR_LIMIT)
+        ? `inverted contour ${s.invertedContour}` : `contour retained ${s.retainedContour}`;
       case 'halo': return `halo ${Math.round(s.haloFraction * 100)}% of edge pixels`;
-      case 'seam': return `seam step ${s.seamStep} vs surround ${s.surroundStep}`;
+      case 'seam': return `seam step ${s.seamStep} vs surround ${s.surroundStep}`
+        + ` (L* ${s.labSeamStep}/${s.labSeamFloor}, chroma ${s.chromaSeamStep}/${s.chromaSeamFloor}, coherent ${s.coherentSeamStep})`;
+      case 'chroma-halo': return `chroma halo ${Math.round(s.chromaHaloFraction * 100)}% of a rim`;
+      case 'interior-smear': return `interior smear ${s.interiorDeparture} L* vs plane spread ${s.surroundPlaneSpread}`;
+      case 'cast-shadow': return `cast shadow ${Math.round(s.castShadowFraction * 100)}% of the exterior band`;
       case 'texture-collapse':
         return `texture-collapse ${s.interiorHighPassStd} vs surround ${s.surroundHighPassStd}${s.thinRegion ? ' (thin region)' : ''}`;
     }

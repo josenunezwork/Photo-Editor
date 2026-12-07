@@ -13,6 +13,7 @@ import { successorProjectMethod, type ProjectSampleTrial } from './projectMethod
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { programMemoryStorageKeyForProject } from '@/lib/automation/generalImage/programMemoryStorage';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 
@@ -870,10 +871,13 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
     const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });
     expect(screen.getByText(COPY.fixSampleRemoveLogoHelp)).toBeTruthy();
     expect(screen.getByText(overlapReason)).toBeTruthy();
+    // The live preview may render one sample first when the step outlasts its debounce; compare the retry
+    // with the Try on Samples call just before it rather than with fixed call positions.
+    const tried = mocks.tryOnSamples.mock.calls.length;
     fireEvent.click(removeBtn);
-    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
-    expect(mocks.tryOnSamples.mock.calls[1]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
-    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(mocks.tryOnSamples.mock.calls[0]![3]);
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(tried + 1));
+    expect(mocks.tryOnSamples.mock.calls[tried]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+    expect(mocks.tryOnSamples.mock.calls[tried]![3]).toEqual(mocks.tryOnSamples.mock.calls[tried - 1]![3]);
     await waitFor(() => expect(screen.queryByRole('button', { name: COPY.fixSampleRemoveLogo })).toBeNull());
   } finally {
     canvas.mockRestore();
@@ -1273,4 +1277,15 @@ it('shows Repeat a Saved Edit when the project has a remembered edit', async () 
   mocks.remembered.mockReturnValue([{ roleProgram: { description: 'x' } }]);
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   expect(await screen.findByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
+});
+
+it('shows Repeat a Saved Edit on first paint when a remembered edit is stored, so the step does not shift', async () => {
+  stubPickerChecks();
+  mocks.remembered.mockReturnValue([{ roleProgram: { description: 'x' } }]);
+  const key = programMemoryStorageKeyForProject(project.id, project.createdAt);
+  localStorage.setItem(key, '{}');
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+    expect(screen.getByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
+  } finally { localStorage.removeItem(key); }
 });

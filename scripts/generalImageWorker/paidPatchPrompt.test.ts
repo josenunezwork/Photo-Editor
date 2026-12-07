@@ -108,7 +108,8 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     const hint = /, with (.+?)\. Match/u.exec(prompt)?.[1];
     expect(hint).toBeDefined();
     expect(detail).toContain(`${hint} `);
-    expect(prompt).toMatch(/all unmasked pixels, including locks, labels, and hardware, identical\.$/u);
+    expect(prompt).toMatch(/everything else identical\.$/u);
+    expect(prompt).not.toMatch(/locks|labels|hardware/u);
     expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('with the brushed steel.');
     expect(paidPatchPrompt('Remove the red sticker.')).not.toContain('red sticker');
     expect(paidPatchPrompt('Add dark blue serif lettering "EST. 1998" on wood.', { kind: 'add-integrate' }))

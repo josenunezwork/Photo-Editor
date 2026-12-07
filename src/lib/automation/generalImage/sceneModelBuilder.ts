@@ -399,6 +399,38 @@ function proposeDetachedCornerSpecks(
   return picked ? { box: picked.box, backgroundRgb: bg } : null;
 }
 
+function isAdmittedTextMask(mask: SceneRawSegmentMask): boolean {
+  return !mask.unreliable && !mask.cleanupGuarded && mask.score >= SCENE_MODEL_LIMITS.minSamScore;
+}
+
+// A conjunct that names an effect of the object (its shadow, glow) is measured by the matte steps, never detected alone.
+const EFFECT_CONJUNCT_RE = /\b(?:shadows?|reflections?|halos?|outlines?|glow|fringe|residue|ghosts?)\b/iu;
+
+/** "white charging cable and its plugs" -> ["white charging cable", "plugs"]; null for a single noun. */
+export function targetConjuncts(noun: string): readonly string[] | null {
+  const parts = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
+    .map(part => part.replace(/^(?:(?:its|their|the|a|an|both|all|any)\s+)+/iu, '').trim())
+    .filter(part => part.length > 0 && !EFFECT_CONJUNCT_RE.test(part));
+  return parts.length >= 2 ? [...new Set(parts)].slice(0, 4) : null;
+}
+
+/** One mask covering every admitted instance of every conjunct; null unless each conjunct was found. */
+function unionConjunctMasks(
+  answers: readonly (readonly SceneRawSegmentMask[] | null)[], label: string,
+): readonly SceneRawSegmentMask[] | null {
+  const found = answers.map(masks => masks?.filter(isAdmittedTextMask).slice(0, 4) ?? []);
+  if (found.some(masks => !masks.length)) return null;
+  const first = found[0]![0]!;
+  const alpha = new Uint8Array(first.width * first.height);
+  let score = 1;
+  for (const mask of found.flat()) {
+    if (mask.width !== first.width || mask.height !== first.height) return null;
+    for (let i = 0; i < alpha.length; i++) if (mask.alpha[i]! > alpha[i]!) alpha[i] = mask.alpha[i]!;
+    score = Math.min(score, mask.score);
+  }
+  return Object.freeze([Object.freeze({ alpha, width: first.width, height: first.height, score, scoreKind: first.scoreKind, label })]);
+}
+
 function boxToWorkingMask(box: ScenePixelBox, working: Size): Uint8Array {
   const mask = new Uint8Array(working.width * working.height);
   const x0 = Math.max(0, box.x);
@@ -1665,13 +1697,29 @@ class SceneModelImpl implements SceneModel {
     const writeScope = this.combineWriteScopes(this.makeWriteScope(query.near, withinPart), withinPart?.writeScope);
     const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
     const rawByNoun = new Map<string, Promise<readonly SceneRawSegmentMask[] | null>>();
-    const textMasks = (noun: string) => {
+    const askDetector = (noun: string) => {
       let pending = rawByNoun.get(noun);
       if (!pending) {
         pending = this.tools.segmentText?.(noun, activeSignal).catch(() => null) ?? Promise.resolve(null);
         rawByNoun.set(noun, pending);
       }
       return pending;
+    };
+    // "the cable and its plugs": when the detector finds nothing for the whole phrase, each named part is asked on
+    // its own and the target is their union, so no named part falls outside the matte. A phrase the detector
+    // answers is never split.
+    const textMasks = async (noun: string) => {
+      const whole = await askDetector(noun);
+      if (whole?.some(isAdmittedTextMask) || noun !== query.noun) return whole;
+      const conjuncts = targetConjuncts(noun);
+      if (!conjuncts) return whole;
+      // The detector can miss a plural ("plugs") it finds in the singular ("plug"); live 2026-12-07.
+      const askConjunct = async (part: string) => {
+        const found = await askDetector(part);
+        const singular = part.replace(/(?<=[^s])s$/iu, '');
+        return found?.some(isAdmittedTextMask) || singular === part ? found : await askDetector(singular);
+      };
+      return unionConjunctMasks(await Promise.all(conjuncts.map(askConjunct)), noun) ?? whole;
     };
     const achromatic = context?.nativeMarkRemoval && !query.within && !query.near
       ? explicitAchromaticCaption(query.noun, context.goal) : null;

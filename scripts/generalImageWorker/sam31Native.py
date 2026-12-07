@@ -29,9 +29,9 @@ TILE_OVERLAP_FRACTION = 0.20
 NMS_IOU_THRESHOLD = 0.45
 CLIPPED_CONTAINMENT_THRESHOLD = 0.70
 # Hardware and person prompts stay at the strict 0.50 floor so lower thresholds never add false areas on keypads,
-# handles, locks, hinges, or people.
+# handles, locks, hinges, people, animals, faces or hands (a watch dial or clock hand must not pass as one).
 STRICT_THRESHOLD_PROMPT_RE = re.compile(
-    r'\b(keypad|keypads|handle|handles|hinge|hinges|lock|locks|latch|latches|knob|knobs|nameplate|nameplates|hardware|person|people|human|worker)\b',
+    r'\b(keypad|keypads|handle|handles|hinge|hinges|lock|locks|latch|latches|knob|knobs|nameplate|nameplates|hardware|person|people|human|worker|animal|animals|face|faces|hand|hands)\b',
     re.IGNORECASE,
 )
 
