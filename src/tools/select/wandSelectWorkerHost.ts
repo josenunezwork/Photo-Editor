@@ -118,15 +118,16 @@ export class WandSelectWorkerHost {
     input: WandSelectWorkerRunInput,
     signal?: AbortSignal,
   ): Promise<WandSelectWorkerOutcome> {
+    // Staleness is judged before superseding: a stale or aborted request must
+    // not kill the current job, and superseding bumps the generation, so the
+    // newer request is re-stamped with the generation it now owns.
+    if (input.identity.generation !== this.#generation || signal?.aborted) {
+      return Promise.resolve({ kind: 'cancelled', reason: 'The selection was cancelled.' });
+    }
     if (this.#pending) {
       this.cancel('Superseded by a newer selection request.');
     }
-    if (input.identity.generation !== this.#generation) {
-      return Promise.resolve({ kind: 'cancelled', reason: 'The selection was cancelled.' });
-    }
-    if (signal?.aborted) {
-      return Promise.resolve({ kind: 'cancelled', reason: 'The selection was cancelled.' });
-    }
+    const identity: WandSelectJobIdentity = { ...input.identity, generation: this.#generation };
 
     let worker: Worker;
     try {
@@ -153,7 +154,7 @@ export class WandSelectWorkerHost {
       const onAbort = (): void => { this.cancel('The selection was cancelled.'); };
 
       const pending: PendingWandJob = {
-        identity: input.identity,
+        identity,
         expectedWidth: input.expectedWidth,
         expectedHeight: input.expectedHeight,
         uploadedSourceBytes: uploadBuffer ? uploadBuffer.byteLength : 0,
@@ -177,7 +178,7 @@ export class WandSelectWorkerHost {
         if (uploadBuffer) {
           worker.postMessage({
             kind: 'run',
-            identity: input.identity,
+            identity,
             sourceKey: input.sourceKey,
             uploadSource: {
               sourceKey: input.sourceKey,
@@ -191,7 +192,7 @@ export class WandSelectWorkerHost {
         } else {
           worker.postMessage({
             kind: 'run',
-            identity: input.identity,
+            identity,
             sourceKey: input.sourceKey,
             uploadSource: null,
             operation: input.operation,
@@ -205,35 +206,29 @@ export class WandSelectWorkerHost {
 
   cancel(reason: string): void {
     this.#generation += 1;
-    const pending = this.#pending;
-    if (pending) {
-      // Only destroy the worker thread when a synchronous kernel is actually
-      // occupying it; an idle worker keeps its uploaded source buffer warm.
-      this.#terminate();
-    }
-    if (pending && !pending.settled) {
-      pending.settled = true;
-      pending.detach();
-      this.#pending = null;
-      pending.settle({ kind: 'cancelled', reason });
-    }
-    this.#pending = null;
+    // Only destroy the worker thread when a synchronous kernel is actually
+    // occupying it; an idle worker keeps its uploaded source buffer warm.
+    if (this.#pending) this.#terminate();
+    this.#takePending()?.settle({ kind: 'cancelled', reason });
   }
 
   dispose(): void {
     this.#generation += 1;
-    const pending = this.#pending;
     this.#terminate();
-    if (pending && !pending.settled) {
-      pending.settled = true;
-      pending.detach();
-      this.#pending = null;
-      pending.settle({
-        kind: 'cancelled',
-        reason: 'The selection was cancelled because the editor view closed.',
-      });
-    }
+    this.#takePending()?.settle({
+      kind: 'cancelled',
+      reason: 'The selection was cancelled because the editor view closed.',
+    });
+  }
+
+  /** Detaches and clears the unsettled pending job so exactly one caller settles it. */
+  #takePending(): PendingWandJob | null {
+    const pending = this.#pending;
     this.#pending = null;
+    if (!pending || pending.settled) return null;
+    pending.settled = true;
+    pending.detach();
+    return pending;
   }
 
   #terminate(): void {
@@ -245,11 +240,8 @@ export class WandSelectWorkerHost {
   }
 
   #failPending(reason: string): void {
-    const pending = this.#pending;
-    if (!pending || pending.settled) return;
-    pending.settled = true;
-    pending.detach();
-    this.#pending = null;
+    const pending = this.#takePending();
+    if (!pending) return;
     this.#generation += 1;
     this.#terminate();
     pending.settle({ kind: 'failed', reason });
@@ -264,9 +256,7 @@ export class WandSelectWorkerHost {
     if (response.identity.generation !== this.#generation) return;
     if (!identityMatches(pending.identity, response.identity)) return;
 
-    pending.settled = true;
-    pending.detach();
-    this.#pending = null;
+    this.#takePending();
 
     if (response.kind === 'failed') {
       if (response.reason === 'missing-source') {
