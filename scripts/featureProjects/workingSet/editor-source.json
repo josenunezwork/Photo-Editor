@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0900b7df49ddce0905943864bd8a8a4f72250d4f",
-  "editorRevision": "0900b7df49ddce0905943864bd8a8a4f72250d4f",
+  "qualifiedBase": "5ccb3069f9d9c73377f63d28a75f780578f7bd1c",
+  "editorRevision": "5ccb3069f9d9c73377f63d28a75f780578f7bd1c",
   "files": [
     {
       "path": "index.html",
@@ -8276,8 +8276,8 @@
     },
     {
       "path": "src/lib/export/srgbProfile.ts",
-      "sha256": "1015193821ad267f53f44e06e6dd92919900114339a85a01d6df76f9e3bcaf35",
-      "bytes": 8298
+      "sha256": "a3771c31669e5ff308f93d18fc514f826dd1f9703482a93b49df74ed38152f70",
+      "bytes": 9429
     },
     {
       "path": "src/lib/export/summary.ts",
@@ -8396,8 +8396,8 @@
     },
     {
       "path": "src/lib/image/colorProfile.ts",
-      "sha256": "062afae5c10b94bd1adf8e96fa060c7729cc6c346456aaece486de94fadbf3c6",
-      "bytes": 11035
+      "sha256": "49b95fd8515e100c2ccffb0b408bc63d2d23d93bbc8e8d7d90753e7e7e6defff",
+      "bytes": 12457
     },
     {
       "path": "src/lib/image/decode.worker.ts",
@@ -8441,8 +8441,8 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "9431608be48b1609488c612520a54098ba328f20cc5cf7a69854d7ef27cf0330",
-      "bytes": 9362
+      "sha256": "68defb51114a7a99d8507354cdc03e7eb7f961478cd1821cc2fea022a4eea00a",
+      "bytes": 12899
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
@@ -8468,6 +8468,11 @@
       "path": "src/lib/image/imageOpenCopy.ts",
       "sha256": "2da98b2a29b22dddb710b342a6fb4e96d6291fb274a8c847d5a3e398ff610b7a",
       "bytes": 385
+    },
+    {
+      "path": "src/lib/image/nclxColorProfile.ts",
+      "sha256": "681a53213299420c02e82cf1aca058b8ffb31b571a5e325f665812c98fe254cf",
+      "bytes": 3619
     },
     {
       "path": "src/lib/image/open.ts",
@@ -8696,8 +8701,8 @@
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
-      "sha256": "555ecc51e4800868874abd7d4132d8b6eef4094ba5fcd51c3bcd05f21901a270",
-      "bytes": 57306
+      "sha256": "b30ca2d9799bae0833cf698eb2b0ac615f5ab0acfa7a5a9560fb6b5b3dafb2a9",
+      "bytes": 57330
     },
     {
       "path": "src/lib/library/captureMetadata.ts",

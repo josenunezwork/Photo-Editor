@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { extractColorProfileFromBytes } from './colorProfile';
 import { decodeForeignImageToPngFile, decodeHeic } from './foreignImageDecode';
@@ -89,7 +89,101 @@ describe('HEIC routing by brand', () => {
   });
 });
 
+/** The corpus HEIC with its `nclx` colour box (colour primaries, transfer characteristics) rewritten in place. */
+function heicWithNclx(colorPrimaries: number, transferCharacteristics: number): Uint8Array {
+  const bytes = fixture('heic.heic');
+  const at = bytes.findIndex((_, index) => String.fromCharCode(...bytes.subarray(index, index + 8)) === 'colrnclx');
+  expect(at).toBeGreaterThan(0);
+  new DataView(bytes.buffer).setUint16(at + 8, colorPrimaries, false);
+  new DataView(bytes.buffer).setUint16(at + 10, transferCharacteristics, false);
+  return bytes;
+}
+
+/** An `XYZType` tag of an ICC profile, as numbers. */
+function profileXyz(profile: Uint8Array, signature: string): number[] {
+  const view = new DataView(profile.buffer, profile.byteOffset, profile.byteLength);
+  for (let index = 0; index < view.getUint32(128, false); index += 1) {
+    const entry = 132 + index * 12;
+    if (String.fromCharCode(...profile.subarray(entry, entry + 4)) !== signature) continue;
+    const offset = view.getUint32(entry + 4, false);
+    return [0, 1, 2].map(each => view.getInt32(offset + 8 + each * 4, false) / 65_536);
+  }
+  throw new Error(`no ${signature} tag`);
+}
+
+describe('HEIC colour described by an nclx box only', () => {
+  it('reads Display P3 nclx as the Display P3 profile, matching the primaries of a real one', async () => {
+    const image = await decodeHeic(heicWithNclx(12, 13));
+    expect(image.iccProfile).not.toBeNull();
+    const real = (await decodeHeic(fixture('heic-display-p3.heic'))).iccProfile!;
+    for (const tag of ['rXYZ', 'gXYZ', 'bXYZ', 'wtpt']) {
+      const made = profileXyz(image.iccProfile!, tag);
+      profileXyz(real, tag).forEach((value, index) => { expect(made[index]).toBeCloseTo(value, 2); });
+    }
+    const png = new Uint8Array(await (await decodeForeignImageToPngFile(new File([heicWithNclx(12, 13) as Uint8Array<ArrayBuffer>], 'p3.heic'), 'heic')).arrayBuffer());
+    expect(extractColorProfileFromBytes(png).summary).toMatchObject({ name: 'Display P3', source: 'embedded', colorSpace: 'RGB' });
+  });
+
+  it('reads BT.2020 SDR nclx as a BT.2020 profile', async () => {
+    const image = await decodeHeic(heicWithNclx(9, 1));
+    expect(profileXyz(image.iccProfile!, 'gXYZ')[1]).toBeCloseTo(0.6780, 2);
+    const png = new Uint8Array(await (await decodeForeignImageToPngFile(new File([heicWithNclx(9, 1) as Uint8Array<ArrayBuffer>], 'wide.heic'), 'heic')).arrayBuffer());
+    expect(extractColorProfileFromBytes(png).summary.name).toBe('BT.2020 (BT.709 curve)');
+  });
+
+  it('leaves sRGB, unspecified and HDR nclx exactly as before: no profile, same pixels', async () => {
+    const before = await decodeHeic(fixture('heic.heic'));
+    for (const [primaries, transfer] of [[2, 2], [1, 13], [1, 1], [9, 16], [9, 18], [12, 16]] as const) {
+      const image = await decodeHeic(heicWithNclx(primaries, transfer));
+      expect(image.iccProfile).toBeNull();
+      expect(image.data).toEqual(before.data);
+    }
+  });
+
+  it('does not change the pixels it hands on when it adds the profile', async () => {
+    expect((await decodeHeic(heicWithNclx(12, 13))).data).toEqual((await decodeHeic(fixture('heic.heic'))).data);
+  });
+});
+
+describe('HEIC colour for callers outside the open path', () => {
+  it('converts a profiled HEIC through the tagged PNG and returns the browser\'s sRGB pixels', async () => {
+    const seen: Uint8Array[] = [];
+    const converted = { width: 64, height: 48, data: new Uint8Array(64 * 48 * 4).fill(7) };
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('createImageBitmap', async (source: Blob, options: ImageBitmapOptions) => {
+      expect(options).toMatchObject({ colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
+      seen.push(new Uint8Array(await source.arrayBuffer()));
+      return { close: () => undefined };
+    });
+    vi.doMock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: () => converted }));
+    try {
+      const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
+      for (const bytes of [fixture('heic-display-p3.heic'), heicWithNclx(12, 13)]) {
+        expect(await decodeForeignImageToSrgbPixels(new File([bytes as Uint8Array<ArrayBuffer>], 'a.heic'))).toBe(converted);
+      }
+      expect(seen.map(png => extractColorProfileFromBytes(png).summary.name)).toEqual(['Display P3', 'Display P3']);
+      // No profile: nothing to convert, so the browser is not asked.
+      const plain = await decodeForeignImageToSrgbPixels(new File([fixture('heic.heic') as Uint8Array<ArrayBuffer>], 'a.heic'));
+      expect(plain.data).toEqual((await decodeHeic(fixture('heic.heic'))).data);
+      expect(seen).toHaveLength(2);
+    } finally {
+      vi.doUnmock('@/engine/readExportBitmapPixels');
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still returns the decoded pixels where the browser cannot convert', async () => {
+    const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
+    const pixels = await decodeForeignImageToSrgbPixels(new File([fixture('heic-display-p3.heic') as Uint8Array<ArrayBuffer>], 'a.heic'));
+    expect(pixels.data).toEqual((await decodeHeic(fixture('heic-display-p3.heic'))).data);
+  });
+});
+
 describe('HEIC colour profile', () => {
+  it('names the real profile in the document colour summary', async () => {
+    expect(extractColorProfileFromBytes(await pngOf('heic-display-p3.heic')).summary.name).toBe('Display P3');
+  });
+
   it('returns the embedded Display P3 profile with the pixels', async () => {
     const image = await decodeHeic(fixture('heic-display-p3.heic'));
     expect([image.width, image.height]).toEqual([64, 48]);
