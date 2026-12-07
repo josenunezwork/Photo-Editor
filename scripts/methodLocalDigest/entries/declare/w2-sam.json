@@ -1,6 +1,0 @@
-{
-  "lane": "w2-sam",
-  "files": ["scripts/generalImageWorker/sam31Runner.ts"],
-  "kind": "equivalent",
-  "reason": "The runner sends a sourceRef for an already-encoded photo, keeps the warm child on cancel and leaves the checkpoint hash to the native child; the masks returned for the same pixels and prompts are the same, so no saved Look can produce different output."
-}
