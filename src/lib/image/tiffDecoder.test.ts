@@ -347,3 +347,113 @@ describe('decodeTiff on corrupt input', () => {
     expect(decodePackBits(new Uint8Array([0x81, 7, 0x81, 7, 0x81, 7]), 5)).toEqual(new Uint8Array([7, 7, 7, 7, 7]));
   });
 });
+
+// ── Review round 1 (compat-r1): hostile strip layouts, ICC signal, palette scaling ─────
+
+type RawField = [tag: number, type: 3 | 4 | 7, values: number[] | Uint8Array];
+/** Little-endian classic TIFF: header, one data blob at offset 8, out-of-line values, then the IFD. */
+function rawTiff(fields: RawField[], blob: Uint8Array): Uint8Array {
+  const size = (type: number) => (type === 3 ? 2 : type === 4 ? 4 : 1);
+  let extra = 8 + blob.length;
+  const extraAt: number[] = [];
+  for (const [, type, values] of fields) {
+    const total = size(type) * values.length;
+    extraAt.push(total > 4 ? extra : -1);
+    if (total > 4) extra += total + (total & 1);
+  }
+  const ifd = extra;
+  const bytes = new Uint8Array(ifd + 2 + fields.length * 12 + 4);
+  const view = new DataView(bytes.buffer);
+  bytes[0] = 0x49; bytes[1] = 0x49; view.setUint16(2, 42, true); view.setUint32(4, ifd, true); bytes.set(blob, 8);
+  view.setUint16(ifd, fields.length, true);
+  fields.forEach(([tag, type, values], index) => {
+    const entry = ifd + 2 + index * 12;
+    view.setUint16(entry, tag, true); view.setUint16(entry + 2, type, true); view.setUint32(entry + 4, values.length, true);
+    const where = extraAt[index]! >= 0 ? extraAt[index]! : entry + 8;
+    if (extraAt[index]! >= 0) view.setUint32(entry + 8, where, true);
+    for (let i = 0; i < values.length; i += 1) {
+      if (type === 3) view.setUint16(where + i * 2, values[i]!, true);
+      else if (type === 4) view.setUint32(where + i * 4, values[i]!, true);
+      else bytes[where + i] = values[i]!;
+    }
+  });
+  return bytes;
+}
+const outcomeOf = (bytes: Uint8Array) => {
+  try { const got = decodeTiff(bytes); return `decoded ${got.width}x${got.height}`; }
+  catch (error) { return error instanceof TiffDecodeError ? error.code : String(error); }
+};
+
+describe('decodeTiff on hostile strip layouts (review round 1)', () => {
+  const bomb = zlibSync(new Uint8Array(16 * 1024 * 1024), { level: 9 }); // about 16 KB that inflates to 16 MiB
+  const greyStrips = (strips: number, offsets: number[], counts: number[]): RawField[] => [
+    [256, 4, [1]], [257, 4, [strips]], [258, 3, [8]], [259, 3, [8]], [262, 3, [1]], [273, 4, offsets],
+    [277, 3, [1]], [278, 4, [1]], [279, 4, counts],
+  ];
+
+  it('F1: strips that all point at one zlib bomb are refused quickly', () => {
+    const strips = 100;
+    const bytes = rawTiff(greyStrips(strips, new Array(strips).fill(8), new Array(strips).fill(bomb.length)), bomb);
+    const started = performance.now();
+    const outcome = outcomeOf(bytes);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(outcome).toBe('corrupt');
+  }, 300_000);
+
+  it('F1: each strip its own zlib bomb: inflate stops at the strip size, so time does not follow the bomb', () => {
+    const strips = 100;
+    const blob = new Uint8Array(bomb.length * strips);
+    for (let strip = 0; strip < strips; strip += 1) blob.set(bomb, strip * bomb.length);
+    const offsets = Array.from({ length: strips }, (_, strip) => 8 + strip * bomb.length);
+    const bytes = rawTiff(greyStrips(strips, offsets, new Array(strips).fill(bomb.length)), blob);
+    const started = performance.now();
+    const decoded = decodeTiff(bytes);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect([decoded.width, decoded.height]).toEqual([1, strips]);
+    expect(decoded.data.every((value, index) => value === (index % 4 === 3 ? 255 : 0))).toBe(true);
+  }, 300_000);
+
+  it('F2: a 65 KB uncompressed TIFF whose strips alias one row is refused, not expanded to 67 megapixels', () => {
+    const width = 16384;
+    const height = 4096;
+    const bytes = rawTiff([[256, 4, [width]], [257, 4, [height]], [258, 3, [8, 8, 8]], [259, 3, [1]], [262, 3, [2]],
+      [273, 4, new Array(height).fill(8)], [277, 3, [3]], [278, 4, [1]]], new Uint8Array(width * 3).fill(200));
+    expect(outcomeOf(bytes)).toBe('corrupt');
+  }, 300_000);
+});
+
+describe('decodeTiff with an embedded ICC profile (review round 1)', () => {
+  it('F3: a tagged TIFF says its profile was not applied, in the decode and in the document colour summary', async () => {
+    const { extractColorProfileFromBytes, UNMANAGED_PROFILE } = await import('./colorProfile');
+    const icc = new Uint8Array(560);
+    icc.set([0x70, 0x72, 0x74, 0x72, 0x43, 0x4d, 0x59, 0x4b], 12); // 'prtr' 'CMYK'
+    icc.set([0x61, 0x63, 0x73, 0x70], 36); // 'acsp'
+    const base: RawField[] = [[256, 4, [1]], [257, 4, [1]], [258, 3, [8, 8, 8, 8]], [259, 3, [1]], [262, 3, [5]], [273, 4, [8]], [277, 3, [4]], [278, 4, [1]], [279, 4, [4]]];
+    const pixel = new Uint8Array([0, 255, 255, 0]);
+    const plainBytes = rawTiff(base, pixel);
+    const taggedBytes = rawTiff([...base, [34675, 7, icc]], pixel);
+
+    const plain = decodeTiff(plainBytes);
+    const tagged = decodeTiff(taggedBytes);
+    expect(plain.warnings).toEqual([]);
+    expect(tagged.warnings).toHaveLength(1);
+    expect(tagged.warnings[0]).toMatch(/colour profile .*not applied/i);
+    expect([...tagged.data]).toEqual([...plain.data]); // same pixels: the profile is not applied in this decoder
+
+    expect(extractColorProfileFromBytes(plainBytes).summary).toEqual(UNMANAGED_PROFILE);
+    const extracted = extractColorProfileFromBytes(taggedBytes);
+    expect(extracted.data).toBeNull(); // not carried as the document's profile: its pixels were not converted
+    expect(extracted.summary).toMatchObject({ name: 'Embedded profile not applied (treated as sRGB)', colorSpace: 'CMYK', byteLength: 560 });
+    expect(extracted.summary.name).not.toBe(UNMANAGED_PROFILE.name);
+  });
+});
+
+describe('decodeTiff palette scaling (review round 1)', () => {
+  it('F4: a value*256 colour map (Pillow, older writers) keeps white at 255, as libtiff and GIMP read it (v >> 8)', () => {
+    const map = new Array(3 * 256).fill(0);
+    for (let channel = 0; channel < 3; channel += 1) for (let index = 0; index < 256; index += 1) map[channel * 256 + index] = index * 256;
+    const bytes = rawTiff([[256, 4, [2]], [257, 4, [1]], [258, 3, [8]], [259, 3, [1]], [262, 3, [3]], [273, 4, [8]], [277, 3, [1]], [278, 4, [1]], [279, 4, [2]], [320, 3, map]],
+      new Uint8Array([255, 194]));
+    expect([...decodeTiff(bytes).data]).toEqual([255, 255, 255, 255, 194, 194, 194, 255]);
+  });
+});

@@ -13,16 +13,19 @@
  * Conversions to the 8-bit surface:
  *   - 16-bit samples: round(v * 255 / 65535), after un-premultiplying associated alpha at full depth.
  *   - CMYK: the naive device conversion R = (255 - C)(255 - K) / 255 (likewise G from M, B from Y),
- *     rounded. The editor has no CMYK conversion of its own (CMYK JPEG is decoded by the browser),
- *     and an embedded ICC profile is not applied.
+ *     rounded. The editor has no CMYK conversion of its own (CMYK JPEG is decoded by the browser).
+ *   - Palette: a 16-bit colour map entry is read as v >> 8, as libtiff and GIMP do.
+ *   - An embedded ICC profile (tag 34675) is not applied: the pixels are read as sRGB and `warnings`
+ *     says so (the document colour summary does too, `colorProfile.extractTiffProfile`).
  *
  * Not supported (TiffDecodeError 'unsupported'): BigTIFF, JPEG/old-JPEG/CCITT compression, YCbCr
  * and CIELab, floating-point or signed samples, FillOrder 2.
  *
  * Every loop is bounded by the input length or the declared output size, so a corrupt or truncated
- * file throws a TiffDecodeError instead of hanging.
+ * file throws a TiffDecodeError instead of hanging. Chunk byte ranges may not overlap, so decode work
+ * and memory follow the file's own bytes, not a header that reuses one strip many times.
  */
-import { unzlibSync } from 'fflate';
+import { Unzlib } from 'fflate';
 
 export type TiffDecodeErrorCode = 'not-tiff' | 'truncated' | 'corrupt' | 'unsupported' | 'too-large';
 
@@ -42,11 +45,16 @@ export interface DecodedTiff {
   readonly data: Uint8Array;
   /** The file's bits per sample before conversion (8 or 16, or 1/2/4 for greyscale/palette). */
   readonly sourceBitsPerSample: number;
+  /** Non-fatal problems (an embedded colour profile that was not applied). Empty for a clean decode. */
+  readonly warnings: readonly string[];
 }
 
 /** Same ceiling as the editor's ImageData surfaces. */
 const MAX_DIMENSION = 32_767;
-/** 2^28 pixels = 1 GiB of RGBA; well beyond a GPU texture, but bounded. */
+/**
+ * 2^28 pixels: well beyond a GPU texture, but bounded. Peak memory is (2 x samples + 4) bytes per pixel
+ * (the 16-bit sample intermediate plus the RGBA result); an allocation the engine refuses is 'too-large'.
+ */
 const MAX_PIXELS = 268_435_456;
 const MAX_IFD_ENTRIES = 4_096;
 
@@ -54,7 +62,7 @@ const TAG = {
   width: 256, height: 257, bitsPerSample: 258, compression: 259, photometric: 262, fillOrder: 266,
   stripOffsets: 273, orientation: 274, samplesPerPixel: 277, rowsPerStrip: 278, stripByteCounts: 279,
   planarConfig: 284, predictor: 317, colorMap: 320, tileWidth: 322, tileLength: 323, tileOffsets: 324,
-  tileByteCounts: 325, inkSet: 332, extraSamples: 338, sampleFormat: 339,
+  tileByteCounts: 325, inkSet: 332, extraSamples: 338, sampleFormat: 339, iccProfile: 34675,
 } as const;
 
 const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
@@ -228,18 +236,38 @@ export function decodePackBits(input: Uint8Array, expected: number): Uint8Array 
 /** Upper bound on decoded bytes per encoded byte, per compression (LZW: 4096-byte strings per 12-bit code). */
 const MAX_EXPANSION: Record<number, number> = { 1: 1, 5: 2_731, 8: 1_032, 32946: 1_032, 32773: 64 };
 
+/**
+ * Inflates at most `expected` bytes. The input is fed in growing slices (1 KiB, doubling to 64 KiB) and
+ * inflation stops once `expected` bytes exist, so the work is bounded by the strip's size plus one
+ * slice's expansion, never by what a zlib bomb would inflate to. Bytes past `expected` are dropped, as
+ * libtiff does (a writer may pad the last strip).
+ */
+function inflateBounded(input: Uint8Array, expected: number): Uint8Array {
+  const out = new Uint8Array(expected);
+  let written = 0;
+  const stream = new Unzlib((chunk) => {
+    const take = Math.min(chunk.length, expected - written);
+    if (take > 0) out.set(take === chunk.length ? chunk : chunk.subarray(0, take), written);
+    written += take;
+  });
+  try {
+    for (let read = 0, slice = 1024; read < input.length && written < expected; slice = Math.min(slice * 2, 65_536)) {
+      const end = Math.min(input.length, read + slice);
+      stream.push(input.subarray(read, end), end === input.length);
+      read = end;
+    }
+  } catch {
+    throw new TiffDecodeError('corrupt', 'The TIFF Deflate data is corrupt.');
+  }
+  return written === expected ? out : out.subarray(0, written);
+}
+
 function decompress(compression: number, input: Uint8Array, expected: number): Uint8Array {
   switch (compression) {
     case 1: return input.subarray(0, expected);
     case 5: return decodeTiffLzw(input, expected);
     case 8:
-    case 32946:
-      try {
-        // `out` caps the inflated size: a deflate bomb is truncated, never allocated.
-        return unzlibSync(input, { out: new Uint8Array(expected) });
-      } catch {
-        throw new TiffDecodeError('corrupt', 'The TIFF Deflate data is corrupt.');
-      }
+    case 32946: return inflateBounded(input, expected);
     case 32773: return decodePackBits(input, expected);
     default:
       throw new TiffDecodeError('unsupported', `TIFF compression ${compression} is not supported.`);
@@ -287,6 +315,16 @@ function unpackRow(
 }
 
 export function decodeTiff(bytes: Uint8Array): DecodedTiff {
+  try {
+    return decodeTiffUnchecked(bytes);
+  } catch (error) {
+    // Any allocation the engine refuses (intermediate, RGBA, orientation copy) is a size refusal.
+    if (error instanceof RangeError) throw new TiffDecodeError('too-large', 'The TIFF is too large to open.');
+    throw error;
+  }
+}
+
+function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   const { reader, entries } = readHeader(bytes);
   const get = (tag: number, fallback: number) => single(reader, entries, tag, fallback);
   const width = get(TAG.width, 0);
@@ -354,15 +392,24 @@ export function decodeTiff(bytes: Uint8Array): DecodedTiff {
     return tiled ? chunkHeight : Math.min(chunkHeight, height - y0);
   };
   // Validate every chunk against the file before allocating: a header that declares a huge image
-  // over a few bytes of data is refused here, not by an out-of-memory allocation.
+  // over a few bytes of data is refused here, not by an out-of-memory allocation. Chunks may not share
+  // bytes: otherwise one strip (or one zlib bomb) could be named thousands of times.
   const expansion = MAX_EXPANSION[compression];
   if (expansion === undefined) throw new TiffDecodeError('unsupported', `TIFF compression ${compression} is not supported.`);
+  const ranges: [start: number, end: number][] = [];
   for (let chunk = 0; chunk < chunkCount; chunk += 1) {
     const expected = chunkRows(chunk) * rowBytes;
     const offset = offsets[chunk]!;
-    const count = counts[chunk] ?? (compression === 1 ? expected : bytes.length - offset);
+    const declared = counts[chunk];
+    const count = declared ?? (compression === 1 ? expected : bytes.length - offset);
     reader.need(offset, count, 'image data');
     if (count * expansion + 64 < expected) throw new TiffDecodeError('truncated', 'The TIFF image data ends early.');
+    // A compressed chunk with no byte count runs to the end of the file; only its start must be its own.
+    ranges.push([offset, declared === undefined && compression !== 1 ? offset + 1 : offset + count]);
+  }
+  ranges.sort((left, right) => left[0] - right[0]);
+  for (let index = 1; index < ranges.length; index += 1) {
+    if (ranges[index]![0] < ranges[index - 1]![1]) throw new TiffDecodeError('corrupt', 'The TIFF image data chunks overlap.');
   }
   let values: Uint16Array;
   try {
@@ -397,7 +444,10 @@ export function decodeTiff(bytes: Uint8Array): DecodedTiff {
 
   const rgba = toRgba(values, layout, photometric, colourSamples, hasAlpha, associated,
     photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : []);
-  return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits };
+  const warnings = (entries.get(TAG.iccProfile)?.count ?? 0) > 0
+    ? ['The embedded colour profile was not applied; the colours were read as sRGB.']
+    : [];
+  return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, warnings };
 }
 
 function toRgba(
@@ -420,10 +470,11 @@ function toRgba(
       case 2: colour[0] = values[at]!; colour[1] = values[at + 1]!; colour[2] = values[at + 2]!; break;
       case 3: {
         const index = values[at]!;
-        // Palette entries are always 16-bit; scaled to this image's sample range below.
-        colour[0] = (colorMap[index]! * max) / 65535;
-        colour[1] = (colorMap[levels + index]! * max) / 65535;
-        colour[2] = (colorMap[2 * levels + index]! * max) / 65535;
+        // Palette entries are 16-bit; libtiff and GIMP read them as v >> 8 (exact for both the
+        // v * 256 and v * 257 conventions), held here in this image's sample range.
+        colour[0] = ((colorMap[index]! >> 8) * max) / 255;
+        colour[1] = ((colorMap[levels + index]! >> 8) * max) / 255;
+        colour[2] = ((colorMap[2 * levels + index]! >> 8) * max) / 255;
         break;
       }
       case 5: {
