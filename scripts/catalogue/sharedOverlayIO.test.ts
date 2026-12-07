@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +10,7 @@ import {
   type CohortAlignedFrame,
 } from './sharedOverlayIO';
 
-const PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos';
+const PHOTO_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos`;
 const DEV_COHORT_FILES = [
   'smb/lockers-1000/01-61362GY-A_f1.jpg',
   'smb/lockers-1000/02-62362TN-A_f.jpg',

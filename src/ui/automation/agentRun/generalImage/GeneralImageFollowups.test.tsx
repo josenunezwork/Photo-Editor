@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import type { GeneralImageFollowupFailureCause, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
+import { ASK_IMAGE_ROUTE_BLOCKED_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
+import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine } from './generalImageFollowupCauseCopy';
 
 afterEach(cleanup);
 it.each([COPY.kept, COPY.closed])('after Undo, retires only the historical kept notice (%s)', notice => {
@@ -120,4 +122,47 @@ it('offers the image-service fixes once the engine says the route is available',
   render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
   expect(screen.getByRole('button', { name: COPY.removal })).toBeTruthy();
   expect(screen.getByText(/If the image service runs/u)).toBeTruthy();
+});
+
+function failed(failureCause: GeneralImageFollowupFailureCause | null | undefined, notice: string = COPY.unsupported): Followups {
+  return steps(2, 2, { snapshot: () => ({ count: 2, selected: 2, strength: 1, busy: false, notice, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: false, ...failureCause === undefined ? {} : { failureCause } }) });
+}
+
+it.each([
+  ['consent-off', `${ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off']} ${CAUSE_COPY.stillHere}`],
+  ['service-unavailable', `${ASK_IMAGE_ROUTE_BLOCKED_COPY['service-unavailable']} ${CAUSE_COPY.stillHere}`],
+  ['provider-error', `${ASK_IMAGE_ROUTE_BLOCKED_COPY['provider-error']} ${CAUSE_COPY.stillHere}`],
+  ['no-headroom', `${ASK_IMAGE_ROUTE_BLOCKED_COPY['no-headroom']} ${CAUSE_COPY.stillHere}`],
+  ['scope-refused', `${CAUSE_COPY.scopeRefused} ${COPY.unsupportedNext}`],
+  ['planner-cannot', `${CAUSE_COPY.plannerCannot} ${COPY.unsupportedNext}`],
+] as const)('words a failed pass from the engine cause %s, not from the view', (cause, wording) => {
+  // The view-derived reason disagrees on purpose: the snapshot's cause wins.
+  render(<GeneralImageFollowups session={failed(cause)} failureReason="This request used all of its model calls." />);
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe(wording);
+  expect(status.textContent).not.toContain('model calls');
+  expect(status.querySelector('button')).toBeNull();
+  for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
+});
+
+it.each([['unknown'], [null]] as const)('adds no reason line when the engine cause is %s', cause => {
+  render(<GeneralImageFollowups session={failed(cause)} failureReason="This request used all of its model calls." />);
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe(COPY.unsupported);
+  expect(status.querySelector('button')).toBeNull();
+});
+
+it('lets the limit notice stand as its own reason', () => {
+  render(<GeneralImageFollowups session={failed('limit', COPY.limit)} failureReason="This request used all of its model calls." />);
+  expect(screen.getByRole('status').textContent).toBe(COPY.limit);
+});
+
+it('gives every engine cause a wording or a deliberate silence', () => {
+  const causes: Record<GeneralImageFollowupFailureCause, true> = { 'consent-off': true, 'service-unavailable': true, 'provider-error': true, 'no-headroom': true, 'scope-refused': true, 'planner-cannot': true, limit: true, unknown: true };
+  for (const cause of Object.keys(causes) as GeneralImageFollowupFailureCause[]) {
+    const line = generalImageFollowupCauseLine(cause);
+    if (cause === 'limit' || cause === 'unknown') expect(line).toBeNull();
+    else { expect(line).toMatch(/^[A-Z][^\n]+\.$/u); expect(line!.length).toBeLessThanOrEqual(200); }
+  }
+  expect(generalImageFollowupCauseLine(null)).toBeNull();
 });

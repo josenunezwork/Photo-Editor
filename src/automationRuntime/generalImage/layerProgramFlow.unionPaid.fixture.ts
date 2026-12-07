@@ -72,7 +72,7 @@ export function createFixture(mode: 'union' | 'clean' | 'protect' | 'detail' | '
       for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
         const i = (y + crop.roi.y) * size.width + x + crop.roi.x;
         if (paid || ids.some(id => masks[id]![i])) {
-          const tone = paid || mode === 'clean' ? 135 : mode === 'veto' && x + crop.roi.x === 45 ? 30 : 65;
+          const tone = paid || mode === 'clean' ? 135 : mode === 'veto' ? (x + crop.roi.x === 45 ? 30 : 128) : 65;
           data.set([tone, tone, tone, 255], (y * crop.width + x) * 4);
         }
       }

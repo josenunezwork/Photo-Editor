@@ -39,11 +39,18 @@ function setup(overrides: Partial<LayerProgramFlowInput> = {}) {
     runSource: (operation, crop) => {
       const data = crop.data.slice();
       const paid = 'generative' in operation;
-      if (paid) dispatches.push({ source: operation, scope: paidMarkSourceScope(operation), crop: crop.roi });
+      const scope = paid ? paidMarkSourceScope(operation) : undefined;
+      if (paid) dispatches.push({ source: operation, scope, crop: crop.roi });
+      const inZone = (gx: number, gy: number) => {
+        if (!scope) return false;
+        const zx = gx - scope.roi.x, zy = gy - scope.roi.y;
+        return zx >= 0 && zy >= 0 && zx < scope.roi.width && zy < scope.roi.height && scope.alpha[zy * scope.roi.width + zx]! > 0;
+      };
       for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
-        const at = (y + crop.roi.y) * size.width + x + crop.roi.x;
-        // The provider re-imagines its whole crop (inside and outside the mask); only the matte may land.
-        if (paid) data.set(mask[at] ? [124, 127, 119, 255] : [250, 0, 250, 255], (y * crop.width + x) * 4);
+        const gx = x + crop.roi.x, gy = y + crop.roi.y, at = gy * size.width + gx;
+        // The provider re-imagines its whole crop: the mask clean, the rest of the registered zone as it was, and
+        // garbage outside the zone, which the pixel lock must keep off the photo.
+        if (paid) { if (mask[at]) data.set([124, 127, 119, 255], (y * crop.width + x) * 4); else if (!inZone(gx, gy)) data.set([250, 0, 250, 255], (y * crop.width + x) * 4); }
         else if (mask[at]) data.set([92, 70, 50, 255], (y * crop.width + x) * 4);
       }
       return { ...crop, data };
@@ -65,11 +72,11 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   expect(call!.scope, 'the paid source must be registered with the layer matte').toBeDefined();
   expect(call!.source).toMatchObject({ generative: { kind: 'remove' } });
   expect(('generative' in call!.source) && call!.source.generative.prompt).toContain(FINDING);
-  // The registered alpha is the removal matte, not the frame.
+  // The registered alpha is the removal zone around the matte (halo and relight band), not the frame.
   const { roi, alpha } = call!.scope!;
-  expect(roi.width * roi.height).toBeLessThan(size.width * size.height);
+  expect(alpha.filter(Boolean).length).toBeLessThan(size.width * size.height);
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
-    if (alpha[y * roi.width + x]) expect(mask[(y + roi.y) * size.width + x + roi.x]).toBe(255);
+    if (mask[(y + roi.y) * size.width + x + roi.x]) expect(alpha[y * roi.width + x]).toBe(255);
   }
   expect(trace).toContainEqual(expect.objectContaining({ route: 'review-finding', layerId: 's1', admitted: true, gate: null }));
 });
@@ -109,11 +116,12 @@ it('(c) a planner-authored full-frame generative source is never dispatched in r
         : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' };
     const outcome = await runLayerProgramFlow({ ...input, propose });
     if (allowed) expect(dispatches, JSON.stringify({ trace, attempts: outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`) })).toHaveLength(1);
-    // Every dispatched generative source is the host's matte-registered one; none spans the frame.
+    // Every dispatched generative source is the host's zone-registered one around the matte; none spans the frame.
     for (const call of dispatches) {
       expect(call.scope).toBeDefined();
-      expect(call.scope!.alpha.some((value, i) => value && !mask[(Math.floor(i / call.scope!.roi.width) + call.scope!.roi.y) * size.width
-        + i % call.scope!.roi.width + call.scope!.roi.x])).toBe(false);
+      expect(call.scope!.alpha.filter(Boolean).length).toBeLessThan(size.width * size.height);
+      expect(call.scope!.alpha.some((value, i) => value && mask[(Math.floor(i / call.scope!.roi.width) + call.scope!.roi.y) * size.width
+        + i % call.scope!.roi.width + call.scope!.roi.x])).toBe(true);
     }
     expect(dispatches, JSON.stringify(trace)).toHaveLength(allowed ? 1 : 0);
     if (allowed) expect(trace).toContainEqual(expect.objectContaining({ route: 'planner-repair', admitted: true }));
@@ -321,12 +329,13 @@ describe('review round 3', () => {
     const outcome = await runLayerProgramFlow({ ...input, runSource: (operation, crop, ...rest) => {
       const result = local(operation, crop, ...rest);
       if ('generative' in operation) return result;
-      // A textured local fill inside the matte; the paid patch is flat.
+      // A textured local fill inside the matte that still shows the mark's block (so the $0 selection prefers the
+      // paid patch, which removes it); the paid patch is flat. The texture guard must not undo that win.
       return Promise.resolve(result).then(out => {
         const data = out.data.slice();
         for (let y = 0; y < out.height; y++) for (let x = 0; x < out.width; x++) {
           const gx = x + out.roi.x, gy = y + out.roi.y;
-          if (mask[gy * size.width + gx]) { const v = noise(gx, gy, 3); data.set([v, v, v, 255], (y * out.width + x) * 4); }
+          if (mask[gy * size.width + gx]) { const v = noise(gx, gy, 3) - 50; data.set([v, v, v, 255], (y * out.width + x) * 4); }
         }
         return { ...out, data };
       });

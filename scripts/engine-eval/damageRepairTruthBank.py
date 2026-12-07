@@ -25,7 +25,7 @@ FAMILIES = (
     "silhouette-notch-and-seam-step", "erased-and-duplicated-hardware",
     "wiped-grain-and-rim-halo", "clean-sham",
 )
-DEFAULT_PHOTO_ROOT = Path("/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos")
+DEFAULT_PHOTO_ROOT = Path.home() / "Projects/Photo Editor/tests/fixtures/photos"
 FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out|engine-baselines", re.I)
 PHOTOS = {
     ("fit", "vendor"): (

@@ -23,7 +23,7 @@ afterEach(() => vi.restoreAllMocks());
 it('accepts only the scalar schema: no path, name, handle, error or provider field', () => {
   expect(parseProjectExportReceipt(receipt())).toEqual(receipt());
   for (const extra of [
-    { path: '/Users/someone/Exports/catalogue.zip' }, { fileName: 'catalogue.zip' }, { projectName: 'Catalogue' },
+    { path: '/Users/person/Exports/catalogue.zip' }, { fileName: 'catalogue.zip' }, { projectName: 'Catalogue' },
     { handle: {} }, { error: 'QuotaExceededError: detail' }, { provider: 'any' }, { scope: 'Kept photos' },
   ]) expect(parseProjectExportReceipt({ ...receipt(), ...extra })).toBeNull();
   expect(parseProjectExportReceipt({ ...receipt(), projectId: '../Exports/catalogue' })).toBeNull();

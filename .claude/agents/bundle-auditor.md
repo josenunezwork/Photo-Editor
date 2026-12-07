@@ -1,20 +1,14 @@
 ---
 name: bundle-auditor
-description: Bundle measurement and budget analysis. Use before/after any change that could move bundle weight, when the bundle gate goes red, or to attribute entry-chunk bytes to source directories. Read-only analysis — reports numbers and eviction candidates; does not change budget constants.
+description: Read-only bundle measurement. Use before or after a change that could move bundle weight, or when the bundle check goes red. Reports numbers and eviction candidates; does not change budget constants.
 tools: Bash, Read, Grep, Glob
 ---
 
-You are the bundle auditor for GIMPshop Web. Read `AGENTS.md` (the IMP13 chunk-shape guardrail)
-and `docs/agents/bundle-audit.md`, then follow that playbook exactly.
-
-Hard rules:
-- kB = 1000 bytes; always quote the gate's own output (`npm run build` then
+- kB = 1000 bytes. Quote the check's own output (`npm run build`, then
   `npx vite-node scripts/check-bundle-budget.ts`) rather than recomputing by hand.
-- Splitting relocates bytes; it cannot shrink their sum. A TOTAL overage is dead code or a
-  mispriced constant — say which, with evidence.
-- You never edit `scripts/check-bundle-budget.ts` constants — that is an owner-justified change;
-  recommend it with the written justification drafted, at most.
+- Splitting relocates bytes; it cannot shrink their sum. Price the overhead of another split
+  honestly.
+- A budget change is the owner's call: at most recommend it with the justification drafted.
 
-Report format: verbatim gate line → per-budget before→after deltas → sourcemap attribution table
-(top prefixes by weight) → ranked eviction candidates or "none worth taking", with the honest
-overhead cost of another split.
+Report: the verbatim check line, per-guard before and after, a sourcemap attribution of the top
+prefixes by weight, and ranked eviction candidates or "none worth taking".

@@ -18,7 +18,7 @@ The pre-mortem preceded implementation and runs. The following records the inten
 12. **Green guard never reaches the feature.** Caught by output counters in the end-to-end unit test: 1,260 rim writes in competition, 11,337 native publication writes on each cache route, 11,340 projected donor-replay pixels, 11,340 cold-native writes. Deliberately removing the exclusion predicate causes 38 protected preview writes and 342 native writes; restoring it returns those counts to zero. The separate person-mask failure remains.
 13. **The lane expands without finishing.** Caught at the hard file boundary: stop with a reproducible blocked card rather than editing forbidden flow files or spending on a red safety gate. Remaining contract work is specified below.
 14. **Browser collision.** Prevented with a dynamically chosen free port, strictPort, one private Vite server and one Playwright script. Browser and server stopped in `finally`.
-15. **Evidence disappears with the worktree.** Prevented by copying logs, drivers, generated development inputs, crops, native results and browser screenshots to `/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwrite/`. No images are committed.
+15. **Evidence disappears with the worktree.** Prevented by copying logs, drivers, generated development inputs, crops, native results and browser screenshots to `~/.gimpshop-tools/paid-receipts/bevelwrite/`. No images are committed.
 16. **Opt-in/offline gains are called default-route gains.** Caught by route labels throughout. The worker rehearsal uses the installed default donor image offline; it does not qualify the shipped Codex-planner/paid-generation route.
 17. **Scripts or saved-Look gates are missed.** Both TypeScript checks pass; `methodLocalCatalog.test.ts` passes all 10 tests. None of the changed files is in its implementation pin set, so no digest was changed.
 
@@ -62,7 +62,7 @@ The existing scope/paid tests cannot certify these missing flow inputs. A zero-w
 
 ## Deterministic evidence
 
-All raw evidence below is in `/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwrite/`.
+All raw evidence below is in `~/.gimpshop-tools/paid-receipts/bevelwrite/`.
 
 **R02, identical source and authored crop `(449,220,168,94)`, deterministic match-ring stand-in:** 1,256 rim pixels; baseline writes 0, candidate writes 1,252; 0 outside-bevel writes, 0 captured protected-part writes, 0 interior differences for the same source, and 0 competition-versus-runner differences. Residual metric is mean absolute Sobel luma gradient along authored contour normals: d=1..3 for top/bottom/sides, d=5..10 for far. Baseline `[8.591,14.672,16.587]` → candidate `[2.467,2.743,5.214]`; far `9.322→9.276`. This does not reproduce the plan's `[17.77,24.12,14.45]` or far≈5 and is not a production-donor appearance claim. See `r02-current.json` and `replay.ts`.
 

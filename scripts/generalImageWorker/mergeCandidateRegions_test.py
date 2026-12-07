@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(HERE, "mergeCandidateRegions.py")
 T2_CROP_FIXTURE = os.path.join(HERE, "__fixtures__", "t2-merge-crop")
 RECORDED_T2_RUN = (
-    "/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/"
+    "/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/"
     "9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out/engbench10.report/runs/T2-composite"
 )
 

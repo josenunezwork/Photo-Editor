@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from scipy import ndimage
 
-PHOTO_ROOT = Path("/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos")
+PHOTO_ROOT = Path.home() / "Projects/Photo Editor/tests/fixtures/photos"
 DEVELOPMENT_COLLECTIONS = frozenset(
     Path(name) for name in ("smb/mailboxes", "smb/lockers-1000",
                            "stores/eatfishwife.com", "stores/www.studioneat.com")

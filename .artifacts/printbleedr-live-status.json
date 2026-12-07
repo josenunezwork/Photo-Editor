@@ -16,7 +16,7 @@
   "requiredRetry": "After storage is available, remove --compute-slots 1 to adopt the active host pool limit; retain concurrency 1, the same $1 budget ledger and scope, one paid call maximum, and $0.50 reservation. Use a fresh output directory and submit through bench-submit.",
   "existingArgumentsValidatedIntact": true,
   "productCodeChangedAfterOfflineQualification": false,
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/",
+  "archive": "~/.gimpshop-tools/paid-receipts/printbleedr/",
   "retryConfigurationWritten": true,
   "retrySetupRecovery": "Small durable writes succeeded after the initial ENOSPC; corrected arguments saved atomically.",
   "secondAttempt": {
@@ -82,7 +82,7 @@
     },
     "deliveryAccepted": false,
     "liveKeepVerified": false,
-    "candidateFile": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/live-default-small-artwork/runs/printbleedr-white-artwork/candidates/candidate-1.png",
+    "candidateFile": "~/.gimpshop-tools/paid-receipts/printbleedr/live-default-small-artwork/runs/printbleedr-white-artwork/candidates/candidate-1.png",
     "workingCropMeasurement": {
       "workingSize": [
         1672,

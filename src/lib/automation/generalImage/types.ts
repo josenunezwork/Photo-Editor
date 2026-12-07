@@ -779,12 +779,20 @@ export type GeneralImageImageRouteBlocker = 'consent-off' | 'service-unavailable
 
 /** Which gate admitted or refused one matte-registered regional paid repair, and why (receipt data only). */
 export interface RegionalRepairTraceEvent {
-  readonly route: 'review-finding' | 'planner-repair' | 'followup';
+  readonly route: 'review-finding' | 'planner-repair' | 'followup' | 'witness';
   readonly layerId: string;
   readonly admitted: boolean;
   /** The first gate that refused the call; null when it was admitted. */
   readonly gate: 'consent' | 'service' | 'capacity' | 'removal-layer' | 'spent' | 'matte' | 'comparison' | 'people' | 'feasibility' | 'live' | 'program' | null;
   readonly reason: string;
+  /**
+   * Where the decision was taken: 'pass-1' right after the local draft, 'finding' when a review finding was weighed for
+   * the paid call (admitted false with gate null means the finding did not route to it), 'comparison' for the paid-vs-local
+   * decision after the call (admitted = the paid draft won), absent for the dispatch gates.
+   */
+  readonly stage?: 'pass-1' | 'finding' | 'comparison';
+  /** The draft-defect witness on the removal layer: 'escalate: <defects>' or 'clean'. */
+  readonly witness?: string;
 }
 
 export interface GeneralImageTaskView {

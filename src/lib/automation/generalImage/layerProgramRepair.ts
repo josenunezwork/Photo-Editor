@@ -515,13 +515,20 @@ export function nextRepairWithContext(
     : null;
   // A reviewed synthesis defect can use a new pixel source after the local draft, but only once one free rung
   // (touch-up, competition alternative, source retry or a model repair turn) has left the same finding reported.
-  // Geometry, mask placement, protected detail and ordinary adjustments have local fixes.
-  const freeRungTried = [...(context?.triedForFinding ?? [])]
+  // A perimeter seam labeled `about: 'where'` on a removal layer also qualifies once a free matte or model rung was tried.
+  const triedForFinding = [...(context?.triedForFinding ?? [])];
+  const freeRungTried = triedForFinding
     .some(rung => rung !== 'model:generative-source' && rung !== 'source:generative');
-  if (generativeStep && freeRungTried && doubt.from === 'review' && doubt.repairable && doubt.about !== 'where'
+  const freeMatteOrModelTried = triedForFinding
+    .some(rung => rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer');
+  const isRemovalLayer = layer.kind === 'patch' && classifyCompetitionKind(layer.source) === 'removal';
+  const admitsPaidForDoubt = doubt.about === 'where'
+    ? (doubt.primitive === 'seam' && isRemovalLayer && freeMatteOrModelTried)
+    : (layer.kind === 'patch' && ('inpaint' in layer.source
+      || ('op' in layer.source && ['ground-composite', 'remove-mark'].includes(layer.source.op))));
+  if (generativeStep && freeRungTried && doubt.from === 'review' && doubt.repairable
     && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition'
-    && layer.kind === 'patch' && ('inpaint' in layer.source
-      || ('op' in layer.source && ['ground-composite', 'remove-mark'].includes(layer.source.op)))) {
+    && admitsPaidForDoubt) {
     return generativeStep;
   }
 

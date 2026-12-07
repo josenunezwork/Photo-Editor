@@ -19,7 +19,7 @@
   "error": null,
   "job": "30e132def9c4405ea3aed7db254410ae",
   "sourceRevision": "12f62c88d731e0a52229ad8e5d7f49adc4eaf227",
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/p02keep/p02keep-live",
+  "archive": "~/.gimpshop-tools/paid-receipts/p02keep/p02keep-live",
   "guardHits": {
     "emptyEditAreaHits": 0,
     "protectScopeHits": 0,

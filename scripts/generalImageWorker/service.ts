@@ -49,7 +49,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
-import { ImageServiceFailure } from './imageServiceFailure';
+import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
@@ -3006,7 +3006,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         spendReceipt = settledReceipt ?? null;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
-          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
+          // Free-text detail beside the fixed reason, so receipts show which post-dispatch check refused and its values.
+          // Only a failure with a fixed reason comes from our own checks; a reason-less one may wrap provider or library
+          // text (a raw HTTP error, a thrown exception), which must not reach the client.
+          const detail = failure.dispatch !== 'notSent' && failure.reason && failure.message && failure.message !== DEFAULT_IMAGE_FAILURE_MESSAGE
+            ? failure.message.slice(0, 300) : undefined;
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(failure.reason ? { reason: failure.reason } : {}), ...(detail ? { detail } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
         } else if (callOutcome.kind === 'failed-settled' && !failure.receipt && failure.diagnostic) {
           // A cancelled task with a late diagnostic refusal and no explicit provider receipt stays settled in the ledger and suppresses the refusal body.
           sendImageOutcome(409, { code: 'task-cancelled' });

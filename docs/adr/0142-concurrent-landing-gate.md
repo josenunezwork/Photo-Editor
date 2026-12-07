@@ -52,5 +52,5 @@ separate because replacing them with a production preview would change their pro
 
 Partition, report, dependency, isolation-retry, build-recovery and failure-propagation tests live
 beside `scripts/gate.mjs` and `scripts/gate-unit-shards.mjs`. Measurements and qualification limits
-are recorded in [the verification playbook](../agents/verify-baseline.md). Runtime qualification
+are recorded in the verification playbook (removed 2026-12-06). Runtime qualification
 of each child remains owned by [the isolated runner](../../tests/runner/README.md).

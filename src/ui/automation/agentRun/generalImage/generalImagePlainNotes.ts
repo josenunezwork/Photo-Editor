@@ -20,6 +20,11 @@ export function generalImagePlainNote(note: string | null | undefined): string |
 /** The result panel's "what to check": plain, distinct, and at most two lines. */
 export const GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT = 2;
 
+/** Whatever is left over the limit waits behind one closed disclosure. */
+export const GENERAL_IMAGE_CHECK_BUDGET_COPY = Object.freeze({
+  moreToCheck: (count: number) => `More to check (${String(count)})`,
+});
+
 export function generalImageWhatToCheck(notes: readonly (string | null | undefined)[]): readonly string[] {
   const plain: string[] = [];
   for (const note of notes) {

@@ -228,7 +228,7 @@ it.each(['union', 'single', 'detail', 'veto', 'clean', 'unconfirmed'] as const)(
       expect(events.find(e => e.kind === 'prerequisites')).toMatchObject({ firstFailing: 'hasPaidBlockingUnconfirmedLayers' });
     }
     if (mode === 'single' || mode === 'union') {
-      expect(traced.rankCalls).toBeGreaterThan(0);
+      expect(traced.rankCalls).toBe(0);
       expect(traced.dispatch).toBe(1);
       expect(events.find(e => e.kind === 'comparison')).toMatchObject({
         removalEvidence: mode === 'single', unionEvidence: mode === 'union',
@@ -288,7 +288,7 @@ it.each(['donor', 'after-unmix-refusal', 'blended'] as const)(
     expect(prerequisite?.layers[0]?.membershipSingle).toBe(shouldCompare ? 'member' : 'removal-not-member');
     expect(events.find(event => event.kind === 'comparison')).toMatchObject({ removalEvidence: shouldCompare, unionEvidence: false });
     expect(f.dispatch).toHaveBeenCalledTimes(shouldCompare ? 1 : 0);
-    expect(rankLayerCandidates.mock.calls.length > 0).toBe(shouldCompare);
+    expect(rankLayerCandidates.mock.calls.length).toBe(0);
   },
 );
 

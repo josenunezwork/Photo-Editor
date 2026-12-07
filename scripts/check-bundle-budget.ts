@@ -57,7 +57,7 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 //     unchanged and fail-closed; no growth allowance can ever waive them.
 //
 // Full measurement method, derivation, and baseline workflow:
-// docs/adr/0162-experience-tied-bundle-guards.md and docs/agents/bundle-audit.md.
+// docs/adr/0162-experience-tied-bundle-guards.md.
 const KB = 1000;
 const MB = 1_000_000;
 

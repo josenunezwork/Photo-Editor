@@ -456,7 +456,7 @@
   "modelCallsAdded": 0,
   "status": "verified",
   "implementation": "a31d47eb7b4070f39c5d186d9cb17e176a4d5caa",
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7",
+  "archive": "~/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7",
   "archivedContradictions": {
     "locker02MainChanged": 131,
     "cardLocker02MainChanged": 130
@@ -597,7 +597,7 @@
         "rgbaSha256": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
       }
     },
-    "nativeCrop": "/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png",
+    "nativeCrop": "~/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png",
     "cropRect": [
       250,
       870,

@@ -9,6 +9,7 @@ import {
   type SteerableProgramControl,
 } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 
 export interface GeneralImageLayerProgramPanelProps {
   readonly program: LayerProgram | null | undefined;
@@ -18,6 +19,8 @@ export interface GeneralImageLayerProgramPanelProps {
   readonly focusedDoubtBox?: NormRect | null;
   readonly onFocusDoubtBox?: (box: NormRect, doubt: Doubt) => void;
   readonly onRepairDoubt?: (doubt: Doubt) => void;
+  /** How many things to check this panel may show before the rest waits behind More; the result notes above it spend the same budget first. */
+  readonly checkBudget?: number;
   readonly repairDisabled?: boolean;
   /** Resolves `false` when the steer was refused (for a placed graphic: it does not fit where it was moved). */
   readonly onSteer?: (edit: ProgramSteerEdit) => void | Promise<boolean | void>;
@@ -105,6 +108,7 @@ export function GeneralImageLayerProgramPanel({
   focusedDoubtBox,
   onFocusDoubtBox,
   onRepairDoubt,
+  checkBudget = GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT,
   repairDisabled,
   onSteer,
   steeringDisabled,
@@ -116,6 +120,7 @@ export function GeneralImageLayerProgramPanel({
   const assetPending = useRef<AssetSteerEdit | null>(null);
   const [assetDragValues, setAssetDragValues] = useState<Readonly<Record<string, number>>>({});
   const [assetRefused, setAssetRefused] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const productConcerns = verdict?.productConcerns ?? [];
   if (!program || (program.intent.length === 0 && !verdict?.doubts.length && productConcerns.length === 0)) return null;
 
@@ -150,6 +155,57 @@ export function GeneralImageLayerProgramPanel({
     list.push(doubt);
     doubtsByLayer.set(doubt.layerId, list);
   }
+
+  // One budget for everything to check: product concerns first, then findings; the rest waits behind More. A finding
+  // keeps its number from the full list, so "Area 3" names the same place whether or not it is behind the disclosure.
+  const budget = Math.max(0, Math.floor(checkBudget));
+  const shownConcerns = productConcerns.slice(0, budget);
+  const shownDoubts = doubts.slice(0, budget - shownConcerns.length);
+  const moreConcerns = productConcerns.slice(shownConcerns.length);
+  const moreDoubts = doubts.slice(shownDoubts.length);
+  const moreCount = moreConcerns.length + moreDoubts.length;
+  const focusedInMore = moreDoubts.some(doubt => doubt.box !== null && sameNormRect(focusedDoubtBox, doubt.box));
+  const doubtItem = (doubt: Doubt, index: number) => (
+    <li
+      key={`${doubt.layerId}:${doubt.primitive}:${index}`}
+      data-general-image-doubt-item="true"
+      data-general-image-doubt-gating={doubt.gating ? 'true' : 'false'}
+      className="grid gap-1 text-[12px] leading-4 text-primary"
+    >
+      {/* The finding takes the full row and its actions sit beneath it: in a shared flex row the two
+          unshrinkable buttons squeeze the sentence to a few characters in the narrow Ask column. */}
+      <span data-general-image-doubt-note="true" className="min-w-0 break-words">{doubt.note}</span>
+      <div data-general-image-doubt-actions="true" className="flex flex-wrap items-center gap-1.5">
+        {doubt.box && onFocusDoubtBox ? (
+          <button
+            type="button"
+            data-general-image-doubt-box-button="true"
+            aria-pressed={sameNormRect(focusedDoubtBox, doubt.box)}
+            aria-label={`${COPY.doubtLocationCue(index + 1)}: ${doubt.note}`}
+            onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
+            className="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-2 py-0.5 text-[11px] text-secondary hover:text-primary"
+          >
+            <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
+            <span>{COPY.doubtLocationCue(index + 1)}</span>
+          </button>
+        ) : null}
+        {doubt.groundedMarkTargetId === undefined && hasDraft && onRepairDoubt
+          && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
+          <button
+            type="button"
+            data-general-image-doubt-repair-button="true"
+            aria-label={`${doubt.suggestedFix?.label ?? COPY.repairDoubtAction}: ${doubt.note}`}
+            title={doubt.suggestedFix?.description}
+            disabled={repairDisabled}
+            onClick={() => onRepairDoubt(doubt)}
+            className="focus-ring inline-flex shrink-0 items-center rounded border border-border bg-panel px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-panel-raised disabled:opacity-50"
+          >
+            {doubt.suggestedFix?.label ?? COPY.repairDoubtAction}
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
 
   const banner = verdictBanner(verdict, checking, hasDraft);
   const BannerIcon = banner.Icon;
@@ -195,9 +251,9 @@ export function GeneralImageLayerProgramPanel({
         </ul>
       ) : null}
 
-      {productConcerns.length > 0 ? (
+      {shownConcerns.length > 0 ? (
         <ul className="grid gap-1.5 border-t border-border pt-2 text-[12px] leading-4 text-primary">
-          {productConcerns.map(note => <li key={note} className="break-words">{note}</li>)}
+          {shownConcerns.map(note => <li key={note} data-general-image-product-concern="true" className="break-words">{note}</li>)}
         </ul>
       ) : null}
 
@@ -212,50 +268,25 @@ export function GeneralImageLayerProgramPanel({
               {COPY.lookExplanation}
             </p>
           ) : null}
-          <ul className="grid gap-1.5">
-            {doubts.map((doubt, index) => (
-              <li
-                key={`${doubt.layerId}:${doubt.primitive}:${index}`}
-                data-general-image-doubt-item="true"
-                data-general-image-doubt-gating={doubt.gating ? 'true' : 'false'}
-                className="grid gap-1 text-[12px] leading-4 text-primary"
-              >
-                {/* The finding takes the full row and its actions sit beneath it: in a shared flex row the two
-                    unshrinkable buttons squeeze the sentence to a few characters in the narrow Ask column. */}
-                <span data-general-image-doubt-note="true" className="min-w-0 break-words">{doubt.note}</span>
-                <div data-general-image-doubt-actions="true" className="flex flex-wrap items-center gap-1.5">
-                  {doubt.box && onFocusDoubtBox ? (
-                    <button
-                      type="button"
-                      data-general-image-doubt-box-button="true"
-                      aria-pressed={sameNormRect(focusedDoubtBox, doubt.box)}
-                      aria-label={`${COPY.doubtLocationCue(index + 1)}: ${doubt.note}`}
-                      onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
-                      className="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-2 py-0.5 text-[11px] text-secondary hover:text-primary"
-                    >
-                      <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
-                      <span>{COPY.doubtLocationCue(index + 1)}</span>
-                    </button>
-                  ) : null}
-                  {doubt.groundedMarkTargetId === undefined && hasDraft && onRepairDoubt
-                    && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
-                    <button
-                      type="button"
-                      data-general-image-doubt-repair-button="true"
-                      aria-label={`${doubt.suggestedFix?.label ?? COPY.repairDoubtAction}: ${doubt.note}`}
-                      title={doubt.suggestedFix?.description}
-                      disabled={repairDisabled}
-                      onClick={() => onRepairDoubt(doubt)}
-                      className="focus-ring inline-flex shrink-0 items-center rounded border border-border bg-panel px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-panel-raised disabled:opacity-50"
-                    >
-                      {doubt.suggestedFix?.label ?? COPY.repairDoubtAction}
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+          {shownDoubts.length > 0 ? <ul className="grid gap-1.5">
+            {shownDoubts.map(doubtItem)}
+          </ul> : null}
         </div>
+      ) : null}
+
+      {moreCount > 0 ? (
+        <details
+          data-general-image-more-checks="true"
+          className="border-t border-border pt-2"
+          open={moreOpen || focusedInMore}
+          onToggle={event => setMoreOpen(event.currentTarget.open)}
+        >
+          <summary className="focus-ring w-fit cursor-pointer rounded text-[11px] font-medium leading-4 text-secondary hover:text-primary">{CHECK_COPY.moreToCheck(moreCount)}</summary>
+          <ul className="mt-1.5 grid gap-1.5">
+            {moreConcerns.map(note => <li key={note} data-general-image-product-concern="true" className="break-words text-[12px] leading-4 text-primary">{note}</li>)}
+            {moreDoubts.map((doubt, index) => doubtItem(doubt, shownDoubts.length + index))}
+          </ul>
+        </details>
       ) : null}
 
       {onSteer && steerableControls.length > 0 ? (

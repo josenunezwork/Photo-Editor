@@ -261,6 +261,29 @@ type SettlePlan = { readonly refused: string } | {
   readonly refused?: undefined; readonly changes: readonly CoveredChange[]; readonly next: AcceptedManifest; readonly isIdentity: boolean;
 };
 
+/**
+ * The refusal for covered files changed without a declaration. It is the text a lane sees in the catalog test and in
+ * `projectMethodFlow.test.ts`, so it names the changed files, the exact file to add, its minimal shape and the rerun.
+ */
+export function undeclaredChangeMessage(changes: readonly { readonly file: string; readonly change: string }[]): string {
+  const files = changes.map(change => change.file);
+  return [
+    `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${changes.map(c => `${c.file} (${c.change})`).join(', ')}`,
+    `Fix: add ${ENTRIES_DIR}/declare/<lane>.json naming every covered file your lane changed:`,
+    `  ${JSON.stringify({ lane: '<lane>', files, kind: 'equivalent', reason: '<evidence that no saved Look can change>' })}`,
+    'Use "kind": "identity-change" instead when saved Looks must be qualified again (scripts/methodLocalDigest/README.md).',
+    'Never edit LOCAL_METHOD_IMPLEMENTATION_DIGEST or entries/accepted.json, and never run --settle in a lane.',
+    'Then rerun: npx vitest run src/lib/automation/generalImage/methodLocalCatalog.test.ts',
+  ].join('\n');
+}
+
+/** Why this tree's digest differs from the pinned constant, for an assertion message: runs the settle step read-only. */
+export async function digestMismatchMessage(root: string, files: readonly string[]): Promise<string> {
+  const settle = await settleImplementationDigest(root, files, { write: false, bases: readBaseAcceptedTexts(root) });
+  return settle.status === 'refused' ? settle.reason
+    : `the saved-Look digest moved although the settle step would ${settle.status === 'unchanged' ? 'leave it' : 'accept it'}; see scripts/methodLocalDigest/README.md`;
+}
+
 /** What settling `input` on this tree's bytes yields, or why it must be refused. `replay` (receipt check) skips the idle-declaration refusals. */
 async function planSettle(root: string, input: SettleInput, replay = false): Promise<SettlePlan> {
   const { files, manifest, equivalents, pins, declarations, legacyIdentity } = input;
@@ -275,7 +298,7 @@ async function planSettle(root: string, input: SettleInput, replay = false): Pro
   // A legacy lane-wide identity-change file names no files, so it covers every listed change (it fails safe: the digest moves).
   const undeclared = changes.filter(change => !change.legacy && !named(change.file) && !(legacyIdentity.length && change.change !== 'pinned'));
   if (undeclared.length) {
-    return { refused: `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${undeclared.map(c => `${c.file} (${c.change})`).join(', ')}` };
+    return { refused: undeclaredChangeMessage(undeclared) };
   }
   const identity = declarations.filter(d => d.kind === 'identity-change');
   const idle = identity.filter(d => !d.files.some(file => changed.has(file)));

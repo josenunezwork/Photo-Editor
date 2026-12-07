@@ -49,7 +49,7 @@
     {
       "mutation": "omit",
       "command": [
-        "/Users/josenunez/.gimpshop-tools/scheduler/slot",
+        "~/.gimpshop-tools/scheduler/slot",
         "run",
         "--class",
         "test",
@@ -69,7 +69,7 @@
     {
       "mutation": "pre-run-head",
       "command": [
-        "/Users/josenunez/.gimpshop-tools/scheduler/slot",
+        "~/.gimpshop-tools/scheduler/slot",
         "run",
         "--class",
         "test",

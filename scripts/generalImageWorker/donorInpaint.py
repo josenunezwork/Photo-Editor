@@ -167,6 +167,51 @@ def _fit_illumination_plane(
     return out
 
 
+def _mask_object_references(target_crop: np.ndarray, mask_crop: np.ndarray) -> list[np.ndarray]:
+    """Extracts up to three median RGB references from the rim, collar and interior of the removed object."""
+    eroded1 = ndimage.binary_erosion(mask_crop)
+    eroded4 = ndimage.binary_erosion(mask_crop, iterations=4)
+    refs: list[np.ndarray] = []
+    for region in (mask_crop & ~eroded1, eroded1 & ~eroded4, eroded4):
+        if np.any(region):
+            refs.append(np.median(target_crop[region], axis=0))
+    return refs
+
+
+def _is_rim_residue(pts_rgb: np.ndarray, bg_rgb: np.ndarray, obj_refs: list[np.ndarray]) -> np.ndarray:
+    """Identifies exterior pixels whose residual projects toward the removed object along chroma or RGB axes."""
+    n = pts_rgb.shape[0]
+    flagged = np.zeros(n, dtype=bool)
+    if n == 0 or not obj_refs:
+        return flagged
+    dp = pts_rgb - bg_rgb
+    p_sq = np.sum(dp * dp, axis=1)
+    c_dp = dp - dp.mean(axis=1, keepdims=True)
+    cp_sq = np.sum(c_dp * c_dp, axis=1)
+    for obj_ref in obj_refs:
+        v = obj_ref[None, :] - bg_rgb
+        v_sq = np.sum(v * v, axis=1)
+        dot = np.sum(dp * v, axis=1)
+        active = (v_sq >= 576.0) & (dot > 0.0) & (p_sq >= 49.0)
+        if not np.any(active):
+            continue
+        v_norm = np.sqrt(np.maximum(v_sq, 1e-12))
+        s = dot / v_norm
+        t = s / v_norm
+        perp = np.sqrt(np.maximum(0.0, p_sq - s * s))
+        c_v = v - v.mean(axis=1, keepdims=True)
+        cv_sq = np.sum(c_v * c_v, axis=1)
+        cv_norm = np.sqrt(np.maximum(cv_sq, 1e-12))
+        c_dot = np.sum(c_dp * c_v, axis=1)
+        sc = c_dot / cv_norm
+        tc = sc / cv_norm
+        c_perp = np.sqrt(np.maximum(0.0, cp_sq - sc * sc))
+        chroma_hit = (cv_sq >= 400.0) & (tc >= 0.16) & (sc >= 7.0) & (c_perp <= np.maximum(10.0, sc * 0.75))
+        rgb_hit = ((cv_sq < 256.0) | (c_dot >= 0.0)) & (t >= 0.18) & (s >= 9.0) & (perp <= np.maximum(12.0, s * 0.85))
+        flagged |= active & (chroma_hit | rgb_hit)
+    return flagged
+
+
 def _harmonic_illumination_transfer(
     target_crop: np.ndarray,
     donor_crop: np.ndarray,
@@ -184,9 +229,26 @@ def _harmonic_illumination_transfer(
     if n_mask == 0:
         return target_crop.copy()
 
-    # Estimate smooth linear illumination offset from clean unmasked ring pixels.
-    ry, rx = np.nonzero(ring_crop & ~mask_crop)
+    obj_refs = _mask_object_references(target_crop, mask_crop)
+    dist_out = ndimage.distance_transform_edt(~mask_crop)
+    ring_ext = ring_crop & ~mask_crop
+    valid_ext = ring_ext if boundary_valid is None else (ring_ext & boundary_valid)
+    outer_ring = valid_ext & (dist_out > 2.0)
+
+    # Estimate smooth linear illumination offset from clean unmasked ring pixels, excluding rim residue.
+    ry, rx = np.nonzero(ring_ext)
     if ry.size >= 8:
+        seed_y, seed_x = np.nonzero(outer_ring) if int(outer_ring.sum()) >= 8 else (ry, rx)
+        init_med = np.median(target_crop[seed_y, seed_x] - donor_crop[seed_y, seed_x], axis=0)
+        near_ring = dist_out[ry, rx] <= 4.0
+        if np.any(near_ring) and obj_refs:
+            nry, nrx = ry[near_ring], rx[near_ring]
+            near_res = _is_rim_residue(target_crop[nry, nrx], donor_crop[nry, nrx] + init_med[None, :], obj_refs)
+            if np.any(near_res):
+                keep = np.ones(ry.size, dtype=bool)
+                keep[np.flatnonzero(near_ring)[near_res]] = False
+                if int(keep.sum()) >= 8:
+                    ry, rx = ry[keep], rx[keep]
         ring_diffs = target_crop[ry, rx] - donor_crop[ry, rx]
         plane_offset = _fit_illumination_plane(ry, rx, ring_diffs, my, mx)
         med_offset = np.median(ring_diffs, axis=0)
@@ -235,14 +297,54 @@ def _harmonic_illumination_transfer(
         rows.append(int_src)
         cols.append(int_nbr)
         vals.append(np.full(int_src.size, -1.0, dtype=np.float64))
-        # Boundary neighbor -> Dirichlet condition from target - donor.
+        # Boundary neighbor -> Dirichlet condition from clean exterior target - donor (skipping rim residue).
         bnd_mask = ~is_interior
         if boundary_valid is not None:
             bnd_mask &= boundary_valid[ny_v, nx_v]
         if np.any(bnd_mask):
             bnd_src = src_i[bnd_mask]
-            by_v = ny_v[bnd_mask]
-            bx_v = nx_v[bnd_mask]
+            by_v = ny_v[bnd_mask].copy()
+            bx_v = nx_v[bnd_mask].copy()
+            keep_bnd = np.ones(bnd_src.size, dtype=bool)
+            if obj_refs:
+                res = _is_rim_residue(target_crop[by_v, bx_v], donor_crop[by_v, bx_v] + med_offset[None, :], obj_refs)
+                if np.any(res):
+                    unresolved = np.flatnonzero(res)
+                    keep_bnd[unresolved] = False
+                    for step in range(2, 6):
+                        if unresolved.size == 0:
+                            break
+                        sy = my[bnd_src[unresolved]] + step * dy
+                        sx = mx[bnd_src[unresolved]] + step * dx
+                        ok = (sy >= 0) & (sy < h) & (sx >= 0) & (sx < w)
+                        ok_i = np.flatnonzero(ok)
+                        if ok_i.size == 0:
+                            break
+                        sy_ok, sx_ok = sy[ok_i], sx[ok_i]
+                        ext_ok = ~mask_crop[sy_ok, sx_ok]
+                        if boundary_valid is not None:
+                            ext_ok &= boundary_valid[sy_ok, sx_ok]
+                        cand_i = ok_i[ext_ok]
+                        if cand_i.size == 0:
+                            continue
+                        cy_c, cx_c = sy[cand_i], sx[cand_i]
+                        clean = ~_is_rim_residue(
+                            target_crop[cy_c, cx_c], donor_crop[cy_c, cx_c] + med_offset[None, :], obj_refs
+                        )
+                        if np.any(clean):
+                            hit = cand_i[clean]
+                            slot = unresolved[hit]
+                            by_v[slot] = sy[hit]
+                            bx_v[slot] = sx[hit]
+                            keep_bnd[slot] = True
+                            rem = np.ones(unresolved.size, dtype=bool)
+                            rem[hit] = False
+                            unresolved = unresolved[rem]
+            if not np.any(keep_bnd):
+                continue
+            bnd_src = bnd_src[keep_bnd]
+            by_v = by_v[keep_bnd]
+            bx_v = bx_v[keep_bnd]
             diff = target_crop[by_v, bx_v] - donor_crop[by_v, bx_v]
             if preserve_edges:
                 # A dark groove at the boundary is geometry, not a shadow to spread across the patch.

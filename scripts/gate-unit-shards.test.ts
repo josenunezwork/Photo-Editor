@@ -2,21 +2,22 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { balanceFiles, DEFAULT_PROCESS_SHARDS, loadAwareProcessShards, planUnitShards, shardCapacity, validateUnitReport } from './gate-unit-shards.mjs';
+import { balanceFiles, DEFAULT_PROCESS_SHARDS, estimateSourceShard, loadAwareProcessShards, planProcessShards, planUnitShards, shardCapacity, shardStepAfter, validateUnitReport } from './gate-unit-shards.mjs';
+import { runSteps } from './gate.mjs';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 it('sizes source pools and process controllers together, retaining the serial route on small hosts', () => {
-  expect(shardCapacity(18, 64 * 1024 ** 3, 6)).toEqual({ source: 2, process: 8, parallel: true });
+  expect(shardCapacity(18, 64 * 1024 ** 3, 6)).toEqual({ source: 2, process: 8, parallel: true, sourceWorkers: 6 });
   expect(shardCapacity(8, 16 * 1024 ** 3, 6).parallel).toBe(false);
-  expect(shardCapacity(12, 32 * 1024 ** 3, 6)).toEqual({ source: 1, process: 8, parallel: true });
-  expect(shardCapacity(10, 32 * 1024 ** 3, 6)).toEqual({ source: 1, process: 8, parallel: true });
+  expect(shardCapacity(12, 32 * 1024 ** 3, 6)).toEqual({ source: 1, process: 8, parallel: true, sourceWorkers: 6 });
+  expect(shardCapacity(10, 32 * 1024 ** 3, 6)).toEqual({ source: 1, process: 8, parallel: true, sourceWorkers: 6 });
 });
 
 it('takes an explicit process controller count and refuses a malformed one', () => {
-  expect(shardCapacity(18, 64 * 1024 ** 3, 6, '4')).toEqual({ source: 2, process: 4, parallel: true });
-  expect(shardCapacity(18, 64 * 1024 ** 3, 6, ' ')).toEqual({ source: 2, process: DEFAULT_PROCESS_SHARDS, parallel: true });
+  expect(shardCapacity(18, 64 * 1024 ** 3, 6, '4')).toEqual({ source: 2, process: 4, parallel: true, sourceWorkers: 6 });
+  expect(shardCapacity(18, 64 * 1024 ** 3, 6, ' ')).toEqual({ source: 2, process: DEFAULT_PROCESS_SHARDS, parallel: true, sourceWorkers: 6 });
   for (const value of ['0', '-1', '2.5', 'eight', '33']) expect(() => shardCapacity(18, 64 * 1024 ** 3, 6, value)).toThrow('GATE_PROCESS_SHARDS');
   expect(shardCapacity(8, 16 * 1024 ** 3, 6, '8')).toEqual({ source: 1, process: 1, parallel: false });
 });
@@ -97,4 +98,94 @@ it('refuses missing, failed, duplicate, unexpected and incomplete child reports'
 
 it('rejects an empty selected corpus', () => {
   expect(() => planUnitShards([], [], { source: 1, process: 1, parallel: false }, () => '')).toThrow('Empty');
+});
+
+// A landing on a loaded host, shaped like the 2026-12-06 logs: two source pools and the catalogue end at 380-500 s,
+// while three process controllers carried ~3450 s of single-file work and ended at 1050-1180 s.
+const landing = () => {
+  const durations: Record<string, number> = {};
+  const processes: string[] = [];
+  for (let index = 0; index < 60; index++) {
+    const file = `scripts/p${String(index).padStart(2, '0')}.test.ts`;
+    processes.push(file);
+    durations[file] = 1000 * (10 + ((index * 37) % 101));
+  }
+  const sources = [
+    { id: 'source-1', files: Array.from({ length: 24 }, (_, index) => `src/s1-${index}.test.ts`) },
+    { id: 'source-2', files: Array.from({ length: 24 }, (_, index) => `src/s2-${index}.test.ts`) },
+    { id: 'source-catalogue', files: ['src/cat-1.test.ts', 'src/cat-2.test.ts'] },
+  ];
+  for (const file of sources[0].files) durations[file] = 95_000;
+  for (const file of sources[1].files) durations[file] = 105_000;
+  durations['src/cat-1.test.ts'] = 500_000; durations['src/cat-2.test.ts'] = 450_000;
+  return { durations, processes, sources };
+};
+const load = (files: string[], durations: Record<string, number>) => files.reduce((sum, file) => sum + durations[file], 0);
+
+it('estimates a source shard as its pool-parallel sum, never shorter than its longest file', () => {
+  expect(estimateSourceShard(['a', 'b', 'c'], { a: 600, b: 600, c: 600 }, 6)).toBe(600);
+  expect(estimateSourceShard(['a', 'b', 'c', 'd'], { a: 300, b: 300, c: 300, d: 300 }, 2)).toBe(600);
+  expect(estimateSourceShard(['a', 'b'], {}, 1)).toBe(2);
+});
+
+it('starts the controllers beyond the load-aware count only after a source shard, and ends them together', () => {
+  const { durations, processes, sources } = landing();
+  const today = planProcessShards(processes, { process: 3 }, sources, durations);
+  expect(today.map(shard => shard.id)).toEqual(['process-1', 'process-2', 'process-3']);
+  expect(today.every(shard => shard.after === undefined)).toBe(true);
+  const plan = planProcessShards(processes, { process: 3, configuredProcess: 8, sourceWorkers: 6 }, sources, durations);
+  expect(plan.map(shard => shard.id)).toEqual(['process-1', 'process-2', 'process-3', 'process-4', 'process-5', 'process-6', 'process-7', 'process-8']);
+  expect(plan.slice(0, 3).every(shard => shard.after === undefined)).toBe(true);
+  // Earliest-ending source shard first, round robin: source-1 (380 s), source-2 (420 s), catalogue (500 s).
+  expect(plan.slice(3).map(shard => shard.after)).toEqual([['source-1'], ['source-2'], ['source-catalogue'], ['source-1'], ['source-2']]);
+  expect(plan.flatMap(shard => shard.files).sort()).toEqual([...processes].sort());
+  const starts: Record<string, number> = { 'source-1': 380_000, 'source-2': 420_000, 'source-catalogue': 500_000 };
+  const ends = plan.map(shard => (shard.after ? starts[shard.after[0]] : 0) + load(shard.files, durations));
+  const todayEnd = Math.max(...today.map(shard => load(shard.files, durations)));
+  console.log(`PLAN_PROCESS_SHARDS today=${(todayEnd / 1000).toFixed(0)}s two-phase=${(Math.max(...ends) / 1000).toFixed(0)}s spread=${((Math.max(...ends) - Math.min(...ends)) / 1000).toFixed(0)}s`);
+  expect(Math.max(...ends)).toBeLessThan(todayEnd * 0.75);
+  // Longest first onto the soonest-free controller: no controller ends more than one longest file after another.
+  expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(Math.max(...processes.map(file => durations[file])));
+});
+
+it('keeps the single-phase plan without a load-aware reduction or a source shard to wait for', () => {
+  const { durations, processes, sources } = landing();
+  const single = balanceFiles(processes, 8, durations);
+  expect(planProcessShards(processes, { process: 8, configuredProcess: 8, sourceWorkers: 6 }, sources, durations).map(shard => shard.files)).toEqual(single);
+  expect(planProcessShards(processes, { process: 3, configuredProcess: 8, sourceWorkers: 6 }, [], durations).map(shard => shard.files)).toEqual(balanceFiles(processes, 3, durations));
+  expect(planProcessShards(processes, { process: 3, configuredProcess: 8 }, [], durations).every(shard => !shard.after)).toBe(true);
+});
+
+it('drops a late controller that nothing is left for rather than planning an empty shard', () => {
+  expect(balanceFiles(['a', 'b'], 3, { a: 10, b: 10 }, [0, 0, 50])).toEqual([['a'], ['b'], []]);
+  const plan = planProcessShards(['a', 'b'], { process: 2, configuredProcess: 4, sourceWorkers: 1 }, [{ id: 'source-1', files: ['s'] }], { a: 10, b: 10, s: 50 });
+  expect(plan).toEqual([{ id: 'process-1', files: ['a'], browser: false }, { id: 'process-2', files: ['b'], browser: false }]);
+});
+
+it('plans late controllers after the source shards they wait for, which the gate scheduler then honours', async () => {
+  const { durations, processes, sources } = landing();
+  const inventory = [
+    ...sources.flatMap(shard => shard.files).map(file => ({ file, projectName: 'isolated-source' })),
+    ...processes.map(file => ({ file, projectName: `process-boundaries:${file}` })),
+  ];
+  const selected = inventory.map(row => row.file);
+  const plan = planUnitShards(inventory, selected, { source: 2, process: 3, parallel: true, configuredProcess: 8, sourceWorkers: 6 }, () => '', durations, sources[2].files);
+  expect(plan.flatMap(shard => shard.files).sort()).toEqual([...selected].sort());
+  const ids = plan.map(shard => shard.id);
+  for (const [index, shard] of plan.entries()) for (const dependency of shard.after ?? []) expect(ids.indexOf(dependency)).toBeLessThan(index);
+  expect(plan.filter(shard => shard.after?.length)).toHaveLength(5);
+  // The same `after` the gate gives each unit step; runSteps starts a late controller only once its source shard ends.
+  const events: string[] = [];
+  const steps = plan.map(shard => ({ name: `unit:${shard.id}`, command: 'fixture', args: [], env: {}, overlapGroup: 'landing', after: shardStepAfter(shard) }));
+  const result = await runSteps(steps, false, async step => {
+    events.push(`start:${step.name}`);
+    await new Promise(done => setTimeout(done, step.name.startsWith('unit:source') ? 20 : 1));
+    events.push(`end:${step.name}`);
+    return { code: 0, output: '' };
+  });
+  expect(result.results.every(row => row.code === 0)).toBe(true);
+  for (const shard of plan) for (const dependency of shard.after ?? []) {
+    expect(events.indexOf(`start:unit:${shard.id}`)).toBeGreaterThan(events.indexOf(`end:unit:${dependency}`));
+  }
+  expect(events.slice(0, 6)).toEqual(['start:unit:source-1', 'start:unit:source-2', 'start:unit:source-catalogue', 'start:unit:process-1', 'start:unit:process-2', 'start:unit:process-3']);
 });

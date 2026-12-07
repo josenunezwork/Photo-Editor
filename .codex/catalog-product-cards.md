@@ -5,7 +5,7 @@ and `docs/BULK_GRAPHICS.md`. Operator contract: [Catalog Cards](../docs/CATALOG_
 
 ## Assignment and ownership
 
-Checkout `/Users/josenunez/Projects/pe-harness-wt/astra-catalog-cards`, branch
+Checkout `~/Projects/pe-harness-wt/astra-catalog-cards`, branch
 `codex/catalog-cards-20261106`, clean baseline `6a7ec465e769f8bf05e0ed45d749284ef19c55a3`.
 One implementation writer; parent performs read-only review and owns committing.
 Owned: new `scripts/catalogCards/**`, additive npm alias, this spec, catalog guide,
@@ -64,7 +64,7 @@ and attributable TypeScript checks accompany it. No full gate is requested;
 parent captures known baseline TypeScript and section-map failures independently.
 
 Evidence root:
-`/Users/josenunez/Projects/Photo Editor Research/catalog-cards-20261106/qualification/astra/implementation/`.
+`~/Projects/Photo Editor Research/catalog-cards-20261106/qualification/astra/implementation/`.
 Final command counts, paths and check outcomes are appended after execution.
 
 ## Parent review repairs

@@ -475,26 +475,70 @@ export function growMatteOverFringe(input: Readonly<{
     global[3]++;
   });
   if (!global[3]) return null;
+  const globalMean: [number, number, number] = [
+    global[0]! / global[3]!,
+    global[1]! / global[3]!,
+    global[2]! / global[3]!,
+  ];
   const colourDistance = (o: number, r: number, g: number, b: number) =>
     Math.hypot(data[o]! - r, data[o + 1]! - g, data[o + 2]! - b);
   // The nearest-looking backdrop cell decides: a same-coloured neighbour nearby is backdrop, never fringe.
-  const toBackdrop = (i: number): number => {
+  const nearestBackdrop = (i: number): [number, number, number] => {
     const o = i * 4;
     const cx = Math.floor((i % width) / FRINGE_CELL), cy = Math.floor(Math.floor(i / width) / FRINGE_CELL);
     let best = Infinity;
+    let br = globalMean[0], bg = globalMean[1], bb = globalMean[2];
     for (let y = Math.max(0, cy - 1); y <= Math.min(cellsY - 1, cy + 1); y++) {
       for (let x = Math.max(0, cx - 1); x <= Math.min(cellsX - 1, cx + 1); x++) {
         const cell = (y * cellsX + x) * 4;
         const total = sums[cell + 3]!;
-        if (total) best = Math.min(best, colourDistance(o, sums[cell]! / total, sums[cell + 1]! / total, sums[cell + 2]! / total));
+        if (!total) continue;
+        const r = sums[cell]! / total, g = sums[cell + 1]! / total, b = sums[cell + 2]! / total;
+        const dist = colourDistance(o, r, g, b);
+        if (dist < best) {
+          best = dist;
+          br = r; bg = g; bb = b;
+        }
       }
     }
-    return Number.isFinite(best) ? best : colourDistance(o, global[0]! / global[3]!, global[1]! / global[3]!, global[2]! / global[3]!);
+    return [br, bg, bb];
   };
-  const toObject = (i: number) => Math.min(...references.map(([r, g, b]) => colourDistance(i * 4, r, g, b)));
+  // Project onto the (object minus backdrop) chroma and RGB axes rather than gating on a large raw RGB distance,
+  // so low-contrast rim blends (such as dark red against brown) are still recognised without absorbing shadows or grain.
   const residue = (i: number): boolean => {
-    const backdrop = toBackdrop(i);
-    return backdrop > FRINGE_TOLERANCE && toObject(i) < backdrop;
+    const [br, bg, bb] = nearestBackdrop(i);
+    const o = i * 4;
+    const pr = data[o]! - br, pg = data[o + 1]! - bg, pb = data[o + 2]! - bb;
+    const pSq = pr * pr + pg * pg + pb * pb;
+    if (pSq < 64) return false;
+    const pm = (pr + pg + pb) / 3;
+    const cpr = pr - pm, cpg = pg - pm, cpb = pb - pm;
+    const cpSq = cpr * cpr + cpg * cpg + cpb * cpb;
+    for (const [or, og, ob] of references) {
+      const vr = or - br, vg = og - bg, vb = ob - bb;
+      const vSq = vr * vr + vg * vg + vb * vb;
+      if (vSq < FRINGE_TOLERANCE * FRINGE_TOLERANCE) continue;
+      const dot = pr * vr + pg * vg + pb * vb;
+      if (dot <= 0) continue;
+      const vNorm = Math.sqrt(vSq);
+      const s = dot / vNorm;
+      const t = s / vNorm;
+      const perp = Math.sqrt(Math.max(0, pSq - s * s));
+      const vm = (vr + vg + vb) / 3;
+      const cvr = vr - vm, cvg = vg - vm, cvb = vb - vm;
+      const cvSq = cvr * cvr + cvg * cvg + cvb * cvb;
+      const cDot = cpr * cvr + cpg * cvg + cpb * cvb;
+      if (cvSq >= 20 * 20) {
+        const cvNorm = Math.sqrt(cvSq);
+        const sc = cDot / cvNorm;
+        const tc = sc / cvNorm;
+        const cPerp = Math.sqrt(Math.max(0, cpSq - sc * sc));
+        if (tc >= 0.18 && sc >= 8 && cPerp <= Math.max(10, sc * 0.75)) return true;
+      }
+      if (cvSq >= 16 * 16 && cDot < 0) continue;
+      if (t >= 0.20 && s >= 10 && perp <= Math.max(12, s * 0.85)) return true;
+    }
+    return false;
   };
   // Any admitted weight counts: a person mask's feathered edge is still the area they marked.
   const admissible = (i: number) => !inside[i] && (!bound || bound[i]! > 0) && !protectedMask?.[i];
@@ -526,17 +570,50 @@ export function growMatteOverFringe(input: Readonly<{
     ring = ringResidue();
   }
   if (ring.length > residueThreshold) return null;
-  // The grown matte is written whole: alpha 255 over the object and its rim, plus one solid pixel beyond it,
-  // so any feather can only run outward. The margin skips object-coloured pixels (a touching look-alike).
+  // The grown matte is hard: alpha 255 over the object and its rim and 0 outside, so no soft tail
+  // blends rim pixels back in. Add one solid margin pixel unless a multi-pixel exterior component shares the object colour.
   const alpha = new Uint8Array(n);
-  for (let i = 0; i < n; i++) alpha[i] = inside[i] ? 255 : matte[i]!;
+  for (let i = 0; i < n; i++) alpha[i] = inside[i] ? 255 : 0;
+  const contrastingRefs = references.filter(([r, g, b]) =>
+    Math.hypot(r - globalMean[0], g - globalMean[1], b - globalMean[2]) >= FRINGE_TOLERANCE);
+  const marginRefs = contrastingRefs.length ? contrastingRefs : references;
+  const sharesObjectColour = (i: number): boolean => {
+    const o = i * 4;
+    for (const [r, g, b] of marginRefs) {
+      if (colourDistance(o, r, g, b) <= FRINGE_TOLERANCE) return true;
+    }
+    return false;
+  };
+  const touchesInside = (i: number): boolean => {
+    let touches = false;
+    visitNeighbours(i, width, height, neighbour => { if (inside[neighbour]) touches = true; });
+    return touches;
+  };
+  const inExteriorObjectComponent = (start: number): boolean => {
+    if (!sharesObjectColour(start)) return false;
+    const queue = [start];
+    const visited = new Set<number>(queue);
+    for (let head = 0; head < queue.length; head++) {
+      const current = queue[head]!;
+      let reachesBeyond = false;
+      visitNeighbours(current, width, height, neighbour => {
+        if (neighbour === current || inside[neighbour] || visited.has(neighbour)) return;
+        const nx = neighbour % width, ny = (neighbour - nx) / width;
+        if (nx < left || nx > right || ny < top || ny > bottom) return;
+        if (!sharesObjectColour(neighbour)) return;
+        visited.add(neighbour);
+        if (!touchesInside(neighbour)) reachesBeyond = true;
+        queue.push(neighbour);
+      });
+      if (reachesBeyond || visited.size >= 4) return true;
+    }
+    return false;
+  };
   let solidMargin = 0;
   eachInWindow(i => {
     if (inside[i] || alpha[i] === 255 || !admissible(i)) return;
-    if (toObject(i) <= FRINGE_TOLERANCE * 2) return;
-    let touches = false;
-    visitNeighbours(i, width, height, neighbour => { if (inside[neighbour]) touches = true; });
-    if (!touches) return;
+    if (!touchesInside(i)) return;
+    if (inExteriorObjectComponent(i)) return;
     alpha[i] = 255;
     solidMargin++;
   });

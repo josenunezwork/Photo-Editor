@@ -142,7 +142,7 @@ tests. Product and browser-test sources are unchanged since `c49f3022`; final
 closeout changes after `831b4833` are documentation only.
 
 Exact receipts are preserved in the local delivery directory
-`/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09`, alongside
+`~/Documents/Photo Editor Refactor Followups 2026-09-09`, alongside
 its integration worktree on `codex/refactor-followups-20260909`. The receipt ledger
 is `reports/delivery-receipts.md`; `publication-receipt.json` records the
 post-push remote SHA. The owner requested direct publication to `origin/main`;

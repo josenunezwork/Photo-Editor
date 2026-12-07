@@ -45,7 +45,8 @@ describe('generativeSourcePlugin task-typed positive prompts', () => {
       expect(captured).toHaveLength(1);
       const req = captured[0]!;
       expect(req.patchKind).toBe(kind);
-      expect(req.cropOnly).toBeUndefined();
+      // Removal-repair kinds are crop-locked: they never go full-frame (paid regional repair, crop-lock).
+      expect(req.cropOnly).toBe(['remove', 'clean-plate', 'surgical-repair'].includes(kind) ? true : undefined);
       expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
       expect(req.prompt).toContain('384x256 px');
       expect(req.prompt).not.toContain('Remove the mark inside the edit mask.');

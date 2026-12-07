@@ -1768,9 +1768,10 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     const finalistOrder = (request: GeneralImageModelRequest) => request.layerProgram?.review?.instructions
       .split('\n').filter(line => /^- [AB] \(/.test(line)).map(line => line.slice(4));
     expect(finalistOrder(rankingRequests[1]!)).toEqual(finalistOrder(rankRequest)?.reverse());
-    // Competition promoted real worker donorInpaint.py over the planned fill:match-ring baseline!
+    // Competition promoted a real worker source over the planned fill:match-ring baseline. Removal sources replace
+    // exactly their matte (englama), so the measured mark removal now beats the donor patch on this panel.
     const wonLayer = snap.layerProgram?.pre[0];
-    expect(wonLayer?.kind === 'patch' && wonLayer.source).toEqual({ inpaint: 'donor' });
+    expect(wonLayer?.kind === 'patch' && wonLayer.source).toMatchObject({ op: 'remove-mark' });
     // Advisory `'look'` verdict MUST carry a concrete, person-choosable touch-up fix!
     expect(snap.layerProgramVerdict?.state).toBe('look');
     const lookDoubt = snap.layerProgramVerdict?.doubts[0];
@@ -1796,14 +1797,16 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       }
     }
     expect(maxOutside).toBe(0);
-    // Real full-photo donorInpaint.py recovered periodic stripes far better than flat fill:match-ring!
+    // The real worker removal recovered the periodic stripes far better than flat fill:match-ring.
     expect(insideErr / (insideN * 3)).toBeLessThan(6);
 
     preferPlannedSource = true;
     await controller.start({ ...task, sourceKey: 'k-compete-ranked-baseline' });
-    expect(rankingRequests).toHaveLength(4);
+    // The exact-matte measured removal is physically dominant over the flat baseline, so the second run asks the ranker
+    // once and keeps it even when the ranker prefers the planned source.
+    expect(rankingRequests).toHaveLength(3);
     const rankedLayer = controller.getSnapshot().layerProgram?.pre[0];
-    expect(rankedLayer?.kind === 'patch' && rankedLayer.source).toEqual({ fill: 'match-ring' });
+    expect(rankedLayer?.kind === 'patch' && rankedLayer.source).toMatchObject({ op: 'remove-mark' });
     controller.dispose();
   });
 });
