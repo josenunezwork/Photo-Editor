@@ -1,14 +1,30 @@
 {
-  "base": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
-  "accepted": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
+  "base": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
+  "accepted": "fe451d82e8827f17b70bc1ec1291aa5600992033c03d0b73c3de423075e6a7d4",
   "declarations": [
     {
-      "lane": "formats1",
+      "lane": "cq-image-io",
       "files": [
         "src/lib/image/open.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a lazy HEIC decode branch before the existing open path; every other file, including TIFF through its own decoder, takes the same path and produces the same pixels."
+      "reason": "Refactor only: the three copies of the untransformed-PNG decode, the two <img> loaders and the five file-name derivations become one helper each. Same branch conditions, same decoder calls and options, same bytes; src/lib/image tests unchanged and green."
+    },
+    {
+      "lane": "cq-library-b",
+      "files": [
+        "src/lib/library/projectPhotoBrandRaster.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Refactor only: the OffscreenCanvas and DOM-canvas branches share one readback2dContext helper that picks the canvas; the same draw and getImageData run on the same pixels, and the function still returns null when no 2D context is available. No pixel, threshold or ordering change, so no saved Look can change."
+    },
+    {
+      "lane": "cq-model",
+      "files": [
+        "src/model/Selection.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "The five inline empty-selection constructions in the combine paths now call one helper with the same body (same zero buffer, null bounds, feather 0, uniform outside block summary); no mask value, bound or summary changes."
     }
   ],
   "legacyIdentity": []
