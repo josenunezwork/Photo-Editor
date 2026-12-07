@@ -13,6 +13,7 @@ import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } 
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { BUTTON } from './projectMethodsStyles';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import * as reviewResolve from './projectMethodReviewResolve';
 import {
@@ -347,7 +348,12 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(onSelectInProject).toHaveBeenCalledWith(['c2', 'c1']);
 
     // Per-card Open in Editor remains intact.
-    fireEvent.click(croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!);
+    const editorButton = croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!;
+    // Quiet ghost, not a repeated outlined button.
+    expect(editorButton.className).toBe(GHOST);
+    // The reason chips fade at the scrolling edge so no chip reads as clipped at rest.
+    expect(document.querySelector('[data-project-method-reason-chips]')!.className).toMatch(/mask-image/);
+    fireEvent.click(editorButton);
     expect(onOpenInEditor).toHaveBeenCalledExactlyOnceWith('c2', expect.any(HTMLButtonElement));
   });
 
