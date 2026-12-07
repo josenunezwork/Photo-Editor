@@ -3422,8 +3422,10 @@ describe('measured paid removal before review', () => {
         },
       };
       const outcome = await runLayerProgramFlow(flowInput);
-      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
-      const triesPaid = wins || mode === 'review split' || mode === 'invented detail';
+      // Selection is at $0 (no visual rank): a paid draft that redraws a nameplate is rejected on its landmark, and the
+      // review-split rank disagreement no longer exists, so the cleaner paid draft wins there.
+      const wins = mode === 'rescue' || mode === 'review split' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
+      const triesPaid = wins || mode === 'redrawn plaque' || mode === 'invented detail';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
@@ -3435,7 +3437,8 @@ describe('measured paid removal before review', () => {
         expect(events).toEqual(['plan', 'local unmix', 'keepable']);
         console.info('Paid removal feasibility reached=1 classP=0 classE=0 classH=1 dispatches=0');
       }
-      expect(events.filter(event => event === 'rank')).toHaveLength(wins || mode === 'review split' ? 2 : 0);
+      // Paid-vs-local selection is decided at $0 on truth-free signals: no visual rank call (rankCalls 0).
+      expect(events.filter(event => event === 'rank')).toHaveLength(0);
       if (triesPaid) {
         expect(events.indexOf('paid candidate')).toBeGreaterThan(events.indexOf('keepable'));
         expect(events.indexOf('paid candidate')).toBeLessThan(events.indexOf('critic'));
@@ -3534,7 +3537,7 @@ describe('measured paid removal before review', () => {
         }
       }
       if (mode === 'redrawn plaque') expect(outcome.execution.raster.data[(36 * 64 + 44) * 4]).toBe(32);
-      if (mode === 'review split' || mode === 'invented detail') {
+      if (mode === 'invented detail') {
         expect(drafts.every(draft => current(draft) === 65)).toBe(true);
         expect(cacheWrites.mock.calls.some(([, hash]) => hash.includes('generative'))).toBe(false);
         expect(outcome.execution).toBe(firstExecution);

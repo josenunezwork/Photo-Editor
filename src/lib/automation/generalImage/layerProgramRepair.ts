@@ -79,6 +79,11 @@ export interface NextRepairContext {
   readonly unavailableSources?: ReadonlySet<string>;
   readonly triedForFinding?: ReadonlySet<string>;
   readonly imageServicesAllowed?: boolean;
+  /**
+   * Share of a removal layer's written alpha that `box` covers; null when the host cannot measure it. When provided,
+   * a flat match-ring touch-up on a removal layer is allowed only when this is known and below the limit (fails closed).
+   */
+  readonly removalCoverage?: (layerId: string, box: NormRect) => number | null;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
 }
@@ -181,6 +186,8 @@ export function triedRungsForLayer(program: LayerProgram, layerId: string): Read
 
 // ── 2. Deterministic and Competition Rungs ─────────────────────────────────────
 const MAX_LOCAL_TOUCHUP_AREA_FRACTION = 0.45;
+/** A flat touch-up may cover at most this share of a removal layer's footprint. */
+export const MAX_FLAT_TOUCHUP_REMOVAL_FRACTION = 0.5;
 
 /** True when `box` covers a genuinely localized area (<= 45% of the frame) suitable for an `over` touch-up rather than a full redo. */
 export function isLocalizedDoubtBox(box: NormRect | null): box is NormRect {
@@ -506,12 +513,22 @@ export function nextRepairWithContext(
     && !tried.has('model:generative-source') && !tried.has('source:generative')
     ? Object.freeze({ kind: 'model-prompt', layerId: layer.id, mode: 'generative-source', doubt, rung: 'model:generative-source' })
     : null;
-  // A reviewed synthesis defect can use a new pixel source after the local draft.
-  // Geometry, mask placement, protected detail and ordinary adjustments have local fixes.
-  if (generativeStep && doubt.from === 'review' && doubt.repairable && doubt.about !== 'where'
+  // A reviewed synthesis defect can use a new pixel source after the local draft, but only once one free rung
+  // (touch-up, competition alternative, source retry or a model repair turn) has left the same finding reported.
+  // A perimeter seam labeled `about: 'where'` on a removal layer also qualifies once a free matte or model rung was tried.
+  const triedForFinding = [...(context?.triedForFinding ?? [])];
+  const freeRungTried = triedForFinding
+    .some(rung => rung !== 'model:generative-source' && rung !== 'source:generative');
+  const freeMatteOrModelTried = triedForFinding
+    .some(rung => rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer');
+  const isRemovalLayer = layer.kind === 'patch' && classifyCompetitionKind(layer.source) === 'removal';
+  const admitsPaidForDoubt = doubt.about === 'where'
+    ? (doubt.primitive === 'seam' && isRemovalLayer && freeMatteOrModelTried)
+    : (layer.kind === 'patch' && ('inpaint' in layer.source
+      || ('op' in layer.source && ['ground-composite', 'remove-mark'].includes(layer.source.op))));
+  if (generativeStep && freeRungTried && doubt.from === 'review' && doubt.repairable
     && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition'
-    && layer.kind === 'patch' && ('inpaint' in layer.source
-      || ('op' in layer.source && ['ground-composite', 'remove-mark'].includes(layer.source.op)))) {
+    && admitsPaidForDoubt) {
     return generativeStep;
   }
 
@@ -534,6 +551,11 @@ export function nextRepairWithContext(
     const rung = primaryTried ? 'host:touch-up-over:fallback' : 'host:touch-up-over';
     const touchUpSource = chooseTouchUpSource(layer, doubt, tried, primaryTried);
     if (!touchUpSource) return null;
+    // A flat match-ring touch-up over most of a removal would paint a flat patch over its texture.
+    if ('fill' in touchUpSource && touchUpSource.fill === 'match-ring' && context?.removalCoverage) {
+      const coverage = doubt.box ? context.removalCoverage(layer.id, doubt.box) : null;
+      if (coverage === null || coverage >= MAX_FLAT_TOUCHUP_REMOVAL_FRACTION) return null;
+    }
     return Object.freeze({
       kind: 'host-step' as const,
       layerId: layer.id,

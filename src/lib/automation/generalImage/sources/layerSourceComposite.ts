@@ -29,6 +29,13 @@ function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kin
   return null;
 }
 
+function isRemovalSource(source: Source): boolean {
+  if ('inpaint' in source) return true;
+  if ('fill' in source) return source.fill === 'match-ring' || isStructuralRemovalFill(source.fill);
+  if ('op' in source) return source.op === 'remove-mark' || source.op === 'remove-corner-mark';
+  return 'generative' in source && source.generative.kind === 'remove';
+}
+
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
   if ('fill' in source) {
@@ -288,19 +295,24 @@ export async function renderLayerSource(
     }
   }
 
+  // Removal sources composite as full replace inside the matte so no soft inward blend retains the removed rim.
+  const compositeAlpha = isRemovalSource(source) && alpha.some(value => value > 0 && value < 255)
+    ? alpha.map(value => value > 0 ? 255 : 0)
+    : alpha;
   const composite = (mode: DetailTransferMode) => {
     const { raster, changedPixels } = compositeDetailTransferPatch({
       destination,
       roi: matte.roi,
-      alpha,
+      alpha: compositeAlpha,
       band: matte.band,
       patch,
       workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
       detail: mode,
       excludeDetailMask,
+      inwardFeatherPx: 0,
       physics: mode === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
     });
-    return { raster, changedPixels, patch, alpha, nativeReplay };
+    return { raster, changedPixels, patch, alpha: compositeAlpha, nativeReplay };
   };
   const composited = composite(detail);
   const isolation = matte.silhouetteProtection && detail === 'none' ? silhouetteBackdrop(source) : null;
@@ -341,7 +353,7 @@ export function renderNativeMatchRing(
     const produced = kind === 'device-donor'
       ? runDeviceDonorInpaint(crop, fillAlpha, ring, destination)
       : fillMatchRing(crop, fillAlpha, ring);
-    return clampCropToMatte(crop, produced, fillAlpha, { preserveAlpha: true, linearBlend: true });
+    return clampCropToMatte(crop, produced, fillAlpha, { preserveAlpha: true, linearBlend: true, fullReplace: true });
   };
   let patch: RgbCrop;
   let alpha = matte.alpha;
@@ -422,10 +434,13 @@ export function renderNativeMatchRing(
   } else {
     patch = runFill(alpha, matte.band);
   }
+  const compositeAlpha = alpha.some(value => value > 0 && value < 255)
+    ? alpha.map(value => value > 0 ? 255 : 0)
+    : alpha;
   return compositeDetailTransferPatch({
     destination,
     roi: matte.roi,
-    alpha,
+    alpha: compositeAlpha,
     band: matte.band,
     patch,
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
