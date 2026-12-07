@@ -2,14 +2,29 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, relative } from 'node:path';
 
+/** Default process-boundary controllers. Each runs its files one at a time and used 0.95-1.7 cores over 25
+ * landings, so eight of them still leave headroom on the qualified 18-core host. */
+export const DEFAULT_PROCESS_SHARDS = 8;
+
+/** A lander on a loaded host runs fewer process controllers: three cores per controller of what the load leaves,
+ * never below three nor above the configured count. 2026-12-06: 8 controllers at load 40-100 timed out tests that
+ * pass alone. @param {number} configured @param {number} cores @param {number} load1 one-minute load average
+ */
+export function loadAwareProcessShards(configured, cores, load1) {
+  return Math.min(configured, Math.max(3, Math.floor((cores - load1) / 3)));
+}
+
 /** Size independent controllers without multiplying the qualified source pool in every shard.
  * @param {number} cores @param {number} memory @param {number} sourceWorkers
+ * @param {string | undefined} [processOverride] GATE_PROCESS_SHARDS: an explicit process controller count
  */
-export function shardCapacity(cores, memory, sourceWorkers) {
+export function shardCapacity(cores, memory, sourceWorkers, processOverride = undefined) {
   if (!Number.isSafeInteger(sourceWorkers) || sourceWorkers < 1) throw new Error('Invalid qualified source-worker count.');
+  const override = processOverride?.trim() ? Number(processOverride) : undefined;
+  if (override !== undefined && (!Number.isSafeInteger(override) || override < 1 || override > 32)) throw new Error('GATE_PROCESS_SHARDS must be an integer from 1 to 32.');
   if (cores < sourceWorkers + 4 || memory < 24 * 1024 ** 3) return { source: 1, process: 1, parallel: false };
   const source = Math.max(1, Math.min(2, Math.floor((cores - 4) / sourceWorkers), Math.floor(memory / (24 * 1024 ** 3))));
-  return { source, process: Math.max(1, Math.min(6, cores - source * sourceWorkers - 2)), parallel: true };
+  return { source, process: override ?? Math.max(1, Math.min(DEFAULT_PROCESS_SHARDS, cores - 2)), parallel: true };
 }
 
 /** @param {string[]} files @param {number} count @param {Record<string, number>} durations */
@@ -54,8 +69,10 @@ export function retainUnitDurations(root, reports) {
  * @param {{file: string, projectName?: string}[]} inventory @param {string[]} selected
  * @param {{source: number, process: number, parallel: boolean}} capacity
  * @param {(file: string) => string} source @param {Record<string, number>} [durations]
+ * @param {string[]} [dedicated] source files that get one source shard of their own (the real-catalogue parts), so
+ * they start at once and run side by side rather than wherever recorded durations would place them
  */
-export function planUnitShards(inventory, selected, capacity, source, durations = {}) {
+export function planUnitShards(inventory, selected, capacity, source, durations = {}, dedicated = []) {
   if (!selected.length) throw new Error('Empty selected unit corpus.');
   const wanted = new Set(selected);
   if (wanted.size !== selected.length) throw new Error('Duplicate selected unit file.');
@@ -64,7 +81,10 @@ export function planUnitShards(inventory, selected, capacity, source, durations 
   if (!capacity.parallel || rows.some(row => row.projectName !== 'isolated-source' && row.projectName !== 'independent-browsers' && !row.projectName?.startsWith('process-boundaries:'))) {
     return [{ id: 'all', files: [...selected].sort(), browser: true }];
   }
-  const ordinary = rows.filter(row => row.projectName === 'isolated-source').map(row => row.file);
+  const own = new Set(dedicated);
+  const sourceRows = rows.filter(row => row.projectName === 'isolated-source').map(row => row.file);
+  const ordinary = sourceRows.filter(file => !own.has(file));
+  const separate = sourceRows.filter(file => own.has(file)).sort();
   const boundary = rows.filter(row => row.projectName?.startsWith('process-boundaries:'));
   // Socket reservation tests and browser-owning scripts retain a single ordered controller.
   // They must not race one another while CPU-only forks use the remaining cores.
@@ -75,6 +95,7 @@ export function planUnitShards(inventory, selected, capacity, source, durations 
   for (const row of boundary) (isBrowser(row.file) ? browsers : processes).push(row.file);
   const shards = [
     ...balanceFiles(ordinary, capacity.source, durations).map((files, index) => ({ id: `source-${index + 1}`, files, browser: false })),
+    ...(separate.length ? [{ id: 'source-catalogue', files: separate, browser: false }] : []),
     ...balanceFiles(processes, capacity.process, durations).map((files, index) => ({ id: `process-${index + 1}`, files, browser: false })),
     ...(browsers.length ? [{ id: 'browsers', files: browsers.sort(), browser: true }] : []),
   ];
