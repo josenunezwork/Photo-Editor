@@ -275,7 +275,8 @@ function markdownReferences(markdown: string): LocalReference[] {
 function localTarget(rawTarget: string): string | null {
   const target = rawTarget.trim();
 
-  if (!target || target.startsWith('#') || target.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(target)) {
+  // Absolute and home-relative (`~/`) targets are outside the repository and are not checked.
+  if (!target || target.startsWith('#') || target.startsWith('/') || target.startsWith('~/') || /^[a-z][a-z\d+.-]*:/i.test(target)) {
     return null;
   }
 
@@ -1260,5 +1261,5 @@ console.log(
   `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPathCount.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );
 console.log(
-  `Instruction-doc checks passed: ${instructionDocs.referenceFiles.toString()} files checked for stale references (${instructionDocs.staleBacklog.toString()} in the shrink-only backlog), ${instructionDocs.privacyFiles.toString()} tracked Markdown and agent-kit files free of new private paths (${instructionDocs.privacyBacklogLines.toString()} backlog lines), package scripts additive against ${instructionDocs.scriptsBase}, ${instructionDocs.dependencies.toString()} dependencies within policy.`,
+  `Instruction-doc checks passed: ${instructionDocs.referenceFiles.toString()} files checked for stale references (${instructionDocs.staleBacklog.toString()} in the shrink-only backlog), ${instructionDocs.privacyFiles.toString()} tracked text and agent-kit files free of new private paths (${instructionDocs.privacyBacklogLines.toString()} backlog lines), package scripts additive against ${instructionDocs.scriptsBase}, ${instructionDocs.dependencies.toString()} dependencies within policy.`,
 );

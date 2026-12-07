@@ -4,7 +4,7 @@
 
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
  ✓ scripts/generalImageWorker/workerPacking.test.ts (4 tests) 74ms
  ✓ scripts/generalImageWorker/service.deliveryGate.process.test.ts (21 tests | 14 skipped) 69ms

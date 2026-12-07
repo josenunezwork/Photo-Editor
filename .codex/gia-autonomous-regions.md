@@ -10,7 +10,7 @@ landing gate. No lane edits another lane's checkout or ownership.
 ## Baseline and objective
 
 Baseline main is `7d1c3b3693ca2e7d87479d13886d54cd110982fb`, tracked clean with retained
-untracked evidence. Root integration is `/Users/josenunez/Projects/Photo Editor-sam-autonomy`
+untracked evidence. Root integration is `~/Projects/Photo Editor-sam-autonomy`
 on `codex/sam-autonomy-20261031`. Existing manual SAM 2.1 publishes ordinary selections;
 General Image admits one original mask but has no segment action and publishes one
 raster layer. Its source+mask+candidate allowance is about 2.8 MP versus manual SAM's
@@ -131,7 +131,7 @@ No implementation or quality result is implied by this initial entry.
 This historical checkpoint is superseded by the resumed qualification below.
 The owner asked to reach a pausing point and report what remained. All runtime work
 is committed through `06b65f1bdb952cc69d2517bb753e246cb6211d64` in
-`/Users/josenunez/Projects/Photo Editor-sam-autonomy`, branch
+`~/Projects/Photo Editor-sam-autonomy`, branch
 `codex/sam-autonomy-20261031`. Local main remains at `7d1c3b369`; do not claim this
 round is landed. No push or deployment occurred.
 
@@ -163,12 +163,12 @@ Verified at the runtime commit:
 
 Evidence stays local:
 
-- `/Users/josenunez/Projects/sam-mac-evaluation-20261031/engine-demos-20261031/engine-demos-receipt.json`
+- `~/Projects/sam-mac-evaluation-20261031/engine-demos-20261031/engine-demos-receipt.json`
   binds all six receipts to the runtime commit and links output PNGs and screenshots.
 - `.artifacts/retained/sam-autonomy-implementation/` retains verification logs and
   the pause receipt. The matched bundle comparison is retained in the sibling
   `Photo Editor-sam-autonomy-baseline` worktree's `.artifacts/retained/` directory.
-- `/Users/josenunez/Projects/sam-mac-evaluation-20261031/sam31-qualified-20261031/`
+- `~/Projects/sam-mac-evaluation-20261031/sam31-qualified-20261031/`
   retains trained-checkpoint qualification and the excluded exemplar evidence.
 
 Remaining work, in order after the owner resumes:

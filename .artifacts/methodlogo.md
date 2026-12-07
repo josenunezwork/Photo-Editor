@@ -85,4 +85,4 @@ The unresolved requirement is the combination of the plan's mandatory six remova
 
 Pre-mortem event actually observed: item 3, ordinary target cases refused by the required guard, caught before implementing the route or spending. Item 12 was addressed by logging all 62 actual guard calls; the failing-first integration test independently exposed the missing production call. No safety threshold was changed to obtain a passing number.
 
-Closeout: private evidence archive verified file-for-file by SHA-256 at `/Users/josenunez/.gimpshop-tools/paid-receipts/methodlogo/preflight-49435fb43/`. All 142 owned staging copies and temporary logs/scripts were deleted after verification; committed non-image evidence remains. Every started command exited; no owned background process or server remains. Nothing was pushed.
+Closeout: private evidence archive verified file-for-file by SHA-256 at `~/.gimpshop-tools/paid-receipts/methodlogo/preflight-49435fb43/`. All 142 owned staging copies and temporary logs/scripts were deleted after verification; committed non-image evidence remains. Every started command exited; no owned background process or server remains. Nothing was pushed.

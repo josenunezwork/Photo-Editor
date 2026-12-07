@@ -1268,7 +1268,7 @@ keys are loaded. Four independent concurrent launches reused them in 0.103 secon
 without another Keychain prompt. The existing shared launcher and project test
 launchers use the cache; project credentials never fall back to shared keys.
 Keys stay in memory until logout, restart or explicit clearing. See the local
-`~/.config/ai-keys/session/README.md` for status, clearing and command usage.
+your own key wrapper's README for status, clearing and command usage.
 
 This continuation made no new paid provider requests. Cumulative policy holds
 remain $89.19 OpenAI and $4.50 Gemini; these are not invoices. Improved live visual
@@ -1574,7 +1574,7 @@ This is source review, not automated qualification. Remaining work is to recover
 durable evidence and finish authorized practical experiments where fresh evidence
 is needed. The narrow runtime and PSD recovery runs below are complete; broader
 autonomous image experiments remain separate work. Record
-new artifacts under `/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/`
+new artifacts under `~/Projects/Photo Editor Research/20261102-recovery/`
 with hashes and source/runtime identities; link any separate persistent API-owner
 accounting directory. Temporary paths must never be the sole retained copy. Do not
 reconstruct lost receipts or claim an installed image survives because its source
@@ -1591,17 +1591,17 @@ ongoing; only explicitly frozen, completed scope is eligible for publication.
 Fresh persistent evidence at source `2c1d89c9afae4532a15949623f372314ae013248`
 now confirms that the exact toolkit image survived. The controlled chair recolor
 (1.300 seconds) and planar-label artwork (0.780 seconds) reproduced prior reported
-output hashes through the real Docker runner. [Runtime recovery](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/RECOVERY.json>)
-and its [raw receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runtime/runs/recovery-2026-11-03T02-10-09.033Z/receipt.json>)
+output hashes through the real Docker runner. [Runtime recovery](<~/Projects/Photo Editor Research/20261102-recovery/runtime/RECOVERY.json>)
+and its [raw receipt](<~/Projects/Photo Editor Research/20261102-recovery/runtime/runs/recovery-2026-11-03T02-10-09.033Z/receipt.json>)
 retain exact identities and confinement; there were no paid calls or code tests.
 This is helper execution, not autonomous planner choice or complete scene quality.
 
 The fresh PSD run saved/reopened/revised/saved actual files and independently
-passed [artifact review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
+passed [artifact review](<~/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
 for the observed single-line Arial poster. Only the subtitle wording and position
 changed; photograph/title pixels and title metadata remained exact between saves.
 The recovered photo differs from the historical input, so this is new evidence,
-not restoration of the old PSDs. [Receipt and artifacts](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
+not restoration of the old PSDs. [Receipt and artifacts](<~/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
 remain persistent. No autonomous editor, History, Photoshop desktop or broad
 typography claim follows. Automated qualification remains deferred.
 
@@ -1620,7 +1620,7 @@ its UI fence refresh, and recovery includes retained-result inspection after Sto
 Verified worker-retained critic requests can now receive bounded permission-boundary inspection cues. The cues
 remain advisory and do not establish object contours, defects or wider permission.
 
-The [persistent wave manifest](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration/manifest.json>)
+The [persistent wave manifest](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/integration/manifest.json>)
 and per-lane reports record exact source ownership, commits and review state. This
 wave has source-only verification under the owner's no-tests instruction: no
 typecheck, lint, build, unit/browser suite or runtime-quality qualification. The
@@ -1653,8 +1653,8 @@ The corrected hair run on `fc37d4c63` recorded 7 Sol calls, 3 local calls and on
 inspection, reaching controller `ready`; baseline `2c1d89c9a` recorded 8/2/4 and
 ended `partial`. Independent blind native review accepted the exact 96 × 80 crop
 with minor uncertain background mottling and restored fine hair. Persistent
-[execution receipts](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/runs/hair-ordinary-corrected-v1/owner-receipt.json>)
-and [native review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/corrected/independent-visual-verdict.json>)
+[execution receipts](<~/Projects/Photo Editor Research/20261102-recovery/runs/hair-ordinary-corrected-v1/owner-receipt.json>)
+and [native review](<~/Projects/Photo Editor Research/20261102-recovery/parallel-wave/matting-result-review/corrected/independent-visual-verdict.json>)
 remain separate. This observation does not isolate a single change's effect,
 qualify general hair editing or represent Keep/publication.
 

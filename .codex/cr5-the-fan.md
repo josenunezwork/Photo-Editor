@@ -152,7 +152,7 @@ When GIMPshop Web cannot safely turn a qualitative request into one exact edit, 
 
 ### 1.10 The four judged proposals survive only in narrowed form
 
-The planning pass re-read the dated raw bundle under `/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic`. Its consolidated CR5 brief is `fleet-synthesis.md:60-66`; the four judged inputs and their MECH/JUDGE/REFINE rows are `fleet-proposals.md:129-206`; the cross-program phone/AT correction is `fleet-critic.md:7-12`; and the forty-variant gap is `fleet-critic.md:28-30`. They are ideation evidence, not current-source authority.
+The planning pass re-read the dated raw bundle under `/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic`. Its consolidated CR5 brief is `fleet-synthesis.md:60-66`; the four judged inputs and their MECH/JUDGE/REFINE rows are `fleet-proposals.md:129-206`; the cross-program phone/AT correction is `fleet-critic.md:7-12`; and the forty-variant gap is `fleet-critic.md:28-30`. They are ideation evidence, not current-source authority.
 
 | Judged proposal | Merged into CR5 | Source-verified narrowing |
 |---|---|---|

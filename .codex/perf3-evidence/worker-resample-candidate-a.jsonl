@@ -1,6 +1,6 @@
-{"root":"/Users/josenunez/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":0,"ms":161.744792,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
-{"root":"/Users/josenunez/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":1,"ms":160.42341700000003,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
-{"root":"/Users/josenunez/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":2,"ms":156.46687499999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
-{"root":"/Users/josenunez/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":3,"ms":156.39991699999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
-{"root":"/Users/josenunez/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":4,"ms":157.04220899999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
-{"root":"/Users/josenunez/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":5,"ms":158.92433300000005,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"~/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":0,"ms":161.744792,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"~/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":1,"ms":160.42341700000003,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"~/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":2,"ms":156.46687499999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"~/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":3,"ms":156.39991699999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"~/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":4,"ms":157.04220899999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"~/Projects/Photo Editor","entry":"resampleBilinearUncached","repeat":5,"ms":158.92433300000005,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}

@@ -8,7 +8,7 @@ The user asked Codex to reimagine GIMPshop Web's agentic harness, plan the compl
 **Integration branch:** `codex/creative-partner`  
 **Last product/test checkpoint before this handoff:** `ad6ec06ad67071b7dcf1c9191435587c494f6a7c`  
 **Planning baseline:** `3e291cfec22fbade743ac64ef8afd61fd05b942c`  
-**Original checkout:** `/Users/josenunez/Projects/Photo Editor`, clean on `codex/creative-partner-plan`. Leave that checkout and unrelated CC/TSP worktrees alone.
+**Original checkout:** `~/Projects/Photo Editor`, clean on `codex/creative-partner-plan`. Leave that checkout and unrelated CC/TSP worktrees alone.
 
 The integration branch and lane commits share the original repository's Git object store. Use `git worktree list --porcelain`, `git status --short`, and `git log` before continuing. Do not blindly merge agent branches: they contain duplicate dependency cherry-picks and sometimes explicit failing WIP. All Codex lanes were told to stop; verify processes before restarting test servers. Do not delete `/private/tmp/cp*` worktrees or evidence directories. These paths contain valuable native/browser receipts.
 
@@ -139,7 +139,7 @@ Use the reviewed Node 24 runtime; default system Node26 changes some test behavi
 
 ```sh
 cd /private/tmp/creative-partner
-export PATH=/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PATH=~/.npm/_npx/387698761821791d/node_modules/node/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 node --version
 git status --short
 

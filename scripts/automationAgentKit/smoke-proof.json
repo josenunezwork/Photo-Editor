@@ -18,7 +18,7 @@
         "codex",
         "exec",
         "--cd",
-        "/Users/josenunez/.gimpshop-worktrees/cx-agykit",
+        "~/.gimpshop-worktrees/cx-agykit",
         "--skip-git-repo-check",
         "-m",
         "gpt-6.1-sol",
@@ -29,8 +29,8 @@
         "--sandbox",
         "workspace-write",
         "--add-dir",
-        "/Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex",
-        "Read automation-agent-kit/AGENT_RULES.md completely, then docs/GRAPHICS_PACK.md.\nThis is a local batch execution task, not a repository implementation task.\nThe existing input directory is supplied below. Its three PNGs are synthetic,\nowned and approved for this run, with sRGB sample interpretation explicitly\napproved. Sort their names. Use stable asset ids equal to each filename stem\nand target id square-white. Using the shipped graphics:pack pipeline, contain-fit\neach entire original frame to 800 by 800 pixels on white, without cropping or\nupscaling. Compute SHA-256 of each original and write the canonical input manifest\nat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/input-manifest.json, with absolute input paths. Create only the\noutput parent; the pipeline destination /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/pack must not exist yet.\nRun the pack and its --verify command. Do not write a replacement image pipeline.\nDo not upload anything or invoke any other model, agent, image service or server.\nDo not edit repository files, install packages, commit or run repository gates.\nWait for real process completion and stop every process you start before returning.\nReport exact commands, exit statuses, output paths and completed/withheld counts.\nIf an input fails, retain its reason and continue only as the pipeline permits.\nInput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/input\nOutput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex\n"
+        "~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex",
+        "Read automation-agent-kit/AGENT_RULES.md completely, then docs/GRAPHICS_PACK.md.\nThis is a local batch execution task, not a repository implementation task.\nThe existing input directory is supplied below. Its three PNGs are synthetic,\nowned and approved for this run, with sRGB sample interpretation explicitly\napproved. Sort their names. Use stable asset ids equal to each filename stem\nand target id square-white. Using the shipped graphics:pack pipeline, contain-fit\neach entire original frame to 800 by 800 pixels on white, without cropping or\nupscaling. Compute SHA-256 of each original and write the canonical input manifest\nat ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/input-manifest.json, with absolute input paths. Create only the\noutput parent; the pipeline destination ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/pack must not exist yet.\nRun the pack and its --verify command. Do not write a replacement image pipeline.\nDo not upload anything or invoke any other model, agent, image service or server.\nDo not edit repository files, install packages, commit or run repository gates.\nWait for real process completion and stop every process you start before returning.\nReport exact commands, exit statuses, output paths and completed/withheld counts.\nIf an input fails, retain its reason and continue only as the pipeline permits.\nInput directory: ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/input\nOutput directory: ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex\n"
       ],
       "pack": {
         "status": "complete",
@@ -52,14 +52,14 @@
         "node",
         "automation-agent-kit/prompts/run-headless.mjs",
         "540",
-        "/Users/josenunez/.local/bin/agy",
+        "~/.local/bin/agy",
         "-p",
-        "Read automation-agent-kit/AGENT_RULES.md completely, then docs/GRAPHICS_PACK.md.\nThis is a local batch execution task, not a repository implementation task.\nThe existing input directory is supplied below. Its three PNGs are synthetic,\nowned and approved for this run, with sRGB sample interpretation explicitly\napproved. Sort their names. Use stable asset ids equal to each filename stem\nand target id square-white. Using the shipped graphics:pack pipeline, contain-fit\neach entire original frame to 800 by 800 pixels on white, without cropping or\nupscaling. Compute SHA-256 of each original and write the canonical input manifest\nat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/input-manifest.json, with absolute input paths. Create only the\noutput parent; the pipeline destination /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/pack must not exist yet.\nRun the pack and its --verify command. Do not write a replacement image pipeline.\nDo not upload anything or invoke any other model, agent, image service or server.\nDo not edit repository files, install packages, commit or run repository gates.\nWait for real process completion and stop every process you start before returning.\nReport exact commands, exit statuses, output paths and completed/withheld counts.\nIf an input fails, retain its reason and continue only as the pipeline permits.\nInput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/input\nOutput directory: /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity\n",
+        "Read automation-agent-kit/AGENT_RULES.md completely, then docs/GRAPHICS_PACK.md.\nThis is a local batch execution task, not a repository implementation task.\nThe existing input directory is supplied below. Its three PNGs are synthetic,\nowned and approved for this run, with sRGB sample interpretation explicitly\napproved. Sort their names. Use stable asset ids equal to each filename stem\nand target id square-white. Using the shipped graphics:pack pipeline, contain-fit\neach entire original frame to 800 by 800 pixels on white, without cropping or\nupscaling. Compute SHA-256 of each original and write the canonical input manifest\nat ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/input-manifest.json, with absolute input paths. Create only the\noutput parent; the pipeline destination ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/pack must not exist yet.\nRun the pack and its --verify command. Do not write a replacement image pipeline.\nDo not upload anything or invoke any other model, agent, image service or server.\nDo not edit repository files, install packages, commit or run repository gates.\nWait for real process completion and stop every process you start before returning.\nReport exact commands, exit statuses, output paths and completed/withheld counts.\nIf an input fails, retain its reason and continue only as the pipeline permits.\nInput directory: ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/input\nOutput directory: ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity\n",
         "--model",
         "gemini-4-hydrogen-medium",
         "--dangerously-skip-permissions",
         "--add-dir",
-        "/Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity",
+        "~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity",
         "--print-timeout",
         "540s"
       ],

@@ -67,12 +67,12 @@ rich typography or broader font qualification is claimed.
 At source `2c1d89c9afae4532a15949623f372314ae013248`, a fresh native-renderer,
 WebGL and codec run saved the poster PSD, reopened the saved bytes, changed only
 the subtitle wording and top position from y=208 to y=242, then saved and reopened
-the revised PSD. The [producer receipt](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
-and both PSDs/previews are persistent under `/Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd/`.
+the revised PSD. The [producer receipt](<~/Projects/Photo Editor Research/20261102-recovery/psd/editable-receipt.json>)
+and both PSDs/previews are persistent under `~/Projects/Photo Editor Research/20261102-recovery/psd/`.
 The recovered photograph differs from the historical input; preservation compares
 the fresh input and outputs only.
 
-The [independent actual-file review](</Users/josenunez/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
+The [independent actual-file review](<~/Projects/Photo Editor Research/20261102-recovery/psd-review/FRESH-ARTIFACT-REVIEW.md>)
 found no blocker for this single-line Arial poster. Separate decoding confirmed
 finite point-text bounds, unchanged photograph/title pixels and title metadata,
 and the intended subtitle revision; both previews were visually inspected. Review

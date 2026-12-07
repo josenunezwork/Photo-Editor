@@ -269,7 +269,7 @@ Gemini synthetic evaluator has zero actual editor mutations or visual captures;
 and the opt-in live browser evaluator is the separate provider-backed mounted
 editor lane. Run that last lane only through:
 
-    ~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"
+    <your own key wrapper> npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"
 
 Both literal flags and the exact allowlisted full-title `--grep` are required
 before its wrapper resolves the Keychain-backed credential and launches the

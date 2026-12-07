@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,7 +7,7 @@ import { expect, it, onTestFinished } from 'vitest';
 import { readImageRgba } from './imageIo';
 import { developmentPath } from './removalPhysicsBank';
 
-const DEV_PRODUCTS = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/open/product';
+const DEV_PRODUCTS = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/open/product`;
 const largeRgbJpeg = join(DEV_PRODUCTS, 'handbag-and-purse-48709107547.jpg');
 const largeCmykJpeg = join(DEV_PRODUCTS, 'luis-trenker-kosmetikartikel.jpg');
 
