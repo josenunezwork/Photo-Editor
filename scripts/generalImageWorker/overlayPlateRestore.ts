@@ -17,17 +17,46 @@ import {
   type GeneralImageInspectionRect,
   type GeneralImagePixels,
 } from '@/lib/automation/generalImage/types';
-import { generalImageShippedHelperSource } from './pythonPreludes';
+import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import { generalImageShippedHelperSource, measuredMarkRemovalProgram } from './pythonPreludes';
 
 export const OVERLAY_PLATE_RESTORE_MAX_RECTS = 6;
 export const OVERLAY_FLAT_PANEL_MAX_RECTS = 4;
 const MAX_MEASUREMENTS = 32;
 const MAX_SUMMARY = 4000;
 
-/** Family-regex overlay routing is retired under engine v3; post-edit plate restoration is no longer triggered by regex matching. */
+/**
+ * Family-regex overlay routing is retired (engine v3, 43cb09942): prompt wording cannot tell overlay lettering from
+ * a sticker or a defect, and this predicate also steers planner guidance and the paid mask footprint, so it stays false.
+ * Post-edit plate restoration runs on `isOverlayPlateRestoreIntent` plus measured pixel evidence instead.
+ */
 export function isOverlayTextRemovalTask(_texts: readonly (string | null | undefined)[], _proposedEdits?: readonly string[]): boolean {
   return false;
 }
+
+/**
+ * The person asked for something to be removed. Intent alone never triggers restoration: the sandbox must also measure
+ * the substrate showing through the mark (`overlaySubstrateTransmits`), so a misread prompt does nothing.
+ */
+export function isOverlayPlateRestoreIntent(texts: readonly (string | null | undefined)[]): boolean {
+  return isRemovalRequest(texts.filter((text): text is string => typeof text === 'string').join('. '));
+}
+
+/**
+ * Pixel evidence for the restore path: reuses the removal entrypoint's `_removal_substrate_transmits`, which is true
+ * only for translucent ink whose substrate edges continue inside the mark at one attenuated contrast. An opaque
+ * sticker (or a mask drawn loose around one) is false. The program names no shipped helper, so no second prelude is added.
+ */
+export const OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM = [
+  measuredMarkRemovalProgram(false, false),
+  'def edit(images, context):',
+  "    src = images[context['sourceAssetId']]",
+  "    mask = images['mask'][..., 3] > 0",
+  '    transmits = False',
+  '    if mask.any() and not mask.all() and bool((src[..., 3] == 255).all()):',
+  '        transmits = bool(_removal_substrate_transmits(src[..., :3], mask, ndimage.distance_transform_edt(~mask)))',
+  "    return {'kind': 'observation', 'summary': 'Measured substrate transmission through the mark.', 'measurements': {'overlaySubstrateTransmits': 1 if transmits else 0}}",
+].join('\n');
 
 /** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */
 export const OVERLAY_PLATE_RESTORE_PROGRAM = generalImageShippedHelperSource([
@@ -293,9 +322,30 @@ function explicitFailureFallback(
   });
 }
 
+/** True only when the sandbox measured translucent ink over a visible substrate. Any failure counts as no evidence. */
+async function substrateTransmitsThroughMark(input: RunPostEditOverlayPlateRestoreInput): Promise<boolean> {
+  const { source, mask } = input;
+  try {
+    const outcome = parseGeneralImageExperimentOutcome(await input.runner.experiment({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: input.taskId,
+      intentEpoch: input.intentEpoch,
+      program: OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM,
+      assets: [
+        { id: 'source', name: source.name, role: 'source', width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: mask.width, height: mask.height, rgbaBase64: mask.rgbaBase64 },
+      ],
+    }, input.signal));
+    return outcome?.kind === 'observation' && outcome.report.measurements.overlaySubstrateTransmits === 1;
+  } catch (error) {
+    if (input.signal.aborted) throw error;
+    return false;
+  }
+}
+
 /**
  * Runs deterministic post-edit unmix_overlay_text(mode='plates', clean_white_backdrop=True) inside the worker sandbox.
- * Returns null only when the image exceeds pixel limits or a test stub omits plate telemetry; parse failures,
+ * Returns null when the substrate-transmission evidence is absent, the image exceeds pixel limits or a test stub omits plate telemetry; parse failures,
  * refusals, and execution errors return an explicit fallback with a visible failure note instead of dropping silently.
  */
 export async function runPostEditOverlayPlateRestore(
@@ -310,6 +360,7 @@ export async function runPostEditOverlayPlateRestore(
   ) {
     return null;
   }
+  if (!await substrateTransmitsThroughMark(input)) return null;
   const assets: readonly GeneralImageAsset[] = [
     { id: 'source', name: source.name, role: 'source', width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 },
     { id: 'mask', name: 'Mask', role: 'mask', width: mask.width, height: mask.height, rgbaBase64: mask.rgbaBase64 },

@@ -90,7 +90,7 @@ import { extractChromaStrokeMask, growTextOverlayMask, inferRequestedTextBadgeCo
 export { extractChromaStrokeMask, inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 export type { TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
-import { appendOverlayPlateSummary, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
+import { appendOverlayPlateSummary, isOverlayPlateRestoreIntent, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA, GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, type GeneralImageGenerativeReviewCapability } from '@/lib/automation/generalImage/featureCapabilities';
@@ -2889,7 +2889,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const restoreMask = framed || protectedProduct || parsed.surgicalCheckpoint ? writeMask : repairInput ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource = framed || protectedProduct || parsed.surgicalCheckpoint ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
-      const overlayEdit = false;
+      // Intent only opens the door; the restore step runs on-device and acts only on measured translucent-ink evidence.
+      const overlayEdit = grant.workingContext !== null && isOverlayPlateRestoreIntent([grant.workingContext.goal, ...grant.workingContext.userDirections]);
       const compositeGrounding = false;
       const compositeContext = null as GeneralImageModelRequest | null;
       const seamPeople: readonly Uint8Array[] = [];
