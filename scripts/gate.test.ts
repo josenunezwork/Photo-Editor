@@ -10,7 +10,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, scriptGroupSelection, stopsOnRed,
+  retriesAfterFailure, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, MASS_FAILURE_FILES, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -225,7 +225,7 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
 });
 
 
-const realCatalogue = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
+const realCatalogue = REAL_CATALOGUE_TESTS;
 
 function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string } = {}) {
   const root = temporaryRoot();
@@ -237,13 +237,13 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     const runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
     writeFileSync(runtimePath, JSON.stringify({ ...runtime, node: options.requiredNode }, null, 2) + '\n');
   }
-  const testFiles = [...new Set([...UNIT_GUARDS.map(([file]) => file), realCatalogue])];
+  const testFiles = [...new Set([...UNIT_GUARDS.map(([file]) => file), ...realCatalogue])];
   if (options.changedPath) {
     testFiles.push(...Array.from({ length: 6 }, (_, index) => `src/unrelated${index}.test.ts`));
   }
   for (const file of testFiles) {
     mkdirSync(resolve(root, file, '..'), { recursive: true });
-    writeFileSync(resolve(root, file), file === realCatalogue ? "import './catalogueDependency';" : '');
+    writeFileSync(resolve(root, file), realCatalogue.includes(file) ? "import './catalogueDependency';" : '');
   }
   const reportWriter = resolve(root, 'report.cjs');
   writeFileSync(reportWriter, `const fs = require('node:fs'); const path = require('node:path');
@@ -263,7 +263,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   }
   if (options.changedPath) {
     const changedFile = resolve(root, options.changedPath);
-    if (options.changedPath !== realCatalogue) {
+    if (!realCatalogue.includes(options.changedPath)) {
       mkdirSync(resolve(changedFile, '..'), { recursive: true });
       writeFileSync(changedFile, 'baseline\n');
     }
@@ -307,23 +307,22 @@ it('warns once for competing jobs and retains explicit strict admission', () => 
   expect(quiet.stdout).not.toContain('SELECT');
 });
 
-it('runs real-catalogue parity once after the landing batch and requires its report', () => {
+it('runs the real-catalogue parts as ordinary shard members and requires their report', () => {
   const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
   const completed = gateCli(['--full'], 'exit 0', npmBody);
   expect(completed.status, completed.stdout).toBe(0);
-  const catalogueStart = `=== unit:real-catalogue: npm run test -- --no-file-parallelism ${realCatalogue}`;
-  expect(completed.stdout).toContain(catalogueStart);
-  expect(completed.stdout).toContain('=== chunk-evaluation exit=0');
-  expect(completed.stdout.indexOf(catalogueStart)).toBeGreaterThan(completed.stdout.indexOf('=== chunk-evaluation exit=0'));
-  const invocationFiles = completed.stdout.split('\n').filter(line => line.startsWith('files=') && line.includes(realCatalogue));
-  expect(invocationFiles).toEqual([`files=${JSON.stringify([realCatalogue])}`]);
+  expect(REAL_CATALOGUE_TESTS).toHaveLength(4);
+  expect(completed.stdout).not.toContain('unit:real-catalogue');
+  expect(completed.stdout).not.toContain('--no-file-parallelism');
+  // Every part runs exactly once, inside a unit shard invocation.
+  const invocations = completed.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
+  for (const part of realCatalogue) expect(invocations.flat().filter(file => file === part), part).toHaveLength(1);
   expect(completed.stdout).toContain('unit=all(');
 
-  const withoutCatalogueReport = 'if [ "$2" = test ]; then for arg do case "$arg" in --outputFile=*) rm "${arg#--outputFile=}" ;; esac; done; fi';
-  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', withoutCatalogueReport, undefined, { changedPath: 'docs/example.md' });
+  const withoutReport = 'if [ "$2" = test:parallel ]; then for arg do case "$arg" in --outputFile=*) rm "${arg#--outputFile=}" ;; esac; done; fi';
+  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', withoutReport, undefined, { changedPath: 'docs/example.md' });
   expect(missing.status).toBe(1);
-  expect(missing.stdout.match(/^=== unit:real-catalogue: /gm)).toHaveLength(1);
-  expect(missing.stdout).toContain('FAIL editor-unit: unit:real-catalogue:');
+  expect(missing.stdout).toContain('FAIL editor-unit: unit:all:');
   expect(missing.stdout).toContain('unit=unproven');
 });
 
@@ -331,12 +330,14 @@ it.each([
   { changedPath: 'docs/example.md', catalogueRuns: false },
   { changedPath: 'src/lib/automation/generalImage/catalogueDependency.ts', catalogueRuns: true },
   { changedPath: 'tests/fixtures/photos/smb/lockers/example.jpg', catalogueRuns: true },
-  { changedPath: realCatalogue, catalogueRuns: true },
+  { changedPath: REAL_CATALOGUE_TESTS[0], catalogueRuns: true },
 ])('scopes real-catalogue parity for a change to $changedPath', ({ changedPath, catalogueRuns }) => {
-  const result = gateCli([], undefined, undefined, undefined, { changedPath });
+  const result = gateCli([], undefined, 'printf "files=%s\\n" "$GATE_UNIT_FILES"', undefined, { changedPath });
   expect(result.status, result.stdout).toBe(0);
   expect(result.stdout).toContain('unit=related(');
-  expect(result.stdout.includes('=== unit:real-catalogue: ')).toBe(catalogueRuns);
+  const ran = result.stdout.split('\n').filter(line => line.startsWith('files=[')).flatMap(line => JSON.parse(line.slice('files='.length)) as string[]);
+  // The parts are selected together: all four or none.
+  expect(realCatalogue.map(part => ran.includes(part))).toEqual(realCatalogue.map(() => catalogueRuns));
 });
 
 it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {
@@ -1063,17 +1064,139 @@ describe('landing stops and deterministic reruns', () => {
     expect(stopsOnRed({ stopOnRed: true }, {})).toBe(true);
   });
 
-  it('the lander gate stops at a red typecheck without running the catalogue step', () => {
+  it('the lander gate stops at a red typecheck without running the unit command waiting on the checks', () => {
     const npmBody = 'if [ "$2" = typecheck ]; then echo "error TS2322: fixture"; exit 2; fi; echo ok';
-    const result = gateCli([], 'exit 0', npmBody, undefined, { env: { GIMPSHOP_LANDER: '1' } });
+    const lander = { GIMPSHOP_LANDER: '1', GATE_SCOPE: 'scoped', GATE_PINS_ONLY: 'generated' };
+    const result = gateCli([], 'exit 0', npmBody, undefined, { env: lander });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('STOP_ON_RED');
     expect(result.stdout).toContain('=== STOP typecheck is red');
     expect(result.stdout).toContain('FAIL typecheck: error TS2322: fixture');
-    expect(result.stdout).not.toContain('=== unit:real-catalogue: ');
+    expect(result.stdout).not.toContain('=== unit:all: ');
     expect(result.stdout).not.toContain('typecheck: failed while overlapped');
     const plain = gateCli([], 'exit 0', npmBody);
     expect(plain.stdout).not.toContain('=== STOP ');
-    expect(plain.stdout).toContain('=== unit:real-catalogue: ');
+    expect(plain.stdout).toContain('=== unit:all: ');
   });
+});
+
+describe('the gate critical path (discovery overlap, shard layout, lander timeouts, mass-failure reruns)', () => {
+  const lander = { GIMPSHOP_LANDER: '1', GATE_SCOPE: 'scoped', GATE_PINS_ONLY: 'generated' };
+  const fixture = (name: string, extra: Partial<GateStep> = {}): GateStep => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'landing', ...extra });
+
+  it('starts typecheck and build while unit discovery is still running, and keeps fail-fast discovering first', () => {
+    // Discovery in the fixture answers at once; the checks still start first because it no longer blocks them.
+    const plain = gateCli(['--full'], 'exit 0', 'echo checked', undefined, { env: lander });
+    expect(plain.status, plain.stdout).toBe(0);
+    expect(plain.stdout).toContain('(beside the checks)');
+    expect(plain.stdout.indexOf('=== typecheck:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
+    expect(plain.stdout.indexOf('=== build:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
+    expect(plain.stdout).toContain('GATE_RESULT=GREEN');
+    const serial = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked');
+    expect(serial.status, serial.stdout).toBe(0);
+    expect(serial.stdout).not.toContain('(beside the checks)');
+    expect(serial.stdout.indexOf('=== unit-discovery wall=')).toBeLessThan(serial.stdout.indexOf('=== typecheck:'));
+  });
+
+  it('stops a lander landing on a red discovery even though the checks already started', () => {
+    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', 'exit 3', { env: lander });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('=== STOP unit-discovery is red');
+    expect(result.stdout).toContain('GATE_RESULT=RED:unit-discovery');
+    expect(result.stdout).not.toContain('=== unit:all: ');
+    expect(result.stdout).toContain('unit=unproven');
+  });
+
+  it('lets steps join the running batch once known, honouring their dependencies and the stop on red', async () => {
+    const events: string[] = [];
+    let release!: (value: { steps: GateStep[]; stop?: string }) => void;
+    const later = new Promise<{ steps: GateStep[]; stop?: string }>(resolve => { release = resolve; });
+    const run = runSteps([fixture('typecheck'), fixture('chunk-evaluation')], false, async step => {
+      events.push(`start:${step.name}`);
+      if (step.name === 'typecheck') release({ steps: [fixture('unit:process-1'), fixture('unit:browsers', { after: ['chunk-evaluation'] })] });
+      await new Promise(resolve => setImmediate(resolve));
+      events.push(`end:${step.name}`);
+      return { code: 0, output: '' };
+    }, narrowRetry, { extend: { group: 'landing', steps: later } });
+    const result = await run;
+    expect(result.results.map(row => row.name)).toEqual(['typecheck', 'chunk-evaluation', 'unit:process-1', 'unit:browsers']);
+    expect(events.indexOf('start:unit:process-1')).toBeLessThan(events.indexOf('end:chunk-evaluation'));
+    expect(events.indexOf('end:chunk-evaluation')).toBeLessThan(events.indexOf('start:unit:browsers'));
+
+    const stopped = await runSteps([fixture('typecheck')], false, (step, signal) => new Promise(done => {
+      signal?.addEventListener('abort', () => done({ code: 143, output: '' }));
+    }), narrowRetry, { stopOnRed: true, extend: { group: 'landing', steps: Promise.resolve({ steps: [], stop: 'unit-discovery' }) } });
+    expect(stopped.results).toEqual([]);
+    expect(stopped.skipped).toEqual(['typecheck']);
+
+    await expect(runSteps([fixture('typecheck')], false, async () => ({ code: 0, output: '' }), narrowRetry,
+      { extend: { group: 'landing', steps: Promise.resolve({ steps: [fixture('unit:browsers', { after: ['chunk-evaluation'] })] }) } })).rejects.toThrow('precede');
+  });
+
+  it('gives lander unit runs three times the test timeout and leaves other runs at the base', () => {
+    expect(unitTimeoutArgs({ GIMPSHOP_LANDER: '1' })).toEqual(['--testTimeout=90000']);
+    expect(unitTimeoutEnv({ GIMPSHOP_LANDER: '1' })).toEqual({ GATE_TEST_TIMEOUT_SCALE: '3' });
+    expect(unitTimeoutArgs({})).toEqual([]);
+    expect(unitTimeoutEnv({})).toEqual({});
+    const npmBody = 'if [ "$2" = test:parallel ]; then printf "unit-args=%s scale=%s\\n" "$*" "$GATE_TEST_TIMEOUT_SCALE"; fi';
+    const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander });
+    expect(landing.status, landing.stdout).toBe(0);
+    const line = landing.stdout.split('\n').find(row => row.startsWith('unit-args='));
+    expect(line).toContain('--testTimeout=90000');
+    expect(line).toContain('scale=3');
+    expect(landing.stdout).toContain('PLAN_LAYOUT timeout=3x (lander)');
+    const plain = gateCli([], 'exit 0', npmBody);
+    expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).not.toContain('--testTimeout');
+    expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).toMatch(/ scale=$/);
+  });
+
+  it('prints the shard layout in the plan', () => {
+    const plan = gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: { ...lander, GATE_PROCESS_SHARDS: '6' } });
+    expect(plan.status, plan.stdout).toBe(0);
+    expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=6 \(GATE_PROCESS_SHARDS\)|serial)/);
+    expect(layoutLines({}, { source: 2, process: 8, parallel: true }, {})).toEqual([
+      'PLAN_LAYOUT discovery=beside typecheck and build source=2 process=8 packing=longest recorded duration first',
+      'PLAN_LAYOUT catalogue=4 parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation',
+      'PLAN_LAYOUT timeout=1x; an overlapped failure reruns alone and must pass; more than 10 failed files in one shard rerun two files at a time',
+    ]);
+    expect(layoutLines({ failFast: true }, { source: 2, process: 8, parallel: true }, {})[0]).toContain('discovery=first');
+    expect(gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: { GATE_PROCESS_SHARDS: '0' } }).status).toBe(1);
+  });
+
+  it('reruns more than ten failed files of one shard two at a time, and ten or fewer as one narrowed command', () => {
+    const root = temporaryRoot();
+    const files = Array.from({ length: 14 }, (_, index) => `src/f${String(index).padStart(2, '0')}.test.ts`);
+    const write = (failed: number) => {
+      const path = resolve(root, `shard-${failed}.json`);
+      writeFileSync(path, JSON.stringify({ success: false, testResults: files.map((file, index) => ({ name: resolve(root, file), status: index < failed ? 'failed' : 'passed', assertionResults: [] })) }));
+      return { name: 'unit:process-1', command: 'npm', args: ['run', 'test:parallel', '--', `--outputFile=${path}`], env: {}, unitFiles: files, unitReport: path, overlapGroup: 'landing' };
+    };
+    const few = narrowRetry(write(MASS_FAILURE_FILES), '', root);
+    expect(few.unitFiles).toHaveLength(10);
+    expect(few.unitChunks).toBeUndefined();
+    const many = narrowRetry(write(11), '', root);
+    expect(many.unitFiles).toEqual(files.slice(0, 11));
+    expect(many.unitChunks).toEqual([files.slice(0, 2), files.slice(2, 4), files.slice(4, 6), files.slice(6, 8), files.slice(8, 10), files.slice(10, 11)]);
+    expect(many.narrowed).toContain('two at a time');
+    const all = narrowRetry(write(14), '', root);
+    expect(all.unitChunks?.flat()).toEqual(files);
+  });
+
+  it('runs a mass-failure rerun as two-file Vitest children and still requires every file to pass', () => {
+    const failFirst = String.raw`if [ "$2" = test:parallel ] && [ ! -f tried ]; then touch tried; node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,11).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi; if [ "$2" = test:parallel ]; then printf "files=%s\n" "$GATE_UNIT_FILES"; fi`;
+    const recovered = gateCli(['--full'], 'exit 0', failFirst);
+    expect(recovered.status, recovered.stdout).toBe(0);
+    expect(recovered.stdout).toMatch(/unit:all: .*\(alone, 11 failed file\(s\), two at a time\)/);
+    const chunks = recovered.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
+    // Only the 11 failed files rerun, two per Vitest child, each exactly once.
+    expect(chunks.map(chunk => chunk.length)).toEqual([2, 2, 2, 2, 2, 1]);
+    expect(new Set(chunks.flat()).size).toBe(11);
+    expect(recovered.stdout).toContain('GATE_RESULT=GREEN');
+
+    const alwaysRed = String.raw`if [ "$2" = test:parallel ]; then node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,11).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi`;
+    const red = gateCli(['--full'], 'exit 0', alwaysRed);
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('two at a time');
+    expect(red.stdout).toContain('unit=unproven');
+  }, 120_000);
 });
