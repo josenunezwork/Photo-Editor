@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ee82567b058dd1cc3e111a168f44b415ce85a5eb",
-  "editorRevision": "ee82567b058dd1cc3e111a168f44b415ce85a5eb",
+  "qualifiedBase": "aeed685f973b1f15599f2f3f20ef0654e3ce641a",
+  "editorRevision": "aeed685f973b1f15599f2f3f20ef0654e3ce641a",
   "files": [
     {
       "path": "index.html",
@@ -10071,8 +10071,8 @@
     },
     {
       "path": "src/lib/shell/keymap.ts",
-      "sha256": "53e0aa14047accd5a5ebc31171437ca2a4f1139b8f013b2c88cf0d910babe652",
-      "bytes": 26104
+      "sha256": "eeeeab4531a10b03f51a5764672481753ea513aaf6b88530f891e2e230721624",
+      "bytes": 26156
     },
     {
       "path": "src/lib/shell/lastAppliedEffect.ts",
@@ -10195,14 +10195,19 @@
       "bytes": 11271
     },
     {
+      "path": "src/lib/shell/shortcutContexts.ts",
+      "sha256": "7ed589fdca5421f4df4bf1af22b2dd39bce35f2779d310d7142b707fba86b846",
+      "bytes": 3398
+    },
+    {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "56f6d75002365dd7b207fa3cdb9269c8fc67ea414d2409cb1a3361fe8cf68a02",
-      "bytes": 17499
+      "sha256": "3e6e0ae0383bd0f5078c6b7b4d1d8ce07850cdf6f419740faedbf4449b6416f0",
+      "bytes": 19700
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
-      "sha256": "e5f51936d474a308b8f160aa50fc474c191521462c5fa19892235961ca3081ae",
-      "bytes": 5115
+      "sha256": "b56d71e8cf10eee302dcdf419a5da0f8ba306ff6cb4baf93731838d17a74afde",
+      "bytes": 6346
     },
     {
       "path": "src/lib/shell/statusBar.ts",
@@ -14301,8 +14306,8 @@
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.tsx",
-      "sha256": "61db8bc25f7cf0b48b3c1bc4e57410f6411bbd18daecf720beb6d29fe04f5af7",
-      "bytes": 4983
+      "sha256": "c7dbe3e3697e00d8aa9d39662faca05cda890edd36d59cc8572cdeaa86de0531",
+      "bytes": 6033
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
@@ -16556,8 +16561,8 @@
     },
     {
       "path": "src/ui/projects/ProjectQuickLook.tsx",
-      "sha256": "8bf733672d722e74bd9be3051ba4a88f488609a279860dab968236ddb8e11057",
-      "bytes": 9269
+      "sha256": "e8ebd7e0841bd7b3474e0f979c27b7daecd1bcfa7365941ac30b492f4e18a9e2",
+      "bytes": 10092
     },
     {
       "path": "src/ui/projects/ProjectRejectRemovalResultDialog.tsx",
@@ -17271,8 +17276,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewKeysCopy.ts",
-      "sha256": "ea0abe0a2b52809b9a01efa49dc05f5a58bd6700870f3b43aa0cd8421a930afa",
-      "bytes": 826
+      "sha256": "e2a05c4a6bee4c9dcf2d49f72ad574121a9e85004dbf3acc0e908736c3791ca1",
+      "bytes": 737
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
