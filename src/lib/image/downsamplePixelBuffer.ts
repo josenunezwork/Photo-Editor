@@ -29,7 +29,8 @@ export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): Pix
   const accB = new Float64Array(dstCount);
   const accA = new Float64Array(dstCount);
   const accSamples = new Uint32Array(dstCount);
-  const xMap = new Uint16Array(source.width);
+  // Uint32, not Uint16: a destination column index passes 65,535 for a very wide result.
+  const xMap = new Uint32Array(source.width);
   for (let sx = 0; sx < source.width; sx += 1) {
     xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / source.width));
   }
