@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-methodlogo
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-methodlogo
 
  ❯ scripts/catalogue/methodLogoRelease.test.ts (2 tests | 1 failed | 1 skipped) 218ms
    × executes the original-pixel exclusion guard for catalogue removal 218ms

@@ -224,3 +224,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0215 | [Buttons on panels lift; fields stay inset](0215-buttons-on-panels-lift-fields-stay-inset.md) |
 | 0216 | [Draft ADR: post-encode qualification runs in a child per parallel Prepare slot](0216-draft-adr-post-encode-qualification-runs-in-a-child-per.md) |
 | 0217 | [Draft ADR: compatibility corpus round 2, refusals as an outcome](0217-draft-adr-compatibility-corpus-round-2-refusals-as-an.md) |
+| 0218 | [Draft ADR: one single-image file list, and an in-repo TIFF decoder](0218-draft-adr-one-single-image-file-list-and-an-in-repo-tiff.md) |
+| 0219 | [Draft ADR: land first, verify on main](0219-draft-adr-land-first-verify-on-main.md) |
+| 0220 | [Draft ADR: two-phase process controllers in the landing gate](0220-draft-adr-two-phase-process-controllers-in-the-landing-gate.md) |

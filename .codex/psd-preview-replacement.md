@@ -28,7 +28,7 @@ Independent review found that replay compensation could recapture a changed reso
 
 ## Native qualification and limits
 
-The private qualification root is `/Users/josenunez/Projects/Photo Editor Research/psd-track-20261107/qualification/psd-preview-replacement-01/`. All 6,335 frozen source files were copied byte-for-byte into this isolated integration worktree before this documentation update. The original candidate and trial packets remain unchanged.
+The private qualification root is `~/Projects/Photo Editor Research/psd-track-20261107/qualification/psd-preview-replacement-01/`. All 6,335 frozen source files were copied byte-for-byte into this isolated integration worktree before this documentation update. The original candidate and trial packets remain unchanged.
 
 Browser-01 completed same-size 64 × 48 PNG, resized 96 × 72 PNG and resized 80 × 60 JPEG replacements. Ordered scene identities, unrelated resources, target geometry and selection survived each operation with one history edge. All six Undo/Redo comparisons were exact. PNG source bytes were exact; the independent JPEG decoder comparison differed by at most one channel level in 480 channels. Independent review accepted the completed synthetic appearances and mask boundaries. This stripe fixture does not establish natural-photo JPEG sharpness or rich unrelated-layer visual coverage.
 

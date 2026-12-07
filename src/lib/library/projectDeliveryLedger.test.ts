@@ -100,7 +100,7 @@ describe('project delivery ledger', () => {
 
   it('refuses records carrying paths, handles or fields outside the schema, on write and on read', () => {
     const heads = captureDeliveryHeads([photo(1)]);
-    expect(recordProjectDeliveryHeads({ ...project, receiptId: 'r', at: 1, heads, delivered: ['photo-1'], path: '/Users/x' } as never)).toBe(false);
+    expect(recordProjectDeliveryHeads({ ...project, receiptId: 'r', at: 1, heads, delivered: ['photo-1'], path: '/Users/person' } as never)).toBe(false);
     expect(recordProjectDeliveryHeads({ ...project, projectId: 'a/b', receiptId: 'r', at: 1, heads, delivered: ['photo-1'] })).toBe(false);
     expect(recordProjectDeliveryHeads({ ...project, receiptId: 'r', at: 1,
       heads: new Map([['C:\\photos\\one.jpg', 'abc']]), delivered: ['C:\\photos\\one.jpg'] })).toBe(false);

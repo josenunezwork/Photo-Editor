@@ -8,7 +8,7 @@ describe('engine launcher keys', () => {
   it('starts the engine under the photo-editor key wrapper when the key session is installed', () => {
     const command = engineLaunchCommand(['--doctor'], { home: '/Users/dev', exists: () => true, env: {} });
     expect(command).toEqual([
-      '/Users/dev/.config/ai-keys/session-node', '/Users/dev/.config/ai-keys/session/cli.mjs',
+      ['/Users/dev', '.config', 'ai-keys', 'session-node'].join('/'), ['/Users/dev', '.config', 'ai-keys', 'session', 'cli.mjs'].join('/'),
       'run', '--profile', 'photo-editor', '--aliases', 'openai,gemini', '--', ...engine,
     ]);
   });

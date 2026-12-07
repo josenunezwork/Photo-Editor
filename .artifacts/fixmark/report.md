@@ -82,7 +82,7 @@ Duration 264.49s
 
 The initial failing-first run was6 failed,22 passed. `npm run typecheck` and `npm run typecheck:scripts` both exit0; `git diff --check` is clean. The10 methodLocalCatalog capability tests pass with no re-pin; no saved Look output or hold path was changed. No paid image runtime, consent, reservations, Stop, delivery or Keep files were edited, so the paid runtime/worker suites are not the affected path.
 
-Archive: `/Users/josenunez/.gimpshop-tools/paid-receipts/fixmark/20261203-4a0297fdb/`.
+Archive: `~/.gimpshop-tools/paid-receipts/fixmark/20261203-4a0297fdb/`.
 
 - `audit.json`, `audit.ts`, `baselineCore.ts`: deterministic pixel oracle, execution counters and per-row image paths.
 - `baseline-runs.json`, `final-runs.json`, `replay.py`, `audit.cjs`, `config.cjs`: actual argv, exits, wall times and containment harness.

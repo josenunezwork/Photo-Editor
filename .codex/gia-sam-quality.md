@@ -12,13 +12,13 @@ No new shell, file, export, installation, provider or automatic Keep authority.
 
 Baseline is local main `9a210c54d26c17cebfe07b10d2e39dc5e56f9959`, tracked clean with
 retained untracked evidence. Root integration is
-`/Users/josenunez/Projects/Photo Editor-sam-quality` on
+`~/Projects/Photo Editor-sam-quality` on
 `codex/sam-quality-20261031`. Implementation writers use separate worktrees and
 APFS-cloned dependencies; root integrates them serially.
 
 The real Luna trial used thirteen generation calls and estimated $0.003894935 in
 generation tokens. Its source-bound results are retained at
-`/Users/josenunez/Projects/sam-mac-evaluation-20261031/luna-live-edits-20261031/results.json`.
+`~/Projects/sam-mac-evaluation-20261031/luna-live-edits-20261031/results.json`.
 Lighting received a conservative revision request, background blur was accepted
 despite a visible halo, and text was wholly occluded. Two repeated plan proposals
 wasted model turns. No proposal or critic verdict in that trial was scripted.
@@ -99,7 +99,7 @@ and native-Gaussian versus normalized background blur on a saturated foreground.
 All three retain exact Keep/Undo/Redo, unchanged source and matching staged and
 published composites. Planning and critique are scripted. Source-sized results,
 distinct first/repaired previews and receipts are retained at
-`/Users/josenunez/Projects/sam-mac-evaluation-20261031/sam-quality-proof-20261031/`.
+`~/Projects/sam-mac-evaluation-20261031/sam-quality-proof-20261031/`.
 Final follow-ups share validation, refresh planner review status and clear owned
 composition activity; they preserve rendering behavior and require combined gates.
 

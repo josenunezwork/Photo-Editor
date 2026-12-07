@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,12 @@ import { prepare, render, verify, type Job, type Render } from './workflow';
 import { hash, json, sha256, selection, type Framing } from './contract';
 import { Pass } from './io';
 import { readHistorical, seedDraft } from './draftReuse';
+// implementation() re-hashes the producer's whole import graph on every call (about a second each, many calls here).
+// The sources do not change during this file, so compute it once; everything else in ./io stays real.
+vi.mock('./io', async importOriginal => {
+  const actual = await importOriginal<typeof import('./io')>(); let once: Promise<string> | null = null;
+  return { ...actual, implementation: () => (once ??= actual.implementation()) };
+});
 let root: string, job: Job, historical: Awaited<ReturnType<typeof readHistorical>>, frames: Framing;
 const ts = [{ name: 'square', width: 10, height: 10 }];
 const read = async <T>(name: string): Promise<T> => JSON.parse(await readFile(join(root, name), 'utf8')) as T;

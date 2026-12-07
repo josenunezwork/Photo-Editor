@@ -9,9 +9,9 @@
       "catalogue:fix",
       "--",
       "--report",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/mailboxes/consistency/report.json",
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/mailboxes/consistency/report.json",
       "--out",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/mailboxes/fix"
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/mailboxes/fix"
     ],
     "exit": 2,
     "wallIncludingSlot": 22.36563745798776,
@@ -29,9 +29,9 @@
       "catalogue:fix",
       "--",
       "--report",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/consistency/report.json",
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/consistency/report.json",
       "--out",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/fix"
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/fix"
     ],
     "exit": 2,
     "wallIncludingSlot": 29.158047832956072,

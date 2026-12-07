@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { chromium } from 'playwright';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -31,7 +32,7 @@ try {
   if (plan.kind !== 'photo-crop-job' || plan.photos[0].status === 'admitted') await waitImage();
   await page.screenshot({ path: join(evidence, `first-screen-${width}.png`) });
   if (mode === 'mark') {
-    const independent = '/Users/josenunez/Projects/Photo Editor Research/subject-crops-20261106/independent';
+    const independent = `${homedir()}/Projects/Photo Editor Research/subject-crops-20261106/independent`;
     const supplement = JSON.parse(await readFile(join(independent, 'camera-positive/probe-candidates.json'), 'utf8'));
     const primary = JSON.parse(await readFile(join(independent, 'PRIMARY-BANK.json'), 'utf8'));
     const bank = JSON.parse(await readFile(join(independent, 'BANK.json'), 'utf8'));

@@ -58,17 +58,17 @@ The shell forms of the exact recorded argv follow; `$TASK` expands to that saved
 ### Codex
 
 ```bash
-cd /Users/josenunez/.gimpshop-worktrees/cx-agykit
-TASK="$(cat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/task.md)"
-node automation-agent-kit/prompts/run-headless.mjs 540 codex exec --cd /Users/josenunez/.gimpshop-worktrees/cx-agykit --skip-git-repo-check -m gpt-6.1-sol -c 'service_tier="default"' -c 'model_reasoning_effort="low"' --sandbox workspace-write --add-dir /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex "$TASK"
+cd ~/.gimpshop-worktrees/cx-agykit
+TASK="$(cat ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/task.md)"
+node automation-agent-kit/prompts/run-headless.mjs 540 codex exec --cd ~/.gimpshop-worktrees/cx-agykit --skip-git-repo-check -m gpt-6.1-sol -c 'service_tier="default"' -c 'model_reasoning_effort="low"' --sandbox workspace-write --add-dir ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex "$TASK"
 ```
 
 ### Antigravity
 
 ```bash
-cd /Users/josenunez/.gimpshop-worktrees/cx-agykit
-TASK="$(cat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/task.md)"
-node automation-agent-kit/prompts/run-headless.mjs 540 /Users/josenunez/.local/bin/agy -p "$TASK" --model gemini-4-hydrogen-medium --dangerously-skip-permissions --add-dir /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity --print-timeout 540s
+cd ~/.gimpshop-worktrees/cx-agykit
+TASK="$(cat ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/task.md)"
+node automation-agent-kit/prompts/run-headless.mjs 540 ~/.local/bin/agy -p "$TASK" --model gemini-4-hydrogen-medium --dangerously-skip-permissions --add-dir ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity --print-timeout 540s
 ```
 
 Each agent ran the following pipeline commands, substituting its own absolute
@@ -135,7 +135,7 @@ process group was stopped, and port 13000 had no listener afterward.
 Both supervised CLI process groups exited, with no launched agent/worker left.
 
 The Playwright script is retained at
-`/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-agykit/proof-browser.mjs`.
+`/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/565283df-20a3-4745-8bf0-bf19691f928c/scratchpad/cx-agykit/proof-browser.mjs`.
 Raw commands (argv JSON), prompts, stdout/stderr, wall-time receipts, manifests,
 PNG packs, comparison JSON, browser receipt and screenshot remain under
 `.tmp/agykit-proof/` in this worktree, ignored by git. This document retains the

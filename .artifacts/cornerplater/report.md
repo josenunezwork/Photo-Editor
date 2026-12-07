@@ -103,6 +103,6 @@ The complete live source, programs, mattes, candidate and final rasters, planner
 
 The assigned implementation and required verification are complete. No broad or held-out quality gain, 52-case census, 12 MP photographic judgment, or editor browser Keep/Undo is claimed; the explicitly named development photos are 1000 ×1000 and the large native tests are synthetic. The integrator still owns lint, pins, docs checks, production build and landing gates; this lane did not run them. No dependencies, ADR, changelog, PLAN, index or pin edits were added. Nothing was pushed. The old cornerplate failure receipt remains historical evidence and is superseded by this report and receipt.
 
-Permanent evidence root: `/Users/josenunez/.gimpshop-tools/paid-receipts/cornerplate/cornerplater-3ce8f6c96/`.
+Permanent evidence root: `~/.gimpshop-tools/paid-receipts/cornerplate/cornerplater-3ce8f6c96/`.
 
 Co-Authored-By: Codex <noreply@openai.com>

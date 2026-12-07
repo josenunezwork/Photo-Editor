@@ -163,7 +163,7 @@ profiler remained modified; these are target-file-matched, not clean-worktree ba
 timing receipts include dirty source hashes before commit `b5a2ceff`.
 
 Raw receipts are retained at
-`/Users/josenunez/.gimpshop-worktrees/par1-receipts/runtime/`:
+`~/.gimpshop-worktrees/par1-receipts/runtime/`:
 
 - `run.py`, every `*.quiet.txt`, `*.json`, `*.log`, and `*.vitest.json`: exact argv, Node version,
   HEAD, dirty status/diff digest, test/lockfile SHA-256, `/usr/bin/time -lp` output, outcome details,
