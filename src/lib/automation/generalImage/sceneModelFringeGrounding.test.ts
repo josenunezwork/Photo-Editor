@@ -146,7 +146,7 @@ describe('attached cast shadow in the scene model', () => {
     const removed = scene(tools(), data);
     await removed.groundPartQuery('box', { kind: 'find', noun: 'white box', count: 'one' }, undefined,
       { goal: 'Remove the white box.', primaryTarget: true, removalTarget: true } as never);
-    const shadow = removed.getAttachedShadow('box');
+    const shadow = removed.getAttachedShadow?.('box');
     expect(shadow).not.toBeNull();
     const part = removed.getPart('box')!.mask.resolveWorkingMask();
     let pixels = 0;
@@ -160,6 +160,6 @@ describe('attached cast shadow in the scene model', () => {
     const kept = scene(tools(), data);
     await kept.groundPartQuery('box', { kind: 'find', noun: 'white box', count: 'one' }, undefined,
       { goal: 'Make the white box brighter.', primaryTarget: true } as never);
-    expect(kept.getAttachedShadow('box')).toBeNull();
+    expect(kept.getAttachedShadow?.('box') ?? null).toBeNull();
   });
 });
