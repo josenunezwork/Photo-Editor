@@ -73,6 +73,14 @@
   --topbar-h: 40px;
   --optionsbar-h: 40px;
   --statusbar-h: 26px;
+  /* Motion: one set of durations, two easings, one travel distance. Exits use --motion-fast. */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-distance: 6px;
+  --motion-scale: 0.96;
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
 }
@@ -138,4 +146,15 @@
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
+}
+
+/* Reduced motion: no travel or scale, near-instant fades. Keyframes read these tokens, so every shared surface follows. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 1ms;
+    --motion-base: 1ms;
+    --motion-slow: 1ms;
+    --motion-distance: 0px;
+    --motion-scale: 1;
+  }
 }
