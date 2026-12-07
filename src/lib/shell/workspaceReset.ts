@@ -4,6 +4,7 @@ import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
   PANEL_DOCK_DEFAULT_WIDTH,
+  PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_LABELS,
   type EssentialPanelDockPanelId,
   visiblePanelDockPanelIds,
@@ -48,8 +49,6 @@ export interface WorkspaceResetSummary {
   title: string;
 }
 
-const PANEL_ORDER = Object.keys(PANEL_DOCK_PANEL_LABELS) as WorkspacePanelId[];
-
 function formatList(items: string[]): string {
   if (items.length === 0) {
     return '';
@@ -72,19 +71,15 @@ function panelCountLabel(count: number): string {
 
 export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceResetSummary | null {
   const isEssentials = state.experienceMode === 'essentials';
-  const visiblePanels = new Set(
-    state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_ORDER,
-  );
+  const visiblePanels = state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_DOCK_PANEL_IDS;
   const collapsedPanelLabels = isEssentials
     ? []
-    : PANEL_ORDER
-      .filter((panel) => visiblePanels.has(panel))
+    : visiblePanels
       .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
       .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const expandedPanelLabels = isEssentials
     ? []
-    : PANEL_ORDER
-      .filter((panel) => visiblePanels.has(panel))
+    : visiblePanels
       .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
       .map((panel) => PANEL_DOCK_PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;

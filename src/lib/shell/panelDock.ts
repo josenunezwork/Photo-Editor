@@ -118,9 +118,7 @@ export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDo
 
 export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers';
 
-// The label an operator reads for each dock panel, in dock order. Shared by
-// workspaceReset.ts and workspaceSummary.ts, which both derive their panel order
-// from Object.keys of this map — so key insertion order is load-bearing.
+// The label an operator reads for each dock panel. Panel order comes from PANEL_DOCK_PANEL_IDS.
 export const PANEL_DOCK_PANEL_LABELS: Record<PanelDockPanelId, string> = {
   layers: 'Layers',
   properties: 'Inspector',
