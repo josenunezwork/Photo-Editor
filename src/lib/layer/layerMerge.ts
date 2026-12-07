@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface LayerMergeDownSummary {
   activeLayerId: string;
@@ -21,10 +22,6 @@ export interface LayerMergeDownActionMeta {
   disabled: boolean;
   disabledReason?: string;
   label: string;
-}
-
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
 }
 
 function formatList(items: string[]): string {
@@ -133,16 +130,16 @@ export function layerMergeDownSummary(document: Document | null, layerId: string
   const effectCount = visibleSources.reduce((count, layer) => count + layer.effects.length, 0);
   const styleCount = visibleSources.reduce((count, layer) => count + layer.styles.length, 0);
   const bakedParts = [
-    maskCount > 0 ? countLabel(maskCount, 'mask') : null,
-    effectCount > 0 ? countLabel(effectCount, 'live effect') : null,
-    styleCount > 0 ? countLabel(styleCount, 'layer style') : null,
+    maskCount > 0 ? countNoun(maskCount, 'mask') : null,
+    effectCount > 0 ? countNoun(effectCount, 'live effect') : null,
+    styleCount > 0 ? countNoun(styleCount, 'layer style') : null,
   ].filter((part): part is string => part !== null);
   const mergedLayerName = lowerLayer.name + ' merged';
   const bakeSentence = bakedParts.length > 0
     ? ' This bakes ' + formatList(bakedParts) + ' into pixels.'
     : '';
   const hiddenSentence = hiddenSourceCount > 0
-    ? ' ' + countLabel(hiddenSourceCount, 'hidden source layer') + ' will be discarded without contributing visible pixels.'
+    ? ' ' + countNoun(hiddenSourceCount, 'hidden source layer') + ' will be discarded without contributing visible pixels.'
     : '';
 
   return {
