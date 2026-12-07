@@ -1408,14 +1408,14 @@ class SceneModelImpl implements SceneModel {
     switch (query.kind) {
       case 'auto-people': {
         if (!this.tools.segmentText) {
-          return Object.freeze({ status: 'missing', reason: 'Person detector is unavailable on this device.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t look for people on this device.' });
         }
         const protection = { kind: 'people-and-products', productPrompts: [] } as const;
         const people = await this.ensurePart(protection, activeSignal);
         const onlyPeople = people.filter(p => p.kind === 'person');
         if (onlyPeople.length === 0) {
           if (!this.resolvedQueries.has(this.queryKey(protection))) {
-            return { status: 'missing', reason: 'Person protection could not be confirmed.' };
+            return { status: 'missing', reason: 'Couldn\u2019t confirm whether anyone is in the photo.' };
           }
           // Record the detector-confirmed absence of people so `protect: { part: id }` evaluates
           // to an empty mask rather than tripping fail-closed missing-mask refusal.
@@ -1447,7 +1447,7 @@ class SceneModelImpl implements SceneModel {
       case 'auto-hardware': {
         const insidePart = this.resolvePartByRef(query.inside);
         if (!insidePart) {
-          return Object.freeze({ status: 'missing', reason: 'Enclosing part for auto-hardware was not found.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the part that holds the hardware.' });
         }
         const material = Boolean(requestedRecolorTarget(context?.goal));
         const hwMask = extractAutoHardwareMask(this.source, insidePart.mask.resolveWorkingMask(), material ? 'material' : 'legacy');
@@ -1456,7 +1456,7 @@ class SceneModelImpl implements SceneModel {
             this.confirmedEmptyParts.add(id);
             return { status: 'resolved', parts: Object.freeze([]) };
           }
-          return Object.freeze({ status: 'missing', reason: 'No metallic hardware fittings detected inside the part.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find any metal hardware on that part.' });
         }
         const part = this.makePartFromWorkingAlpha({
           name: id,
@@ -1471,13 +1471,13 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Detected hardware mask was empty.' });
+          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline the hardware.' });
       }
 
       case 'interior-holes': {
         const insidePart = this.resolvePartByRef(query.inside);
         if (!insidePart) {
-          return Object.freeze({ status: 'missing', reason: 'Enclosing part for interior-holes was not found.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the part with the holes.' });
         }
         const holesMask = extractInteriorHolesMask(
           this.source,
@@ -1485,7 +1485,7 @@ class SceneModelImpl implements SceneModel {
           this._geometry.backdropRgb,
         );
         if (!holesMask) {
-          return Object.freeze({ status: 'missing', reason: 'No enclosed interior holes found inside the part.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find any holes in that part.' });
         }
         const part = this.makePartFromWorkingAlpha({
           name: id,
@@ -1500,7 +1500,7 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Interior holes mask was empty.' });
+          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline the holes.' });
       }
 
       case 'mark-stroke': {
@@ -1508,7 +1508,7 @@ class SceneModelImpl implements SceneModel {
         // Same-ink completion adds missed stroke holes and backdrop fragments only when measured.
         const extracted = groundMarkStrokeWithInkCoverage(this.source, box);
         if (!extracted) {
-          return Object.freeze({ status: 'missing', reason: 'No mark or stroke foreground was detected near the seed.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find a mark there.' });
         }
         const part = this.makePartFromWorkingAlpha({
           name: id,
@@ -1524,16 +1524,16 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Extracted mark stroke mask was empty.' });
+          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline that mark.' });
       }
 
       case 'person-selection': {
         if (!this.tools.resolvePersonSelection) {
-          return Object.freeze({ status: 'missing', reason: 'Person selection provider is unavailable.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t select the person on this device.' });
         }
         const raw = await this.tools.resolvePersonSelection(query.regionKey, activeSignal).catch(() => null);
         if (!raw || raw.unreliable) {
-          return Object.freeze({ status: 'missing', reason: `Selection ${query.regionKey} could not be resolved.` });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t use that selection.' });
         }
         const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
           ? raw.alpha
@@ -1553,16 +1553,16 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Person selection mask was empty.' });
+          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the person you selected.' });
       }
 
       case 'capability-mask': {
         if (!this.tools.resolveCapabilityMask) {
-          return Object.freeze({ status: 'missing', reason: 'Capability mask provider is unavailable.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline that part on this device.' });
         }
         const raw = await this.tools.resolveCapabilityMask(query.capabilityId, activeSignal).catch(() => null);
         if (!raw || raw.unreliable) {
-          return Object.freeze({ status: 'missing', reason: `Capability mask ${query.capabilityId} could not be resolved.` });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline that part.' });
         }
         const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
           ? raw.alpha
@@ -1580,7 +1580,7 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Capability mask was empty.' });
+          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline that part.' });
       }
 
       case 'find': {
@@ -1658,7 +1658,7 @@ class SceneModelImpl implements SceneModel {
   ): Promise<PartGroundingResult> {
     const withinPart = query.within ? this.resolvePartByRef(query.within) : null;
     if (query.within && !withinPart) {
-      return Object.freeze({ status: 'missing', reason: 'Scoping `within` part was not found in the scene.' });
+      return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the area to look inside.' });
     }
     const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
 
@@ -2060,7 +2060,7 @@ class SceneModelImpl implements SceneModel {
               return Object.freeze({
                 status: 'ambiguous',
                 candidates: Object.freeze(candidates.slice(0, 4).map((c, i) => scopedCandidate(c.part, c.alpha, i))),
-                reason: `Multiple glass panes matched "${query.noun}".`,
+                reason: `More than one glass pane could be \u201c${query.noun}\u201d. Point to the one you mean.`,
               });
             }
           }
@@ -2134,7 +2134,7 @@ class SceneModelImpl implements SceneModel {
       }
       return Object.freeze({
         status: 'missing',
-        reason: `No straight structural lines matched "${query.noun}".`,
+        reason: `Couldn\u2019t find straight edges for \u201c${query.noun}\u201d.`,
       });
     }
 
@@ -2268,7 +2268,7 @@ class SceneModelImpl implements SceneModel {
                 return Object.freeze({
                   status: 'ambiguous',
                   candidates: Object.freeze(candParts),
-                  reason: `Multiple "${query.noun}" candidates matched with similar confidence.`,
+                  reason: `More than one part could be \u201c${query.noun}\u201d. Point to the one you mean.`,
                 });
               }
             }
@@ -2527,7 +2527,7 @@ class SceneModelImpl implements SceneModel {
         return Object.freeze({
           status: 'ambiguous',
           candidates: Object.freeze(existingMatches.slice(0, 4).map((e, i) => scopedCandidate(e.part, e.clipped, i))),
-          reason: `Multiple existing parts matched "${query.noun}".`,
+          reason: `More than one part could be \u201c${query.noun}\u201d. Point to the one you mean.`,
         });
       }
       const picked = query.count === 'one' ? existingMatches.slice(0, 1) : existingMatches;
@@ -2557,7 +2557,7 @@ class SceneModelImpl implements SceneModel {
       }
     }
 
-    return Object.freeze({ status: 'missing', reason: `No grounded part matched "${query.noun}".` });
+    return Object.freeze({ status: 'missing', reason: `Couldn\u2019t find \u201c${query.noun}\u201d in the photo.` });
   }
 
   // ── Executor & PartAtlas API ──────────────────────────────────────────────

@@ -71,7 +71,7 @@ describe('find grounding with a person mask', () => {
     const model = scene({ segmentText });
     const result = await model.groundPartQuery('cable', query, undefined, removal);
     expect(segmentText).toHaveBeenCalledWith('charging cable', expect.anything());
-    expect(result).toEqual({ status: 'missing', reason: 'No grounded part matched "charging cable".' });
+    expect(result).toEqual({ status: 'missing', reason: 'Couldn\u2019t find \u201ccharging cable\u201d in the photo.' });
   });
 
   it('does not let a person mask stand in for a protection query', async () => {

@@ -333,6 +333,8 @@ export function createGeneralImageTaskController(
     && view.intentRevision === ticket.winner.reviewRevision && view.selectedCandidateId === ticket.winner.id
     && view.candidates.some(candidate => candidate.id === ticket.winner.id && candidate.pixels === ticket.winner.pixels);
 
+  /** A draft the person chose while a round runs; later arrivals do not take the choice back within that round. */
+  let pinnedDuringRound = null as { taskId: string | null; revision: number; candidateId: string } | null;
   const set = (next: Partial<GeneralImageTaskView>) => {
     if (next.phase !== undefined && ['planning', 'experimenting', 'reviewing'].includes(next.phase)) {
       next = { ...next, terminalReason: null, modelRefusalCause: null };
@@ -348,6 +350,14 @@ export function createGeneralImageTaskController(
     }
     if (!stopTeardown && taskRetired() && ['ready', 'partial', 'unsupported', 'needs-input'].includes(next.phase ?? view.phase) && !lifecycle.transition) {
       next = { ...next, notice: retiredTaskNotice(), question: null };
+    }
+    const pin = pinnedDuringRound;
+    if (terminal) pinnedDuringRound = null;
+    if (pin && !terminal && lifecycle.running && next.selectedCandidateId !== undefined && next.selectedCandidateId !== pin.candidateId
+      && pin.taskId === view.taskId && pin.revision === view.intentRevision
+      && (next.candidates ?? view.candidates).some(entry => entry.id === pin.candidateId)) {
+      const { selectedCandidateId: _kept, ...rest } = next;
+      next = rest;
     }
     view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null } : {}) };
     if (localAlternative && !localAlternativeIsCurrent(localAlternative)) localAlternative = null;
@@ -1661,8 +1671,20 @@ export function createGeneralImageTaskController(
       }
     },
     selectCandidate(id) {
-      if (lifecycle.running || lifecycle.keeping || view.transitionPending) return;
+      if (lifecycle.keeping || view.transitionPending) return;
       const candidate = view.candidates.find(entry => entry.id === id);
+      if (lifecycle.running) {
+        // Mid-round only a draft that already passed review and the hard checks can be chosen; the choice then holds.
+        if (candidate === undefined || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted'
+          || candidate.localVariant) return;
+        const midGate = deliveryGate && gateVetoesAccept ? settledGate(candidate) : null;
+        if (midGate && deliveryGateDisposition(candidate, midGate) === 'fail') return;
+        pinnedDuringRound = { taskId: view.taskId, revision: view.intentRevision, candidateId: id };
+        if (id === view.selectedCandidateId) return;
+        set({ selectedCandidateId: id, requirements: candidateRequirements(candidate.metRequirementIds, candidate.id) });
+        return;
+      }
+      pinnedDuringRound = null;
       if (candidate === undefined || candidate.hardChecks !== 'passed' || id === view.selectedCandidateId
         || (candidate.localVariant && candidate.reviewRevision !== view.intentRevision)) return;
       const gate = deliveryGate && gateVetoesAccept ? settledGate(candidate) : null;
