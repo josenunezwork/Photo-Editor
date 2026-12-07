@@ -281,3 +281,11 @@ describe('canvas bottom-right corner seats', () => {
     expect(INSTANT_EFFECT_PILL).toContain('className={INSTANT_EFFECT_PILL_SEAT_CLASS}');
   });
 });
+
+describe('Ask stage Jobs launcher seat', () => {
+  it('re-seats the launcher at the corner, right of the bell, so the row capsule offset cannot cover the zoom field', () => {
+    const css = readFileSync(new URL('../../../index.css', import.meta.url), 'utf8');
+    const rule = /\[data-ask-stage='true'\] \[data-automation-jobs-launcher\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toContain('right: calc(var(--editor-right-gutter, 0px) + 0.75rem);');
+  });
+});
