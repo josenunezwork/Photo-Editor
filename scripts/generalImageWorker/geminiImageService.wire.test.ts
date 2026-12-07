@@ -4,7 +4,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import type { PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiImageServiceOptions } from './geminiImageService';
-import { geminiMaskFreeBrief, geminiRegionalMaskComponents } from './geminiEditInput';
+import { geminiMaskFreeBrief, geminiRegionalMaskComponents, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget } from './geminiEditInput';
 import { paidPatchPrompt } from './paidPatchPrompt';
 
 const model = 'gemini-nano-banana-2.1';
@@ -128,5 +128,47 @@ describe('Gemini regional wire transport', () => {
     expect(geminiRegionalMaskComponents(mask, w, h)).toBe(2);
     mask[(60 * w + 2) * 4 + 3] = 255;
     expect(geminiRegionalMaskComponents(mask, w, h)).toBe(2);
+  });
+
+  it('takes the box from counted components only, so a stray speck cannot stretch it', () => {
+    const w = 64, h = 64, mask = new Uint8Array(w * h * 4);
+    for (let y = 4; y < 14; y++) for (let x = 4; x < 14; x++) mask[(y * w + x) * 4 + 3] = 255;
+    mask[(60 * w + 60) * 4 + 3] = 255;
+    expect(geminiRegionalMaskTarget(mask, w, h)).toMatchObject({ components: 1, box: { x: 4, y: 4, width: 10, height: 10 }, fill: 1 });
+  });
+
+  it('keeps the mask image for a ring, an L shape and a diagonal line, and drops it for a solid blob', () => {
+    const w = 200, h = 200;
+    const draw = (inside: (x: number, y: number) => boolean) => {
+      const mask = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inside(x, y)) mask[(y * w + x) * 4 + 3] = 255;
+      return mask;
+    };
+    const ring = draw((x, y) => { const r = Math.hypot(x - 100, y - 100); return r >= 60 && r <= 70; });
+    const ell = draw((x, y) => (x >= 20 && x < 40 && y >= 20 && y < 180) || (y >= 160 && y < 180 && x >= 20 && x < 180));
+    const diagonal = draw((x, y) => Math.abs(x - y) <= 3 && x > 10 && x < 190);
+    const blob = draw((x, y) => Math.hypot(x - 100, y - 100) <= 50);
+    expect(geminiRegionalMaskImageNeeded('remove', ring, w, h)).toBe(true);
+    expect(geminiRegionalMaskImageNeeded('remove', ell, w, h)).toBe(true);
+    expect(geminiRegionalMaskImageNeeded('remove', diagonal, w, h)).toBe(true);
+    expect(geminiRegionalMaskImageNeeded('remove', blob, w, h)).toBe(false);
+  });
+
+  it('sends the mask image for a halo-shaped (ring) target on the wire', async () => {
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+    const imageService = await adapter.status(new AbortController().signal);
+    const fx = photoLike(1400, 1000, []);
+    const ring = new Uint8Array(1400 * 1000 * 4);
+    for (let y = 0; y < 1000; y++) for (let x = 0; x < 1400; x++) { const r = Math.hypot(x - 700, y - 500); if (r >= 70 && r <= 80) ring[(y * 1400 + x) * 4 + 3] = 255; }
+    const mask = { ...encodeGeneralImagePixels(1400, 1000, ring)!, id: 'mask', name: 'Mask', role: 'mask' } as GeneralImageAsset;
+    await adapter.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'ring', intentEpoch: 0, prompt: paidPatchPrompt('', { kind: 'clean-plate', width: 1024, height: 1024 }), source: fx.source, mask, imageService, cropOnly: true, quality: 'low', patchKind: 'clean-plate', maxCostMicros: cap }, new AbortController().signal).catch(() => undefined);
+    const input = (JSON.parse(sent[0]!) as { input: Part[] }).input;
+    expect(input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg', 'image/png']);
   });
 });

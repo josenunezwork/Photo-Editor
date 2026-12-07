@@ -22,12 +22,12 @@ import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFram
 import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
-import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalMaskImageNeeded, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
+import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
 import { requestTargetRects } from './targetBoxes';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINISH_REASONS, type GeneralImageImageResponseDiagnostic, type GeneralImageResponseFinishReason } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
-import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
+import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
@@ -98,8 +98,8 @@ const CANVASES: readonly Canvas[] = [
   { ratio: '1:8', width: 384, height: 3072 }, { ratio: '8:1', width: 3072, height: 384 },
 ];
 /**
- * 2K canvases for the ten aspect ratios every Gemini 3 image model documents (twice each 1K canvas). Live probe
- * 2026-12-06 returned 2048x2048 for 1:1 at 2K; before this only 3:2 (2528x1696) was requested at 2K.
+ * 2K canvases for the ten aspect ratios every Gemini 3 image model documents (twice each 1K canvas). Each size was
+ * confirmed live on gemini-nano-banana-2.1 on 2026-12-06 (one probe per ratio; 1:1 and 3:2 by the imgneon probes).
  */
 export const GEMINI_2K_CANVASES: readonly Canvas[] = Object.freeze([
   { ratio: '1:1', width: 2048, height: 2048 }, { ratio: '2:3', width: 1696, height: 2528 },
@@ -358,16 +358,8 @@ function canvasFor(width: number, height: number, imageSize: '1K' | '2K', lite =
 }
 const FOCUS_1K_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9']);
 const FOCUS_2K_CANVASES = GEMINI_2K_CANVASES.filter(canvas => FOCUS_1K_RATIOS.has(canvas.ratio));
-/** Plans the 2K focus window on the admitted canvas whose ratio is closest to the mask's box; null when none is accepted. */
-function planFocus2K(mask: Uint8Array, width: number, height: number, fullFrame1K: Canvas | undefined, accept: (focus: GeminiFocusWindow) => boolean): Readonly<{ canvas: Canvas; focus: GeminiFocusWindow }> | null {
-  const box = geminiMaskBox(mask, width, height);
-  if (!box) return null;
-  for (const canvas of byRatioCloseness(FOCUS_2K_CANVASES, box.width, box.height)) {
-    const focus = planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height, fullFrame1K);
-    if (focus && accept(focus)) return { canvas, focus };
-  }
-  return null;
-}
+/** The only 2K carrier automatic full-photo sizing may choose (unchanged from before all ten 2K ratios). */
+const AUTO_FULL_FRAME_2K: Canvas = GEMINI_2K_CANVASES.find(canvas => canvas.ratio === '3:2')!;
 
 export function isGeminiUpscaleDetailPrompt(prompt: string): boolean {
   return /\b(upscal\w*|enlarg\w*|super[- ]?res\w*|high[- ]?res\w*|crisp\s+detail|1000\s*px)\b/i.test(prompt);
@@ -525,14 +517,13 @@ export function selectGeminiFullFramePlan(
   const fullFrame1K = fullFrameCanvasFor(width, height, '1K', lite);
   const upscaleDetail = isGeminiUpscaleDetailPrompt(prompt);
   if (mask !== null && focusMode === 'auto') {
-    const anchored = (focus: GeminiFocusWindow) => focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus);
-    // Whether to go 2K is still decided on the historical 3:2 window; only the canvas then follows the target's ratio.
-    const wide = (focus: GeminiFocusWindow) => (Math.max(focus.width, focus.height) > 1024 || upscaleDetail) && anchored(focus);
-    const historical2K = !lite ? planGeminiFocusWindow(mask, width, height, 2528, 1696, fullFrame1K ?? undefined) : null;
-    const wide2K = historical2K && wide(historical2K) ? planFocus2K(mask, width, height, fullFrame1K ?? undefined, wide) : null;
-    if (wide2K) return { imageSize: '2K', canvas: wide2K.canvas, focus: wide2K.focus, mapping: wide2K.focus.mapping };
-    const planned2K = historical2K ? planFocus2K(mask, width, height, fullFrame1K ?? undefined, anchored) : null;
-    const focus2K = planned2K?.focus ?? null;
+    // Automatic sizing of a full-photo request keeps the historical 3:2-only 2K carrier, so it never sends more of the photo
+    // than before; the other 2K ratios serve regional crops and explicit 2K requests.
+    const focus2K = !lite ? planGeminiFocusWindow(mask, width, height, AUTO_FULL_FRAME_2K.width, AUTO_FULL_FRAME_2K.height, fullFrame1K ?? undefined) : null;
+    if (focus2K && (Math.max(focus2K.width, focus2K.height) > 1024 || upscaleDetail) && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus2K)) {
+      return { imageSize: '2K', canvas: AUTO_FULL_FRAME_2K, focus: focus2K, mapping: focus2K.mapping };
+    }
+    const planned2K = focus2K ? { canvas: AUTO_FULL_FRAME_2K, focus: focus2K } : null;
     const candidates1K = CANVASES.filter(c => FOCUS_1K_RATIOS.has(c.ratio));
     let best1K: { canvas: Canvas; focus: GeminiFocusWindow; scale: number } | null = null;
     for (const candidateCanvas of candidates1K) {
@@ -554,7 +545,7 @@ export function selectGeminiFullFramePlan(
     }
   }
   if (!lite && (Math.max(width, height) > 1024 || upscaleDetail)) {
-    const canvas2K = fullFrameCanvasFor(width, height, '2K', false);
+    const canvas2K = createGeminiFrameMapping(width, height, AUTO_FULL_FRAME_2K.width, AUTO_FULL_FRAME_2K.height) ? AUTO_FULL_FRAME_2K : null;
     if (canvas2K) {
       const mapping2K = createGeminiFrameMapping(width, height, canvas2K.width, canvas2K.height);
       if (mapping2K) return { imageSize: '2K', canvas: canvas2K, focus: null, mapping: mapping2K };
@@ -940,6 +931,7 @@ type GeminiRoutableService<D extends GeminiRouteDescriptor> = Readonly<{ status(
  * epoch, region) is the one retry and goes to 2.1. status() reports the structural identity, so holds, admission and
  * execution revisions are unchanged.
  */
+export const GEMINI_ROUTED_REVISION_SUFFIX = '-route-lite-first-v1';
 export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(services: Readonly<{ routine: GeminiRoutableService<D>; structural: GeminiRoutableService<D> }>): GeminiRoutableService<D> {
   const dispatched = new Set<string>();
   const remember = (key: string) => {
@@ -947,6 +939,17 @@ export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(
     dispatched.add(key);
     if (dispatched.size > ROUTED_TARGET_MEMORY) dispatched.delete(dispatched.values().next().value!);
   };
+  // Every result and receipt names the model that actually served the call; the routed identity names the routing.
+  const basis = (model: string) => `Gemini Interactions ${model} (lite-first routing) Standard USD from reported usage`;
+  const named = <T extends GeneralImageServiceResult>(result: T, model: string): T => carryAdapterSettlementEvidence(result, { ...result, pricingBasis: basis(model) });
+  const namedFailure = (error: unknown, model: string): unknown => {
+    if (!(error instanceof ImageServiceFailure) || !error.receipt) return error;
+    return carryAdapterSettlementEvidence(error, new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, { ...error.receipt, pricingBasis: basis(model) }, error.receipts));
+  };
+  async function serve(service: GeminiRoutableService<D>, request: GeneralImageServiceRequest, signal: AbortSignal, identity: D): Promise<GeneralImageServiceResult> {
+    try { return named(await service.imageEdit(request.imageService ? { ...request, imageService: identity } : request, signal), identity.model); }
+    catch (error) { throw namedFailure(error, identity.model); }
+  }
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
     const kind = isPaidPatchKind(request.patchKind) ? request.patchKind : detectPaidPatchKind(request.prompt);
     const key = JSON.stringify([request.taskId, request.intentEpoch, request.targetRegionId ?? null]);
@@ -958,7 +961,7 @@ export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(
       catch { if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent'); }
       if (identity) {
         try {
-          const result = await services.routine.imageEdit(request.imageService ? { ...request, imageService: identity } : request, signal);
+          const result = await serve(services.routine, request, signal, identity);
           remember(key);
           return result;
         } catch (error) {
@@ -969,9 +972,15 @@ export function createGeminiRoutedImageService<D extends GeminiRouteDescriptor>(
         }
       }
     }
-    return services.structural.imageEdit(request, signal);
+    return serve(services.structural, request, signal, await services.structural.status(signal));
   }
-  return Object.freeze({ status: (signal: AbortSignal) => services.structural.status(signal), imageEdit });
+  return Object.freeze({
+    status: async (signal: AbortSignal) => {
+      const identity = await services.structural.status(signal);
+      return { ...identity, executionRevision: identity.executionRevision + GEMINI_ROUTED_REVISION_SUFFIX };
+    },
+    imageEdit,
+  });
 }
 /** Research-only full-frame mapping; preserves default focusWindow: 'off' and imageSize: '1K'. */
 export function createExperimentalGeminiFullFrameImageService(options: GeminiImageServiceOptions): GeminiImageService {
@@ -1212,7 +1221,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         // A donor or reference image keeps the mask so the edit target stays unambiguous among several images.
         const maskFreeBrief = cropOnly && usesPaidPatch && preparedMask && regionalMaskImage === 'auto' && context.length === 0
           && !geminiRegionalMaskImageNeeded(resolvedPatchKind, preparedMask, canvas.width, canvas.height, 0)
-          ? (() => { const box = geminiMaskBox(preparedMask, canvas.width, canvas.height, 0); return box ? geminiMaskFreeBrief(editBrief, box) : null; })()
+          ? (() => { const box = geminiRegionalMaskTarget(preparedMask, canvas.width, canvas.height, 0).box; return box ? geminiMaskFreeBrief(editBrief, box) : null; })()
           : null;
         const sourceImage = regionalJpeg ?? Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedSource })).toString('base64');
         const maskPngBase64 = preparedMask && maskFreeBrief === null

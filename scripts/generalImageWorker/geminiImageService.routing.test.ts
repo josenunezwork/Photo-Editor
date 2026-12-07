@@ -21,9 +21,9 @@ function request(extra: Partial<GeneralImageServiceRequest> = {}): GeneralImageS
 }
 
 describe('Gemini image model routing', () => {
-  it('reports the structural model identity so holds and admission are unchanged', async () => {
+  it('reports the structural model and ceiling so holds and admission are unchanged', async () => {
     const { routed } = fakes();
-    expect(await routed.status(signal())).toEqual(STRUCTURAL);
+    expect(await routed.status(signal())).toMatchObject({ model: STRUCTURAL.model, maxCostMicrosPerCall: STRUCTURAL.maxCostMicrosPerCall });
   });
 
   it('sends routine 1K removals, clean plates and paste harmonising to Lite with the Lite identity bound', async () => {
@@ -76,6 +76,28 @@ describe('Gemini image model routing', () => {
   });
 });
 
+describe('Gemini routed identity', () => {
+  it('names a lite-first service in status() and the model actually used in every receipt', async () => {
+    const { routine, structural, routed } = fakes();
+    const status = await routed.status(signal());
+    expect(status).toMatchObject({ provider: 'gemini', model: STRUCTURAL.model, maxCostMicrosPerCall: STRUCTURAL.maxCostMicrosPerCall });
+    expect(status.executionRevision).toBe(`${STRUCTURAL.executionRevision}-route-lite-first-v1`);
+    const viaLite = await routed.imageEdit(request({ imageService: status }), signal());
+    expect(viaLite.pricingBasis).toContain(GEMINI_IMAGE_LITE_MODEL);
+    expect(routine.imageEdit.mock.calls[0]![0].imageService).toEqual(ROUTINE);
+    const viaStructural = await routed.imageEdit(request({ imageService: status, patchKind: 'surgical-repair' }), signal());
+    expect(viaStructural.pricingBasis).toContain('gemini-nano-banana-2.1');
+    expect(structural.imageEdit.mock.calls[0]![0].imageService).toEqual(STRUCTURAL);
+  });
+
+  it('names Lite on the receipt of a dispatched Lite failure', async () => {
+    const { routed } = fakes(async () => { throw new ImageServiceFailure('invalid', 'sent', 'no image', undefined, undefined, { chargedMicros: 41_000, costStatus: 'actual' }); });
+    const failure = await routed.imageEdit(request(), signal()).catch((error: unknown) => error) as ImageServiceFailure;
+    expect(failure.receipt?.pricingBasis).toContain(GEMINI_IMAGE_LITE_MODEL);
+    expect(failure.receipt?.chargedMicros).toBe(41_000);
+  });
+});
+
 describe('launcher Gemini image route', () => {
   const models = { models: [{ name: 'models/gemini-nano-banana-2.1' }, { name: `models/${GEMINI_IMAGE_LITE_MODEL}` }] };
   const base = ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'];
@@ -88,7 +110,7 @@ describe('launcher Gemini image route', () => {
     });
     const backend = createGeneralImageLauncherBackend({ ...generalImageLauncherBackendConfiguration(args), plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker', fetcher);
     const status = await backend.status(signal());
-    expect(status.imageService).toEqual(STRUCTURAL);
+    expect(status.imageService).toMatchObject({ model: STRUCTURAL.model, maxCostMicrosPerCall: STRUCTURAL.maxCostMicrosPerCall });
     const width = 1400, height = 1000, rgba = new Uint8Array(width * height * 4).fill(200), mask = new Uint8Array(rgba.length);
     for (let y = 450; y < 520; y++) for (let x = 650; x < 740; x++) mask[(y * width + x) * 4 + 3] = 255;
     await backend.imageEdit({ ...request(), source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 's', name: 's', role: 'source' }, mask: { ...encodeGeneralImagePixels(width, height, mask)!, id: 'm', name: 'm', role: 'mask' }, imageService: status.imageService! }, signal()).catch(() => undefined);

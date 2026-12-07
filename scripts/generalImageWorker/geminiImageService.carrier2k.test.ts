@@ -17,11 +17,9 @@ describe('Gemini 2K carriers', () => {
   for (const [ratio, [cw, ch]] of Object.entries(EXPECTED_2K)) {
     it(`picks the ${ratio} 2K canvas for a ${ratio} full frame`, () => {
       const width = Math.round(cw * 0.9), height = Math.round(ch * 0.9);
+      // An explicit 2K request gets the matching ratio.
       const fixed = selectGeminiFullFramePlan(width, height, null, 'Recolor the panel.', '2K', 'off');
       expect(fixed?.canvas).toMatchObject({ ratio, width: cw, height: ch });
-      const auto = selectGeminiFullFramePlan(width, height, null, 'Recolor the panel.', 'auto', 'off');
-      expect(auto?.imageSize).toBe('2K');
-      expect(auto?.canvas).toMatchObject({ ratio, width: cw, height: ch });
     });
   }
 
@@ -42,4 +40,16 @@ describe('Gemini 2K carriers', () => {
       expect(pixels.length).toBe(cw * ch * 4);
     }
   }, 30_000);
+
+  it('keeps the previous automatic behaviour for full-frame photos: only 3:2 at 2K, otherwise 1K', () => {
+    // Owner decision via review 2026-12-06: automatic sizing must not widen what leaves the device.
+    expect(selectGeminiFullFramePlan(2048, 2048, null, 'Recolor the panel.', 'auto', 'auto')).toMatchObject({ imageSize: '1K', canvas: { ratio: '1:1', width: 1024 } });
+    expect(selectGeminiFullFramePlan(1600, 1200, null, 'Recolor the panel.', 'auto', 'auto')).toMatchObject({ imageSize: '2K', canvas: { ratio: '3:2', width: 2528, height: 1696 } });
+    expect(selectGeminiFullFramePlan(1200, 2000, null, 'Recolor the panel.', 'auto', 'auto')).toMatchObject({ imageSize: '1K' });
+    // A masked automatic full-frame edit keeps the 3:2 2K focus window even when the target box is square.
+    const width = 2000, height = 1500, mask = new Uint8Array(width * height * 4);
+    for (let y = 300; y < 1200; y++) for (let x = 550; x < 1450; x++) mask[(y * width + x) * 4 + 3] = 255;
+    const plan = selectGeminiFullFramePlan(width, height, mask, 'Recolor the panel.', 'auto', 'auto');
+    if (plan?.imageSize === '2K') expect(plan.canvas).toMatchObject({ ratio: '3:2', width: 2528, height: 1696 });
+  });
 });
