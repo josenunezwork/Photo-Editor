@@ -1,4 +1,4 @@
-# ADR draft — Local record of which photo heads each project delivered
+# ADR 0214 — Local record of which photo heads each project delivered
 
 Status — Draft. Decided in lane cx/deliveryledger under the owner's delegation; the integrator numbers it.
 Builds on the pmreceipt draft (local export receipts).

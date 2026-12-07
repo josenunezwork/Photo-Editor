@@ -1,4 +1,4 @@
-# Draft ADR: PSB admitted, CMYK PSD imported composite-only
+# ADR 0213 — Draft ADR: PSB admitted, CMYK PSD imported composite-only
 
 Status: draft (lane compat-r2-psd). Amends the PSD capability contract in `src/lib/project/photoshop.ts`.
 

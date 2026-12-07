@@ -1,4 +1,4 @@
-# Draft ADR: post-encode qualification runs in a child per parallel Prepare slot
+# ADR 0216 — Draft ADR: post-encode qualification runs in a child per parallel Prepare slot
 
 Status: draft (lane speed-r1b, 2026-12-06)
 

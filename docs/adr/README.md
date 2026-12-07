@@ -218,3 +218,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0209 | [Draft: lint and contract enforcement of four layering rules](0209-draft-lint-and-contract-enforcement-of-four-layering-rules.md) |
 | 0210 | [One real-GPU compile check for every shader, and destructive git denied for Claude agents](0210-one-real-gpu-compile-check-for-every-shader-and-destructive.md) |
 | 0211 | [Draft: instruction-doc enforcement in docs:check](0211-draft-instruction-doc-enforcement-in-docs-check.md) |
+| 0212 | [Device-local brand kits that start a project from a saved look](0212-device-local-brand-kits-that-start-a-project-from-a-saved.md) |
+| 0213 | [Draft ADR: PSB admitted, CMYK PSD imported composite-only](0213-draft-adr-psb-admitted-cmyk-psd-imported-composite-only.md) |
+| 0214 | [Local record of which photo heads each project delivered](0214-local-record-of-which-photo-heads-each-project-delivered.md) |
+| 0215 | [Buttons on panels lift; fields stay inset](0215-buttons-on-panels-lift-fields-stay-inset.md) |
+| 0216 | [Draft ADR: post-encode qualification runs in a child per parallel Prepare slot](0216-draft-adr-post-encode-qualification-runs-in-a-child-per.md) |

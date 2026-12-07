@@ -1,4 +1,4 @@
-# ADR draft — Buttons on panels lift; fields stay inset
+# ADR 0215 — Buttons on panels lift; fields stay inset
 
 - Status: Draft, decided under the owner's delegation (art-director review of the project screens, build card W1-3)
 - Date: 2026-12-06
