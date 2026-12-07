@@ -185,7 +185,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent, RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -601,6 +601,14 @@ export interface LayerProgramFlowInput {
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
   readonly onPaidRescueTrace?: (event: PaidRescueTraceEvent) => void;
+  /** Each admission or refusal of a matte-registered regional paid repair. */
+  readonly onRegionalRepairTrace?: (event: RegionalRepairTraceEvent) => void;
+  /**
+   * The person's follow-up words asking to repair the existing removal (for example "Preserve surrounding texture").
+   * Set by the task only when one regional image call is available and allowed; it routes that one call onto the
+   * existing removal layer's matte instead of a program diff.
+   */
+  readonly regionalRepairInstruction?: string | null;
   readonly onJournal?: (stage: 'experiment', text: string, event?: GeneralImageActivityEvent) => void;
   readonly onRepairStarted?: () => void;
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
@@ -971,6 +979,11 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+/** One flat clause for the paid `remove` template's detail slot (paidPatchPrompt keeps only its first clause). */
+function regionalRepairDetail(instruction: string): string {
+  return instruction.replace(/[.!?;\s]+/gu, ' ').trim().slice(0, 320);
+}
+
 function admitsInitialGenerativeSource(goal: string): boolean {
   const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
   // An explicit request to use the image model carries authority beyond its availability.
@@ -1307,7 +1320,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const steeredLayerIds = new Set<string>();
   const recolorGoal = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
     : input.retainedRecolorGoals?.get(id) ?? input.goal;
-  if (program && input.steerDirection) {
+  // A removal-repair follow-up keeps the program and sends one regional call on its removal matte after the replay.
+  let regionalFollowupLayerId = input.regionalRepairInstruction && program && input.steerDirection
+    ? [...program.pre, ...program.post].find(layer => layer.kind === 'patch'
+      && classifyCompetitionKind(layer.source) === 'removal' && !isFrameExtensionMatte(layer.where))?.id ?? null
+    : null;
+  if (regionalFollowupLayerId) {
+    onProgram?.(program!);
+  } else if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
     const mentionsPerspectiveGeometry = input.scene.perspective
       && /\b(?:perspective|keyston\w*|verticals?|straighten\w*|crop\w*)\b/iu.test(input.steerDirection);
@@ -1818,6 +1838,89 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return restored;
   };
   let repairAttemptId: string | null = null;
+  // ── Regional paid repair (critic finding, planner repair, follow-up) ──
+  // One matte-registered `remove` call per removal layer, dispatched through guardSource and the
+  // pendingPaidRepair comparison. Bytes outside the registered matte stay those of the input.
+  type RegionalRepairGate = NonNullable<RegionalRepairTraceEvent['gate']>;
+  const regionalRepairRefusal = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null,
+  ): readonly [RegionalRepairGate, string] | null => {
+    if (!imageServicesAllowed) return ['consent', 'The image service is not allowed for this task.'];
+    if (scene.generativeEditAvailable !== true) return ['service', 'The paired runtime does not offer the image service.'];
+    if (input.hasImageServiceCapacity?.() === false) return ['capacity', 'A regional image call does not fit the remaining allowance.'];
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    if (layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) {
+      return ['removal-layer', 'Only an on-device removal layer can use a regional repair.'];
+    }
+    if (spentRemovalLayers.has(layerId)) return ['spent', 'This removal already used its regional image call.'];
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!draft || !patch?.workingSource || draft.reframeFrame || active.reframe
+      || removalPrecedesAssetLayer(active, patch.section, layerId)) {
+      return ['matte', 'The layer has no retained write footprint on the original photo.'];
+    }
+    // The service is bound to the original task photo; an earlier pixel edit under the matte needs its own input.
+    if (!sliceDestinationRoi(workingSource, patch.roi).every((byte, index) => byte === patch.workingSource!.data[index])) {
+      return ['matte', 'The layer depends on an earlier pixel edit.'];
+    }
+    if (input.rankLayerCandidates && (!sharePreviews || input.hasPaidComparisonCapacity?.() === false)) {
+      return ['comparison', 'There is no capacity to compare a paid patch with the local result.'];
+    }
+    return null;
+  };
+  const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
+    active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
+  const dispatchRegionalRepair = async (
+    route: RegionalRepairTraceEvent['route'], active: LayerProgram, layerId: string, instruction: string,
+    draft: LayerProgramExecutionResult | null,
+  ): Promise<boolean> => {
+    const trace = (gate: RegionalRepairGate | null, reason: string) => {
+      input.onRegionalRepairTrace?.(Object.freeze({ route, layerId, admitted: gate === null, gate, reason }));
+      return gate === null;
+    };
+    const refusal = regionalRepairRefusal(active, layerId, draft);
+    if (refusal) return trace(...refusal);
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId) as Extract<Layer, { kind: 'patch' }>;
+    const patch = draft!.retainedPatches.find(item => item.layerId === layerId)!;
+    const { roi, band, section } = patch;
+    let admitted = limitWriteAlpha(patch.alpha, paidMarkWriteScope(active, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi));
+    const people = input.resolvePersonMask?.() ?? personMask;
+    if (people) {
+      if (people.length !== atlas.workingSize.width * atlas.workingSize.height) return trace('people', 'The people mask does not match the photo.');
+      const excluded = projectWriteScope(people, atlas.workingSize, atlas.workingSize, roi);
+      admitted = admitted.map((value, index) => excluded[index] ? 0 : value);
+    }
+    if (!admitted.some(Boolean)) return trace('matte', 'No permitted pixels remain in the layer matte.');
+    if (!(await input.checkPaidPatchPeople?.())) return trace('people', 'People in the photo were not checked.');
+    if (!isLive() || !program) return trace('live', 'The task changed before the call.');
+    const grounded = resolveGroundedMark(layer.where, atlas, 'working', roi);
+    const core = grounded?.some(Boolean) ? limitWriteAlpha(grounded, admitted) : admitted;
+    if (input.allowPaidRemoval?.({ layerId, roi, core, alpha: admitted, canOverride: false }) === false) {
+      return trace('feasibility', 'The surface needs a clean source photo.');
+    }
+    const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(instruction), refs: [] } };
+    const attempt: Attempt = Object.freeze({
+      attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
+    });
+    const repaired = spliceLayerProgramRepair(program, layerId, [{ ...layer, source, detail: 'none' }], [], null, attempt);
+    if (!parseLayerProgram(repaired)) return trace('program', 'The regional repair could not be built.');
+    const landmarks = scene.parts.flatMap(part => {
+      if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
+      const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
+      return box.x > roi.x && box.y > roi.y && box.x + box.width < roi.x + roi.width && box.y + box.height < roi.y + roi.height ? [box] : [];
+    });
+    registerPaidMarkSource(source, { roi, alpha: admitted });
+    admittedPaidSource = source;
+    spentRemovalLayers.add(layerId);
+    pendingPaidRepair = { layer, section, roi, before: workingSource, core, landmarks,
+      incumbent: section === 'pre' ? draft!.preReframeRaster ?? draft!.raster : draft!.raster,
+      matte: { roi, alpha: admitted, band, reliable: true },
+      localProgram: program, localExecution: draft!, source };
+    repairAttemptId = attempt.attemptId;
+    program = repaired;
+    repairSteps++;
+    input.onRepairStarted?.();
+    return trace(null, 'One regional image call inside the removal matte.');
+  };
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
@@ -2124,7 +2227,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             mode: 'repair',
             scene,
             ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-            refusedRungs: collectRefusedRungs(program, false, targetLayerId),
+            // Only a matte-registered regional source is offered, and a draft must exist to supply the matte.
+            refusedRungs: collectRefusedRungs(program, regionalRepairOffered(program, [targetLayerId], bestExecution), targetLayerId),
             currentProgram: program,
             repair: Object.freeze({
               targetLayerId,
@@ -3387,6 +3491,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             reframe: activeProgram.reframe !== null, layers: [...traceLayers('pre'), ...traceLayers('post')] });
         }
 
+        if (regionalFollowupLayerId && !candidateWasPaid && !measured.fastFailed) {
+          const layerId = regionalFollowupLayerId;
+          regionalFollowupLayerId = null;
+          const dispatched = await dispatchRegionalRepair('followup', activeProgram, layerId, input.regionalRepairInstruction!, execution);
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (dispatched) {
+            onProgram?.(program);
+            continue;
+          }
+        }
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
           && !questions.length && !grounding.doubts.length
@@ -3839,7 +3954,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? nextRepairFn(program, repairDoubt)
       : nextRepairWithContext(program, repairDoubt, {
           competitionAlternatives: competitionAlternativesByLayer,
-          imageServicesAllowed: false,
+          // The ladder may offer the paid step only when one regional call on this removal layer can be dispatched.
+          imageServicesAllowed: regionalRepairOffered(program, [repairDoubt.layerId], execution ?? bestExecution),
           unavailableSources,
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
@@ -4020,6 +4136,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // `model-prompt` step:
     if (step.mode === 'generative-source') {
       findings.recordRung(repairDoubt, step.rung);
+      const draftProgram = program;
+      const draft = execution ?? bestExecution;
+      const refusal = regionalRepairRefusal(draftProgram, step.layerId, draft);
+      if (!refusal && await dispatchRegionalRepair('review-finding', draftProgram, step.layerId,
+        `surrounding surface texture with no trace of ${step.doubt.note}`, draft)) {
+        const dispatchHalted = checkLive(program);
+        if (dispatchHalted) return dispatchHalted;
+        evaluatingRepair = bestExecution !== null;
+        onProgram?.(program);
+        continue;
+      }
+      const dispatchHalted = checkLive(program);
+      if (dispatchHalted) return dispatchHalted;
       // Consent/budget guard: record refusal monotonically so generative-source is never proposed again.
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
@@ -4027,9 +4156,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         rung: step.rung,
         sourceKind: 'source:generative',
         outcome: 'refused',
-        reason: 'Paid image service is unavailable or outside consent/allowance.',
+        reason: refusal?.[1] ?? 'Paid image service is unavailable or outside consent/allowance.',
         costMicros: 0,
       });
+      if (refusal) input.onRegionalRepairTrace?.(Object.freeze({ route: 'review-finding' as const, layerId: step.layerId, admitted: false, gate: refusal[0], reason: refusal[1] }));
       onProgram?.(program);
       continue;
     }
@@ -4061,11 +4191,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       : [];
     const assessTogether = openFindings.length > 1 && openFindings.length <= GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRepairFindings
       && openFindings.some(finding => finding.findingId === repairDoubt.findingId && finding.targetLayerId === step.layerId);
+    // A generative reply is admitted only where it can become one matte-registered regional call (see below).
+    const repairDraft = execution ?? bestExecution;
+    const regionalOffered = regionalRepairOffered(currentProgram,
+      assessTogether ? openFindings.map(finding => finding.targetLayerId) : [step.layerId], repairDraft);
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(currentProgram, false,
+      refusedRungs: collectRefusedRungs(currentProgram, regionalOffered,
         assessTogether ? undefined : step.layerId),
       currentProgram,
       repair: Object.freeze({
@@ -4124,7 +4258,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
     let admissionRejection: string | undefined;
-    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, false, rejection => { admissionRejection ??= rejection; })) {
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, regionalOffered, rejection => { admissionRejection ??= rejection; })) {
       const reason = (admissionRejection ?? 'Repair turn did not return an admitted layer replacement.')
         .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars);
       program = recordLayerProgramAttempt(program, {
@@ -4226,6 +4360,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     if (parsedRepair.kind === 'layer-program-repair') {
+      const generativeReplacement = parsedRepair.replacementLayers.find(layer => layer.kind === 'patch' && 'generative' in layer.source);
+      if (generativeReplacement?.kind === 'patch' && 'generative' in generativeReplacement.source) {
+        // The planner's own generative layer is never dispatched: its matte and frame are unchecked. The host sends
+        // its prompt as one regional call on the target removal layer's registered matte, or refuses it.
+        const dispatched = await dispatchRegionalRepair('planner-repair', program, parsedRepair.targetLayerId,
+          generativeReplacement.source.generative.prompt, repairDraft);
+        const dispatchHalted = checkLive(program);
+        if (dispatchHalted) return dispatchHalted;
+        if (dispatched) {
+          evaluatingRepair = bestExecution !== null;
+          onProgram?.(program);
+          continue;
+        }
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung, sourceKind: 'source:generative',
+          outcome: 'refused', reason: 'The generative repair could not be limited to the removal matte.', costMicros: 0,
+        });
+        onProgram?.(program);
+        if (named) pendingForcedDoubt = repairDoubt;
+        continue;
+      }
       const sourceKind = parsedRepair.replacementLayers[0]
         ? describeLayerSourceKind(parsedRepair.replacementLayers[0])
         : parsedRepair.reframe

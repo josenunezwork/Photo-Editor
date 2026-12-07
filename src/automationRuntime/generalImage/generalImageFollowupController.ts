@@ -15,6 +15,30 @@ import {
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
+import { requestsRemovalRepair } from './generalImageProgramTask';
+
+/** Closed cause of the latest failed follow-up pass (host state only, never model text). */
+export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
+  | 'planner-cannot' | 'limit' | 'unknown';
+
+const REGIONAL_GATE_CAUSE: Readonly<Record<NonNullable<NonNullable<GeneralImageTaskView['regionalRepairTrace']>[number]['gate']>, GeneralImageFollowupFailureCause>> = {
+  consent: 'consent-off', service: 'service-unavailable', capacity: 'no-headroom', comparison: 'no-headroom',
+  'removal-layer': 'scope-refused', spent: 'scope-refused', matte: 'scope-refused', people: 'scope-refused',
+  feasibility: 'scope-refused', program: 'scope-refused', live: 'unknown',
+};
+
+/** Reads the cause from the pass's own closed state: provider failure, regional gate, route blocker, then the planner. */
+export function classifyGeneralImageFollowupFailure(owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null): GeneralImageFollowupFailureCause {
+  if (view?.imageServiceFailure) return 'provider-error';
+  const refused = view?.regionalRepairTrace?.filter(event => !event.admitted && event.gate !== null).at(-1);
+  if (refused?.gate) return REGIONAL_GATE_CAUSE[refused.gate];
+  if (requestsRemovalRepair(words)) {
+    const blocker = owner.imageRouteBlocker?.() ?? null;
+    if (blocker) return blocker;
+  }
+  if (view && (view.modelRefusalCause || view.phase === 'unsupported' || view.phase === 'partial' || view.phase === 'failed' || view.candidates.length > 0)) return 'planner-cannot';
+  return 'unknown';
+}
 
 interface Step { compositeKeep?: NonNullable<ReturnType<NonNullable<GeneralImageTaskController['retainCompositeKeep']>>>; candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; canonicalRegionKey: string | null; areaEdit: boolean; areaOrigin: GeneralImageAreaOrigin; isPaidImageCandidate: boolean; isGenerativeDerived: boolean; }
 
@@ -24,7 +48,7 @@ function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
   if (!decoded) return true;
   return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, mask.width * mask.height));
 }
-export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; }
+export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; /** True only when the image service is available, allowed by consent, and one regional call fits the remaining allowance. Always set by this controller. */ readonly imageRouteAvailable?: boolean; /** Closed cause of the latest failed pass while its notice shows; null otherwise. */ readonly failureCause?: GeneralImageFollowupFailureCause | null; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
   preview(): GeneralImagePixels | null;
@@ -70,6 +94,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let keptSourceKey: string | null = null;
   let keptPixels: GeneralImagePixels | null = null;
   let notice: string | null = null;
+  let failureCause: GeneralImageFollowupFailureCause = 'unknown';
+  const failPass = (owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null) => {
+    notice = COPY.unsupported;
+    failureCause = classifyGeneralImageFollowupFailure(owner, words, view);
+  };
   let spentImage = 0, spentModel = 0, passes = 0;
   let sharedAssignmentId: string | null = null;
   let sharedLedgerBacked = false;
@@ -300,9 +329,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         if (next.phase === 'needs-input' && next.question !== null) notice = null;
         else if (next.phase === 'stopped') notice = null;
         else if (next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
-          notice = COPY.unsupported;
+          failPass(active, words, next);
         }
-      } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
+      } catch { if (!disposed && ticket === generation) failPass(active, words, null); }
       finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
       return;
     }
@@ -310,7 +339,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const nextRequest = replanFrame && action.kind !== 'retry'
       ? COPY.replanFrame(step.request, words)
       : generalImageFollowupGoal(step?.request ?? original.goal, words, action.kind === 'retry');
-    if (nextRequest.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { notice = COPY.unsupported; emit(); return; }
+    if (nextRequest.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { notice = COPY.unsupported; failureCause = 'unknown'; emit(); return; }
     pending = true; notice = null; const ticket = ++generation; emit();
     try {
       if (kept) {
@@ -388,8 +417,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const next = pass.getSnapshot();
       if (next.phase === 'needs-input' && next.question !== null) notice = null;
       else if (next.phase === 'stopped') notice = null;
-      else if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
-    } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
+      else if (!next.candidates.some(item => item.hardChecks === 'passed')) failPass(pass, words, next);
+    } catch { if (!disposed && ticket === generation) failPass(active, words, null); }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
   async function prepareKept(): Promise<boolean> {
@@ -560,10 +589,10 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         if (disposed || ticket !== generation || pass !== active) return;
         const next = pass.getSnapshot();
         if (next.phase !== 'needs-input' && next.phase !== 'stopped' && !next.candidates.some(item => item.hardChecks === 'passed')) {
-          notice = COPY.unsupported;
+          failPass(pass, '', next);
         }
       } catch {
-        if (!disposed && ticket === generation && pass === active) notice = COPY.unsupported;
+        if (!disposed && ticket === generation && pass === active) failPass(pass, '', null);
       } finally {
         if (!disposed && ticket === generation && pass === active) emit();
       }
@@ -628,7 +657,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
   sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: strengthOf(chosen()), strengthAvailable: !hasCompositeProductPreview(chosen()?.pixels)
-    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isStrengthLocked(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });

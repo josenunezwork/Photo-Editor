@@ -39,6 +39,7 @@ import {
   type GeneralImageTaskController,
   type GeneralImageTaskInput,
   type GeneralImageHoldPoint,
+  type GeneralImageImageRouteBlocker,
   type GeneralImagePace,
   type GeneralImageTaskPhase,
   type GeneralImageTaskTerminalReason,
@@ -69,6 +70,7 @@ import {
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
+import { readImageRouteBlocker } from './imageRouteAvailability';
 import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
@@ -298,6 +300,17 @@ export function createGeneralImageTaskController(
       turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
     });
   const imageServiceCapacity = (regional = false) => !isLocalFrameTask() && serviceAvailability(regional) === 'available';
+  /** Why one matte-registered regional image call cannot be offered now; null when it can. */
+  const imageRouteBlocker = (): GeneralImageImageRouteBlocker | null => {
+    const blocker = readImageRouteBlocker({
+      imageService: status?.imageService ?? null,
+      serviceAvailability: serviceAvailability(true),
+      imageServicesAllowed: spend.state.assignmentAllowance > 0,
+      remainingHeadroomMicros: Math.min((input?.maxImageCostMicros ?? 0) - spend.state.taskImageCeilings,
+        spend.state.assignmentAllowance - spend.state.assignmentReserved),
+    });
+    return blocker ?? (isLocalFrameTask() ? 'scope-refused' : null);
+  };
 
   const currentIncumbent = () => {
     if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
@@ -1144,6 +1157,8 @@ export function createGeneralImageTaskController(
       return async review => input?.binding === binding && view.taskId === taskId && !taskRetired()
         ? keep(review, retained) : { status: 'invalid' };
     },
+    imageRouteAvailable: () => imageRouteBlocker() === null,
+    imageRouteBlocker,
     followupCandidateGate(candidate, purpose) {
       if (purpose === 'keep') return keepGateStatus(candidate);
       if (candidate.upscale) {

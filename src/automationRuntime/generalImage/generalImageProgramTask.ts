@@ -123,10 +123,12 @@ import {
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
   type PaidRescueTraceEvent,
+  type RegionalRepairTraceEvent,
 } from '@/lib/automation/generalImage/types';
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
+import { regionalImageCallCeilingMicros } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -287,8 +289,6 @@ export interface GeneralImageFrameHandoff {
 }
 
 const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
-const REGIONAL_1K_RESERVATION_MICROS = 150_000;
-const REGIONAL_2K_RESERVATION_MICROS = 200_000;
 
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
@@ -442,6 +442,15 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
 /** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
 function personInstruction(goal: string): string {
   return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
+}
+
+/**
+ * Follow-up wording that asks to repair the existing removal rather than edit something new. It never admits a
+ * full-frame source: the flow sends at most one regional call on the existing removal layer's registered matte.
+ */
+export function requestsRemovalRepair(text: string): boolean {
+  return /^\s*(?:please\s+)?(?:preserve|keep|match|restore|rebuild|reconstruct|continue)\b[^.!?\n]{0,40}\b(?:surrounding|background|underlying)\s+(?:surface\s+)?(?:texture|grain|pattern|surface)s?\b/iu.test(text)
+    || /^\s*(?:please\s+)?(?:fix|clean(?:\s+up)?|remove|erase|get rid of)\b[^.!?\n]{0,40}\b(?:leftovers?|residue|remnants?|halo|fringe|ghost(?:ing)?|traces?)\b/iu.test(text);
 }
 
 function explicitlyRequestsImageSynthesis(goal: string): boolean {
@@ -916,6 +925,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
     let paidRescueTrace: readonly PaidRescueTraceEvent[] | undefined;
+    let regionalRepairTrace: readonly RegionalRepairTraceEvent[] | undefined;
     activeSession.pendingGrounding = undefined;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
@@ -926,8 +936,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const canUseImageService = () => status.imageService !== null && ports.imageServiceCapacity(true);
     const regional2K = status.imageService?.provider === 'gemini' && /-2k-/u.test(status.imageService.executionRevision);
     const regionalCeiling = () => Math.min(
-      status.imageService?.maxCostMicrosPerCall ?? 0,
-      regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS,
+      status.imageService ? regionalImageCallCeilingMicros(status.imageService) : 0,
       ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
       captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
     );
@@ -2056,6 +2065,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     let flowOutcome;
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
+      if (current() && ports.view().regionalRepairTrace) ports.set({ regionalRepairTrace: undefined });
       flowOutcome = await runLayerProgramFlow({
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
@@ -2079,6 +2089,13 @@ export function createGeneralImageProgramTask<RequestToken>(
         prewarm: activeSession.prewarm,
         imageServicesAllowed: canUseImageService(),
         initialGenerativeAdmission: canDispatchInitialGenerative,
+        // Consent, availability and regional headroom are all in canUseImageService (the regional per-call ceiling).
+        regionalRepairInstruction: steerDirection && canUseImageService() && requestsRemovalRepair(steerDirection) ? steerDirection : null,
+        onRegionalRepairTrace: event => {
+          if (!current() || activeSession.steerEpoch !== flowEpoch) return;
+          regionalRepairTrace = Object.freeze([...(regionalRepairTrace ?? []), event].slice(-PAID_RESCUE_TRACE_LIMIT));
+          ports.set({ regionalRepairTrace });
+        },
         paidPatchCache,
         paidPatchRecipient,
         onPaidRescueTrace: event => {

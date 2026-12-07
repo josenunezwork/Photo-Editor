@@ -1,0 +1,100 @@
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
+import { requestsRemovalRepair } from './generalImageProgramTask';
+import * as flowModule from './layerProgramFlow';
+
+const gemini = { provider: 'gemini', model: 'gemini-image', executionRevision: 'gemini-image-jpeg-full-frame-auto-v4', maxCostMicrosPerCall: 1_500_000 };
+
+function fixture(imageService: GeneralImageWorkerStatus['imageService']) {
+  const bytes = new Uint8Array(4 * 4 * 4).fill(120);
+  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(4, 4, bytes)! };
+  const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture',
+    providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService };
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue(status),
+    propose: vi.fn(async request => request.layerProgram?.mode === 'review'
+      ? generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' })
+      : request.layerProgram?.mode === 'diff'
+        ? generalImageTestTurn(request, { kind: 'layer-program-cannot-meet', layerId: 'l-1', reason: 'No diff.', deliverBestDraft: true, summary: 'No diff.' })
+        : generalImageTestTurn(request, { kind: 'layer-program-plan', intent: [{ id: 'int-1', say: 'Brighten.', layerId: 'l-1' }], queries: [],
+          pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1 }, opacity: 1 } }],
+          reframe: null, post: [], summary: 'Brighten.' })),
+    experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const binding = { documentId: 'doc', revision: 1, generation: 1 };
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn(async () => ({ asset: source, binding, sourceKey: 'key' })),
+    publish: vi.fn(),
+  };
+  let task = 0;
+  const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, {
+    createTaskId: () => `task-${++task}`,
+    createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+  }), canvas, GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall);
+  onTestFinished(() => controller.dispose());
+  const start = (maxImageCostMicros: number) => controller.start({ goal: 'Brighten the photo.', assets: [source], binding, sourceKey: 'key',
+    sharePreviews: false, maxImageCostMicros, maxModelCostMicros: 2_000_000 });
+  return { controller, session: () => generalImageFollowups(controller)!, start, worker };
+}
+
+describe('(e) imageRouteAvailable on the follow-up snapshot', () => {
+  it.each([
+    ['available, allowed and a regional call fits', gemini, 2_000_000, true],
+    ['consent off (no image allowance)', gemini, 0, false],
+    ['regional ceiling does not fit the remaining allowance', gemini, 100_000, false],
+    ['image service unavailable', null, 2_000_000, false],
+  ] as const)('%s', async (_name, service, allowance, expected) => {
+    const f = fixture(service);
+    await f.start(allowance);
+    expect(f.session().snapshot().count).toBeGreaterThan(0);
+    expect(f.session().snapshot().imageRouteAvailable).toBe(expected);
+  });
+});
+
+describe('(d) follow-up admission of the regional removal repair', () => {
+  it('recognises removal-repair wording and not new edits', () => {
+    expect(requestsRemovalRepair('Preserve surrounding texture')).toBe(true);
+    expect(requestsRemovalRepair('Clean up the leftover halo')).toBe(true);
+    expect(requestsRemovalRepair('Remove the ring on her finger')).toBe(false);
+    expect(requestsRemovalRepair('Preserve fine detail')).toBe(false);
+    expect(requestsRemovalRepair('Make it brighter')).toBe(false);
+  });
+
+  it.each([
+    ['available and allowed', gemini, 2_000_000, 'Preserve surrounding texture'],
+    ['consent off', gemini, 0, null],
+    ['image service unavailable', null, 2_000_000, null],
+  ] as const)('passes the follow-up words to the flow only when %s', async (_name, service, allowance, expected) => {
+    const run = flowModule.runLayerProgramFlow;
+    const seen: (string | null | undefined)[] = [];
+    const spy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => {
+      if (input.steerDirection) seen.push(input.regionalRepairInstruction);
+      return run(input);
+    });
+    onTestFinished(() => spy.mockRestore());
+    const f = fixture(service);
+    await f.start(allowance);
+    await f.session().send('Preserve surrounding texture');
+    expect(seen).toEqual([expected]);
+  });
+});
+
+describe('failureCause on a failed follow-up pass', () => {
+  it.each([
+    ['consent off', gemini, 0, 'Preserve surrounding texture', 'consent-off'],
+    ['service unavailable', null, 2_000_000, 'Preserve surrounding texture', 'service-unavailable'],
+    ['planner declines an ordinary edit', gemini, 2_000_000, 'Make the shelf look older', 'planner-cannot'],
+  ] as const)('%s', async (_name, service, allowance, words, cause) => {
+    const f = fixture(service);
+    await f.start(allowance);
+    expect(f.session().snapshot().failureCause).toBeNull();
+    await f.session().send(words);
+    const state = f.session().snapshot();
+    expect(state.notice).not.toBeNull();
+    expect(state.failureCause).toBe(cause);
+  });
+});
