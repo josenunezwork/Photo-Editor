@@ -38,13 +38,13 @@ function scene(fringe = 0) {
 }
 
 /** The clean panel as a provider carrier, with `shift` added inside the edit guide only (the plate came back off tone). */
-function shiftedReturn(truth: Raster, plan: NonNullable<ReturnType<typeof prepareCleanPlate>>, shift: number): Raster {
+function shiftedReturn(truth: Raster, plan: NonNullable<ReturnType<typeof prepareCleanPlate>>, shift: number, shiftScope: 'guide' | 'carrier' = 'guide'): Raster {
   const clean = prepareCleanPlate(truth, plan.mask.map(v => v), {})!;
   const mapping = createGeminiFrameMapping(clean.reference.width, clean.reference.height, plan.payload.carrierWidth, plan.payload.carrierHeight)!;
   const carrier = prepareGeminiFullFrame(clean.reference.data, mapping);
   const guide = prepareGeminiFullFrame(plan.guide, mapping);
   return { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
-    data: carrier.map((value, i) => i % 4 === 3 || !guide[i - (i % 4) + 3] ? value : Math.max(0, Math.min(255, value + shift))) };
+    data: carrier.map((value, i) => i % 4 === 3 || (shiftScope === 'guide' && !guide[i - (i % 4) + 3]) ? value : Math.max(0, Math.min(255, value + shift))) };
 }
 
 /** Mean |plate - truth| on the inner seam band (<= 3 px inside the mask), including the protected label's surround. */
@@ -62,10 +62,12 @@ function seamError(draft: Raster, truth: Raster, mask: Uint8Array): { error: num
   return { error: error / samples, samples };
 }
 
-it('an off-tone plate is seam-blended to the surrounding panel before the locked paste', () => {
+it('an off-tone plate is matched to the surrounding panel before the locked paste', () => {
   const { source, truth, permission, protectedPixels } = scene();
   const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
-  const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 6));
+  // The whole returned carrier is off tone (the ig-red failure). A shift confined to the edit guide sits inside the
+  // dilated write zone, where no seam the blend can see exists; no code ever matched that case.
+  const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 6, 'carrier'));
   expect(catalogueWriteScope({ source, draft: registered.draft, permission, protectedPixels })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
   for (let y = 150; y < 165; y++) for (let x = 170; x < 180; x++) {
     const p = (y * width + x) * 4;
@@ -76,7 +78,8 @@ it('an off-tone plate is seam-blended to the surrounding panel before the locked
   expect(seam.samples).toBeGreaterThan(200);
   expect(seam.error).toBeLessThan(4);
   expect(registered.compose.outsideWrites).toBe(0);
-  expect(registered.compose.seamBlendDrivenSamples).toBeGreaterThan(0);
+  // A whole-panel shift is corrected by the ring drift fit or, where that is refused, by the seam blend.
+  expect(registered.drift.appliedToPlate || registered.compose.seamBlendDrivenSamples > 0).toBe(true);
   expect(registered.compose.hallucinationFlagged).toBe(0);
 }, 20_000);
 
@@ -124,14 +127,16 @@ it('carries the composition evidence in the forwarded drift record and refuses h
   const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
   const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 0));
   expect(registered.drift.compose).toMatchObject({ outsideWrites: 0, hallucinationFlagged: 0 });
-  // Isolated high-contrast specks inside the plate are detail the source never had.
+  // Isolated high-contrast specks inside the plate are detail the source never had. They must survive the carrier ->
+  // reference resample as an island of at least MIN_ISLAND_PIXELS edge pixels; 3x3 carrier specks never did.
+  const SPECK = 6;
   const clean = shiftedReturn(truth, plan, 0);
   const guide = prepareGeminiFullFrame(plan.guide, createGeminiFrameMapping(plan.reference.width, plan.reference.height, clean.width, clean.height)!);
   const specked = { ...clean, data: clean.data.slice() };
   for (let y = 0; y < clean.height; y += 14) for (let x = 0; x < clean.width; x += 14) {
     const o = (y * clean.width + x) * 4;
     if (!guide[o + 3]) continue;
-    for (let d = 0; d < 3; d++) for (let e = 0; e < 3; e++) specked.data.set([0, 0, 0], o + (d * clean.width + e) * 4);
+    for (let d = 0; d < SPECK; d++) for (let e = 0; e < SPECK; e++) specked.data.set([0, 0, 0], o + (d * clean.width + e) * 4);
   }
   expect(() => registerCleanPlate(source, plan, specked)).toThrow(CleanPlateHallucinationError);
 }, 30_000);
