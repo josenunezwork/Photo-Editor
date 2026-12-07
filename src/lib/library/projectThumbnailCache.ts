@@ -11,13 +11,12 @@
  */
 
 import type { LibraryDocumentRef } from './types';
+import { isLocalLibraryImageDataUrl } from './thumbnailSizing';
 
 export const MAX_PROJECT_THUMBNAIL_CACHE_ENTRIES = 128;
 /** Where WebP encoding is unavailable the canvas returns multi-megabyte PNG data URLs, so entries alone do not bound memory. */
 export const MAX_PROJECT_THUMBNAIL_CACHE_CHARS = 32 * 1024 * 1024;
 export const MAX_RENDERED_GRID_THUMBNAIL_EDGE = 1024;
-
-const LOCAL_DATA_IMAGE_URL = /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/iu;
 
 interface CachedThumbnailEntry {
   readonly edge: number;
@@ -77,7 +76,7 @@ export function writeCachedProjectThumbnail(
   dataUrl: string,
 ): void {
   const key = projectThumbnailCacheKey(ref);
-  if (!key || !Number.isFinite(edge) || edge <= 0 || !LOCAL_DATA_IMAGE_URL.test(dataUrl)) {
+  if (!key || !Number.isFinite(edge) || edge <= 0 || !isLocalLibraryImageDataUrl(dataUrl)) {
     return;
   }
   const normalizedEdge = Math.max(1, Math.floor(edge));
