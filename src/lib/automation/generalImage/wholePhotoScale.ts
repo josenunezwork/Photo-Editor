@@ -322,6 +322,19 @@ export function planWholePhotoScale(
   });
 }
 
+/**
+ * The provider target an Ask capture is sized for. A LayerProgram worker sizes its own paid calls: each regional call
+ * crops from the working raster, so sizing the whole capture for the image service's fixed canvas would only lower the
+ * resolution of every local source and of the result. Only a worker without LayerProgram sends the capture as is.
+ */
+export function askCaptureProviderTarget(
+  worker: Readonly<{ imageService: (AreaEditProviderTarget & { readonly provider: string }) | null; layerProgram?: true }> | null,
+  allowImageServices: boolean,
+): AreaEditProviderTarget {
+  if (allowImageServices && worker?.imageService && worker.layerProgram !== true) return { ...worker.imageService, candidateCount: 1 };
+  return worker ? { provider: 'python', candidateCount: 1 } : { candidateCount: 1 };
+}
+
 // ── 3. Linear-light downsampling ────────────────────────────────────────
 
 export interface StripDownsampler {

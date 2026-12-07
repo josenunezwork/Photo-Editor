@@ -14,6 +14,7 @@ import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
+  askCaptureProviderTarget,
   planWholePhotoScale,
 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
@@ -395,8 +396,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   useEffect(() => {
     if (!state.view?.taskId && state.worker && connection.phase === 'connected' && connection.worker?.workerId === state.worker.workerId
-      && (connection.worker.providerReady !== state.worker.providerReady || connection.worker.runtime !== state.worker.runtime)) void pair();
+      && (connection.worker.providerReady !== state.worker.providerReady || connection.worker.runtime !== state.worker.runtime
+        || (connection.worker.regionCapabilities?.length ?? 0) !== (state.worker.regionCapabilities?.length ?? 0))) void pair();
   // Only a connection poll that changes readiness rechecks setup; pairing itself reads the current address and choices.
+  // Object detection (SAM) loads after the engine prints its link; a task started without it cannot check a paid patch
+  // for people, so its arrival is a readiness change too.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pair` is redeclared on render and does not trigger a readiness change.
   }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
@@ -927,11 +931,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (locked || starting || loadingAsset || sourceSeed || !sourceCapture) {
       return;
     }
-    const workerTarget = allowImageServices && imageService
-      ? { ...imageService, candidateCount: 1 as const }
-      : state.worker
-        ? { provider: 'python', candidateCount: 1 as const }
-        : { candidateCount: 1 as const };
+    const workerTarget = askCaptureProviderTarget(state.worker, allowImageServices);
     const targetKey = `${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
     if (
       recapturedTargetRef.current?.capture === sourceCapture
