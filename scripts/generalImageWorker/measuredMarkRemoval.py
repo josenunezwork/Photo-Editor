@@ -128,25 +128,62 @@ def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
     return grain[..., None] * (gains[0] + gains[1]) / 2
 
 
-def _removal_has_occluder(rgb, mask, backdrop):
+def _removal_clean_backdrop_colors(bg):
+    # Drop <1% per-channel quantiles and <1% 3D colour bins so rare surround highlights or rim bleed
+    # cannot mask an occluder's colour inside the backdrop KD-tree.
+    if len(bg) < 32:
+        return np.unique(bg, axis=0)
+    lo = np.percentile(bg, 1, axis=0)
+    hi = np.percentile(bg, 99, axis=0)
+    in_q = np.all((bg >= lo) & (bg <= hi), axis=1)
+    trimmed = bg[in_q] if int(in_q.sum()) >= max(16, int(len(bg) * 0.5)) else bg
+    min_bin = max(2, int(np.ceil(len(trimmed) * 0.01)))
+    for shift in (4, 5):
+        q = trimmed >> shift
+        keys = (q[:, 0].astype(np.int32) << 8) | (q[:, 1].astype(np.int32) << 4) | q[:, 2].astype(np.int32)
+        counts = np.bincount(keys, minlength=4096)
+        keep = counts[keys] >= min_bin
+        if int(keep.sum()) >= max(16, int(len(trimmed) * 0.5)):
+            return np.unique(trimmed[keep], axis=0)
+    return np.unique(trimmed, axis=0)
+
+
+def _removal_has_occluder(rgb, mask, backdrop, *, allow_multicolor=False, distance=None):
     # Flat colour that occupies a connected interior and has no close analogue in the surround
     # is evidence of a covering mark. An isolated outlier or a textured glyph is insufficient.
     core = ndimage.binary_erosion(mask, iterations=2)
     if not np.any(core):
         return False
-    distance, _ = spatial.cKDTree(np.unique(backdrop, axis=0)).query(rgb[core], p=np.inf)
+    dist = distance if distance is not None else ndimage.distance_transform_edt(~mask)
+    outer = (dist > 4) & (dist <= 24)
+    ring = (dist > 0) & (dist <= 24)
+    # Exclude 1..4 px rim bleed when backdrop is the full 1..24 px surround and enough outer context exists.
+    if (distance is not None or len(backdrop) == int(ring.sum())) and int(outer.sum()) >= 32:
+        bg = rgb[outer]
+    else:
+        bg = backdrop
+    tree_colors = _removal_clean_backdrop_colors(bg)
+    if len(tree_colors) == 0:
+        return False
+    cand_dist, _ = spatial.cKDTree(tree_colors).query(rgb[core], p=np.inf)
     candidates = np.zeros_like(mask)
-    candidates[core] = distance >= 24
+    candidates[core] = cand_dist >= 24
     if not candidates.any():
         return False
+    min_size = max(16, core.sum() * 0.20)
     # Printing on a sticker can have more contrast than the sticker itself. Test the base colour separately.
     dominant = np.median(rgb[candidates], axis=0)
     base_color = np.max(np.abs(rgb.astype(np.int16) - dominant), axis=2) <= 12
     labels, count = ndimage.label(candidates & base_color)
+    if count > 0 and np.bincount(labels.ravel(), minlength=count + 1)[1:].max() >= min_size:
+        return True
+    if not allow_multicolor:
+        return False
+    # After unmix fails on a textured backdrop, a connected multi-colour occluder (printed sticker or shaded cable) qualifies.
+    labels, count = ndimage.label(candidates)
     if count == 0:
         return False
-    sizes = np.bincount(labels.ravel(), minlength=count + 1)
-    return sizes[1:].max() >= max(16, core.sum() * 0.20)
+    return np.bincount(labels.ravel(), minlength=count + 1)[1:].max() >= min_size
 
 
 def _removal_has_periodic_vent_pattern(rgb, mask):
@@ -749,7 +786,7 @@ def edit(images, context):
             if not _removal_has_mark(rgb, mask, uniform_samples):
                 return finish("No mark found to remove.")
             # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank when the guard is enabled.
-            if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
+            if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples, distance=distance) and _removal_has_periodic_vent_pattern(rgb, mask):
                 if _removal_delegate_periodic_vent(source, mask, output, measurements):
                     return finish("Reconstructed repeating vent or louver pattern via verified periodic donor.")
                 return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
@@ -762,7 +799,7 @@ def edit(images, context):
         if span <= 12:
             return finish("The mark boundary crosses a different surface.")
 
-    opaque = _removal_has_occluder(rgb, mask, samples)
+    opaque = _removal_has_occluder(rgb, mask, samples, distance=distance)
     if not opaque:
         evidence = {}
         unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
@@ -789,6 +826,9 @@ def edit(images, context):
             output[mask, :3] = recovered[mask, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
+
+        if span > 12:
+            opaque = _removal_has_occluder(rgb, mask, samples, allow_multicolor=True, distance=distance)
 
     if opaque and _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
         if _removal_delegate_periodic_vent(source, mask, output, measurements):
