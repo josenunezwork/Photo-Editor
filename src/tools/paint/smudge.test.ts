@@ -42,7 +42,7 @@ describe('Smudge paint', () => {
     // The quad lands the 3x1 layer at document x 10..13; the selection covers exactly that.
     const quadGeometry = {
       ...geometry,
-      quad: { corners: [{ x: 10, y: 0 }, { x: 13, y: 0 }, { x: 13, y: 1 }, { x: 10, y: 1 }] },
+      quad: { corners: [{ x: 10, y: 0 }, { x: 13, y: 0 }, { x: 13, y: 1 }, { x: 10, y: 1 }] as const },
     };
     const mask = new Float32Array(20);
     mask.fill(1, 10, 13);
