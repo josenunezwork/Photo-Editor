@@ -28,7 +28,7 @@ beforeEach(() => {
 
 it('keeps a recent file saved while hydration was still reading', async () => {
   const store = useLibraryStore.getState();
-  await store.putRecentAsset('image:old.png', { thumbnail: 'data:image/png;base64,AAAA', updatedAt: 1 });
+  await store.putRecentAsset('image:old.png', { id: 'image:old.png', thumbnail: 'data:image/png;base64,AAAA', updatedAt: 1 });
   useLibraryStore.setState({ recentAssets: {} });
 
   // Hydration reads the side table before the save below, and publishes after it.
@@ -37,7 +37,7 @@ it('keeps a recent file saved while hydration was still reading', async () => {
   reads.recentAssets = loadRecentAssetsStrict();
   await reads.recentAssets;
   const hydration = store.hydrateLibrary();
-  await store.putRecentAsset('image:new.png', { thumbnail: 'data:image/png;base64,BBBB', updatedAt: 2 });
+  await store.putRecentAsset('image:new.png', { id: 'image:new.png', thumbnail: 'data:image/png;base64,BBBB', updatedAt: 2 });
   releaseProjects([]);
   await hydration;
 
