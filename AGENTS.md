@@ -1,7 +1,8 @@
 # GIMPshop Web — what no check can hold for you
 
-Mechanical rules live in checks: run `npm run verify:quick` after each change; the integrator runs
-`npm run gate` on the merged tree. A red check means fix the change, never the check, test or
+Mechanical rules live in checks: run `npm run verify:quick` after each change. Landings run fast
+checks before merge and the full `npm run gate` on main after; R3 changes (spending, consent,
+credentials, what leaves the device, stored data) keep the full gate before merge (ADR 0219). A red check means fix the change, never the check, test or
 budget. Playbooks: docs/agents/README.md. Batch image work: read automation-agent-kit/AGENT_RULES.md
 in full first.
 
@@ -9,15 +10,20 @@ in full first.
 1. Nothing changes the document without the person's own action on it. A preview writes no
    History; one Keep is one History command; one Undo removes it.
 2. On-device work uploads nothing. A photo or words go to a provider only by the person's
-   explicit, visible choice, within their spending limit.
+   explicit, visible choice, within their spending limit. Analytics, recents, history, recovery
+   data and file handles never leave the device.
 3. A model may not do more than a person may.
-4. Adjustments stay non-destructive nodes; only paint, crop and flatten write pixels, via History.
-5. A command id, shortcut or saved format changes only as a deliberate migration.
-6. A failing consent, budget, provider-absence, witness or quarantine test means your change is
-   wrong.
+4. Credentials never ship in a bundle, never reach browser code as `VITE_*`, never appear in logs
+   or committed files.
+5. Adjustments stay non-destructive nodes; only paint, crop and flatten write pixels, via History.
+6. A command id, shortcut or saved format changes only as a deliberate migration.
+7. A failing consent, budget, provider-absence, witness or quarantine test means your change is
+   wrong. Never delete an `eslint-disable` comment (or its reason) to make lint pass.
+8. Render in linear-light RGBA16F; no canvas-2D compositing or filters (`GIMP_ALGORITHMS.md`).
 
 ## Owner's word only
 Pushing; deleting a person's stored data; changing what leaves the device by default; spending money.
+The image service default is in ADR 0181 (docs/adr/0181-paid-image-generation-default.md).
 
 ## How decisions are made
 - A draft previews; Keep applies at full size (ADR 0106). An engine result is keepable on
@@ -47,7 +53,9 @@ Pushing; deleting a person's stored data; changing what leaves the device by def
 - Write a `.codex/` spec only for a source move, a new subsystem, or lanes sharing a contract.
 - Lanes report their decisions; the integrator numbers ADRs and writes CHANGELOG [Unreleased]
   (what a person would notice) and PLAN.
-- One writer per checkout; parallel work gets its own worktree.
+- One writer per checkout; parallel work gets its own worktree; copy (never symlink) node_modules.
+  In a shared tree never `git stash`, `git checkout -- <file>`, `git reset --hard` or `git add -A`;
+  never rewrite `baseline-green-*`, `release-*` or `gate-green` tags.
 
 ## Before you stop
 `verify:quick` is green, or you say plainly that it is not. Everything you started is stopped.

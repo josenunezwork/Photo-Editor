@@ -49,9 +49,26 @@ were seen to open. A difference of 1 point or less counts as no difference.
   - no runtime import of `agentCommandParityDecisions`;
   - no GitHub Pages publisher.
 
-  The dependency-policy check already covered the stack bans. The other unenforced claims are dropped: deleted
-  eslint-disable reasons, GLSL link failures, and alpha weighting in neighbourhood ops. Each would need a larger
-  check than a reference fix.
+  The dependency-policy check already covered the stack bans.
+- Restored to `AGENTS.md` after review, as kept rules no check holds: credentials never ship in a bundle, reach
+  browser code as `VITE_*`, or appear in logs or commits; analytics, recents, history, recovery data and file handles
+  never leave the device; never delete an `eslint-disable` comment or its reason to pass lint; render in
+  linear-light RGBA16F with no canvas-2D compositing; shared-tree git hygiene, protected tags and copying (not
+  symlinking) `node_modules`; the ADR 0181 image-service default pointer; and the ADR 0219 landing order.
+- Dropped, each with its reason:
+  - GLSL link failures in new shaders: only the browser shader tests (`allShaders.browser.test.ts`) see them, and
+    a cheaper check would need a GL context; the prose warning did not change any replicate's outcome.
+  - Alpha weighting in neighbourhood ops: `GIMP_ALGORITHMS.md` states the math and the browser parity tests
+    (`gaussianAlpha.parity.browser.test.ts`) cover the known ops; a general check would need a pixel oracle per op.
+  - The six-spot op wiring recipe: the `OP_SPATIAL_CLASS` and catalog pin tests now name the missing spot.
+  - Manual browser and UI census procedure: browser suites were retired; the root keeps the one-look rule.
+  - File-move and spec-authoring procedure: `docs:check` catches broken references; the root keeps when to
+    write a spec.
+  - Baseline-verification procedure: the root keeps "reproduce alone and at baseline in a throwaway worktree";
+    the rest was never opened.
+  - Bundle-audit procedure: the bundle budget check and its failure text carry it; the root keeps the boot-byte
+    question.
+  - Automation-contract prose: the manifest, pin and boundary contract tests enforce it.
 - The recurring failures now explain themselves:
   - The `OP_SPATIAL_CLASS` exhaustiveness test names the unclassified op and the file and table to add it to.
   - The command catalog pin names the new command id and the `PINNED_EDITOR_COMMANDS` array to add it to.
