@@ -86,6 +86,7 @@
     "automation:image-worker": "vite-node scripts/general-image-worker.ts",
     "engine": "node scripts/engine-launch.mjs",
     "engine:guards": "sh scripts/engine-eval/engineGuards.sh",
+    "engine:replay-ab": "vite-node --script scripts/engine-eval/replayAb.ts",
     "engine:doctor": "node scripts/engine-launch.mjs --doctor",
     "dev:engine": "VITE_AGENTIC_BUILD=true vite --host 127.0.0.1",
     "automation:image-worker:qualify": "vite-node scripts/generalImageWorker/qualifyDocker.ts",
