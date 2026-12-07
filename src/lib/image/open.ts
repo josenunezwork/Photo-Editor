@@ -14,6 +14,7 @@ import { afterImagePaint } from './afterImagePaint';
 import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
+import { toBrowserDecodableImageFile } from './foreignImageFormat';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -139,15 +140,17 @@ async function probeDimensionsForImport(
 }
 
 async function openImageFileInternal(
-  file: File,
+  pickedFile: File,
   options: OpenImageOptions = {},
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
+  // HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
+  const file = await toBrowserDecodableImageFile(pickedFile);
   // An admission probe for this exact File already read the natural size through
   // the same `<img>` path, so re-loading it would decode the header twice for one
   // gesture. The identity check is on the File object itself: dimensions from any
   // other source could silently mis-scale the layer.
-  const probedDimensions = options.probe?.file === file ? options.probe.source : null;
+  const probedDimensions = options.probe?.file === pickedFile ? options.probe.source : null;
   const [dimensions, content] = await Promise.all([
     probedDimensions ?? probeDimensionsForImport(file, sourceImportMode),
     file.arrayBuffer(),
@@ -158,7 +161,10 @@ async function openImageFileInternal(
   // to fit the GPU texture limit: the file's stated dpi is what the user set, and
   // the resize is already surfaced as its own warning.
   const dpi = extractImageDensityFromBytes(sourceBytes);
-  const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
+  // Provenance names the file the person chose (HEIC), not the PNG it was converted to.
+  const sourceProvenancePromise = pickedFile === file
+    ? createRasterSourceProvenance(file, sourceImportMode, content)
+    : pickedFile.arrayBuffer().then(original => createRasterSourceProvenance(pickedFile, sourceImportMode, original));
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
   const request = { file, ...target, preview: false };
@@ -274,7 +280,7 @@ export async function probePlacedImageSourceSize(
   file: File,
   maxTextureSize: number | undefined,
 ): Promise<PlacedImageProbe> {
-  const dimensions = await probeImageDimensions(file);
+  const dimensions = await probeImageDimensions(await toBrowserDecodableImageFile(file));
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, maxTextureSize);
 
   return { file, width: target.width, height: target.height, source: dimensions };
