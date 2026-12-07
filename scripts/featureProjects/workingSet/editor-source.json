@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "09fec6f7fdbf77d2df9d0e3cd8a3afd519ea0775",
-  "editorRevision": "09fec6f7fdbf77d2df9d0e3cd8a3afd519ea0775",
+  "qualifiedBase": "1dba1eaa1e83388512dd6b53c309d264182f1e67",
+  "editorRevision": "1dba1eaa1e83388512dd6b53c309d264182f1e67",
   "files": [
     {
       "path": "index.html",
@@ -8721,8 +8721,23 @@
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
-      "sha256": "b30ca2d9799bae0833cf698eb2b0ac615f5ab0acfa7a5a9560fb6b5b3dafb2a9",
-      "bytes": 57330
+      "sha256": "6f4a0509c95612c4df17b179a7af352ab48485ede1e9d1977efc05bda54228ed",
+      "bytes": 26300
+    },
+    {
+      "path": "src/lib/library/bulkIngestDuplicates.ts",
+      "sha256": "4ae11fe69f40c80b55176375c3cdf325f641d6ca4a701e745f45c7f3cabf5f37",
+      "bytes": 15307
+    },
+    {
+      "path": "src/lib/library/bulkIngestRead.ts",
+      "sha256": "f580e89afb0428d23005e02cdab9026e433a19538250a8cc3c9642321204f5f7",
+      "bytes": 12566
+    },
+    {
+      "path": "src/lib/library/bulkIngestSummary.ts",
+      "sha256": "cdce1a2ad9e1fcdbd9e82580002ade9422603d661e41c23b156442509b8f80e7",
+      "bytes": 6628
     },
     {
       "path": "src/lib/library/captureMetadata.ts",
@@ -8808,6 +8823,11 @@
       "path": "src/lib/library/localRecordList.ts",
       "sha256": "cde671a773da262ccf092db57381b528cdcd6bb5a65f2f75cb8507e3a7475fcb",
       "bytes": 4686
+    },
+    {
+      "path": "src/lib/library/orderedReadPool.ts",
+      "sha256": "4fe171716333a18beb18b9f18d825b9e6c8c5c90de9655bb74d603e55ac118ce",
+      "bytes": 3675
     },
     {
       "path": "src/lib/library/organization-lazy/productListMatch.ts",
@@ -10736,8 +10756,8 @@
     },
     {
       "path": "src/tools/paint/smudge.ts",
-      "sha256": "1afcfe24ad1df92dc3db77e69ab6a6235a4e4a9e655a1aec7ac7df50097b0205",
-      "bytes": 18357
+      "sha256": "e63e1f4d5af1ce477b39bd279914bcb11efb3d4847fbd5b0fef4a102724890ef",
+      "bytes": 17997
     },
     {
       "path": "src/tools/paint/spotHeal.ts",
@@ -10776,8 +10796,8 @@
     },
     {
       "path": "src/tools/select/wandReducedPreview.ts",
-      "sha256": "411795d2f657dde6de5bca016aab4166bb074c7454a8c0049367cd6fa635b36b",
-      "bytes": 6630
+      "sha256": "27fdc39c0ff03df3ba0dfddd5477b8f305a7e24b1f886686b2f13304ff8667c1",
+      "bytes": 6468
     },
     {
       "path": "src/tools/select/wandSelect.worker.ts",
