@@ -184,6 +184,37 @@ it('leaves worker remove-mark clean plates byte-identical', async () => {
   expect(result.cleanPlate.data).toEqual(expected.data);
 });
 
+it('tries the texture-capable worker removal before a flat fill when the donor is unverified', async () => {
+  const f = grainPlate(0.15), asset = graphic(), ring = computeRing(f.allowed, 160, 128, 8);
+  for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
+  const donor = vi.fn(async () => { throw new SourceUnavailableError('inpaint:donor', 'No verified donor.'); });
+  const textured = grainPlate(1).plate;
+  const flat = fillMatchRing(f.source, f.oldMark, computeRing(f.oldMark, 160, 128, 8));
+  const removal = vi.fn(async () => textured);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: f.source, asset, allowed: f.allowed, ring,
+    markReplace: { oldMarkAlpha: f.oldMark, localMethod: 'donor' },
+    ctx: { runWorkerDonorInpaint: donor, runWorkerMarkRemoval: removal },
+  });
+  expect(removal).toHaveBeenCalledTimes(1);
+  expect(result.substrateSource).toBe('local-remove-mark');
+  expect(interiorGrain(result.cleanPlate, f.oldMark)).toBeGreaterThan(2 * interiorGrain(flat, f.oldMark) + 1);
+});
+
+it('uses the flat ring fill only when the worker texture removal also refuses', async () => {
+  const f = grainPlate(0.15), asset = graphic(), ring = computeRing(f.allowed, 160, 128, 8);
+  for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
+  const refuse = async () => { throw new SourceUnavailableError('op:remove-mark', 'refused'); };
+  const removal = vi.fn(refuse);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: f.source, asset, allowed: f.allowed, ring,
+    markReplace: { oldMarkAlpha: f.oldMark, localMethod: 'remove-mark' },
+    ctx: { runWorkerDonorInpaint: refuse, runWorkerMarkRemoval: removal },
+  });
+  expect(removal).toHaveBeenCalledTimes(1);
+  expect(result.substrateSource).toBe('local-match-ring');
+});
+
 it.each(['local', 'paid'] as const)('passes pre-restoration plate bytes to both paid decisions (%s wins)', async winner => {
   const f = grainPlate(0.15);
   for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
