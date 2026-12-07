@@ -2,10 +2,10 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ProjectCollectionAppendWorkflow } from '@/ui/projects/useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY as COPY } from '@/ui/projects/projectCollectionAppendCopy';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 export interface ProjectCollectionAppendDialogProps { workflow: ProjectCollectionAppendWorkflow; }
 const PAGE_SIZE = 50;
-const BUTTON = 'focus-ring min-h-9 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 
 /** The resident dialog owns focus restoration while this first-use body supplies destination review. */
 export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionAppendDialogProps) {
@@ -86,9 +86,9 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
         : !matches.length ? <p className="text-[12px] text-secondary">{COPY.noMatches}</p>
           : !shown.choices.some(choice => choice.eligible) ? <p className="text-[12px] text-secondary">{COPY.noEligible}</p> : null}
       {pages > 1 ? <div className="flex items-center justify-between gap-2">
-        <button type="button" disabled={!drafting || currentPage === 0} className={BUTTON} onClick={() => setPage(currentPage - 1)}>{COPY.previous}</button>
+        <button type="button" disabled={!drafting || currentPage === 0} className={SECONDARY} onClick={() => setPage(currentPage - 1)}>{COPY.previous}</button>
         <span className="text-[12px] text-secondary" aria-live="polite">{COPY.page(currentPage + 1, pages)}</span>
-        <button type="button" disabled={!drafting || currentPage === pages - 1} className={BUTTON} onClick={() => setPage(currentPage + 1)}>{COPY.next}</button>
+        <button type="button" disabled={!drafting || currentPage === pages - 1} className={SECONDARY} onClick={() => setPage(currentPage + 1)}>{COPY.next}</button>
       </div> : null}
     </> : null}
     {shown.destination ? <div className="space-y-1 rounded border border-accent bg-accent-surface p-2 text-[12px] text-primary [overflow-wrap:anywhere]">
@@ -100,7 +100,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
     </div> : null}
     {drafting || shown.phase === 'pending' ? <p className="text-[12px] leading-5 text-secondary">{COPY.metadata}</p> : null}
     <div className="flex justify-end gap-2">
-      {shown.outcome?.status === 'added' ? <button type="button" disabled={pending} className={BUTTON}
+      {shown.outcome?.status === 'added' ? <button type="button" disabled={pending} className={SECONDARY}
         onKeyDown={event => {
           if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
         }}

@@ -143,14 +143,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('keeps the welcome on an empty device and drops the compact photo bar above existing projects', () => {
+it('shows one empty state on an empty device, with no second photo hero, and no photo entry bar above existing projects', () => {
   const empty = renderSection();
-  expect(empty.container.querySelector('[data-hub-photo-entry="welcome"]')).not.toBeNull();
-  expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
+  expect(empty.container.querySelector('[data-hub-photo-entry]')).toBeNull();
+  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
+  expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
+  expect(empty.container.querySelector('[data-projects-empty] :not(button).border')).toBeNull();
   empty.unmount();
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const populated = renderSection();
-  expect(populated.container.querySelector('[data-hub-photo-entry="compact"]')).toBeNull();
+  expect(populated.container.querySelector('[data-hub-photo-entry]')).toBeNull();
   expect(populated.container.querySelector('[data-hub-drop-hint="true"]')?.textContent).toContain(
     PROJECTS_SECTION_COPY.dropHint,
   );
@@ -270,6 +273,17 @@ describe('what the Library says about its own storage', () => {
     expect(container.textContent).not.toMatch(/durable/iu);
   });
 
+  it('puts the title, count, scope and one primary action in a single header row', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
+    const header = container.querySelector('[data-projects-header]')!;
+    expect(header.querySelector('h2')?.textContent).toBe(PROJECTS_SECTION_COPY.title);
+    expect(header.querySelectorAll('nav[data-project-scope] button')).toHaveLength(3);
+    expect(header.querySelectorAll('button.bg-action')).toHaveLength(1);
+    expect(header.querySelector('button.bg-action')?.textContent).toBe(PROJECTS_SECTION_COPY.importFolder);
+  });
+
   it('offers Keep on This Device only when the browser has not been asked, and only on a click', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' })]);
     persistedMock.mockResolvedValue(true);
@@ -290,7 +304,8 @@ describe('what the Library says about its own storage', () => {
 
     persistedMock.mockResolvedValue(false);
     renderSection();
-    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
+    const keep = await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel });
     // Reading the gate must never raise the browser's permission prompt.
     expect(requestMock).not.toHaveBeenCalled();
 
@@ -308,7 +323,8 @@ describe('what the Library says about its own storage', () => {
     expect(region).not.toBeNull();
     expect(region?.textContent).toBe('');
 
-    await userEvent.click(await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel }));
+    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel }));
 
     await waitFor(() => {
       expect(

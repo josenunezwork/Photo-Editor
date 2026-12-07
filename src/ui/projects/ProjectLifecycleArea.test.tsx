@@ -44,3 +44,11 @@ it('unarchives a project from the Archived view', async () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.unarchive }));
   await waitFor(() => expect(archive).toHaveBeenCalledWith(project.id, false));
 });
+it('shows the shared empty state, without its box or the long retention paragraph, when a view has no projects', () => {
+  useLibraryStore.setState({ projects: [] });
+  const { container } = render(<ProjectLifecycleList view="archived" />);
+  expect(screen.getByRole('heading', { name: COPY.emptyArchived })).toBeTruthy();
+  expect(screen.getByText(COPY.emptyArchivedDescription)).toBeTruthy();
+  expect(screen.queryByText(COPY.archivedDescription)).toBeNull();
+  expect(container.querySelector('[data-lifecycle-empty="archived"] .border')).toBeNull();
+});

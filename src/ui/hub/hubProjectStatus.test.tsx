@@ -2,6 +2,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+
 const mocks = vi.hoisted(() => ({
   hookCalls: [] as string[],
   result: new Map<string, unknown>(),
@@ -17,6 +19,8 @@ vi.mock('@/ui/projects/useProjectWaiting', async (importOriginal) => ({
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
+import { photoDeliveryHeadWitness, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -26,6 +30,7 @@ import {
   HUB_PROJECT_STATUS_KINDS,
   ProjectStatusProbes,
   hubProjectStatusKind,
+  projectIsExported,
   summarizeProjectStatuses,
   useHubProjectStatusStore,
   type HubProjectStatus,
@@ -64,7 +69,56 @@ describe('hubProjectStatusKind', () => {
   });
 });
 
+const doc = (id: string, version = 'v1') => ({ id, name: id, addedAt: 1, width: version === 'v1' ? 10 : 11, height: 10, source: { kind: 'snapshot', tileDocumentId: id } }) as unknown as LibraryDocumentRef;
+const receipt = (over: Partial<ProjectExportReceipt> = {}): ProjectExportReceipt => ({
+  id: 'r1', projectId: 'p1', projectCreatedAt: 1, at: 10, delivery: 'zip', total: 2, requested: 2, failed: 0, unrequested: 0, outcome: 'completed', ...over,
+});
+
+describe('projectIsExported', () => {
+  const docs = [doc('a'), doc('b')];
+  const heads = (receiptId = 'r1'): ProjectDeliveryHeads => ({
+    projectId: 'p1', projectCreatedAt: 1, receiptId, at: 10,
+    heads: Object.fromEntries(docs.map(d => [d.id, photoDeliveryHeadWitness(d)])),
+  }) as ProjectDeliveryHeads;
+  const input = (over: Partial<Parameters<typeof projectIsExported>[0]> = {}) =>
+    ({ project: { id: 'p1', createdAt: 1 }, documents: docs, receipts: [receipt()], heads: heads(), ...over });
+
+  it('is exported when the newest receipt is complete and nothing changed', () => {
+    expect(projectIsExported(input())).toBe(true);
+  });
+  it('ignores held and need-a-check photos, which an export does not deliver', () => {
+    const more = [...docs, doc('held'), doc('check')];
+    const lookStates = new Map<string, ProjectPhotoLookState>([['held', 'ready'], ['check', 'needs-check']]);
+    expect(projectIsExported(input({ documents: more }))).toBe(false);
+    expect(projectIsExported(input({ documents: more, lookStates }))).toBe(true);
+    expect(projectIsExported(input({ documents: [...more, doc('new')], lookStates }))).toBe(false);
+  });
+  it.each([
+    ['partial', { requested: 1, failed: 1 }],
+    ['stopped', { outcome: 'stopped' as const }],
+    ['unconfirmed', { outcome: 'unconfirmed' as const }],
+    ['failed', { requested: 0, failed: 2 }],
+  ])('is never exported from a %s receipt', (_name, over) => {
+    expect(projectIsExported(input({ receipts: [receipt(over)] }))).toBe(false);
+  });
+  it('uses only the newest receipt of this exact project', () => {
+    expect(projectIsExported(input({ receipts: [receipt({ id: 'r2', at: 20, outcome: 'stopped' }), receipt()] }))).toBe(false);
+    expect(projectIsExported(input({ receipts: [receipt({ projectCreatedAt: 2 })] }))).toBe(false);
+    expect(projectIsExported(input({ receipts: [receipt({ projectId: 'other' })] }))).toBe(false);
+  });
+  it('is not exported once a photo changed, was added, or the ledger is missing or from another receipt', () => {
+    expect(projectIsExported(input({ documents: [doc('a'), doc('b', 'v2')] }))).toBe(false);
+    expect(projectIsExported(input({ documents: [...docs, doc('c')] }))).toBe(false);
+    expect(projectIsExported(input({ heads: null }))).toBe(false);
+    expect(projectIsExported(input({ heads: heads('older') }))).toBe(false);
+    expect(projectIsExported(input({ documents: [] }))).toBe(false);
+  });
+});
+
 describe('summarizeProjectStatuses', () => {
+  it('has an exported kind that is not a waiting kind', () => {
+    expect(HUB_PROJECT_STATUS_KINDS).toContain('exported');
+  });
   it('counts every kind, including the ones nothing reports', () => {
     const statuses = (['running', 'review', 'review', 'idle'] as const).map((kind, index): HubProjectStatus => ({
       projectId: `p${index}`, projectCreatedAt: 1, kind, waiting: null, secondaryWaiting: null,

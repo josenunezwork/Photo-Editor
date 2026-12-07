@@ -2,15 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { Dialog } from '@/ui/primitives/Dialog';
+import { Dialog, ToggleGroup } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { checkCatalogue, createCatalogueWorker } from './catalogueAnalysis';
 import { CATALOGUE_CHECK_COPY as COPY } from './catalogueCheckCopy';
 import type { CatalogueFindingKind } from './catalogueFindings';
 import { readCatalogueLookResults, type CatalogueLookResult } from './catalogueLookResults';
 import { CatalogueResultTile, CatalogueTile, type CataloguePreviewCache } from './CatalogueTile';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
-const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-1.5 text-xs font-medium text-primary hover:bg-hover aria-pressed:bg-hover';
-const MAKE_CONSISTENT = new Set<CatalogueFindingKind>(['background', 'small-product', 'edge-to-edge', 'off-centre', 'shape']);
+const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-secondary';
+const MAKE_CONSISTENT = new Set<CatalogueFindingKind>(['background', 'small-product', 'edge-to-edge', 'off-centre', 'shape', 'corner-logo']);
 
 export default function CatalogueCheckDialog({ project, onClose, onSelect, onMakeConsistent }: {
   readonly project: LibraryProject;
@@ -81,6 +83,7 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
     setView(next);
   };
   const findings = (check ?? partial)?.findings ?? [];
+  const standOut = useMemo(() => check ? [...new Set(check.findings.flatMap(group => group.ids))] : [], [check]);
   const showingFindings = view === 'findings';
   const total = project.documents.length;
   const storefront = useMemo(() => <ul className="grid grid-cols-3 gap-1 rounded bg-border p-1 sm:grid-cols-4 lg:grid-cols-6" data-catalogue-storefront>
@@ -92,33 +95,44 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
   </ul>, [after, previewWorker, previews, project.documents, results]);
   return <Dialog open title={COPY.title} initialFocusRef={initialFocus}
     surfaceWidthClass="w-[min(1180px,calc(100vw-32px))]"
+    surfaceClassName="h-[min(820px,calc(100vh-96px))] [&>:nth-child(2)]:flex-1"
+    footer={<>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.close}</button>
+      {standOut.length > 0 ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onSelect(standOut)} type="button">{COPY.selectAll(standOut.length)}</button> : null}
+    </>}
     onOpenChange={open => { if (!open) onClose(); }}>
     <div className="grid gap-4 pb-3" ref={body}>
       <div className="sticky -top-4 z-10 -mx-1 -mt-1 grid gap-2 bg-panel p-1 outline-none" ref={initialFocus} tabIndex={-1}>
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-primary tabular-nums" role="status">
-              {running ? COPY.progress(progress, total) : check
-                ? check.different ? COPY.summary(check.checked - check.different, check.checked, check.different)
-                  : check.checked === total ? COPY.match : null
-                : COPY.stopped}
-            </p>
-            {running ? <button className={BUTTON} ref={progressButton} onClick={() => {
+            <div className="flex flex-wrap items-center gap-2" role="status">
+              <p className="text-[15px] font-semibold text-primary tabular-nums">
+                {running ? COPY.progress(progress, total) : check
+                  ? check.different || check.checked < total ? COPY.headline(check.checked)
+                    : COPY.match
+                  : COPY.stopped}
+              </p>
+              {!running && check && check.checked > check.different ? <span className={CHIP}>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />{COPY.matchChip(check.checked - check.different)}
+              </span> : null}
+              {!running && check && check.different ? <span className={CHIP}>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warn" />{COPY.standOutChip(check.different)}
+              </span> : null}
+            </div>
+            {running ? <button className={SECONDARY} ref={progressButton} onClick={() => {
               checkController.current?.abort();
               initialFocus.current?.focus();
               setRunning(false);
             }} type="button">{COPY.cancel}</button>
-              : !check ? <button className={BUTTON} onClick={() => setAttempt(value => value + 1)} type="button">{COPY.resume}</button> : null}
+              : !check ? <button className={SECONDARY} onClick={() => setAttempt(value => value + 1)} type="button">{COPY.resume}</button> : null}
           </div>
-          <div aria-label={COPY.view} className="flex gap-1" role="group">
-            <button aria-pressed={!showingFindings} className={BUTTON} onClick={() => changeView('storefront')} type="button">{COPY.storefront}</button>
-            <button aria-pressed={showingFindings} className={BUTTON} onClick={() => changeView('findings')} type="button">{COPY.findings}</button>
-          </div>
+          <ToggleGroup items={[{ value: 'storefront', label: COPY.storefront }, { value: 'findings', label: COPY.findings }]}
+            label={COPY.view} onValueChange={next => changeView(next === 'findings' ? 'findings' : 'storefront')} value={view} />
         </div>
         {check && check.checked < total ? <p className="text-xs text-secondary">{COPY.unavailable(total - check.checked)}</p> : null}
-        {!showingFindings && results.size > 0 ? <div className="flex gap-1" aria-label={COPY.comparison} role="group">
-          <button aria-pressed={!after} className={BUTTON} onClick={() => setAfter(false)} type="button">{COPY.before}</button>
-          <button aria-pressed={after} className={BUTTON} onClick={() => setAfter(true)} type="button">{COPY.after}</button>
+        {!showingFindings && results.size > 0 ? <div>
+          <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]}
+            label={COPY.comparison} onValueChange={next => setAfter(next === 'after')} value={after ? 'after' : 'before'} />
         </div> : null}
       </div>
       {showingFindings ? <section className="grid gap-6" aria-label={COPY.findings}>
@@ -128,8 +142,8 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-primary" id={`catalogue-${kind}`}>{COPY.groups[kind]} · {ids.length}</h3>
             {check ? <div className="flex flex-wrap gap-1">
-              <button className={BUTTON} onClick={() => onSelect(ids)} type="button">{COPY.select}</button>
-              {MAKE_CONSISTENT.has(kind) ? <button className={BUTTON} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button> : null}
+              <button className={SECONDARY} onClick={() => onSelect(ids)} type="button">{COPY.select}</button>
+              {MAKE_CONSISTENT.has(kind) ? <button className={SECONDARY} onClick={() => onMakeConsistent(ids)} type="button">{COPY.makeConsistent}</button> : null}
             </div> : null}
           </div>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1 rounded bg-border p-1">

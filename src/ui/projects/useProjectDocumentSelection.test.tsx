@@ -256,7 +256,7 @@ it('clears product details on selected photos through Selection Actions and rest
   );
 
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+  await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
   await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearProductDetails }));
 
   await vi.waitFor(() => expect(result.current.result).not.toBeNull());

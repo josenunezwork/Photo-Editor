@@ -11,7 +11,7 @@ import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -28,6 +28,7 @@ import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunn
 import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
+import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
@@ -51,7 +52,7 @@ const reconcileUndo = vi.hoisted(() => vi.fn());
 const reconcileKeep = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
 const readMarkSetJson = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
-const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
+const ports = vi.hoisted(() => { const single = { publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems,
   listItemsSince,
@@ -98,7 +99,7 @@ it('passes the chosen portrait dimensions from the saved look to the review capa
   await capacityJob([0], version);
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   renderReview();
-  expect(await screen.findByText(COPY.resultSize(size.width, size.height))).toBeTruthy();
+  expect(await screen.findByText(REVIEW_COPY.resultSizeMeta(size.width, size.height))).toBeTruthy();
   await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledExactlyOnceWith('p', { documentRefId: 'a' },
     expect.objectContaining(size)));
 });
@@ -111,7 +112,7 @@ it('identifies mixed result sizes and checks Keep capacity for the smaller draft
   } });
   renderReview();
   expect(await screen.findByText(COPY.mixedResultSize(32, 32, 1))).toBeTruthy();
-  expect(screen.queryByText(COPY.resultSize(32, 32))).toBeNull();
+  expect(screen.queryByText(REVIEW_COPY.resultSizeMeta(32, 32))).toBeNull();
   expect(screen.getByText(COPY.smallerResultSize(size.width, size.height))).toBeTruthy();
   await waitFor(() => expect(ports.estimatePublication).toHaveBeenCalledWith('p', { documentRefId: 'a' },
     expect.objectContaining(size)));
@@ -142,6 +143,11 @@ it('filters Review to smaller drafts on demand and restores all results with Sho
   expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
 });
 
+// The footer's occasional actions live in one More menu; Enter opens it the way a keyboard user would.
+const reviewMoreItem = async (name: string) => {
+  fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' });
+  return screen.findByRole('menuitem', { name });
+};
 const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>> = {}) => {
   const footer = document.createElement('footer');
   document.body.append(footer);
@@ -333,7 +339,7 @@ it('reports the original bulk selection and reveals the photo that failed its fu
   group.open = false;
   const scrollIntoView = vi.fn();
   Object.defineProperty(card, 'scrollIntoView', { value: scrollIntoView });
-  fireEvent.click(footer.getByRole('button', { name: COPY.showBulkKeepResult }));
+  fireEvent.click(await reviewMoreItem(COPY.showBulkKeepResult));
   expect(group.open).toBe(true);
   expect(document.activeElement).toBe(card);
   expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
@@ -342,7 +348,7 @@ it('reports the original bulk selection and reveals the photo that failed its fu
     return 'undone';
   });
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
-  await waitFor(() => expect(footer.queryByRole('button', { name: COPY.showBulkKeepResult })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: REVIEW_COPY.moreLabel })).toBeNull());
 });
 
 it.each(['card', 'keep-all', 'filtered-card'] as const)('explains a full-size rejection for a single %s Keep and focuses the rejected photo', async entry => {
@@ -379,7 +385,7 @@ it.each(['card', 'keep-all', 'filtered-card'] as const)('explains a full-size re
   const card = within(checks).getByRole('heading', { name: 'Photo c' }).closest('li')!;
   const group = card.closest('details')!;
   group.open = false;
-  fireEvent.click(footer.getByRole('button', { name: COPY.showSingleKeepResult }));
+  fireEvent.click(await reviewMoreItem(COPY.showSingleKeepResult));
   expect(group.open).toBe(true);
   expect(document.activeElement).toBe(card);
   expect(card.textContent).toContain(PROJECT_METHOD_MARK_REASONS.detachedInkIslands);
@@ -402,7 +408,7 @@ it('counts an already-kept photo and reveals an unsuccessful photo that stays Re
   await footer.findByText(COPY.bulkKeepSummary(3, 2, 1, 0));
   const ready = screen.getByRole('region', { name: COPY.readySection(1) });
   const card = ready.querySelector('[data-project-method-result="c"]');
-  fireEvent.click(footer.getByRole('button', { name: COPY.showBulkKeepResult }));
+  fireEvent.click(await reviewMoreItem(COPY.showBulkKeepResult));
   expect(document.activeElement).toBe(card);
   keep.mockImplementationOnce(async () => {
     items.value[2] = item(2, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
@@ -410,7 +416,7 @@ it('counts an already-kept photo and reveals an unsuccessful photo that stays Re
   });
   fireEvent.click(within(ready).getByRole('button', { name: COPY.keep }));
   await footer.findByText(COPY.keptCount(3, 3));
-  expect(footer.queryByRole('button', { name: COPY.showBulkKeepResult })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: COPY.showBulkKeepResult })).toBeNull();
 });
 
 it('shows counts above the results and moves focus to the chosen section', async () => {
@@ -509,7 +515,7 @@ it('shows the look’s result size and excludes a known storage refusal from bul
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   ports.estimatePublication.mockResolvedValueOnce(150);
   const footer = renderReview({ onOpenInEditor: vi.fn() });
-  expect(await screen.findByText(COPY.resultSize(32, 32))).toBeTruthy();
+  expect(await screen.findByText(REVIEW_COPY.resultSizeMeta(32, 32))).toBeTruthy();
   const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
   expect(await card.findByText(storageFullMessage(STORAGE_FULL_OPERATION.keep, 150, 100))).toBeTruthy();
   expect(card.getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE })).toBeTruthy();
@@ -676,7 +682,7 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
   const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
   expect(within(ready).queryByText(COPY.undone)).toBeNull();
-  expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
+  expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(CARD_KEEP);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
   expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }),
     expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
@@ -847,6 +853,75 @@ it('names the section after the kept photos once every result has been kept', as
   expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview }).className).toBe(PRIMARY);
 });
 
+it('gives the screen to the photos: one header row and one footer row with a single primary last', async () => {
+  await capacityJob([0, 1, 2]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  const footer = renderReview({ onChangeSettings: vi.fn() });
+  const keepAll = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect(keepAll.disabled).toBe(false));
+  // Header: title, size, section strip and Ready's Storefront Grid share one sticky row.
+  const header = document.querySelector<HTMLElement>('[data-project-method-review-header]')!;
+  expect(header.className).toContain('sticky');
+  const inHeader = within(header);
+  expect(inHeader.getByRole('heading', { name: REVIEW_COPY.title })).toBeTruthy();
+  expect(inHeader.getByText(REVIEW_COPY.resultSizeMeta(32, 32))).toBeTruthy();
+  const ready = inHeader.getByRole('link', { name: REVIEW_COPY.ready(3) });
+  expect(ready.getAttribute('aria-current')).toBe('location');
+  expect(inHeader.getByRole('button', { name: REVIEW_COPY.storefrontGrid })).toBeTruthy();
+  // Ready's own heading and shortcut hint stay for assistive tech, off screen.
+  expect(screen.getByRole('heading', { name: COPY.readySection(3) }).className).toContain('sr-only');
+  expect(screen.getByRole('region', { name: COPY.readySection(3) }).getAttribute('aria-describedby')).toBe('method-review-ready-keys');
+  // Footer: the occasional actions are in More; Keep All Ready is the only primary and comes last.
+  const buttons = footer.getAllByRole('button');
+  expect(buttons.at(-1)).toBe(keepAll);
+  expect(buttons.filter(button => button.className === PRIMARY)).toEqual([keepAll]);
+  expect(buttons.at(-2)?.textContent).toBe(COPY.done);
+  expect(buttons.at(-2)?.className).toBe(BUTTON);
+  expect(footer.queryByRole('button', { name: COPY.changeSettings })).toBeNull();
+  expect(footer.queryByRole('button', { name: REVIEW_COPY.showUnseen })).toBeNull();
+  // The not-yet-seen rule still describes the primary.
+  expect(document.getElementById(keepAll.getAttribute('aria-describedby')!)?.textContent).toBe(REVIEW_COPY.notYetSeen(3));
+  expect(await reviewMoreItem(COPY.changeSettings)).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: REVIEW_COPY.showUnseen })).toBeTruthy();
+  // Cards: Keep is tinted and turns Primary only on the keyboard-focused card; Hold is a ghost.
+  const readyRegion = screen.getByRole('region', { name: COPY.readySection(3) });
+  const cardKeeps = within(readyRegion).getAllByRole('button', { name: COPY.keep });
+  expect(cardKeeps).toHaveLength(3);
+  for (const button of cardKeeps) {
+    expect(button.className).toBe(CARD_KEEP);
+    expect(button.classList.contains('bg-action')).toBe(false);
+    expect(button.closest('li')!.className).toContain(FOCUS_CARD);
+  }
+  for (const hold of within(readyRegion).getAllByRole('button', { name: REVIEW_COPY.hold })) expect(hold.className).toBe(GHOST_TOGGLE);
+  expect(readyRegion.querySelectorAll('.bg-action')).toHaveLength(0);
+  // The footer's right group is never more than four controls: More, Proof Sheet, Close and the primary.
+  expect(buttons.filter(button => !button.closest('[data-project-method-keep-progress]'))).toHaveLength(4);
+  expect(buttons[0]?.getAttribute('data-project-method-review-more')).toBe('true');
+  expect(buttons[1]?.getAttribute('data-project-method-proof-sheet')).toBe('true');
+  // The status line reads at 12 px and full contrast.
+  const status = document.getElementById('method-review-keep-status')!;
+  expect(status.className).toContain('text-[12px]');
+  expect(status.className).toContain('text-primary');
+});
+
+it('opens the keyboard sheet from the header button and from ?, and Escape returns focus to the button', async () => {
+  await capacityJob([0, 1, 2]);
+  renderReview();
+  const button = await screen.findByRole('button', { name: KEYS_COPY.sheetLabel });
+  expect(button.closest('[data-project-method-review-header]')).toBeTruthy();
+  fireEvent.click(button);
+  const sheet = await screen.findByRole('dialog', { name: KEYS_COPY.sheetLabel });
+  expect(within(sheet).getByText('J / K')).toBeTruthy();
+  expect(within(sheet).getByText('Space')).toBeTruthy();
+  fireEvent.keyDown(sheet, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: KEYS_COPY.sheetLabel })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(button));
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  card.focus();
+  fireEvent.keyDown(card, { key: '?', shiftKey: true });
+  expect(await screen.findByRole('dialog', { name: KEYS_COPY.sheetLabel })).toBeTruthy();
+});
+
 it('includes individually kept photos in the settled total after keeping the rest in bulk', async () => {
   await capacityJob([0, 1, 2]);
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
@@ -869,7 +944,7 @@ it('includes individually kept photos in the settled total after keeping the res
   await waitFor(() => expect(footer.getByRole('button', { name: COPY.done })).toHaveProperty('disabled', false));
   await footer.findByText(COPY.keptCount(3, 3));
   expect(keep.mock.calls.map(([, ordinals]) => ordinals)).toEqual([[0], [1, 2]]);
-  expect(footer.getByRole('button', { name: COPY.undoAllKept(3) })).toBeTruthy();
+  expect(await reviewMoreItem(COPY.undoAllKept(3))).toBeTruthy();
 });
 
 it('shows a determinate progress bar and Stop button during multi-photo Keep All Ready and halts cleanly between photos', async () => {
@@ -925,22 +1000,30 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   renderReview({ onOpenInAsk, onOpenInEditor: vi.fn() });
   const check = await screen.findByRole('region', { name: COPY.checksSection(1) });
   const photoActions = within(within(check).getByRole('listitem'));
+  // Need a check cards show Open in Editor and the "…" Fix menu; Ask is an item of that menu.
+  const askItem = () => {
+    fireEvent.keyDown(photoActions.getByRole('button', { name: FIX_COPY.trigger }), { key: 'Enter' });
+    return screen.queryByRole('menuitem', { name: new RegExp(`^${FIX_COPY.ask}`) });
+  };
+  const closeMenu = () => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, FIX_COPY.trigger]);
-  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(askItem()).toBeNull();
+  closeMenu();
 
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   setConnection('found');
-  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(askItem()).toBeNull();
+  closeMenu();
   setConnection('connected');
-  const ask = within(check).getByRole('button', { name: COPY.openInAsk });
-  expect(screen.getAllByRole('button', { name: COPY.openInAsk })).toEqual([ask]);
-  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk, FIX_COPY.trigger]);
-  fireEvent.click(ask);
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, FIX_COPY.trigger]);
+  expect(screen.queryAllByRole('button', { name: COPY.openInAsk })).toEqual([]);
+  fireEvent.click(askItem()!);
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('b');
   expect(fetchSpy).not.toHaveBeenCalled();
   expect(keep).not.toHaveBeenCalled();
   setConnection('interrupted');
-  expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
+  expect(askItem()).toBeNull();
+  closeMenu();
 });
 it('never renders a stored thumbnail that is not a bounded local image', async () => {
   items.value[0] = item(0, 'skipped', { needsCheck: true });
@@ -959,9 +1042,10 @@ it('offers Open in Editor on the card and settings and Close Review in the foote
   const footer = renderReview({ onChangeSettings: settings, onDone: done, onOpenInEditor: open });
   fireEvent.click(await screen.findByRole('button', { name: COPY.openInEditor }));
   expect(open).toHaveBeenCalledWith('b', expect.any(HTMLButtonElement));
-  fireEvent.click(footer.getByRole('button', { name: COPY.changeSettings }));
+  const rerun = await reviewMoreItem(COPY.changeSettings);
+  expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(COPY.changeSettingsHelp);
+  fireEvent.click(rerun);
   expect(settings).toHaveBeenCalledTimes(1);
-  expect(footer.getByText(COPY.changeSettingsHelp)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.rerun })).toBeNull();
   fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.closeReview }));
   expect(done).toHaveBeenCalledTimes(1);
@@ -978,10 +1062,10 @@ it('compares before and after in the same card without keeping a result', async 
   const before = card.getByRole('img', { name: `Photo a ${COPY.before}` });
   expect(before).not.toBe(after);
   expect(before.className).toBe(after.className);
-  fireEvent.click(card.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(card.getByRole('radio', { name: COPY.draftDetail }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.before} ${COPY.actual}` })).toBe(before);
   expect(card.getByRole('img', { name: `Photo a ${COPY.after} ${COPY.actual}` })).toBe(after);
-  fireEvent.click(card.getByRole('button', { name: COPY.whole }));
+  fireEvent.click(card.getByRole('radio', { name: COPY.whole }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.after}` })).toBe(after);
   expect(keep).not.toHaveBeenCalled();
 });
@@ -996,17 +1080,18 @@ it('switches an entire section to Logo Detail, including cards that load after t
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   renderReview();
   const first = within((await screen.findByRole('img', { name: `Photo a ${COPY.after}` })).closest('li')!);
-  const section = within(screen.getByRole('region', { name: COPY.readySection(2) }));
-  const toggle = section.getByRole('button', { name: COPY.sectionLogoDetail });
+  // Ready's view toggles sit in the review header row, not inside the section.
+  const toggle = screen.getByRole('button', { name: COPY.sectionLogoDetail });
+  expect(toggle.closest('[data-project-method-review-header]')).toBeTruthy();
   fireEvent.click(toggle);
-  expect(first.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  expect(first.getByRole('radio', { name: COPY.logoDetail }).getAttribute('aria-checked')).toBe('true');
   await waitFor(() => expect(finish).toBeDefined());
   await act(async () => finish(record));
   const second = within((await screen.findByRole('img', { name: `Photo c ${COPY.after} ${COPY.logoDetail}` })).closest('li')!);
-  fireEvent.click(first.getByRole('button', { name: COPY.whole }));
-  expect(second.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(first.getByRole('radio', { name: COPY.whole }));
+  expect(second.getByRole('radio', { name: COPY.logoDetail }).getAttribute('aria-checked')).toBe('true');
   fireEvent.click(toggle);
-  expect(second.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
+  expect(second.getByRole('radio', { name: COPY.whole }).getAttribute('aria-checked')).toBe('true');
 });
 
 it('shows the thumbnail in Before only while the prepared result loads', async () => {
@@ -1309,7 +1394,7 @@ it('shows a finished run with a missing result and the actions for that photo', 
   fireEvent.click(card.getByRole('button', { name: COPY.openInEditor }));
   expect(open).toHaveBeenCalledWith('c', expect.any(HTMLButtonElement));
   expect(card.queryByRole('button', { name: COPY.openInAsk })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: COPY.changeSettings }));
+  fireEvent.click(await reviewMoreItem(COPY.changeSettings));
   expect(settings).toHaveBeenCalledTimes(1);
 });
 
@@ -1358,8 +1443,7 @@ it('passes only kept results to export even when a saved edit needs a retry', as
   const onExportKept = vi.fn();
   renderReview({ onExportKept, onRetryChangedPhoto: vi.fn() });
   await screen.findByRole('button', { name: COPY.applyAgain });
-  const exportButton = await screen.findByRole('button', { name: COPY.exportKept });
-  fireEvent.click(exportButton);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.exportKept }));
   expect(onExportKept).toHaveBeenCalledWith(['a'], 'White Catalogue', false);
 });
 
@@ -1997,6 +2081,7 @@ it('toggle, restore and close never publish or fetch', async () => {
 it.each([
   ['editor', 'onOpenInEditor', COPY.openInEditor],
   ['export', 'onExportKept', COPY.exportKept],
+  // Select in the Project lives in its Need a check group's More menu.
   ['selection', 'onSelectInProject', COPY.selectGroupInProject(1)],
   ['Teach return', 'onTeachStep', TEACH_COPY.teachStepAction],
 ] as const)('restores a Hold when the %s owner remounts Review', async (_owner, prop, label) => {
@@ -2010,7 +2095,11 @@ it.each([
   const first = renderReview({ project: reviewProject, [prop]: exitReview });
   await first.findByRole('button', { name: COPY.keepPassing(4) });
   fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
-  fireEvent.click(screen.getByRole('button', { name: label }));
+  const more = document.querySelector<HTMLButtonElement>('[data-project-method-group-more]');
+  if (prop === 'onSelectInProject' && more) fireEvent.keyDown(more, { key: 'Enter' });
+  // Export Kept sits in the footer's More menu while Keep All Ready is the primary.
+  if (prop === 'onExportKept') fireEvent.click(await reviewMoreItem(label));
+  else fireEvent.click(screen.getByRole(prop === 'onSelectInProject' ? 'menuitem' : 'button', { name: label }));
   expect(exitReview).toHaveBeenCalledTimes(1);
 
   const reopened = renderReview({ project: reviewProject });
@@ -2034,6 +2123,9 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   const { TooltipProvider } = await import('@/ui/primitives/Tooltip');
   const { PROJECT_METHOD_INSPECTOR_COPY: INSPECT } = await import('./projectMethodInspectorCopy');
   await capacityJob();
+  // A stored draft makes the corner Inspect button live.
+  const pixels = (value: number) => ({ width: 1, height: 1, rgba: new Uint8Array([value, value, value, 255]) });
+  candidate.mockResolvedValue({ candidate: { width: 1, height: 1, preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
   const parentClose = vi.fn(), done = vi.fn();
   render(<TooltipProvider><Dialog open onOpenChange={parentClose} title="Review Test">
     <ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" project={project} onDone={done} />
@@ -2102,12 +2194,12 @@ it('keeps Resolved mounted with no active checks and exports kept and original I
     expect(store.setGroupDecision(originalDecision)).toEqual({ ok: true });
     expect(store.setGroupDecision(omitDecision)).toEqual({ ok: true });
     const onExportReviewed = vi.fn();
-    const footer = renderReview({ onExportReviewed });
+    renderReview({ onExportReviewed });
     await screen.findByText(GROUP_COPY.resolved(2));
     expect(screen.getByRole('heading', { name: GROUP_COPY.decisionsSection })).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: GROUP_COPY.goToResolved }));
     expect(document.activeElement).toBe(screen.getByText(GROUP_COPY.resolved(2)));
-    fireEvent.click(footer.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    fireEvent.click(await reviewMoreItem(GROUP_COPY.exportReviewed));
     expect(onExportReviewed).toHaveBeenCalledExactlyOnceWith(['a'], ['b'], version.definition.name, expect.any(Boolean));
     expect(ports.publish).not.toHaveBeenCalled();
   } finally {
@@ -2234,9 +2326,9 @@ it('keeps the complete eligible set and full footer counts when most bodies are 
   expect(footer.getByText(COPY.keptCount(1, 5))).toBeTruthy();
   expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeTruthy();
   expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
-  fireEvent.click(footer.getByRole('button', { name: COPY.exportKept }));
+  fireEvent.click(await reviewMoreItem(COPY.exportKept));
   expect(onExportKept.mock.calls[0]?.[0]).toEqual(['d']);
-  expect(footer.getByRole('button', { name: GROUP_COPY.exportReviewed })).toBeTruthy();
+  expect(await reviewMoreItem(GROUP_COPY.exportReviewed)).toBeTruthy();
   fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
   expect(keep.mock.calls.map(([, ordinals]) => ordinals)).toEqual([[0, 2]]);
 });
@@ -2281,7 +2373,7 @@ it('Show result reveals and focuses a far not-kept card', async () => {
   far.scrollIntoView = scroll;
   const callsBefore = candidate.mock.calls.length;
   fireEvent.click(bulk);
-  const showResult = await footer.findByRole('button', { name: COPY.showBulkKeepResult });
+  const showResult = await reviewMoreItem(COPY.showBulkKeepResult);
   expect(within(far).getByText(COPY.keepOutcome['storage-refused'])).toBeTruthy();
   expect(candidate.mock.calls).toHaveLength(callsBefore);
   fireEvent.click(showResult);
@@ -2363,7 +2455,7 @@ it('a visible body renders a real prepared comparison and preserves its section 
   await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
   expect(prepare.mock.results[0]?.value?.whole.after.rgba[0]).toBe(63);
   fireEvent.click(screen.getByRole('button', { name: COPY.sectionLogoDetail }));
-  fireEvent.click(within(card).getByRole('button', { name: COPY.whole }));
+  fireEvent.click(within(card).getByRole('radio', { name: COPY.whole }));
   viewport.near([], [card]);
   expect(within(card).queryByRole('img')).toBeNull();
   viewport.near([card]);
@@ -2397,6 +2489,9 @@ it('visibility and measurement ticks perform no Keep Undo or persistence writes'
 });
 
 it('Escape restores focus and the body to the inspector opener card after it leaves view', async () => {
+  // A stored draft makes the corner Inspect button live.
+  const pixels = (value: number) => ({ width: 1, height: 1, rgba: new Uint8Array([value, value, value, 255]) });
+  candidate.mockResolvedValue({ candidate: { width: 1, height: 1, preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
   const viewport = observeCards();
   renderReview();
   const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;

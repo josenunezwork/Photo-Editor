@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT } from './projectMethodInspectorCopy';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -38,19 +39,19 @@ it.each([false, true])('lets a reviewer inspect both corner logos without losing
   const comparison = prepareMethodComparison(candidate, 360);
   render(<ProjectMethodComparison comparison={comparison} title="Locker" />);
 
-  const logo = screen.getByRole('button', { name: COPY.logoDetail });
+  const logo = screen.getByRole('radio', { name: COPY.logoDetail });
   fireEvent.click(logo);
-  expect(logo.getAttribute('aria-pressed')).toBe('true');
+  expect(logo.getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('img', { name: `Locker ${COPY.before} ${COPY.logoDetail}` })).toBeTruthy();
   expect(screen.getByRole('img', { name: `Locker ${COPY.after} ${COPY.logoDetail}` })).toBeTruthy();
   expect(comparison.logo?.before.rgba).toContain(123);
   expect(comparison.logo?.after.rgba).toContain(234);
 
   const detailLabel = draft ? COPY.draftDetail : COPY.actual;
-  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.draftDetail }));
   expect(screen.getByText(draft ? COPY.draftDetailHelp : COPY.actualDetailHelp)).toBeTruthy();
   expect(screen.getByRole('img', { name: `Locker ${COPY.before} ${detailLabel}` })).toBeTruthy();
-  expect(logo.getAttribute('aria-pressed')).toBe('false');
+  expect(logo.getAttribute('aria-checked')).toBe('false');
 });
 
 it.each([
@@ -73,4 +74,80 @@ it.each([
   // First output pixel starts at 312.5, rather than source pixel 380.
   const sourceX = (312.5 + 0.5 * 1000 / 640 - transform.translateX) / transform.scale;
   expect(Math.abs(pair.before.rgba[0]! - Math.floor(sourceX / 4))).toBeLessThanOrEqual(1);
+});
+
+function squarePair(size = 64) {
+  const rgba = new Uint8Array(size * size * 4).fill(255);
+  const candidate = {
+    source: { width: size, height: size, rgba }, width: size, height: size,
+    preview: { width: size, height: size, rgba },
+    transform: { scale: 1, translateX: 0, translateY: 0 },
+  } as unknown as LocalMethodCandidate;
+  return prepareMethodComparison(candidate, 512);
+}
+
+it('gives a long name its own row, ellipsised in the middle, and fills square frames edge to edge', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const title = '43-pedestal-mount-for-5-door-high-4c-horizontal-mailboxes-in-dark-bronze.jpg';
+  render(<ProjectMethodComparison comparison={squarePair()} title={title} />);
+  // The accessible name stays the full name; only the visible text is shortened.
+  const heading = screen.getByRole('heading', { name: title });
+  expect(heading.getAttribute('title')).toBe(title);
+  expect(heading.textContent).toContain('…');
+  expect(heading.textContent!.endsWith('bronze.jpg')).toBe(true);
+  expect(heading.textContent!.startsWith('43-pedestal')).toBe(true);
+  // The name row holds the name, then at most the view switch.
+  expect(heading.parentElement?.firstElementChild).toBe(heading);
+  expect(heading.parentElement!.children.length).toBeLessThanOrEqual(2);
+  for (const side of [COPY.before, COPY.after]) {
+    const image = screen.getByRole('img', { name: `${title} ${side}` });
+    const frame = image.closest('figure')!;
+    expect(frame.className).toContain('aspect-square');
+    expect(frame.className).not.toMatch(/\bbg-(input|inset)\b/u);
+    expect(image.className).toContain('bg-inset');
+    // The caption sits inside the frame, over the photo's top-left corner.
+    expect(within(frame).getByText(side).className).toContain('absolute');
+  }
+});
+
+it('switches views with one radio group of the same names and hands Inspect its opener', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const candidate = {
+    source: { width: 1000, height: 1000, rgba: new Uint8Array(1000 * 1000 * 4) }, width: 1000, height: 1000,
+    preview: { width: 640, height: 640, rgba: new Uint8Array(640 * 640 * 4) },
+    transform: { scale: 1, translateX: 0, translateY: 0 }, deferredRaster: {},
+  } as LocalMethodCandidate;
+  const onInspect = vi.fn();
+  render(<ProjectMethodComparison comparison={prepareMethodComparison(candidate, 512)} onInspect={onInspect} title="Locker" />);
+  const group = screen.getByRole('radiogroup', { name: COPY.viewLabel('Locker') });
+  // The view switch shares the name's row, at its right.
+  const nameRow = screen.getByRole('heading', { name: 'Locker' }).parentElement!;
+  expect(nameRow.contains(group)).toBe(true);
+  expect(nameRow.children).toHaveLength(2);
+  const whole = within(group).getByRole('radio', { name: COPY.whole });
+  const detail = within(group).getByRole('radio', { name: COPY.draftDetail });
+  expect(whole.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(detail);
+  expect(detail.getAttribute('aria-checked')).toBe('true');
+  expect(whole.getAttribute('aria-checked')).toBe('false');
+  const image = screen.getByRole<HTMLCanvasElement>('img', { name: `Locker ${COPY.after} ${COPY.draftDetail}` });
+  expect([image.style.width, image.style.height]).toEqual(['240px', '240px']);
+  const inspect = screen.getByRole('button', { name: INSPECT.inspect });
+  expect(inspect.closest('figure')).toBe(image.closest('figure'));
+  fireEvent.click(inspect);
+  expect(onInspect).toHaveBeenCalledExactlyOnceWith(inspect);
+});
+
+it('keeps a section to one tab stop: tabIndex -1 reaches every view choice and Inspect', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const candidate = {
+    source: { width: 1000, height: 1000, rgba: new Uint8Array(1000 * 1000 * 4) }, width: 1000, height: 1000,
+    preview: { width: 640, height: 640, rgba: new Uint8Array(640 * 640 * 4) },
+    transform: { scale: 1, translateX: 0, translateY: 0 }, deferredRaster: {},
+  } as LocalMethodCandidate;
+  render(<ProjectMethodComparison comparison={prepareMethodComparison(candidate, 512)} onInspect={vi.fn()} tabIndex={-1} title="Locker" />);
+  const group = screen.getByRole('radiogroup', { name: COPY.viewLabel('Locker') });
+  expect(group.tabIndex).toBe(-1);
+  for (const radio of within(group).getAllByRole('radio')) expect(radio.tabIndex).toBe(-1);
+  expect(screen.getByRole('button', { name: INSPECT.inspect }).tabIndex).toBe(-1);
 });
