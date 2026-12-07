@@ -1,0 +1,1 @@
+{"lane":"edfollow","files":["src/lib/image/open.ts"],"kind":"equivalent","reason":"Only the failure path changed: a rejected provenance read now closes the decoded bitmap before rethrowing, and the provenance promise gets a no-op catch. A successful open returns the same pixels as before, so no saved Look can change."}
