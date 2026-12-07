@@ -54,7 +54,7 @@ import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
-const GROUP_CLASS = 'grid gap-2.5';
+const GROUP_CLASS = 'grid gap-2';
 const GROUP_LABEL_CLASS = 'text-[15px] font-semibold leading-5 text-primary';
 const FIELD_LABEL_CLASS = 'text-[12px] font-medium text-secondary';
 const META_CLASS = 'text-[11px] leading-4 text-secondary';
@@ -483,7 +483,7 @@ export function ProjectBatchExportReviewDialog({
       surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
       title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
-      <div className="mt-3 grid gap-5 text-[12px] text-primary">
+      <div className="mt-3 grid gap-4 text-[12px] text-primary">
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
@@ -774,27 +774,6 @@ export function ProjectBatchExportReviewDialog({
             </p>
           </div>
         ) : null}
-        {canPickFolder ? (
-          <div className="grid gap-1" data-batch-export-conflict="true">
-            <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
-            <Select
-              className={SELECT_CLASS}
-              label={COPY.conflictLabel}
-              onChange={value => setDraft(current => {
-                const { conflictPolicy: _previous, ...rest } = current;
-                return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
-              })}
-              options={conflictSelectOptions}
-              value={conflictPolicy}
-            />
-          </div>
-        ) : null}
-        {canPickFolder && conflictPolicy === 'replace' ? (
-          <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
-            {COPY.conflictReplaceWarning}
-          </p>
-        ) : null}
-
         {skuPositionGaps.length > 0 && (
           <details className="rounded border border-warn-border bg-warn-surface px-2.5 py-2 text-[11px] text-primary">
             <summary className="focus-ring cursor-pointer font-medium">{COPY.missingSkuPositions(skuPositionGaps.length)}</summary>
@@ -818,12 +797,33 @@ export function ProjectBatchExportReviewDialog({
           type="button"
         >
           <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${alsoWriteOpen ? 'rotate-90' : ''}`}>▸</span>
-          <span className={GROUP_LABEL_CLASS}>{COPY.groups.alsoWrite}</span>
+          <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
-            {COPY.alsoWriteSummary(draft.includeExportListCsv === true, draft.includeExportAuditCsv === true)}
+            {COPY.moreOptionsSummary(canPickFolder ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null, draft.includeExportListCsv === true, draft.includeExportAuditCsv === true)}
           </span>
         </button>
         <div className={`${GROUP_CLASS} mt-2.5${alsoWriteOpen ? '' : ' hidden'}`} id={`${formId}-also-body`}>
+        {canPickFolder ? (
+          <div className="grid gap-1" data-batch-export-conflict="true">
+            <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.conflictLabel}
+              onChange={value => setDraft(current => {
+                const { conflictPolicy: _previous, ...rest } = current;
+                return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
+              })}
+              options={conflictSelectOptions}
+              value={conflictPolicy}
+            />
+          </div>
+        ) : null}
+        {canPickFolder && conflictPolicy === 'replace' ? (
+          <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
+            {COPY.conflictReplaceWarning}
+          </p>
+        ) : null}
+
         <label className="flex items-start gap-2">
           <input
             checked={Boolean(draft.includeExportListCsv)}

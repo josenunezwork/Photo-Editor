@@ -837,9 +837,9 @@
   /* Pure-CSS scroll hint: the panel-coloured "local" layers cover the shadows once the edge is reached. */
   .dialog-scroll-hint {
     background:
-      linear-gradient(var(--bg-panel) 30%, transparent) center top / 100% 24px no-repeat local,
-      linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 24px no-repeat local,
-      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.22), transparent) center top / 100% 10px no-repeat scroll,
-      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.22), transparent) center bottom / 100% 10px no-repeat scroll;
+      linear-gradient(var(--bg-panel) 30%, transparent) center top / 100% 32px no-repeat local,
+      linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 32px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll;
   }
 }

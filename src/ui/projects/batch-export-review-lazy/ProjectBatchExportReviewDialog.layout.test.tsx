@@ -57,6 +57,15 @@ describe('project export dialog layout', () => {
     expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.className).not.toContain('hidden');
   });
 
+  it('puts the folder-conflict choice in the collapsed options and names it in the summary', () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    show();
+    const disclosure = document.querySelector('[data-batch-export-also-write]')!;
+    expect(disclosure.querySelector('[data-batch-export-conflict]')).not.toBeNull();
+    expect(disclosure.querySelector('[data-batch-export-also-write-summary]')!.textContent).toBe('Keep both · Nothing extra');
+    expect(disclosure.querySelector('button')!.textContent).toContain(COPY.groups.moreOptions);
+  });
+
   it('shows the kept-look line only when a count is non-zero', () => {
     const { unmount } = show();
     expect(document.querySelector('[data-batch-export-appearance]')!.textContent).not.toContain('kept look');
