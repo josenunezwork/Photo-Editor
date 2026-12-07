@@ -1,8 +1,9 @@
 import { useId } from 'react';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { DemonstrationHistoryListV1, DemonstrationRangeV1, DemonstrationWorkspaceViewV1 } from './demonstrationWorkspaceController';
 import { DEMONSTRATION_RANGE_COPY as COPY } from './demonstrationRangeCopy';
 
-const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+const control = ASK_CONTROL_CLASS;
 const rowsFor = (list: DemonstrationHistoryListV1 | null, range: DemonstrationRangeV1) => {
   if (!list || list.listId !== range.listId) return [];
   const rows = list.rows.filter(row => row.count <= range.count);

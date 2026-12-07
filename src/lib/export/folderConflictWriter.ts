@@ -1,3 +1,4 @@
+import { exportNameKey } from '@/lib/library/batchExportNames';
 import type { BatchExportConflictPolicy } from '@/lib/library/batchExportSettings';
 
 /**
@@ -41,7 +42,8 @@ const MAX_NAME_BYTES = 255;
 // eslint-disable-next-line no-control-regex -- control characters are exactly what this rejects.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
 
-export const folderNameKey = (name: string) => name.normalize('NFC').toLowerCase();
+/** The planners' own key, so a planned name and a name found in the folder compare the same way. */
+export const folderNameKey = exportNameKey;
 
 /** A single path segment the File System Access API can create without leaving the chosen folder. */
 export function isValidFolderFileName(name: string): boolean {
@@ -70,8 +72,54 @@ async function occupied(directory: FileSystemDirectoryHandle, name: string): Pro
 type NamedWrite = 'written' | 'taken' | 'stopped';
 
 /**
- * Creates `name` only if it is still empty after the create call, then writes through an exclusive
- * writable that is committed only while the fence holds. Returns 'taken' when another writer got there.
+ * Removes the entry this call created when its write did not commit, so Stop or a failed write
+ * leaves no 0-byte file for the next export to step around. Only an entry that is still empty is
+ * removed: bytes there belong to another writer.
+ */
+async function discardEmptyPlaceholder(
+  directory: FileSystemDirectoryHandle,
+  handle: FileSystemFileHandle,
+  name: string,
+  names: Set<string>,
+): Promise<void> {
+  try {
+    if ((await handle.getFile()).size !== 0) return;
+    await directory.removeEntry(name);
+    names.delete(folderNameKey(name));
+  } catch {
+    // The placeholder stays; the write's own outcome is what the caller reports.
+  }
+}
+
+/** Writes through an exclusive writable that is committed only while the fence holds and `mayCommit` agrees. */
+async function commitWhileCurrent(
+  handle: FileSystemFileHandle,
+  file: File,
+  name: string,
+  current: FolderWriteOptions['current'],
+  mayCommit: () => Promise<boolean> = async () => true,
+): Promise<NamedWrite> {
+  if (!handle.createWritable) throw new FolderConflictWriteError('write-unavailable', name);
+  // The writable stages into a swap file; the entry keeps its bytes until close() commits.
+  const writer = await handle.createWritable(EXCLUSIVE_WRITABLE);
+  let closed = false;
+  try {
+    if (!await current()) return 'stopped';
+    await writer.write(file);
+    if (!await current()) return 'stopped';
+    if (!await mayCommit()) return 'taken';
+    if (!await current()) return 'stopped';
+    await writer.close();
+    closed = true;
+    return 'written';
+  } finally {
+    if (!closed) await writer.abort?.().catch(() => {});
+  }
+}
+
+/**
+ * Creates `name` only if it is still empty after the create call, then commits the bytes while the
+ * fence holds. Returns 'taken' when another writer got there. The caller has just seen the name free.
  */
 async function writeIfEmpty(
   directory: FileSystemDirectoryHandle,
@@ -82,28 +130,21 @@ async function writeIfEmpty(
   if (!await current()) return 'stopped';
   const handle = await directory.getFileHandle(name, { create: true });
   names.add(folderNameKey(name));
-  if (!await current()) return 'stopped';
-  // The create call can return a file placed here since the lookup.
-  const emptyFile = await handle.getFile();
-  if (emptyFile.size === 0 && await current()) {
-    if (!handle.createWritable) throw new FolderConflictWriteError('write-unavailable', name);
-    const writer = await handle.createWritable(EXCLUSIVE_WRITABLE);
-    let closed = false;
-    try {
-      if (!await current()) return 'stopped';
-      await writer.write(file);
-      if (!await current()) return 'stopped';
-      const checkEmpty = await handle.getFile();
-      if (checkEmpty.size === 0 && await current()) {
-        await writer.close();
-        closed = true;
-        return 'written';
-      }
-    } finally {
-      if (!closed) await writer.abort?.().catch(() => {});
-    }
+  const stillEmpty = async () => (await handle.getFile()).size === 0;
+  const write = async (): Promise<NamedWrite> => {
+    if (!await current()) return 'stopped';
+    // The create call can return a file placed here since the lookup.
+    if (!await stillEmpty()) return 'taken';
+    if (!await current()) return 'stopped';
+    return commitWhileCurrent(handle, file, name, current, stillEmpty);
+  };
+  let outcome: NamedWrite | 'failed' = 'failed';
+  try {
+    outcome = await write();
+    return outcome;
+  } finally {
+    if (outcome !== 'written') await discardEmptyPlaceholder(directory, handle, name, names);
   }
-  return 'taken';
 }
 
 async function writeKeepBoth(
@@ -145,7 +186,10 @@ async function writeSkip(
   return { status: 'skipped-existing', name: plannedName };
 }
 
-/** Writes only the exact planned name. Never removes an entry and never falls back to another name. */
+/**
+ * Writes only the exact planned name and never falls back to another name. An entry that was there
+ * before is never removed; only the empty one this call created is, when its write does not commit.
+ */
 async function writeReplace(
   directory: FileSystemDirectoryHandle,
   file: File,
@@ -154,27 +198,22 @@ async function writeReplace(
 ): Promise<FolderWriteResult> {
   if (!await current()) return { status: 'stopped' };
   let handle: FileSystemFileHandle;
+  let existed: boolean;
   try {
+    existed = await occupied(directory, plannedName);
     handle = await directory.getFileHandle(plannedName, { create: true });
   } catch (error) {
     if (errorNamed(error, 'TypeMismatchError')) throw new FolderConflictWriteError('target-is-directory', plannedName);
     throw error;
   }
+  const known = names.has(folderNameKey(plannedName));
   names.add(folderNameKey(plannedName));
-  if (!await current()) return { status: 'stopped' };
-  if (!handle.createWritable) throw new FolderConflictWriteError('write-unavailable', plannedName);
-  // The writable stages into a swap file; the old bytes stay until close() commits.
-  const writer = await handle.createWritable(EXCLUSIVE_WRITABLE);
-  let closed = false;
+  let outcome: NamedWrite | 'failed' = 'failed';
   try {
-    if (!await current()) return { status: 'stopped' };
-    await writer.write(file);
-    if (!await current()) return { status: 'stopped' };
-    await writer.close();
-    closed = true;
-    return { status: 'written', name: plannedName };
+    outcome = await current() ? await commitWhileCurrent(handle, file, plannedName, current) : 'stopped';
+    return outcome === 'written' ? { status: 'written', name: plannedName } : { status: 'stopped' };
   } finally {
-    if (!closed) await writer.abort?.().catch(() => {});
+    if (outcome !== 'written' && !existed && !known) await discardEmptyPlaceholder(directory, handle, plannedName, names);
   }
 }
 

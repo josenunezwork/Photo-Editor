@@ -64,8 +64,6 @@
   --radius-panel: 12px;
   --radius-floating: 10px;
   --bg-floating: color-mix(in srgb, var(--bg-canvas) 85%, transparent);
-  /* `.floating-material` sits over photos and captions: dense enough that a white photo cannot read through. */
-  --bg-floating-material: color-mix(in srgb, var(--bg-canvas) 96%, transparent);
   --material-blur: 20px;
   --shadow-raised: rgba(0, 0, 0, 0.2);
   --shadow-floating: rgba(0, 0, 0, 0.3);
@@ -136,7 +134,6 @@
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
-  --bg-floating-material: var(--bg-panel-raised);
   --shadow-raised: rgba(0, 0, 0, 0.08);
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);

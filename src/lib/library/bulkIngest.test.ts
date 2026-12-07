@@ -98,6 +98,28 @@ describe('ingestFilesToProject dispatch', () => {
     expect(deps.addDocumentToProject).not.toHaveBeenCalled();
   });
 
+  it('ingests a folder that holds a .heic through the same raster path', async () => {
+    openImageFileMock.mockResolvedValue({ width: 64, height: 48, originalWidth: 64, originalHeight: 48 } as never);
+    const named = (name: string): FileSystemFileHandle => ({
+      kind: 'file', name, getFile: () => Promise.resolve(makeFile(name)),
+    }) as unknown as FileSystemFileHandle;
+    const folder = {
+      kind: 'directory', name: 'shoot',
+      async *values() { for (const name of ['IMG_0001.HEIC', 'IMG_0002.heif', 'a.png', 'notes.txt']) yield named(name); },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const { scanOpenableFilesInDirectory } = await import('@/lib/platform/fsAccess');
+    const { entries } = await scanOpenableFilesInDirectory(folder, isIngestableFileName);
+    expect(entries.map(entry => entry.file.name)).toEqual(['IMG_0001.HEIC', 'IMG_0002.heif', 'a.png']);
+
+    const { deps, refs } = captureRefs();
+    const summary = await ingestFilesToProject(entries.map(entry => ({ file: entry.file, handle: entry.handle })), 'p1', deps);
+
+    expect(summary.added).toBe(3);
+    expect(summary.skipped).toEqual([]);
+    expect(refs.map(ref => ref.title)).toEqual(['IMG_0001', 'IMG_0002', 'a']);
+  });
+
   it('routes each extension to its matching parser', async () => {
     openImageFileMock.mockResolvedValue({ width: 100, height: 80, originalWidth: 100, originalHeight: 80 } as never);
     parsePhotoshopBufferMock.mockReturnValue({

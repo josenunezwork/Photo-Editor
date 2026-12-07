@@ -1,11 +1,12 @@
 import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { DemonstrationRangeV1, DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspaceController';
 import { FollowThisEditReview } from './FollowThisEditReview';
 import { DemonstrationRangeReview } from './DemonstrationRangeReview';
 import { useDemonstrationForeground } from './useDemonstrationForeground';
 import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 
-const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+const control = ASK_CONTROL_CLASS;
 
 /** Range exploration is metadata only; each explicit check obtains the private native evidence. */
 export function DemonstrationHistoryPanel({ controller, onDirectionReady, foreground = true, isForeground }: Readonly<{
@@ -99,7 +100,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
     <p id={`${id}-description`} className="text-[12px] leading-5 text-secondary">{COPY.historyInstruction}</p>
     {view.history?.rows.length ? <div role="radiogroup" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="grid gap-2">
-      {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">
+      {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer items-center gap-2 rounded border border-control px-3 py-1 text-[12px] text-primary hover:bg-hover">
         <input type="radio" className="focus-ring" name={`${id}-start`} checked={view.stagedRange?.count === row.count}
           onChange={() => {
             if (!ownership.current() || controller.getView().history !== view.history || !view.history) return;

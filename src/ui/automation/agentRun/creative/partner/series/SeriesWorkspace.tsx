@@ -20,7 +20,7 @@ import { peekSeriesReviewController, releaseSeriesReviewController, retainSeries
 
 export { peekSeriesReviewController };
 
-const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 const noSubscription = () => () => undefined;
 /** The application retains controller/runtime lifetime; only the visible review subscribes. */
 export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead, onOpenActivity, subscriptionActive = true }: {
@@ -118,7 +118,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
     {view.message ? <p role="status">{view.message}</p> : null}
     {!view.targets.length ? <p>{COPY.empty}</p> : null}
-    <div className="grid min-w-0 gap-2">{view.targets.map(target => <label key={target.documentRefId} className="flex min-h-11 min-w-0 items-center gap-3 rounded border border-border p-2">
+    <div className="grid min-w-0 gap-2">{view.targets.map(target => <label key={target.documentRefId} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 items-center gap-3 rounded border border-border p-2">
       <input type="checkbox" className="focus-ring h-4 w-4 shrink-0" checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy || view.reviewingRemaining && !snapshot.remainingRefIds.includes(target.documentRefId)}
         aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)} />
       <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block h-11 w-11 shrink-0" className="h-11 w-11 object-contain" />

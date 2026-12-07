@@ -1,14 +1,14 @@
 {
-  "base": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
-  "accepted": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
+  "base": "fe451d82e8827f17b70bc1ec1291aa5600992033c03d0b73c3de423075e6a7d4",
+  "accepted": "6b1e128eb6be264c5951cc820b1bfd8072cca19156ea73c20d113430b9f48b30",
   "declarations": [
     {
-      "lane": "formats1",
+      "lane": "heicicc",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/image/colorProfile.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a lazy HEIC decode branch before the existing open path; every other file, including TIFF through its own decoder, takes the same path and produces the same pixels."
+      "reason": "Only the display name of an embedded ICC v4 profile changes (its localized description is now read instead of falling back to the container label). Profile bytes, fingerprint, colour space and every pixel path are untouched, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

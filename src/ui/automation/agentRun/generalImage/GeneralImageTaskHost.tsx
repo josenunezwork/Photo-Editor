@@ -28,6 +28,7 @@ import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/auto
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
@@ -170,11 +171,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false) => {
       if (!actions?.generalImage) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
-      const providerTarget = allowImageServices && workerStatus?.imageService
-        ? { ...workerStatus.imageService, candidateCount: 1 as const }
-        : workerStatus
-          ? { provider: 'python', candidateCount: 1 as const }
-          : { candidateCount: 1 as const };
+      const providerTarget = askCaptureProviderTarget(workerStatus ?? null, allowImageServices);
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
       return actions.generalImage.capture(signal, {
