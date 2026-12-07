@@ -87,3 +87,21 @@ it('discards an overlapping read and retries against the latest cache', async ()
   await vi.advanceTimersByTimeAsync(100);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('keeps a hint whose read failed and reads it again with the next one, without retrying on its own', async () => {
+  vi.useFakeTimers();
+  const other: LibraryProject = { ...project, id: 'other', name: 'Other' };
+  useLibraryStore.setState({ projects: [project, other] });
+  const read = vi.spyOn(db, 'loadProjectStrict').mockRejectedValueOnce(new Error('The database was busy.'))
+    .mockImplementation(async id => id === project.id ? { ...project, name: 'Peer name' } : other);
+  stop = subscribeLibraryProjectRefresh();
+  hint(projectChanged);
+  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(useLibraryStore.getState().projects.map(item => item.name)).toContain('Catalogue');
+
+  hint({ kind: 'project-changed', projectId: other.id });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(useLibraryStore.getState().projects.map(item => item.name).sort()).toEqual(['Other', 'Peer name']);
+});

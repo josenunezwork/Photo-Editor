@@ -9,7 +9,7 @@ import { isIngestableFileName, localProjectFilePreview, readLinkedLayeredFileCom
 const tiffBytes = new Uint8Array(readFileSync(join(import.meta.dirname, '../../../tests/fixtures/compat/tiff-rgb8-lzw.tif')));
 
 describe('project import admits the shared single-image list', () => {
-  it.each(['a.jpe', 'a.gif', 'a.bmp', 'a.avif', 'a.tif', 'a.TIF', 'a.tiff', 'a.JPE'])('admits %s', (name) => {
+  it.each(['a.jpe', 'a.gif', 'a.bmp', 'a.avif', 'a.tif', 'a.TIF', 'a.tiff', 'a.JPE', 'a.heic', 'a.HEIC', 'a.heif', 'a.HEIF'])('admits %s', (name) => {
     expect(isIngestableFileName(name)).toBe(true);
   });
 
@@ -17,8 +17,27 @@ describe('project import admits the shared single-image list', () => {
     expect(isIngestableFileName(name)).toBe(true);
   });
 
-  it.each(['a.heic', 'a.gimpshoproj', 'a.txt', 'a.svg'])('refuses %s', (name) => {
+  it.each(['a.gimpshoproj', 'a.txt', 'a.svg'])('refuses %s', (name) => {
     expect(isIngestableFileName(name)).toBe(false);
+  });
+});
+
+const heicBytes = new Uint8Array(readFileSync(join(import.meta.dirname, '../../../tests/fixtures/formats/heic.heic')));
+
+describe('a linked HEIC is decoded by the editor', () => {
+  it('readLinkedLayeredFileComposite answers a HEIC with its full-size pixels', async () => {
+    const pixels = await readLinkedLayeredFileComposite(new File([heicBytes], 'IMG_0001.HEIC'));
+    expect(pixels).toMatchObject({ width: 64, height: 48 });
+    expect(pixels?.data.length).toBe(64 * 48 * 4);
+  });
+
+  it('grid previews show a HEIC as the PNG the editor decodes, not the raw file', async () => {
+    const preview = await localProjectFilePreview(new File([heicBytes], 'IMG_0001.heic'));
+    expect(preview?.type).toBe('image/png');
+  });
+
+  it('a HEIC-named file without HEIC bytes is left to the browser path, which reports it', async () => {
+    expect(await readLinkedLayeredFileComposite(new File([new Uint8Array(16)], 'a.heic'))).toBeUndefined();
   });
 });
 

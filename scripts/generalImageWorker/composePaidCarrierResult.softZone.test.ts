@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { composeGenerativeZone, composePaidCarrierResult } from './composePaidCarrierResult';
+import { composeGenerativeZone, composePaidCarrierResult, weightGenerativeSoftZone } from './composePaidCarrierResult';
 
 // Synthetic textured surface: a dark mark in the tight core, a cast-shadow halo ring around it inside the soft zone,
 // and a protected print the generated carrier also changes. softZone is a new input: before it existed the protected
@@ -90,4 +90,45 @@ it('without a soft zone the Ask composition is unchanged', () => {
   const nullZone = composePaidCarrierResult({ ...args, frame: clean.slice(), softZone: null });
   expect(Buffer.from(nullZone.pixels).equals(Buffer.from(plain.pixels))).toBe(true);
   expect(plain.measurements.softZoneTaken).toBeUndefined();
+});
+
+it('soft-zone weighting fades a cast-shadow tail into the source with no step at the cut (before any seam blend)', () => {
+  // A smooth shadow tail falling from 32 levels at the core to 0 inside the zone, on a quiet surface; the carrier is
+  // the clean surface with its own noise. The weight ramps from source to generated, so the composite before the seam
+  // blend has no ring-to-ring jump beyond the tail's own slope and nothing outside the zone is in the write scope.
+  const w = 224, h = 224, c0 = 96, c1 = 128, z0 = 48, z1 = 176, tail = 34;
+  const dist = (x: number, y: number) => Math.max(c0 - x, x - (c1 - 1), c0 - y, y - (c1 - 1), 0);
+  const flat = (x: number, y: number) => 140 + Math.round(6 * Math.sin(x / 9) + 5 * Math.cos(y / 7));
+  const grid = (pixel: (x: number, y: number) => number) => {
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = Math.max(0, Math.min(255, Math.round(pixel(x, y))));
+      data.set([v, v, v, 255], (y * w + x) * 4);
+    }
+    return data;
+  };
+  const shade = (x: number, y: number) => dist(x, y) === 0 ? 0 : Math.max(0, 32 * (1 - dist(x, y) / tail));
+  const src = grid((x, y) => dist(x, y) === 0 ? 40 : flat(x, y) - shade(x, y));
+  const gen = grid((x, y) => flat(x, y) + Math.round((hash(x, y, 2) - 0.5) * 3));
+  const zonePlane = new Uint8Array(w * h), corePlane = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    zonePlane[y * w + x] = x >= z0 && x < z1 && y >= z0 && y < z1 ? 255 : 0;
+    corePlane[y * w + x] = dist(x, y) === 0 ? 255 : 0;
+  }
+  const weighted = weightGenerativeSoftZone(src, gen, zonePlane, { core: corePlane }, w, h) as ReturnType<typeof weightGenerativeSoftZone> & { generated?: Uint8Array };
+  const taken = weighted.generated ?? gen;
+  const sum = new Array<number>(tail + 6).fill(0), n = new Array<number>(tail + 6).fill(0);
+  let outside = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, out = weighted.write[i] ? taken[i * 4]! : src[i * 4]!;
+    if (!zonePlane[i] && weighted.write[i]) outside++;
+    const d = dist(x, y);
+    if (d >= 1 && d < sum.length && zonePlane[i]) { sum[d]! += flat(x, y) - out; n[d]!++; }
+  }
+  const profile = sum.map((value, d) => value / Math.max(1, n[d]!));
+  let maxJump = 0;
+  for (let d = 2; d < profile.length; d++) maxJump = Math.max(maxJump, Math.abs(profile[d]! - profile[d - 1]!));
+  expect(outside).toBe(0);
+  // The tail itself falls about 0.94 levels per ring.
+  expect(maxJump, JSON.stringify(profile.map(v => Math.round(v * 10) / 10))).toBeLessThan(2);
 });

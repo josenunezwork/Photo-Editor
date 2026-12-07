@@ -1,5 +1,5 @@
 const OVERLAY_NOUN = /\b(?:texts?|lettering|promos?|words?|letters?|watermarks?|overlays?|captions?)\b/i;
-const OBJECT_MARK_NOUN = /\b(?:badges?|stickers?|logos?|emblems?|labels?|tags?|stamps?|marks?|blemish(?:es)?|decals?|smudges?|engravings?|specks?|numbers?|digits?|seals?)\b/i;
+const OBJECT_MARK_NOUN = /\b(?:badges?|stickers?|logos?|emblems?|labels?|tags?|stamps?|marks?|blemish(?:es)?|decals?|smudges?|engravings?|specks?|numbers?|digits?|seals?|scratch(?:es)?|scuffs?|dents?|dings?|chips?|cracks?|gouges?|dust|stains?|creases?|scrapes?)\b/i;
 const OBJECT_NUMBER = /\b(?:doors?|lockers?|panels?|panes?|drawers?|cabinets?|grilles?|vents?|handles?|locks?|hinges?|frames?|compartments?|slots?|mailboxes?|bins?|shelves)\s+number\s+\d+\b/i;
 const PRODUCT_SEAL = /\b(?:door|window|lid|rubber|weather|mechanical|plumbing|shaft|oil)\s+seals?\b/i;
 

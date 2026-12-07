@@ -11,7 +11,7 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
 ];
 
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
-export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
+export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
 
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. Try a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
 

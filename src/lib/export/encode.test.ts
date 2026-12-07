@@ -194,6 +194,14 @@ describe('async encoding facade', () => {
   });
 });
 
+describe('export scale validation', () => {
+  const twoByTwo = () => ({ data: new Uint8Array(16).fill(255), height: 2, width: 2 });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('refuses scale %s instead of exporting a 1x1 or broken image', async (scale) => {
+    await expect(encodePixelsToBlob(twoByTwo(), { format: 'png', scale })).rejects.toThrow(/positive export size/i);
+  });
+});
+
 describe('copyImageBlobToClipboard', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

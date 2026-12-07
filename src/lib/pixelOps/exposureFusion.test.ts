@@ -7,7 +7,7 @@ import {
   fuseExposures,
 } from './exposureFusion';
 import { MergeInputError } from './imagePyramid';
-import type { CarveImage } from '@/lib/seamCarving';
+import type { RgbaImage } from './rgbaImage';
 
 const WIDTH = 64;
 const HEIGHT = 64;
@@ -16,7 +16,7 @@ function makeImage(
   fill: (x: number, y: number) => readonly [number, number, number, number],
   width = WIDTH,
   height = HEIGHT,
-): CarveImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
 
   for (let y = 0; y < height; y += 1) {
@@ -33,7 +33,7 @@ function makeImage(
   return { width, height, data };
 }
 
-function sampleRgb(image: CarveImage, x: number, y: number): [number, number, number] {
+function sampleRgb(image: RgbaImage, x: number, y: number): [number, number, number] {
   const i = (y * image.width + x) * 4;
   return [image.data[i], image.data[i + 1], image.data[i + 2]];
 }
@@ -144,8 +144,8 @@ describe('fuseExposures', () => {
   });
 
   it('is fully opaque for opaque inputs and transparent where all inputs are', () => {
-    const transparentPatch = (base: CarveImage): CarveImage => {
-      const copy: CarveImage = { width: base.width, height: base.height, data: new Uint8ClampedArray(base.data) };
+    const transparentPatch = (base: RgbaImage): RgbaImage => {
+      const copy: RgbaImage = { width: base.width, height: base.height, data: new Uint8ClampedArray(base.data) };
       for (let y = 0; y < 8; y += 1) {
         for (let x = 0; x < 8; x += 1) {
           copy.data[(y * copy.width + x) * 4 + 3] = 0;

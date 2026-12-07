@@ -62,6 +62,8 @@ export type GeneralImageLayerSourceRequest =
       alpha8Base64: string;
       inpaintQualified: boolean;
       ventGuard: boolean;
+      /** The same competition already runs a separate `inpaint:lama` candidate, so the embedded LaMa would duplicate it. */
+      lamaCompetes?: boolean;
     }>
   | Readonly<{
       version: typeof GENERAL_IMAGE_PROTOCOL;
@@ -97,6 +99,8 @@ export type GeneralImageLayerSourceResult =
       pixels: GeneralImagePixels;
       summary: string;
       measurements: Readonly<Record<string, number>>;
+      /** One byte per pixel of `pixels`: 255 where a removal solved beyond the requested matte (thin rim, cast shadow). */
+      grownCoverage8Base64?: string;
     }>
   | Readonly<{
       kind: 'refused';
@@ -173,12 +177,14 @@ export function parseGeneralImageLayerSourceRequest(value: unknown): GeneralImag
     case 'remove-mark': {
       const v = readExactDataRecord(value, {
         required: ['version', 'taskId', 'kind', 'crop', 'alpha8Base64', 'inpaintQualified', 'ventGuard'],
+        optional: ['lamaCompetes'],
       });
       if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.taskId !== 'string' || !SAFE_TASK_ID.test(v.taskId)) return null;
       const crop = parseGeneralImagePixels(v.crop);
       if (!crop) return null;
       const alpha8Base64 = parseAlphaBase64(v.alpha8Base64, crop.width * crop.height);
       if (!alpha8Base64 || typeof v.inpaintQualified !== 'boolean' || typeof v.ventGuard !== 'boolean') return null;
+      if (v.lamaCompetes !== undefined && typeof v.lamaCompetes !== 'boolean') return null;
       return Object.freeze({
         version: GENERAL_IMAGE_PROTOCOL,
         taskId: v.taskId,
@@ -187,6 +193,7 @@ export function parseGeneralImageLayerSourceRequest(value: unknown): GeneralImag
         alpha8Base64,
         inpaintQualified: v.inpaintQualified,
         ventGuard: v.ventGuard,
+        ...(v.lamaCompetes !== undefined ? { lamaCompetes: v.lamaCompetes } : {}),
       });
     }
     case 'donor': {
@@ -265,10 +272,13 @@ export function parseGeneralImageLayerSourceResult(value: unknown): GeneralImage
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const kind = (value as { readonly kind?: unknown }).kind;
   if (kind === 'pixels') {
-    const v = readExactDataRecord(value, { required: ['kind', 'pixels', 'summary', 'measurements'] });
+    const v = readExactDataRecord(value, { required: ['kind', 'pixels', 'summary', 'measurements'], optional: ['grownCoverage8Base64'] });
     if (!v || typeof v.summary !== 'string' || v.summary.length === 0 || v.summary.length > 500) return null;
     const pixels = parseGeneralImagePixels(v.pixels);
     if (!pixels) return null;
+    const grownCoverage8Base64 = v.grownCoverage8Base64 === undefined
+      ? undefined : parseAlphaBase64(v.grownCoverage8Base64, pixels.width * pixels.height);
+    if (grownCoverage8Base64 === null) return null;
     if (!v.measurements || typeof v.measurements !== 'object' || Array.isArray(v.measurements)) return null;
     const measurements: Record<string, number> = {};
     const entries = Object.entries(v.measurements as Record<string, unknown>);
@@ -282,6 +292,7 @@ export function parseGeneralImageLayerSourceResult(value: unknown): GeneralImage
       pixels,
       summary: v.summary,
       measurements: Object.freeze(measurements),
+      ...(grownCoverage8Base64 ? { grownCoverage8Base64 } : {}),
     });
   }
   if (kind === 'refused') {

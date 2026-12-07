@@ -108,7 +108,8 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     const hint = /, with (.+?)\. Match/u.exec(prompt)?.[1];
     expect(hint).toBeDefined();
     expect(detail).toContain(`${hint} `);
-    expect(prompt).toMatch(/all unmasked pixels, including locks, labels, and hardware, identical\.$/u);
+    expect(prompt).toMatch(/everything else identical\.$/u);
+    expect(prompt).not.toMatch(/locks|labels|hardware/u);
     expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('with the brushed steel.');
     expect(paidPatchPrompt('Remove the red sticker.')).not.toContain('red sticker');
     expect(paidPatchPrompt('Add dark blue serif lettering "EST. 1998" on wood.', { kind: 'add-integrate' }))
@@ -206,7 +207,7 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
 
 describe('frame-edge protection on regional removals', () => {
   // The longest structured removal brief (PAID_REMOVAL_BRIEF_MAX_CHARS) must survive two named edges whole.
-  const detail = 'the surface under the cable, keeping the bowl intact';
+  const detail = 'the surface continuing unbroken where the cable was, and the bowl left intact';
   it('names the frame-cut sides once, stays parseable and inside the limit, and re-frames idempotently', () => {
     const plain = paidPatchPrompt(detail, { kind: 'remove', width: 986, height: 986 });
     const guarded = paidPatchPrompt(detail, { kind: 'remove', width: 986, height: 986, frameEdges: ['top', 'right'] });

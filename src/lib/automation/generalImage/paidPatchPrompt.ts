@@ -12,8 +12,17 @@ export const PAID_PATCH_KINDS = [
 
 export type PaidPatchKind = (typeof PAID_PATCH_KINDS)[number];
 
+export const PAID_TASK_CLASSES = ['remove-mark', 'remove-object', 'remove-text', 'repair-damage', 'clean-plate'] as const;
+
+export type PaidTaskClass = (typeof PAID_TASK_CLASSES)[number];
+
 export interface PaidPatchPromptOptions {
   readonly kind?: PaidPatchKind;
+  /** Structured source-grounded brief: what the target is, what surrounds it and what must stay. */
+  readonly taskClass?: PaidTaskClass;
+  readonly target?: string;
+  readonly surface?: string;
+  readonly preserve?: string;
   readonly width?: number;
   readonly height?: number;
   readonly detail?: string;
@@ -96,7 +105,13 @@ function readFrameEdges(text: string): Readonly<{ body: string; edges: readonly 
 }
 
 const TONE_ANCHOR = 'Match the unmasked surround’s brightness, contrast, and white balance.';
-const FRAME_LOCK = 'Keep framing, scale, perspective, and all unmasked pixels identical.';
+const FRAME_LOCK = 'Keep framing, scale, perspective, and everything else identical.';
+const LEGACY_FRAME_LOCK = 'Keep framing, scale, perspective, and all unmasked pixels identical.';
+
+/** Prose that describes a defect in the local draft, which the image model never sees. */
+const DRAFT_DEFECT_RE =
+  /\b(?:residues?|residual|smears?|smeared|lama|inpaint\w*|patched|blotch\w*|stippl\w*|drafts?|smudg\w*|ghost\w*|artefacts?|artifacts?|mismatch\w*|leftover|filled\s+with|does\s+not\s+match|doesn['’]t\s+match|flat\s+(?:dark|colou?r|fill))\b/iu;
+const NO_TRACE_RE = /\s*,?\s*(?:with\s+)?no\s+trace\s+of\b.*$/iu;
 
 interface PatchTemplate {
   readonly target: string;
@@ -107,15 +122,16 @@ interface PatchTemplate {
 
 const TEMPLATES: Readonly<Record<PaidPatchKind, PatchTemplate>> = {
   remove: {
-    target: 'Inside the white mask of Image 2, reconstruct the clean underlying surface, rails, seams, bevels, and camera grain',
+    target: 'Inside the white mask of Image 2, remove what is marked and continue the surrounding surface',
     slot: { before: ', with ', after: '' },
     match: TONE_ANCHOR,
-    preserve: 'Keep framing, scale, perspective, and all unmasked pixels, including locks, labels, and hardware, identical.',
+    preserve: FRAME_LOCK,
   },
   'clean-plate': {
-    target: 'Inside the white mask of Image 2, rebuild a blank, unmarked substrate with continuous finish, seams, bevels, shading, and fine grain',
+    target: 'Inside the white mask of Image 2, rebuild a blank, unmarked substrate that continues the surrounding finish, shading, and grain',
+    slot: { before: ', with ', after: '' },
     match: TONE_ANCHOR,
-    preserve: 'Keep framing, scale, perspective, and all unmasked pixels identical, leaving the reconstructed surface blank.',
+    preserve: 'Keep framing, scale, perspective, and everything else identical, leaving the reconstructed surface blank.',
   },
   'composite-relight': {
     target: 'Inside the white floor and rim mask of Image 2, ground the subject with contact occlusion, a soft directional cast shadow, and subtle ambient colour wrap',
@@ -145,6 +161,31 @@ const TEMPLATES: Readonly<Record<PaidPatchKind, PatchTemplate>> = {
     match: 'Preserve the patch’s existing grain, lines, and structural detail, keeping the unmasked surround’s brightness, contrast, and white balance unchanged.',
     preserve: FRAME_LOCK,
   },
+};
+
+/** Compiled prompts from earlier releases, recognised so a stored brief is re-framed with the current wording. */
+const LEGACY_TEMPLATES: Readonly<Partial<Record<PaidPatchKind, readonly PatchTemplate[]>>> = {
+  remove: [{
+    target: 'Inside the white mask of Image 2, reconstruct the clean underlying surface, rails, seams, bevels, and camera grain',
+    slot: { before: ', with ', after: '' },
+    match: TONE_ANCHOR,
+    preserve: 'Keep framing, scale, perspective, and all unmasked pixels, including locks, labels, and hardware, identical.',
+  }],
+  'clean-plate': [{
+    target: 'Inside the white mask of Image 2, rebuild a blank, unmarked substrate with continuous finish, seams, bevels, shading, and fine grain',
+    match: TONE_ANCHOR,
+    preserve: 'Keep framing, scale, perspective, and all unmasked pixels identical, leaving the reconstructed surface blank.',
+  }],
+  'surgical-repair': [{ ...TEMPLATES['surgical-repair'], preserve: LEGACY_FRAME_LOCK }],
+  'paste-harmonize': [{ ...TEMPLATES['paste-harmonize'], preserve: LEGACY_FRAME_LOCK }],
+};
+
+const CLASS_KIND: Readonly<Record<PaidTaskClass, PaidPatchKind>> = {
+  'remove-mark': 'remove',
+  'remove-object': 'remove',
+  'remove-text': 'remove',
+  'repair-damage': 'surgical-repair',
+  'clean-plate': 'clean-plate',
 };
 
 export function isPaidPatchKind(value: unknown): value is PaidPatchKind {
@@ -218,15 +259,16 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
   const { body, edges } = readFrameEdges(text.slice(lead[0].length));
   const frameEdges = edges.length > 0 ? { frameEdges: edges } : {};
   for (const kind of PAID_PATCH_KINDS) {
-    const { target, slot, match, preserve } = TEMPLATES[kind];
-    const ending = `. ${match} ${preserve}`;
-    if (!body.endsWith(ending)) continue;
-    const clause = body.slice(0, -ending.length);
-    const dims = promptDimensions(lead);
-    if (clause === target && (kind === 'remove' || kind === 'outpaint-frame' || !slot)) return { kind, ...dims, ...frameEdges };
-    if (slot && clause.startsWith(target + slot.before) && clause.endsWith(slot.after)) {
-      const detail = clause.slice(target.length + slot.before.length, clause.length - slot.after.length);
-      return { kind, ...dims, detail, ...frameEdges };
+    for (const { target, slot, match, preserve } of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
+      const ending = `. ${match} ${preserve}`;
+      if (!body.endsWith(ending)) continue;
+      const clause = body.slice(0, -ending.length);
+      const dims = promptDimensions(lead);
+      if (clause === target) return { kind, ...dims, ...frameEdges };
+      if (slot && clause.startsWith(target + slot.before) && clause.endsWith(slot.after)) {
+        const detail = clause.slice(target.length + slot.before.length, clause.length - slot.after.length);
+        return { kind, ...dims, detail, ...frameEdges };
+      }
     }
   }
   return undefined;
@@ -252,8 +294,18 @@ function firstClause(text: string): string {
   return (end === -1 ? tokens : tokens.slice(0, end + 1)).join(' ');
 }
 
+/** Drops what describes the local draft's flaws, keeping only wording about the source target. */
+export function stripDraftDefectProse(raw: string): string {
+  const kept: string[] = [];
+  for (const sentence of normalizeText(raw).split(/(?<=[.!?])\s+(?=[^”"])/u)) {
+    const clause = sentence.replace(NO_TRACE_RE, '').replace(/[\s,;:]+$/u, '');
+    if (clause && !DRAFT_DEFECT_RE.test(clause)) kept.push(clause);
+  }
+  return kept.join(' ').trim();
+}
+
 function surfaceHint(text: string): string {
-  return cleanSlot(firstClause(sanitizePositiveDetail(text)).replace(
+  return cleanSlot(firstClause(stripDraftDefectProse(sanitizePositiveDetail(text))).replace(
     /^(?:continue|match|preserve|extend)\s+/iu, '',
   ));
 }
@@ -269,6 +321,22 @@ function boundSlot(text: string, available: number): string {
     length = nextLength;
   }
   return kept.join(' ').replace(/[.,;:!?-]+$/u, '');
+}
+
+function field(value: string | undefined, fallback: string): string {
+  const text = cleanSlot(firstClause(stripDraftDefectProse(sanitizePositiveDetail(normalizeText(value)))));
+  return text || fallback;
+}
+
+/** One positive clause from the structured fields; draft-defect prose is dropped from every field. */
+function structuredClause(options: PaidPatchPromptOptions & { readonly taskClass: PaidTaskClass }): string {
+  const target = field(options.target, 'marked area');
+  const surface = field(options.surface, 'surrounding surface');
+  const kept = field(options.preserve, '');
+  const core = options.taskClass === 'repair-damage'
+    ? `the ${target}, matching the intact ${surface}`
+    : `the ${surface} continuing unbroken where the ${target} was`;
+  return kept ? `${core}, and ${kept} left intact` : core;
 }
 
 function concreteSubject(subject: string): boolean {
@@ -291,7 +359,10 @@ export function paidPatchPrompt(
 
   const raw = normalizeText(merged.detail);
   const parsed = parsePaidPatchPrompt(raw);
-  const kind = merged.kind ?? parsed?.kind ?? 'remove';
+  if (merged.taskClass !== undefined && !(PAID_TASK_CLASSES as readonly string[]).includes(merged.taskClass)) {
+    throw new TypeError(`Unsupported paid task class: ${String(merged.taskClass)}`);
+  }
+  const kind = merged.kind ?? (merged.taskClass ? CLASS_KIND[merged.taskClass] : undefined) ?? parsed?.kind ?? 'remove';
   const width = merged.width ?? parsed?.width;
   const height = merged.height ?? parsed?.height;
   const dims = validDimension(width) && validDimension(height) ? `${width}x${height} px ` : '';
@@ -304,16 +375,19 @@ export function paidPatchPrompt(
   const parsedDetail = parsed?.kind === kind && parsed.detail ? cleanSlot(parsed.detail) : undefined;
   const detail = parsed ? '' : raw;
   let text: string;
-  if (kind === 'surgical-repair') {
+  if (merged.taskClass && (kind === 'remove' || kind === 'clean-plate' || kind === 'surgical-repair')) {
+    text = structuredClause({ ...merged, taskClass: merged.taskClass });
+  } else if (kind === 'surgical-repair') {
     const defect = merged.defectKind ?? parsed?.defectKind ?? detail;
-    text = DEFECT_PHRASES.get(defect) ?? describeSurgicalDefect(parsedDetail ?? defect);
+    text = DEFECT_PHRASES.get(defect) ?? parsedDetail ?? describeSurgicalDefect(defect);
   } else if (kind === 'add-integrate') {
     const description = parsedDetail ?? sanitizePositiveDetail(detail).replace(LEADING_ADD_VERB_RE, '');
     // A framing sentence can precede the placeholder in an older insertion brief.
     if (PLACEHOLDER_SUBJECT_RE.test(description)) throw new PaidPatchSubjectError();
     text = cleanSlot(firstClause(description));
   } else {
-    text = parsedDetail ?? surfaceHint(detail);
+    // A clean plate takes its wording from structured fields only; free text never joins it.
+    text = parsedDetail ?? (kind === 'clean-plate' ? '' : surfaceHint(detail));
   }
   const bounded = boundSlot(text, PAID_PATCH_PROMPT_LIMIT - prefix.length - suffix.length - slot.before.length - slot.after.length);
   if (kind === 'add-integrate' && (!concreteSubject(text) || !concreteSubject(bounded))) {

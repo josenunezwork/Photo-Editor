@@ -1,14 +1,14 @@
 {
-  "base": "7237084a29bfb1440df470269d429d3feed065e7e367eb159b98e28248209717",
-  "accepted": "4768f195264ff1f903dca944a70169f3c30d5d8eeec0ebdb8d15a56d60c4f7b0",
+  "base": "06b7d5dee8da9c68c07c09022c9be1ba6e402469bc7e462be338d93efb696370",
+  "accepted": "495f67dfdf032c62564552731cf2836c6351e64de70971d463e761c26b0d9ed1",
   "declarations": [
     {
-      "lane": "formats1",
+      "lane": "w2-sam",
       "files": [
-        "src/lib/image/open.ts"
+        "scripts/generalImageWorker/sam31Runner.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a lazy HEIC decode branch before the existing open path; every other file, including TIFF through its own decoder, takes the same path and produces the same pixels."
+      "reason": "The runner sends a sourceRef for an already-encoded photo, keeps the warm child on cancel and leaves the checkpoint hash to the native child; the masks returned for the same pixels and prompts are the same, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []

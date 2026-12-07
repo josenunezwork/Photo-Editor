@@ -1355,11 +1355,10 @@ function prepareRemovalWitnessContext(
   atlas: PartAtlas,
   permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
   readPersonMask?: () => Uint8Array | null | undefined,
-  expectedLayerId?: string,
+  target?: Layer,
 ) {
   if (program.reframe || execution.aborted) return null;
-  const layer = program.post.at(-1) ?? program.pre.at(-1);
-  if (expectedLayerId !== undefined && layer?.id !== expectedLayerId) return null;
+  const layer = target;
   if (layer?.kind !== 'patch' || layer.over || isFrameExtensionMatte(layer.where)
     || classifyCompetitionKind(layer.source) !== 'removal') return null;
   const explicitMarkRemoval = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
@@ -1419,7 +1418,15 @@ function prepareRemovalWitnessContext(
     inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion };
 }
 
-/** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
+const rectsIntersect = (a: PixelRect, b: PixelRect): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * Every removal layer of the program gets the witness repair, not only the last layer: a removal followed
+ * by a tone adjustment or another removal is still a removal. Repairs chain on the running execution; the
+ * result names the last layer with an unresolved finding or a paid checkpoint, else the last repaired layer.
+ * A later layer whose window overlaps a layer that still owns a finding is left for that finding's follow-up.
+ */
 export async function repairLayerProgramDraft(
   program: LayerProgram,
   execution: LayerProgramExecutionResult,
@@ -1427,8 +1434,42 @@ export async function repairLayerProgramDraft(
   permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
   readPersonMask?: () => Uint8Array | null | undefined,
 ): Promise<SurgicalLayerResult | null> {
-  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask);
-  if (!ctx) return null;
+  let running = execution;
+  let surfaced: SurgicalLayerResult | null = null;
+  let last: SurgicalLayerResult | null = null;
+  let heldRoi: PixelRect | null = null;
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind !== 'patch') continue;
+    const one = await repairOneRemovalLayer(program, running, atlas, permission, readPersonMask, layer, heldRoi);
+    if (!one) continue;
+    running = one.result.execution;
+    last = one.result;
+    if (one.result.remaining || one.result.paid) { surfaced = one.result; heldRoi = one.roi; }
+  }
+  const final = surfaced ?? last;
+  return final ? { ...final, execution: running } : null;
+}
+
+/** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
+async function repairOneRemovalLayer(
+  program: LayerProgram,
+  execution: LayerProgramExecutionResult,
+  atlas: PartAtlas,
+  permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
+  readPersonMask: (() => Uint8Array | null | undefined) | undefined,
+  target: Layer,
+  heldRoi: PixelRect | null,
+): Promise<{ result: SurgicalLayerResult; roi: PixelRect } | null> {
+  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, target);
+  if (ctx && heldRoi && rectsIntersect(ctx.patch.roi, heldRoi)) return null;
+  const result = ctx ? await repairRemovalWitnessContext(ctx, execution) : null;
+  return result && ctx ? { result, roi: ctx.patch.roi } : null;
+}
+
+async function repairRemovalWitnessContext(
+  ctx: NonNullable<ReturnType<typeof prepareRemovalWitnessContext>>,
+  execution: LayerProgramExecutionResult,
+): Promise<SurgicalLayerResult | null> {
   const { layer, patch, workingSource, raster, native, roi, size, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
   const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
   const surgical = repairSurgicalDamage(input);
@@ -1494,7 +1535,8 @@ export async function repairRemovalFallbackDraft(input: Readonly<{
   signal: AbortSignal;
 }>): Promise<ScopedFallbackResult> {
   const { program, execution, layerId, attemptId, fallbackSource, doubt, atlas, permission, readPersonMask, runSource, signal } = input;
-  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, layerId);
+  const wanted = [...program.pre, ...program.post].find(item => item.id === layerId);
+  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, wanted);
   if (!ctx) return { outcome: 'not-applicable' };
   const { layer, patch, raster, native, roi, size, shape, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
   if (!doubt.box) {

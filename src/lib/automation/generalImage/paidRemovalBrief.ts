@@ -76,19 +76,22 @@ export function paidRemovalBriefFields(input: Readonly<{
 }
 
 /**
- * The detail-slot budget: the `remove` template at a 1024 px carrier with two frame edges named (paidPatchPrompt) leaves
- * this many characters before its whole-word trim would cut a keep-list mid-phrase.
+ * The detail-slot budget: the `remove` template at a 1024 px carrier with all four frame edges named (paidPatchPrompt)
+ * leaves at least this many characters before its whole-word trim would cut a keep-list mid-phrase.
  */
-export const PAID_REMOVAL_BRIEF_MAX_CHARS = 56;
+export const PAID_REMOVAL_BRIEF_MAX_CHARS = 100;
 
-/** One positive clause for the `remove` template's detail slot; neighbours that do not fit the budget are left out whole. */
+/**
+ * One positive clause for the `remove` template's detail slot, in the structured-clause form paidPatchPrompt uses for
+ * task classes; neighbours that do not fit the budget are left out whole.
+ */
 export function paidRemovalBrief(fields: PaidRemovalBriefFields): string {
-  const base = `the surface under the ${fields.target}`;
+  const base = `the surface continuing unbroken where the ${fields.target} was`;
   for (let count = fields.keep.length; count > 0; count--) {
     const named = fields.keep.slice(0, count).map(label => `the ${label}`);
     const list = named.length === 1 ? named[0]! : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`;
-    const brief = `${base}, keeping ${list} intact`;
+    const brief = `${base}, and ${list} left intact`;
     if (brief.length <= PAID_REMOVAL_BRIEF_MAX_CHARS) return brief;
   }
-  return base.length <= PAID_REMOVAL_BRIEF_MAX_CHARS ? base : 'the surface under the marked object';
+  return base.length <= PAID_REMOVAL_BRIEF_MAX_CHARS ? base : `the surface continuing unbroken where the ${PAID_REMOVAL_FALLBACK_TARGET} was`;
 }

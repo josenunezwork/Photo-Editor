@@ -597,3 +597,86 @@ describe('coalesced multi-tile history readback', () => {
     expect(gpuPaint.stagedCloneMergedSource).toBeNull();
   });
 });
+
+describe('Compositor demand-paged backups and whole-drawable writers', () => {
+  /** Two-tile fake: `tileStore` stands in for texel storage, keyed by texture id. */
+  function createLazyBackupHarness() {
+    const tileStore = new Map<string, [number, number]>([['photo', [10, 20]], ['photo-mask', [30, 40]], ['prepared', [70, 80]]]);
+    const makeTex = (id: string) => ({ id, width: 512, height: 256, internalFormat: 1, format: 5, type: 8, handle: { id } }) as unknown as Texture & { id: string };
+    const textures = new Map([['photo', makeTex('photo')], ['prepared', makeTex('prepared')]]);
+    const masks = new Map([['photo', makeTex('photo-mask')]]);
+    const write = (id: string) => { tileStore.set(id, [70, 80]); };
+    const compositor = Object.create(Compositor.prototype) as Compositor;
+    Object.assign(compositor, {
+      gl: { blitFramebuffer: vi.fn(), isContextLost: () => false, flush: vi.fn() },
+      disposed: false,
+      lazyLayerBackups: new Map(),
+      maskBackupOrigins: new Map(),
+      previewTargetSizes: new Map(),
+      recycledBackupTexture: null,
+      recycledMaskBackupTexture: null,
+      sourceRevisions: new Map(),
+      nextAtomicTextStageId: 0,
+      materializeLayerPreviewTexture: vi.fn(),
+      bumpLayerSourceRevision: vi.fn(),
+      invalidate: vi.fn(),
+      ops: { invalidateLayer: vi.fn() },
+      blitLazyBackupTiles: (source: { id: string }, dest: { id: string }, _w: number, _h: number, _tx: number, _ty: number, mask: Uint8Array, matchValue: number) => {
+        const from = tileStore.get(source.id)!, to = tileStore.get(dest.id)!;
+        for (let i = 0; i < 2; i += 1) if (mask[i] === matchValue) to[i] = from[i]!;
+      },
+      copyTextureChecked: (source: { id: string }, dest: { id: string }) => { tileStore.set(dest.id, [...tileStore.get(source.id)!]); return true; },
+      installLayerPixelsChecked: () => true,
+      resources: {
+        getTexture: (id: string) => textures.get(id) ?? null,
+        getMask: (id: string) => masks.get(id) ?? null,
+        createLayerTexture: (id: string) => { const tex = makeTex(id); textures.set(id, tex); tileStore.set(id, [-1, -1]); return tex; },
+        createMaskBackupTexture: (id: string) => { const tex = makeTex(id); textures.set(id, tex); tileStore.set(id, [-1, -1]); return tex; },
+        ensureLayerTexture: (id: string) => textures.get(id)!,
+        ensureLayerSourceTexture: (layer: { id: string }) => textures.get(layer.id)!,
+        createMaskTexture: (id: string) => { tileStore.set('photo-mask', [70, 80]); return masks.get(id)!; },
+        restoreLayerResourceSnapshot: (snapshot: { id: string }) => { write(snapshot.id); },
+        restoreLayerResourceSnapshotChecked: (snapshot: { id: string }) => { write(snapshot.id); return snapshot.id; },
+        restoreAgentDocumentGeometryResourcesChecked: () => { write('photo'); return ['photo']; },
+        replaceLayerSourceFromStage: (id: string) => { write(id); return true; },
+      },
+    });
+    return { compositor, tileStore };
+  }
+
+  const snapshot = { id: 'photo', source: null, mask: null } as never;
+  const writers: readonly (readonly [string, (compositor: Compositor) => unknown])[] = [
+    ['installPreparedWholeLayerPixelsChecked', c => c.installPreparedWholeLayerPixelsChecked('photo', 'prepared', 512, 256)],
+    ['restoreLayerResourceSnapshot', c => c.restoreLayerResourceSnapshot(snapshot, 1024)],
+    ['restoreLayerResourceSnapshotChecked', c => c.restoreLayerResourceSnapshotChecked(snapshot, 1024)],
+    ['restoreAgentDocumentGeometryResourcesChecked', c => c.restoreAgentDocumentGeometryResourcesChecked([{ layerId: 'photo' }] as never, {} as never, 1024)],
+    ['replaceLayerPixelsChecked', c => c.replaceLayerPixelsChecked(createRasterLayer({ id: 'photo', name: 'Photo', width: 512, height: 256 }), 512, 256, new Uint8Array(0))],
+    ['createBoundedDocumentGeometry', c => c.createBoundedDocumentGeometry(() => { /* geometry rewrites sources through ResourceManager */ })],
+  ];
+
+  it.each(writers)('%s copies the pre-write pixels into an open stroke backup first', (name, run) => {
+    const { compositor, tileStore } = createLazyBackupHarness();
+    expect(compositor.beginLazyLayerBackup('photo', 'before-stroke')).toBe(true);
+    expect(tileStore.get('before-stroke')).toEqual([-1, -1]);
+
+    run(compositor);
+    if (name === 'createBoundedDocumentGeometry') tileStore.set('photo', [70, 80]);
+
+    expect(tileStore.get('photo')).toEqual([70, 80]);
+    // Undo restores from this backup; before the fix it paged in the overwritten pixels instead.
+    expect(compositor.restoreLayerTexture('before-stroke', 'photo')).toBe(true);
+    expect(tileStore.get('photo')).toEqual([10, 20]);
+  });
+
+  it('createMask copies the previous mask into an open mask stroke backup before replacing it', () => {
+    const { compositor, tileStore } = createLazyBackupHarness();
+    Object.assign(compositor, { gl: { ...(compositor as unknown as { gl: object }).gl, createFramebuffer: () => null } });
+    expect(compositor.beginLazyMaskBackup('photo', 'before-mask')).toBe(true);
+    expect(tileStore.get('before-mask')).toEqual([-1, -1]);
+
+    // The fake context cannot build the clear target; the backup must already be complete by then.
+    expect(() => compositor.createMask(createRasterLayer({ id: 'photo', name: 'Photo', width: 512, height: 256 }), 1)).toThrow();
+
+    expect(tileStore.get('before-mask')).toEqual([30, 40]);
+  });
+});

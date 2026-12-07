@@ -34,6 +34,8 @@ export interface WorkerMarkRemovalRequest {
   readonly ring: Uint8Array;
   readonly inpaintQualified?: boolean;
   readonly ventGuard?: boolean;
+  /** The competition also runs a separate `inpaint:lama` candidate on this region. */
+  readonly lamaCompetes?: boolean;
 }
 
 export interface WorkerDonorInpaintRequest {
@@ -62,6 +64,12 @@ export interface GenerativeSourceRequest {
   readonly rgbCrop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly ring: Uint8Array;
+  /**
+   * The paid removal's soft zone on the `rgbCrop` grid (one byte per pixel, nonzero = inside): `core` is always
+   * replaced; `alpha` minus `core` is weighted by the carrier composition before its seam blend and pixel lock;
+   * `protect` is never written and is kept out of the drift fit.
+   */
+  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
 }
 
 export interface AssetMarkReplaceContext {
@@ -213,5 +221,7 @@ export function clampCropToMatte(
     ...(produced.flatAsset ? { flatAsset: produced.flatAsset } : {}),
     ...(produced.placedAssetBox ? { placedAssetBox: produced.placedAssetBox } : {}),
     ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}),
-    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}) };
+    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}),
+    // Grown coverage is a proposal the compositor bounds by its write zone; the clamped bytes above stay inside alpha.
+    ...(produced.grownCoverage ? { grownCoverage: produced.grownCoverage } : {}) };
 }

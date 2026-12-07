@@ -50,22 +50,72 @@ describe('growMatteOverFringe', () => {
     for (let i = 0; i < matte.length; i++) if (i % W >= 54) expect(growth?.alpha[i] ?? 0).toBe(0);
   });
 
-  it('never grows into a protected object', () => {
+  it('never grows into a protected object, and still grows the free side of the rim', () => {
     const { source, matte, sticker } = stickerScene();
     const protectedMask = new Uint8Array(W * H);
     // The right half of the rim belongs to a protected part.
     for (let i = 0; i < protectedMask.length; i++) if (sticker[i] && !matte[i] && i % W > 40) protectedMask[i] = 255;
     const growth = growMatteOverFringe({ source, matte, protectedMask, residueThreshold: MIN_RESIDUE_PIXELS });
-    if (growth) for (let i = 0; i < protectedMask.length; i++) if (protectedMask[i]) expect(growth.alpha[i]).toBe(0);
-    // The protected half stays visible as residue, so the growth cannot claim success.
-    expect(growth).toBeNull();
+    expect(growth).not.toBeNull();
+    for (let i = 0; i < protectedMask.length; i++) if (protectedMask[i]) expect(growth!.alpha[i]).toBe(0);
+    // The free (left) half of the rim settles and is grown.
+    let freeRim = 0, freeGrown = 0;
+    for (let i = 0; i < matte.length; i++) {
+      if (!sticker[i] || matte[i] || i % W >= 32) continue;
+      freeRim++;
+      if (growth!.alpha[i] === 255) freeGrown++;
+    }
+    expect(freeGrown).toBe(freeRim);
   });
 
   it('stays inside the admitted bound', () => {
     const { source, matte } = stickerScene();
     const bound = new Uint8Array(W * H);
     for (let i = 0; i < bound.length; i++) if (Math.hypot(i % W - 40, Math.floor(i / W) - 48) <= 13) bound[i] = 255;
-    expect(growMatteOverFringe({ source, matte, bound, residueThreshold: MIN_RESIDUE_PIXELS })).toBeNull();
+    const growth = growMatteOverFringe({ source, matte, bound, residueThreshold: MIN_RESIDUE_PIXELS });
+    if (growth) for (let i = 0; i < bound.length; i++) if (!bound[i]) expect(growth.alpha[i]).toBe(0);
+  });
+
+  it('grows the free sides of a sticker whose other side touches a same-coloured neighbour', () => {
+    const { source, matte, sticker } = stickerScene({ neighbour: true });
+    const growth = growMatteOverFringe({ source, matte, residueThreshold: MIN_RESIDUE_PIXELS });
+    expect(growth).not.toBeNull();
+    for (let i = 0; i < matte.length; i++) if (i % W >= 54) expect(growth!.alpha[i]).toBe(0);
+    let leftRim = 0, leftGrown = 0;
+    for (let i = 0; i < matte.length; i++) {
+      if (!sticker[i] || matte[i] || i % W >= 34) continue;
+      leftRim++;
+      if (growth!.alpha[i] === 255) leftGrown++;
+    }
+    expect(leftGrown).toBe(leftRim);
+  });
+
+  it('matches each part of a two-coloured object against its own local rim colour', () => {
+    const data = new Uint8Array(W * H * 4);
+    const matte = new Uint8Array(W * H);
+    const disc = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const d = Math.hypot(x - 40, y - 48);
+        let colour = (x + y) % 7 < 3 ? [120, 78, 44] : [132, 86, 50];
+        if (d <= 14) { colour = x < 40 ? [204, 28, 36] : [238, 238, 236]; disc[i] = 1; }
+        data.set([...colour, 255], i * 4);
+        if (d <= 12) matte[i] = 255;
+      }
+    }
+    const growth = growMatteOverFringe({ source: { width: W, height: H, data }, matte, residueThreshold: MIN_RESIDUE_PIXELS });
+    expect(growth).not.toBeNull();
+    let redRim = 0, redGrown = 0;
+    for (let i = 0; i < matte.length; i++) {
+      if (!disc[i] || matte[i] || i % W >= 36) continue;
+      redRim++;
+      if (growth!.alpha[i] === 255) redGrown++;
+    }
+    expect(redGrown).toBe(redRim);
+    for (let i = 0; i < matte.length; i++) {
+      if (growth!.alpha[i]! >= 128) expect(Math.hypot(i % W - 40, Math.floor(i / W) - 48)).toBeLessThan(16.5);
+    }
   });
 
   it('leaves a matte that already covers the object unchanged', () => {

@@ -367,6 +367,11 @@ export interface SceneModel {
   listGrids(): readonly PartGridIndex[];
   getGridCell(row: number, col: number, gridId?: string): PartGridCell | null;
   getPart(name: ScenePartName): ScenePart | null;
+  /**
+   * The cast shadow measured attached to a removal target (working grid, 0/255), or null when none was found.
+   * It is not part of the target's matte; a removal zone may include it as `castShadow`.
+   */
+  getAttachedShadow?(name: ScenePartName): Uint8Array | null;
   getPartByPick(pick: number): ScenePart | null;
   getPickForPart(name: ScenePartName): number | null;
   getPartsByKind(kind: ScenePartKind): readonly ScenePart[];

@@ -28,16 +28,24 @@ export function isRasterImageFileName(name: string): boolean {
   return RASTER_IMAGE_EXTENSIONS.includes(extensionOf(name));
 }
 
-/** True for `.tif` / `.tiff` in any letter case. */
-export function isTiffFileName(name: string): boolean {
-  return (TIFF_IMAGE_EXTENSIONS as readonly string[]).includes(extensionOf(name));
-}
-
 /** Classic TIFF byte-order mark plus magic 42 (`II*\0` or `MM\0*`). BigTIFF (43) is not matched. */
 export function isTiffSignature(bytes: Uint8Array): boolean {
   if (bytes.length < 4) return false;
   return (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00)
     || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a);
+}
+
+/**
+ * Brands of a leading ISO-BMFF `ftyp` box (HEIF, AVIF): the major brand, then the compatible brands
+ * found in the bytes given, at most the box's first 256 bytes. Null when the bytes start with no `ftyp`.
+ */
+export function readFtypBrands(bytes: Uint8Array): { major: string; compatible: string[] } | null {
+  const fourCc = (at: number) => String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
+  if (bytes.length < 12 || fourCc(4) !== 'ftyp') return null;
+  const boxSize = Math.min(bytes.length, ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0, 256);
+  const compatible: string[] = [];
+  for (let at = 16; at + 4 <= boxSize; at += 4) compatible.push(fourCc(at));
+  return { major: fourCc(8), compatible };
 }
 
 /**

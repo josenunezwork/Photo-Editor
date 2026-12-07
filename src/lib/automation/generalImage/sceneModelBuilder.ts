@@ -8,6 +8,7 @@ import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subj
 import { sliceRgbaRect } from './areaEdit';
 import { limitWriteAlpha } from './matteWriteScope';
 import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepair';
+import { detectAttachedObjectShadow } from './objectShadowGrounding';
 import { MIN_RESIDUE_PIXELS } from './markResidue';
 import { isRemovalRequest } from './removalRequest';
 import { markDetectorPrompts } from './markSegmentGrounding';
@@ -108,6 +109,8 @@ const MARK_HALO_CLEAN_TOLERANCE = 3;
 const MARK_HALO_GAP_BRIDGE = 3;
 const MARK_BACKDROP_EDGE_TOLERANCE = 18;
 const MARK_OUTER_EDGE_SWEEP = 16;
+/** How far a person mask may grow past its own edge over a measured fringe. */
+const PERSON_FRINGE_REACH = 4;
 const ALIAS_MARK_PROTECTED_KINDS: ReadonlySet<ScenePartKind> = new Set([
   'logo', 'label', 'hardware', 'glass-pane', 'product-subpart', 'person',
 ]);
@@ -562,6 +565,8 @@ class SceneModelImpl implements SceneModel {
   private appliedOverlayRevision = 0;
   private readonly partDependencies = new Map<ScenePartName, readonly ScenePartName[]>();
   private readonly confirmedEmptyParts = new Set<ScenePartName>();
+  /** Cast shadows measured attached to removal targets, keyed by the part they were measured for. */
+  private readonly attachedShadows = new Map<ScenePartName, { readonly part: ScenePart; readonly mask: Uint8Array }>();
   private readonly frameFacts: LocalPhotoFrameFacts | null;
 
   private tools: SceneModelTools;
@@ -655,6 +660,11 @@ class SceneModelImpl implements SceneModel {
 
   getPart(name: ScenePartName): ScenePart | null {
     return this.parts.get(name) ?? null;
+  }
+
+  getAttachedShadow(name: ScenePartName): Uint8Array | null {
+    const entry = this.attachedShadows.get(name);
+    return entry && entry.part === this.parts.get(name) ? entry.mask : null;
   }
 
   getPartByPick(pick: number): ScenePart | null {
@@ -1621,9 +1631,9 @@ class SceneModelImpl implements SceneModel {
         // The person marked the thing to remove. Their mask is the target; no text search can do better or fail.
         const personRemoval = removal && context?.removalTarget && !query.within && this.tools.resolvePersonSelection
           ? await this.resolveFindFromPersonMask(id, query, activeSignal) : null;
-        if (personRemoval) return this.growRemovalFringe(id, personRemoval);
+        if (personRemoval) return this.groundAttachedShadow(id, this.growRemovalFringe(id, personRemoval));
         const result = await this.groundFindQuery(id, query, activeSignal, context);
-        if (removal) return this.growRemovalFringe(id, result);
+        if (removal) return this.groundAttachedShadow(id, this.growRemovalFringe(id, result));
         if (result.status !== 'missing' || !context?.primaryTarget || !this.tools.resolvePersonSelection) return result;
         return await this.resolveFindFromPersonMask(id, query, activeSignal) ?? result;
       }
@@ -1656,33 +1666,135 @@ class SceneModelImpl implements SceneModel {
     return part ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) }) : null;
   }
 
-  /** Detector and person mattes for a removal grow over the object's measured fringe; see `growMatteOverFringe`. */
+  /**
+   * Detector and person mattes for a removal grow over the object's measured fringe; see `growMatteOverFringe`.
+   * A multi-instance find (`count: 'all'`) grows its union, and each instance's write target takes the grown
+   * pixels nearest it. A person mask may grow `PERSON_FRINGE_REACH` pixels past its own edge, and its write
+   * scope widens to match. Growth never enters a protected part of the scene (see `removalProtectedMask`).
+   */
   private growRemovalFringe(id: PartId, result: PartGroundingResult): PartGroundingResult {
-    if (result.status !== 'resolved' || result.parts.length !== 1) return result;
+    if (result.status !== 'resolved' || result.parts.length < 1) return result;
     const part = result.parts[0]!;
     if (part.name !== id || part.unreliable
       || (part.provenance !== 'tier1-sam' && part.provenance !== 'tier1-person-selection')) return result;
+    if (result.parts.slice(1).some(other => other.parentName !== id)) return result;
     const { width, height } = this.workingSize;
     const full = { x: 0, y: 0, width, height };
-    const bound = part.writeScope ? part.writeScope('working', full, this.workingSize) : null;
+    const matte = part.mask.resolveWorkingMask();
+    // A person mask is its own write scope, so its rim could never be reached; let it grow a few pixels past it.
+    const person = part.provenance === 'tier1-person-selection';
+    const personScope = person
+      ? this.makeWriteScope(undefined, null, Uint8Array.from(
+        dilate(Uint8Array.from(matte, v => Number(v > 0)), width, height, PERSON_FRINGE_REACH), v => v ? 255 : 0))
+      : undefined;
+    const writeScope = personScope ?? part.writeScope;
+    const bound = writeScope ? writeScope('working', full, this.workingSize) : null;
     const growth = growMatteOverFringe({
-      source: this.source, matte: part.mask.resolveWorkingMask(), bound, residueThreshold: MIN_RESIDUE_PIXELS,
+      source: this.source, matte, bound, protectedMask: this.removalProtectedMask(part),
+      residueThreshold: MIN_RESIDUE_PIXELS,
     });
     if (!growth) return result;
+    // The grown matte is the object: its whole extent and rim are the core written at full alpha.
+    const core = Uint8Array.from(growth.alpha, value => value >= 128 ? 255 : 0);
+    const markTargets = part.markTargets ? this.growMarkTargets(part.markTargets, core) : undefined;
     const grown = this.makePartFromWorkingAlpha({
       name: part.name, kind: part.kind, label: part.label, tier: part.tier, alpha: growth.alpha,
       confidence: part.confidence, scoreKind: part.scoreKind, provenance: part.provenance, alreadyGrown: true,
       metadata: { ...part.metadata, fringeGrownPx: growth.grown, fringeRingBefore: growth.ringResidueBefore,
         fringeRingAfter: growth.ringResidueAfter },
-      // The grown matte is the object: its whole extent and rim are the core written at full alpha.
-      markCore: Uint8Array.from(growth.alpha, value => value >= 128 ? 255 : 0),
-      ...(part.markTargets ? { markTargets: part.markTargets } : {}),
-      ...(part.writeScope ? { writeScope: part.writeScope } : {}),
+      markCore: core,
+      ...(markTargets ? { markTargets } : {}),
+      ...(writeScope ? { writeScope } : {}),
       ...(part.parentName ? { parentName: part.parentName } : {}),
       ...(part.mask.regionId ? { regionId: part.mask.regionId } : {}),
     });
     if (!grown) return result;
-    return Object.freeze({ ...result, parts: Object.freeze([this.registerPart(grown)]) });
+    return Object.freeze({ ...result, parts: Object.freeze([this.registerPart(grown), ...result.parts.slice(1)]) });
+  }
+
+  /**
+   * Measures the cast shadow attached to a resolved removal target and records it for `getAttachedShadow`. The
+   * target's own matte is unchanged; the shadow stays inside its write scope and outside protected parts.
+   */
+  private groundAttachedShadow(id: PartId, result: PartGroundingResult): PartGroundingResult {
+    this.attachedShadows.delete(id);
+    if (result.status !== 'resolved' || !result.parts.length) return result;
+    const part = result.parts[0]!;
+    if (part.name !== id || part.unreliable) return result;
+    const { width, height } = this.workingSize;
+    const bound = part.writeScope ? part.writeScope('working', { x: 0, y: 0, width, height }, this.workingSize) : null;
+    const shadow = detectAttachedObjectShadow({
+      source: this.source, core: part.mask.resolveWorkingMask(), bound, protectedMask: this.removalProtectedMask(part),
+    });
+    if (shadow) this.attachedShadows.set(id, { part, mask: shadow.mask });
+    return result;
+  }
+
+  /**
+   * What a removal's fringe growth must never take: people, products, hardware, labels, logos, panes and product
+   * parts already in the scene. The target itself, its own instances and parents, and any part holding most of
+   * the target (the product a sticker sits on) are not neighbours and are left out.
+   */
+  private removalProtectedMask(target: ScenePart): Uint8Array | null {
+    const core = target.mask.resolveWorkingMask();
+    let coreArea = 0;
+    for (const value of core) if (value >= 128) coreArea++;
+    if (!coreArea) return null;
+    const related = new Set<ScenePartName>([target.name]);
+    for (let name = target.parentName; name && !related.has(name); name = this.parts.get(name)?.parentName) related.add(name);
+    let mask: Uint8Array | null = null;
+    for (const part of this.parts.values()) {
+      if (related.has(part.name) || part.parentName === target.name || part.unreliable) continue;
+      if (part.kind !== 'product' && !ALIAS_MARK_PROTECTED_KINDS.has(part.kind)) continue;
+      const alpha = part.mask.resolveWorkingMask();
+      let shared = 0;
+      for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128 && core[i]! >= 128) shared++;
+      if (shared * 2 >= coreArea) continue;
+      mask ??= new Uint8Array(core.length);
+      for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128 && core[i]! < 128) mask[i] = 255;
+    }
+    return mask;
+  }
+
+  /** Each instance target of a grown multi-instance matte takes the grown core pixels nearest it. */
+  private growMarkTargets(
+    targets: readonly GroundedMarkTarget[], core: Uint8Array,
+  ): readonly GroundedMarkTarget[] | undefined {
+    const { width, height } = this.workingSize;
+    const owner = new Int16Array(core.length).fill(-1);
+    let queue: number[] = [];
+    targets.forEach((target, index) => {
+      const { roi, alpha } = target;
+      for (let y = 0; y < roi.height; y++) {
+        for (let x = 0; x < roi.width; x++) {
+          const i = (roi.y + y) * width + roi.x + x;
+          if (alpha[y * roi.width + x]! >= 128 && owner[i] === -1 && core[i]! >= 128) { owner[i] = index; queue.push(i); }
+        }
+      }
+    });
+    while (queue.length) {
+      const next: number[] = [];
+      for (const i of queue) {
+        const x = i % width, y = (i - x) / width;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            const j = ny * width + nx;
+            if (owner[j] !== -1 || core[j]! < 128) continue;
+            owner[j] = owner[i]!;
+            next.push(j);
+          }
+        }
+      }
+      queue = next;
+    }
+    const grown = targets.map((target, index) => {
+      const own = new Uint8Array(core.length);
+      for (let i = 0; i < own.length; i++) if (owner[i] === index) own[i] = 255;
+      return this.markTarget(target.id, own);
+    });
+    return grown.every(target => target !== null) ? grown as GroundedMarkTarget[] : undefined;
   }
 
   private async groundFindQuery(

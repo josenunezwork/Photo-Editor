@@ -26,16 +26,16 @@ describe('paid removal brief', () => {
     const fields = paidRemovalBriefFields({ where: { part: 'cable' }, parts, roi, working });
     expect(fields).toEqual({ target: 'white charging cable', keep: ['wristwatch', 'ceramic bowl'] });
     // A keep-list that does not fit the slot budget is dropped whole, never cut mid-phrase.
-    expect(paidRemovalBrief(fields)).toBe('the surface under the white charging cable');
-    expect(paidRemovalBrief({ target: 'cable', keep: ['watch', 'bowl'] })).toBe('the surface under the cable, keeping the watch intact');
-    expect(paidRemovalBrief({ target: 'ox', keep: ['a', 'b'] })).toBe('the surface under the ox, keeping the a and the b intact');
+    expect(paidRemovalBrief(fields)).toBe('the surface continuing unbroken where the white charging cable was, and the wristwatch left intact');
+    expect(paidRemovalBrief({ target: 'cable', keep: ['watch', 'bowl'] })).toBe('the surface continuing unbroken where the cable was, and the watch and the bowl left intact');
+    expect(paidRemovalBrief({ target: 'cable', keep: ['watch', 'bowl', 'long wooden dresser drawer'] })).toBe('the surface continuing unbroken where the cable was, and the watch and the bowl left intact');
   });
 
   it('is the same words on every run for the same scene and zone', () => {
     const once = paidRemovalBrief(paidRemovalBriefFields({ where: { union: [{ part: 'cable' }] }, parts, roi, working }));
     const again = paidRemovalBrief(paidRemovalBriefFields({ where: { minus: [{ part: 'cable' }, { part: 'bowl' }] }, parts: [...parts].reverse(), roi, working }));
     expect(again).toBe(once);
-    expect(paidRemovalBrief({ target: 'marked object', keep: [] })).toBe('the surface under the marked object');
+    expect(paidRemovalBrief({ target: 'marked object', keep: [] })).toBe('the surface continuing unbroken where the marked object was');
   });
 
   it('falls back to a generic target and caps the keep-list at three', () => {
@@ -45,13 +45,14 @@ describe('paid removal brief', () => {
     expect(fields.keep).toHaveLength(3);
   });
 
-  it('reaches the provider brief whole, as one clause of the remove template, even with two frame edges named', () => {
+  it('reaches the provider brief whole, as one clause of the remove template, even with every frame edge named', () => {
     const detail = paidRemovalBrief(paidRemovalBriefFields({ where: { part: 'cable' }, parts, roi, working }));
     const longest = 'x'.repeat(PAID_REMOVAL_BRIEF_MAX_CHARS);
     for (const text of [detail, longest]) {
       const prompt = paidPatchPrompt(text, { kind: 'remove', width: 1024, height: 1024, frameEdges: ['top', 'right'] });
-      expect(prompt).toContain(`camera grain, with ${text}. Match`);
+      expect(prompt).toContain(`continue the surrounding surface, with ${text}. Match`);
     }
-    expect(paidRemovalBrief({ target: 'y'.repeat(60), keep: [] })).toBe('the surface under the marked object');
+    expect(paidPatchPrompt(longest, { kind: 'remove', width: 1024, height: 1024, frameEdges: ['top', 'right', 'bottom', 'left'] })).toContain(longest);
+    expect(paidRemovalBrief({ target: 'y'.repeat(60), keep: [] })).toBe('the surface continuing unbroken where the marked object was');
   });
 });

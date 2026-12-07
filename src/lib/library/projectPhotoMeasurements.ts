@@ -1,6 +1,6 @@
 import { photoMeasurementSourceKey, photoMeasurementFileKey, reusablePhotoMeasurements } from './photoMeasurementCache';
 import type { LibraryDocumentRef } from './types';
-import type { PhotoMeasurements } from './photoMeasurements';
+import type { CachedPhotoMeasurements, PhotoMeasurements } from './photoMeasurements';
 import type { PhotoMeasurementWorkerRequest } from './photoMeasurementWorker';
 import type { MeasuredProjectPhoto } from './projectPhotoTriage';
 import { loadProjectStrict, mutateProject } from './libraryDb';
@@ -15,6 +15,11 @@ type MeasurementOptions = {
   wasmUrl?: string;
   ids?: readonly string[]; signal?: AbortSignal; progress?: (done: number, total: number) => void;
 };
+
+/** Stored measurements answer a run only when fresh for this file and, for a subject run, already carry face evidence. */
+function reusableForRun(cache: CachedPhotoMeasurements | undefined, sourceKey: string, fileKey: string, subject: boolean | undefined): cache is CachedPhotoMeasurements {
+  return reusablePhotoMeasurements(cache, sourceKey, fileKey) && (!subject || cache.evidence.faceDetected !== undefined);
+}
 
 const projectQueues = new Map<string, Promise<unknown>>();
 export function getProjectPhotoMeasurements(projectId: string, options: MeasurementOptions): Promise<readonly MeasuredProjectPhoto[]> {
@@ -57,7 +62,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
       options.signal?.throwIfAborted();
       try {
         const sourceKey = photoMeasurementSourceKey(ref);
-        if (ref.source.kind === 'snapshot' && reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, sourceKey) && (!options.subject || ref.photoMeasurements.evidence.faceDetected !== undefined)) {
+        if (ref.source.kind === 'snapshot' && reusableForRun(ref.photoMeasurements, sourceKey, sourceKey, options.subject)) {
           results.push({ id: ref.id, title: ref.title, evidence: ref.photoMeasurements.evidence, sourceKey, fileKey: sourceKey });
           options.progress?.(results.length, refs.length);
           continue;
@@ -80,14 +85,14 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
         if (!file) throw new Error('Local photo is unavailable.');
         // Snapshot export creates a fresh File timestamp; its immutable tile id supplies freshness instead.
         const fileKey = ref.source.kind === 'snapshot' ? sourceKey : photoMeasurementFileKey(file);
-        const evidence = reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, fileKey) && (!options.subject || ref.photoMeasurements.evidence.faceDetected !== undefined)
+        const evidence = reusableForRun(ref.photoMeasurements, sourceKey, fileKey, options.subject)
           ? ref.photoMeasurements.evidence : await run(file, ref);
         options.signal?.throwIfAborted();
         const saved = await mutateProject(projectId, current => {
           if (current.createdAt !== project.createdAt) return null;
           const live = current.documents.find(photo => photo.id === ref.id);
           if (!live || photoMeasurementSourceKey(live) !== sourceKey) return null;
-          if (reusablePhotoMeasurements(live.photoMeasurements, sourceKey, fileKey) && (!options.subject || live.photoMeasurements.evidence.faceDetected !== undefined)) return null;
+          if (reusableForRun(live.photoMeasurements, sourceKey, fileKey, options.subject)) return null;
           return { ...current, documents: current.documents.map(photo => photo.id === ref.id
             ? { ...photo, photoMeasurements: { sourceKey, fileKey, evidence } } : photo) };
         });

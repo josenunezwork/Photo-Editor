@@ -150,6 +150,13 @@ function thinMatteMeasurements(thin: ThinRemovalMatte | null): Record<string, nu
   return thin ? { thinMatteStrokePx: thin.strokeWidth, thinMatteGrowPx: thin.grownPx, thinMatteShadowPixels: thin.shadowPixels } : {};
 }
 
+/** The pixels a thin removal solved beyond the requested matte, so the client can publish them inside its write zone. */
+function grownCoverageField(thin: ThinRemovalMatte | null, requested: Uint8Array): { grownCoverage8Base64?: string } {
+  if (!thin || thin.alpha.length !== requested.length) return {};
+  const grown = Uint8Array.from(thin.alpha, (value, i) => (value && !requested[i] ? 255 : 0));
+  return grown.some(Boolean) ? { grownCoverage8Base64: Buffer.from(grown).toString('base64') } : {};
+}
+
 /** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
   runner: Pick<GeneralImageComputeRunner, 'qualifiedPythonTools'>,
@@ -393,6 +400,7 @@ async function executeTiledLama(
   return Object.freeze({
     kind: 'pixels', pixels, summary: 'Inpainted masked region with LaMa.',
     measurements: { inpaintPixels: written, lamaTiles: completed, ...thinMatteMeasurements(thin) },
+    ...grownCoverageField(thin, decodedMask),
   });
 }
 
@@ -509,6 +517,7 @@ export async function executeWorkerLayerSource(
 
   let experimentReq: GeneralImageExperimentRequest;
   let removeMarkThin: ThinRemovalMatte | null = null;
+  let removeMarkRequested: Uint8Array | null = null;
   if (request.kind === 'recolor-surface') {
     const maskAsset = alphaAssetFromBase64('mask', 'Target mask', request.crop.width, request.crop.height, request.alpha8Base64);
     if (!maskAsset) return refused(request.kind, 'Invalid recolor target mask.');
@@ -534,12 +543,14 @@ export async function executeWorkerLayerSource(
     const cropRgba = decodeGeneralImagePixels(request.crop);
     if (!decodedMark || !cropRgba) return refused(request.kind, 'Invalid mark-removal mask.');
     removeMarkThin = growThinRemovalMatte(cropRgba, decodedMark, width, height);
+    removeMarkRequested = decodedMark;
     const mark = removeMarkThin ? removeMarkThin.alpha : decodedMark;
     const maskAsset = alphaAssetFromBase64('mask', 'Mark area', width, height, Buffer.from(mark).toString('base64'));
     if (!maskAsset) return refused(request.kind, 'Invalid mark-removal mask.');
     const bounds = alphaBoundingBox(mark, request.crop);
-    // The embedded one-call helper cannot tile. The separate LaMa source can handle this refusal.
-    const canInpaint = request.inpaintQualified && advertised.includes('lama') && bounds !== null
+    // The embedded one-call helper cannot tile. The separate LaMa source can handle this refusal. When the same
+    // competition already runs inpaint:lama, a second LaMa solve here would only repeat it.
+    const canInpaint = request.inpaintQualified && request.lamaCompetes !== true && advertised.includes('lama') && bounds !== null
       && bounds.width <= LAMA_SINGLE_CROP_SIDE && bounds.height <= LAMA_SINGLE_CROP_SIDE;
     experimentReq = {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -637,5 +648,6 @@ export async function executeWorkerLayerSource(
     pixels: outcome.pixels,
     summary,
     measurements,
+    ...(removeMarkRequested ? grownCoverageField(removeMarkThin, removeMarkRequested) : {}),
   });
 }

@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/generalImage/logoPlacement.ts",
-  "sha256": "fff1b4462a01ac91fa348ed75ad5ae2614011eb77a27c317ad0db0172e211e4b",
-  "reason": "Re-armed after a14e90722: it only adds measureFlatSurfaceShading, called by sources/assetSource renderFlatAssetCrop; no saved-Look file reaches it, and the brand-mark paths methodLocalRunner and methodLocalSubject use are unchanged. The substrate chroma gate also stays outside the saved-Look printed path, which supplies no surface. The section map changes the raw source hash while TypeScript emits the same JavaScript with comments removed."
+  "sha256": "4057d07de1dfcb9968d26330b3e04cf8d7adbaea271f2b9dd9f175b219b720ba",
+  "reason": "w1-insertmark: Saved Looks call paintBrandMark with surface undefined; the print-bleed axis fix only runs inside the surface-light measurement and relief coherence only inside measureFlatSurfaceShading (Ask asset path), and oldMarkSubQuad is new and called only from assetSource. The saved-Look ink layer and printed render byte-identity test in logoPlacement.test.ts stays green."
 }

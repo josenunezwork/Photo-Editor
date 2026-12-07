@@ -140,13 +140,20 @@ export function exportExtension(format: ExportFormat): string {
   return format;
 }
 
+/** Every spelling of an `ExportFormat` extension, so a typed name never ends up `photo.png.jpg`. */
+const EXPORT_EXTENSION_PATTERN = /\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i;
+
+/** The trimmed name without a trailing export-format extension. */
+export function stripExportExtension(name: string): string {
+  return name.trim().replace(EXPORT_EXTENSION_PATTERN, '');
+}
+
 /**
  * The only extension spelling used for reviewed export grants and browser
  * downloads. In particular, JPEG/TIFF use their conventional short forms.
  */
 export function canonicalExportFileName(name: string, format: ExportFormat): string {
-  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?|bmp|pdf)$/i, '');
-  return `${withoutExtension}.${exportExtension(format)}`;
+  return `${stripExportExtension(name)}.${exportExtension(format)}`;
 }
 
 export function exportFileNameDraft(documentName: string, format: ExportFormat): string {

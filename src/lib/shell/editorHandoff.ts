@@ -5,6 +5,7 @@ import type { HistoryState } from '@/state/history';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
 
 import { documentStatusCopyText } from '@/lib/document/documentStats';
+import { countNoun } from './copyFormat';
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
@@ -85,14 +86,7 @@ export function editorHandoffFallbackMeta(text: string): EditorHandoffFallbackMe
 
   return {
     description: 'Clipboard access was blocked. The generated handoff pack is shown below so it can still be selected and copied manually.',
-    statsLabel:
-      lineCount.toString() +
-      ' ' +
-      (lineCount === 1 ? 'line' : 'lines') +
-      ' · ' +
-      characterCount.toString() +
-      ' ' +
-      (characterCount === 1 ? 'character' : 'characters'),
+    statsLabel: countNoun(lineCount, 'line') + ' · ' + countNoun(characterCount, 'character'),
   };
 }
 

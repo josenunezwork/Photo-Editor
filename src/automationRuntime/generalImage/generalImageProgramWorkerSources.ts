@@ -455,16 +455,30 @@ function workerSourcesForStage(
     if (!decoded || result.pixels.width !== expectedW || result.pixels.height !== expectedH) {
       throw new SourceUnavailableError('worker:layer-source', 'Worker returned an invalid layer source raster.');
     }
+    const grownPlane = result.grownCoverage8Base64 === undefined
+      ? null : decodeGeneralImageBytes(result.grownCoverage8Base64, expectedW * expectedH);
+    if (result.grownCoverage8Base64 !== undefined && !grownPlane) {
+      throw new SourceUnavailableError('worker:layer-source', 'Worker returned an invalid grown removal coverage.');
+    }
+    // Grown coverage keeps the reply's crop geometry. Coverage in the padded context outside the ROI is dropped.
+    const withGrown = (data: Uint8Array, alpha: Uint8Array | null) => {
+      const base = { width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data };
+      return Object.freeze(alpha?.some(Boolean)
+        ? { ...base, grownCoverage: Object.freeze({ alpha, data: data.slice() }) } : base);
+    };
     if (!padded || (padded.offX === 0 && padded.offY === 0 && padded.width === roi.width && padded.height === roi.height)) {
-      return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: decoded });
+      return withGrown(decoded, grownPlane);
     }
     const sliced = new Uint8Array(roi.width * roi.height * 4);
+    const slicedGrown = grownPlane ? new Uint8Array(roi.width * roi.height) : null;
     const roiRowBytes = roi.width * 4;
     for (let ry = 0; ry < roi.height; ry += 1) {
       const srcOff = ((padded.offY + ry) * padded.width + padded.offX) * 4;
       sliced.set(decoded.subarray(srcOff, srcOff + roiRowBytes), ry * roiRowBytes);
+      const planeOff = (padded.offY + ry) * padded.width + padded.offX;
+      slicedGrown?.set(grownPlane!.subarray(planeOff, planeOff + roi.width), ry * roi.width);
     }
-    return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: sliced });
+    return withGrown(sliced, slicedGrown);
   };
   const tooLargeForLayerWire = ({ width, height }: Size) => width * height > GENERAL_IMAGE_LIMITS.maxPixels;
   const submitTiles = async (
@@ -524,6 +538,7 @@ function workerSourcesForStage(
           version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'remove-mark', crop, alpha8Base64: bytesToBase64(matte),
           inpaintQualified: req.inpaintQualified !== false && activeWorkerLayerSources.has('lama'),
           ventGuard: req.ventGuard === true,
+          ...(req.lamaCompetes === true ? { lamaCompetes: true } : {}),
         } satisfies GeneralImageLayerSourceRequest);
         if (tooLargeForLayerWire(ctxWin.win)) {
           return submitTiles(paddedRaster(ctxWin), alpha, relativeRoi(ctxWin, req.rgbCrop.roi), req.rgbCrop.roi,

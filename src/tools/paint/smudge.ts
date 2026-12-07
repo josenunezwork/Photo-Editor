@@ -1,5 +1,5 @@
 import { selectionValueAt, type Selection } from '@/model/Selection';
-import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { BrushSample } from '@/tools/paint/brush';
 
 export interface SmudgeOptions {
@@ -189,14 +189,11 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
   const oneMinusRate = 1 - rate;
   const selection = stroke.selection;
   const hasSelection = selection !== null;
-  const cos = hasSelection ? Math.cos(stroke.geometry.rotation) : 1;
-  const sin = hasSelection ? Math.sin(stroke.geometry.rotation) : 0;
-  const scaleX = stroke.geometry.size.w / Math.max(1, stroke.width);
-  const scaleY = stroke.geometry.size.h / Math.max(1, stroke.height);
-  const halfDisplayW = stroke.geometry.size.w * 0.5;
-  const halfDisplayH = stroke.geometry.size.h * 0.5;
-  const centerDocX = stroke.geometry.offset.x + halfDisplayW;
-  const centerDocY = stroke.geometry.offset.y + halfDisplayH;
+  // The same source-to-document map the brush and gradient clip with, so quad layers clip where their pixels land.
+  const toDocument = hasSelection
+    ? prepareSourceToDocumentPoint({ ...stroke.geometry, sourceSize: { w: stroke.width, h: stroke.height } })
+    : null;
+  const documentPoint = { x: 0, y: 0 };
   const accumulator = stroke.accumulator;
   const accumulatorSet = stroke.accumulatorSet;
   const useTiles = stroke.tiles !== undefined;
@@ -220,7 +217,6 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
     if (rowMinX > rowMaxX) continue;
 
     const gyRow = gy * accSize;
-    const scaledY = hasSelection ? (y + 0.5) * scaleY - halfDisplayH : 0;
     const ty = y >>> SMUDGE_TILE_SHIFT;
     const localRowBase = (y & SMUDGE_TILE_MASK) << SMUDGE_TILE_SHIFT;
     const flatRowBase = y * stroke.width;
@@ -258,11 +254,9 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
       if (mask <= 0) continue;
 
       let coverage = mask;
-      if (hasSelection) {
-        const scaledX = (x + 0.5) * scaleX - halfDisplayW;
-        const documentX = centerDocX + scaledX * cos - scaledY * sin;
-        const documentY = centerDocY + scaledX * sin + scaledY * cos;
-        coverage *= selectionValueAt(selection, documentX, documentY);
+      if (toDocument) {
+        if (!toDocument(x + 0.5, y + 0.5, documentPoint)) continue;
+        coverage *= selectionValueAt(selection, documentPoint.x, documentPoint.y);
         if (coverage <= 0) continue;
       }
 

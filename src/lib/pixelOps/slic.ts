@@ -13,11 +13,7 @@
  * Pure, deterministic, no GPU.
  */
 
-export interface SlicImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface SlicOptions {
   /** Approximate superpixel size in px (grid step S). Clamped >= 4. Default 28. */
@@ -36,13 +32,31 @@ interface Center {
   y: number;
 }
 
+/** Byte offset of the first alpha>0 pixel in the S×S cell centred on (cx, cy), or -1. */
+function firstVisible(data: Uint8ClampedArray, width: number, height: number, cx: number, cy: number, S: number): number {
+  const x0 = Math.max(0, cx - (S >> 1));
+  const y0 = Math.max(0, cy - (S >> 1));
+  const x1 = Math.min(width, x0 + S);
+  const y1 = Math.min(height, y0 + S);
+  // Own pixel first so a fully-opaque layer seeds exactly as before.
+  const own = (cy * width + cx) * 4;
+  if (data[own + 3] !== 0) return own;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const i = (y * width + x) * 4;
+      if (data[i + 3] !== 0) return i;
+    }
+  }
+  return -1;
+}
+
 /**
  * Segment an image into superpixels and recolour each pixel with its region's
  * average colour. Returns a new image; the input is not mutated. Alpha preserved.
  */
-export function slicMosaic(img: SlicImage, options: SlicOptions = {}): SlicImage {
+export function slicMosaic(img: RgbaImage, options: SlicOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: SlicImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const S = Math.max(4, Math.floor(options.regionSize ?? 28));
@@ -54,8 +68,11 @@ export function slicMosaic(img: SlicImage, options: SlicOptions = {}): SlicImage
   const centers: Center[] = [];
   for (let cy = Math.floor(S / 2); cy < height; cy += S) {
     for (let cx = Math.floor(S / 2); cx < width; cx += S) {
-      const i = (cy * width + cx) * 4;
-      centers.push({ r: data[i], g: data[i + 1], b: data[i + 2], x: cx, y: cy });
+      // Seed from the first visible pixel of this grid cell: the hidden colour under
+      // alpha 0 must not pull opaque pixels toward a phantom centre.
+      const seed = firstVisible(data, width, height, cx, cy, S);
+      if (seed < 0) continue;
+      centers.push({ r: data[seed], g: data[seed + 1], b: data[seed + 2], x: cx, y: cy });
     }
   }
   if (centers.length === 0) return out;
@@ -77,6 +94,7 @@ export function slicMosaic(img: SlicImage, options: SlicOptions = {}): SlicImage
         for (let x = x0; x <= x1; x += 1) {
           const idx = y * width + x;
           const i = idx * 4;
+          if (data[i + 3] === 0) continue;
           const dr = data[i] - ctr.r;
           const dg = data[i + 1] - ctr.g;
           const db = data[i + 2] - ctr.b;

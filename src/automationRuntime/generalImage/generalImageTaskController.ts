@@ -939,7 +939,6 @@ export function createGeneralImageTaskController(
       input = Object.freeze({
         ...restInput,
         candidateCount: 1,
-        originalReferenceSharing: undefined,
         assets: Object.freeze(continuationAssets),
         binding: capture.binding,
         sourceKey: capture.sourceKey,
@@ -1240,7 +1239,7 @@ export function createGeneralImageTaskController(
         set({ phase: 'failed', terminalReason: 'internal', error: admission.error });
         return;
       }
-      const { source, originalReferenceConsent } = admission;
+      const { source } = admission;
       const startEpoch = ++lifecycle.epoch;
       const startAbort = new AbortController();
       const starting = { epoch: startEpoch, abort: startAbort, kind: 'start' as const };
@@ -1273,7 +1272,6 @@ export function createGeneralImageTaskController(
         methods = selected.methods;
         input = Object.freeze({
           ...nextInput,
-          originalReferenceSharing: originalReferenceConsent ?? undefined,
           goal: nextInput.goal.trim(),
           assets: Object.freeze(nextInput.assets.map(detachAsset)),
           binding: nextInput.binding,
@@ -1469,7 +1467,7 @@ export function createGeneralImageTaskController(
           ...input, binding: capture.binding, sourceKey: capture.sourceKey,
           assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...attached],
           areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion,
-          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined, originalReferenceSharing: undefined,
+          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined,
         };
         if ('error' in validateGeneralImageTaskInput(scopedInput)) return;
       }

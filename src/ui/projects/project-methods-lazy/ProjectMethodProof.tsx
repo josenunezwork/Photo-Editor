@@ -9,8 +9,7 @@ import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
-import { SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
-import { GHOST_TOGGLE, TINTED, TOGGLE } from './projectMethodsStyles';
+import { BUTTON, GHOST_TOGGLE, TINTED, TOGGLE } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
 import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
 
@@ -71,7 +70,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   if (inspecting && inspecting !== inspectable) setInspecting(null);
   const inspectOpener = useRef<HTMLButtonElement | null>(null);
   const openInspector = inspectable ? (opener: HTMLButtonElement) => { inspectOpener.current = opener; setInspecting(inspectable); } : undefined;
-  const replaceButton = onReplace ? <button className={SECONDARY_LIFTED} disabled={busy} onClick={onReplace} type="button">{replaceLabel}</button> : null;
+  const replaceButton = onReplace ? <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{replaceLabel}</button> : null;
 
   const openMaskView = () => {
     setMaskView('mask');
@@ -158,7 +157,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {fix?.help ? <p className="text-[11px] text-secondary" id={fixHelpId}>{fix.help}</p> : null}
       {substitute?.retry || fix || replaceButton ? <div className="flex flex-wrap gap-2">
         {substitute?.retry ? <button className={`${TINTED} min-w-0 max-w-full whitespace-normal break-words`} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
-        {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? SECONDARY_LIFTED : TINTED} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
+        {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? BUTTON : TINTED} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
         {replaceButton}
       </div> : null}
     </>}

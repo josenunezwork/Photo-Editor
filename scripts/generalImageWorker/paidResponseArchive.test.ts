@@ -17,7 +17,7 @@ afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { rec
 const request: GeneralImageServiceRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'fixture-task', intentEpoch: 0,
   source: { id: 'source', role: 'source', name: 'Photo', ...encodeGeneralImagePixels(2, 1, Uint8Array.of(12, 21, 43, 255, 48, 49, 50, 255))! },
-  mask: null, prompt: 'SECRET REQUEST TEXT', maxCostMicros: 500_000,
+  mask: null, prompt: 'fixture request prompt', maxCostMicros: 500_000,
 };
 
 it('archives an exact paid image before the adapter rejects its dimensions, without response text or credentials', async () => {
@@ -42,10 +42,13 @@ it('archives an exact paid image before the adapter rejects its dimensions, with
     images: [{ file: 'response-0-0.png', format: 'png', width: 3, height: 2, bytes: raw.length, nonOpaquePixels: 0, minAlpha: 255 }] });
   expect(await readFile(join(dir, 'response-0-0.png'))).toEqual(raw);
   expect(receiptText).not.toContain('SECRET');
+  expect(receiptText).not.toContain(request.prompt);
   const files = await readdir(dir);
   const contents = await Promise.all(files.map(file => readFile(join(dir, file))));
   expect(contents.some(bytes => bytes.includes(Buffer.from('SECRET')))).toBe(false);
-  expect((await readdir(dir)).sort()).toEqual(['input-0.png', 'receipt.json', 'response-0-0.png']);
+  // The engine's own prompt is filed only in the replay request (a $0 replay needs it), never in the receipt.
+  expect(files.filter((_, index) => contents[index]!.includes(Buffer.from(request.prompt)))).toEqual(['replay-request.json']);
+  expect((await readdir(dir)).sort()).toEqual(['input-0.png', 'receipt.json', 'replay-request.json', 'replay-source.png', 'response-0-0.png']);
 });
 
 it.each([false, true])('preserves accepted adapter output and outbound bytes with streaming=%s', async streaming => {
@@ -175,7 +178,7 @@ it('files carrier planes and check measurements beside the paid response, and do
   await expect(service.imageEdit(request, new AbortController().signal)).rejects.toThrow('refused');
   const [call] = await readdir(root);
   const dir = join(root, call!);
-  expect((await readdir(dir)).sort()).toEqual(['checks-0.json', 'plane-frame.png', 'receipt.json']);
+  expect((await readdir(dir)).sort()).toEqual(['checks-0.json', 'plane-frame.png', 'receipt.json', 'replay-request.json', 'replay-source.png']);
   expect(JSON.parse(await readFile(join(dir, 'checks-0.json'), 'utf8'))).toEqual({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
   expect(Array.from((await decodePngPixels(await readFile(join(dir, 'plane-frame.png')))).data)).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
 });

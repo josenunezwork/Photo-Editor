@@ -1,5 +1,5 @@
 /**
- * Which sandbox image `npm run engine` runs (docs/adr/draft-edrem-engine.md).
+ * Which sandbox image `npm run engine` runs (docs/adr/0223-draft-npm-run-engine-prefers-the-newest-installed-lama.md).
  *
  * An image named on the command line is always used as given. Otherwise a saved or default image without local LaMa
  * inpainting is replaced by the newest installed image of our own repository whose inpaint label names the supported

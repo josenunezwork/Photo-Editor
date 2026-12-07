@@ -2474,7 +2474,8 @@ describe('runLayerProgramFlow', () => {
       signal: new AbortController().signal,
       competitionConfig: { maxCandidates: 2, planCandidatesByLayerId: { mark: [{ inpaint: 'lama' }] } },
     });
-    expect(rank).toHaveBeenCalledTimes(2);
+    // The surround-matched draft wins on removal draft signals at $0, so the pairwise ranker is not asked.
+    expect(rank).not.toHaveBeenCalled();
     expect(result.status).toBe('completed');
     if (result.status !== 'completed') throw new Error(result.status);
     const alternative = variant === 'terminal' ? onLocalVariants.mock.calls[0]?.[1][0]
@@ -2547,7 +2548,8 @@ describe('runLayerProgramFlow', () => {
     if (output.status !== 'completed') throw new Error(output.status);
     expect(run).toHaveBeenCalledTimes(2);
     expect(readNativeRoi).toHaveBeenCalledOnce();
-    expect(rank).toHaveBeenCalledOnce();
+    // The surround-matched draft wins on removal draft signals at $0, so the pairwise ranker is not asked.
+    expect(rank).not.toHaveBeenCalled();
     expect(output.execution.traces[0]?.fromCache).toBe(true);
     expect(output.execution.retainedPatches[0]?.nativeRoi).toBeDefined();
     const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(output.execution).programSteps!).after;
@@ -2856,7 +2858,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose2).toHaveBeenCalledOnce();
   });
 
-  it('keeps ranking active on an openProgram memory candidate without retiring it after a clean review', async () => {
+  it('keeps competition active on an openProgram memory candidate without retiring it after a clean review', async () => {
     // Periodic striped raster with a red mark in the post layer so match-ring and donor produce distinct outputs.
     const width = 96;
     const height = 80;
@@ -2915,9 +2917,9 @@ describe('runLayerProgramFlow', () => {
     });
     expect(outcome.status).toBe('completed');
     if (outcome.status !== 'completed') return;
-    // Ranking ran on the post layer EVEN THOUGH openProgram was active!
-    expect(rankSpy.mock.calls[0]?.[0].candidates).toHaveLength(2);
-    expect(rankSpy).toHaveBeenCalledTimes(rankSpy.mock.calls[0]?.[0].candidates[0]?.sourceKind === 'inpaint:donor' ? 1 : 2);
+    // Competition ran on the post layer EVEN THOUGH openProgram was active; removal draft signals chose the
+    // stripe-continuing donor at $0 without a pairwise ranking call.
+    expect(rankSpy).not.toHaveBeenCalled();
     expect(outcome.program.post[0]?.kind === 'patch' && outcome.program.post[0].source).toEqual({ inpaint: 'donor' });
     expect(outcome.verdict).toEqual({ state: 'clean', doubts: [] });
     expect(onFallback).not.toHaveBeenCalled();
@@ -3123,7 +3125,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose).toHaveBeenCalledOnce();
   });
 
-  it('escalates a gating review doubt to the ranked competition runner-up Source at $0 and attaches reframe crops on upscale', async () => {
+  it('tries the competition runner-up at $0 on a gating doubt, refuses a flatter one, and attaches reframe crops on upscale', async () => {
     const width = 96;
     const height = 80;
     const data = new Uint8Array(width * height * 4);
@@ -3190,15 +3192,15 @@ describe('runLayerProgramFlow', () => {
       },
       propose: proposeSpy,
     });
-    expect(outcome.status).toBe('completed');
-    if (outcome.status === 'completed') {
-      expect(outcome.verdict.state).toBe('clean');
-      // Only 1 planner call (initial plan) — repair switched to runner-up competition Source at $0!
-      expect(outcome.modelCalls).toBe(1);
-      expect(outcome.repairSteps).toBe(1);
-      expect(outcome.program.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
-      expect(outcome.program.attempts.some(att => att.rung.startsWith('host:competition-alternative:'))).toBe(true);
-    }
+    // Removal draft signals pick the stripe-continuing donor at $0; the ranker preferring the flat fill is not asked.
+    expect(rankSpy).not.toHaveBeenCalled();
+    // The gating doubt tries the runner-up competition Source first without a planner call, and the flat runner-up
+    // is refused because it is flatter than the donor draft it would replace.
+    const alternative = outcome.program?.attempts.find(att => att.rung.startsWith('host:competition-alternative:'));
+    expect(alternative).toMatchObject({ sourceKind: 'source:fill', outcome: 'superseded', costMicros: 0 });
+    expect(outcome.program?.attempts.findIndex(att => att === alternative))
+      .toBeLessThan(outcome.program!.attempts.findIndex(att => att.rung === 'model:repair-layer'));
+    expect(outcome.program?.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
 
     // Verify upscale + post sharpen passes reframe cross-grid native crops to the reviewer.
     let observedCropIds: string[] = [];
@@ -3451,10 +3453,10 @@ describe('measured paid removal before review', () => {
       if (competed) expect(events.indexOf('local unmix')).toBeGreaterThanOrEqual(0);
       if (mode === 'competed rescue') expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
       if (mode === 'clean runner-up') {
-        expect(events).toContain('local rank');
-        expect(current(drafts[0]!)).toBe(135);
-        expect(current(drafts[1]!)).toBe(65);
-        console.info('Local alternative veto reached=1 triggered=1 adversarialRejected=1');
+        // The donor draft keeps the mark (residue), so removal draft signals keep the clean draft at $0 and the
+        // ranker's preference for the donor is never asked.
+        expect(events).not.toContain('local rank');
+        expect(drafts.map(current)).toEqual([135]);
       }
       if (mode === 'person overlap') {
         expect(peopleChecked).toBe(true);

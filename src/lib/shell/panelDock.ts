@@ -1,4 +1,5 @@
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
+import { countNoun } from './copyFormat';
 import type { ExperienceMode } from './experienceMode';
 
 export function panelDockRestoreLabel(): string {
@@ -36,6 +37,24 @@ const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
 const PRO_PANEL_DOCK_SPLIT_KEY = 'gimpshop:proPanelDockSplit';
 const INSPECTOR_DISCLOSURE_KEY = 'gimpshop:inspectorDisclosure';
 const AUTOMATION_PANEL_COLLAPSED_KEY = 'gimpshop:automationPanelCollapsed';
+
+// Dock preferences are conveniences: storage that is absent, blocked (the `localStorage` getter
+// itself throws) or full reads as "nothing saved" and drops the write.
+function readDockPref(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDockPref(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
 
 export const PANEL_DOCK_AUXILIARY_RESET_EVENT = 'gimpshop:panel-dock-auxiliary-reset';
 export const AUTOMATION_PANEL_COMMAND_EVENT = 'gimpshop:automation-panel-command';
@@ -100,9 +119,7 @@ export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDo
 
 export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers';
 
-// The label an operator reads for each dock panel, in dock order. Shared by
-// workspaceReset.ts and workspaceSummary.ts, which both derive their panel order
-// from Object.keys of this map — so key insertion order is load-bearing.
+// The label an operator reads for each dock panel. Panel order comes from PANEL_DOCK_PANEL_IDS.
 export const PANEL_DOCK_PANEL_LABELS: Record<PanelDockPanelId, string> = {
   layers: 'Layers',
   properties: 'Inspector',
@@ -114,15 +131,8 @@ export const PANEL_DOCK_PANEL_LABELS: Record<PanelDockPanelId, string> = {
   project: 'Project',
 };
 
-const ESSENTIAL_PANEL_DOCK_PANEL_LABELS: Record<EssentialPanelDockPanelId, string> = {
-  color: 'Color',
-  history: 'History',
-  layers: 'Layers',
-  properties: 'Inspector',
-};
-
 export function essentialPanelDockPanelLabel(panel: EssentialPanelDockPanelId): string {
-  return ESSENTIAL_PANEL_DOCK_PANEL_LABELS[panel];
+  return PANEL_DOCK_PANEL_LABELS[panel];
 }
 
 export function isEssentialPanelDockPanelId(value: unknown): value is EssentialPanelDockPanelId {
@@ -155,22 +165,11 @@ export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
 };
 
 export function loadAutomationPanelCollapsed(): boolean {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(AUTOMATION_PANEL_COLLAPSED_KEY) : null;
-    return raw === null ? true : raw !== 'false';
-  } catch {
-    return true;
-  }
+  return readDockPref(AUTOMATION_PANEL_COLLAPSED_KEY) !== 'false';
 }
 
 export function persistAutomationPanelCollapsed(collapsed: boolean): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AUTOMATION_PANEL_COLLAPSED_KEY, collapsed.toString());
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  writeDockPref(AUTOMATION_PANEL_COLLAPSED_KEY, collapsed.toString());
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent<AutomationPanelVisibilityEventDetail>(
@@ -320,31 +319,17 @@ export function proPanelDockStackHeight(input: ProPanelDockStackInput): number |
 }
 
 export function hasSavedProPanelDockSplit(): boolean {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PRO_PANEL_DOCK_SPLIT_KEY) : null;
-    return raw !== null && raw !== '' && Number.isFinite(Number(raw));
-  } catch {
-    return false;
-  }
+  const raw = readDockPref(PRO_PANEL_DOCK_SPLIT_KEY);
+  return raw !== null && raw !== '' && Number.isFinite(Number(raw));
 }
 
 export function loadProPanelDockSplitPercent(): number {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PRO_PANEL_DOCK_SPLIT_KEY) : null;
-    return raw ? clampProPanelDockSplitPercent(Number(raw)) : PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
-  } catch {
-    return PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
-  }
+  const raw = readDockPref(PRO_PANEL_DOCK_SPLIT_KEY);
+  return raw ? clampProPanelDockSplitPercent(Number(raw)) : PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
 }
 
 export function persistProPanelDockSplitPercent(percent: number): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PRO_PANEL_DOCK_SPLIT_KEY, clampProPanelDockSplitPercent(percent).toString());
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  writeDockPref(PRO_PANEL_DOCK_SPLIT_KEY, clampProPanelDockSplitPercent(percent).toString());
 }
 
 function parseInspectorDisclosurePrefs(value: unknown): InspectorDisclosurePrefs {
@@ -367,7 +352,7 @@ function parseInspectorDisclosurePrefs(value: unknown): InspectorDisclosurePrefs
 
 export function loadInspectorDisclosurePrefs(): InspectorDisclosurePrefs {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(INSPECTOR_DISCLOSURE_KEY) : null;
+    const raw = readDockPref(INSPECTOR_DISCLOSURE_KEY);
     return raw ? parseInspectorDisclosurePrefs(JSON.parse(raw)) : { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
   } catch {
     return { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
@@ -375,13 +360,7 @@ export function loadInspectorDisclosurePrefs(): InspectorDisclosurePrefs {
 }
 
 export function persistInspectorDisclosurePrefs(prefs: InspectorDisclosurePrefs): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(INSPECTOR_DISCLOSURE_KEY, JSON.stringify(parseInspectorDisclosurePrefs(prefs)));
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  writeDockPref(INSPECTOR_DISCLOSURE_KEY, JSON.stringify(parseInspectorDisclosurePrefs(prefs)));
 }
 
 export function inspectorDisclosurePrefsWith(
@@ -414,27 +393,12 @@ export function resetPanelDockAuxiliaryPrefs(): void {
 }
 
 export function loadPanelDockWidth(): number {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PANEL_DOCK_WIDTH_KEY) : null;
-
-    if (!raw) {
-      return PANEL_DOCK_DEFAULT_WIDTH;
-    }
-
-    return clampPanelDockWidth(Number(raw));
-  } catch {
-    return PANEL_DOCK_DEFAULT_WIDTH;
-  }
+  const raw = readDockPref(PANEL_DOCK_WIDTH_KEY);
+  return raw ? clampPanelDockWidth(Number(raw)) : PANEL_DOCK_DEFAULT_WIDTH;
 }
 
 export function persistPanelDockWidth(width: number): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PANEL_DOCK_WIDTH_KEY, clampPanelDockWidth(width).toString());
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  writeDockPref(PANEL_DOCK_WIDTH_KEY, clampPanelDockWidth(width).toString());
 }
 
 function parsePanelDockLayoutPrefs(value: unknown): PanelDockLayoutPrefs {
@@ -477,13 +441,9 @@ function parsePanelDockLayoutPrefs(value: unknown): PanelDockLayoutPrefs {
 }
 
 export function loadPanelDockLayoutPrefs(): PanelDockLayoutPrefs {
+  const raw = readDockPref(PANEL_DOCK_LAYOUT_KEY);
+  if (!raw) return DEFAULT_PANEL_DOCK_LAYOUT;
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PANEL_DOCK_LAYOUT_KEY) : null;
-
-    if (!raw) {
-      return DEFAULT_PANEL_DOCK_LAYOUT;
-    }
-
     return parsePanelDockLayoutPrefs(JSON.parse(raw));
   } catch {
     return DEFAULT_PANEL_DOCK_LAYOUT;
@@ -491,13 +451,7 @@ export function loadPanelDockLayoutPrefs(): PanelDockLayoutPrefs {
 }
 
 export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PANEL_DOCK_LAYOUT_KEY, JSON.stringify(parsePanelDockLayoutPrefs(prefs)));
-    }
-  } catch {
-    // ignore storage quota / availability errors
-  }
+  writeDockPref(PANEL_DOCK_LAYOUT_KEY, JSON.stringify(parsePanelDockLayoutPrefs(prefs)));
 }
 
 export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
@@ -544,10 +498,6 @@ export function panelDockBadgeShowsLabel(badge: { tone?: PanelDockBadgeMeta['ton
   return badge.tone !== 'muted';
 }
 
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
-}
-
 export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadgeInput): PanelDockBadgeMeta {
   // This function is an if-chain whose fall-through returns the COLOUR badge, so a panel with no
   // branch silently shows saved/recent colour counts in its header. Every id needs a case.
@@ -575,9 +525,9 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       };
     }
 
-    const label = countLabel(input.layerCount, 'layer');
-    const visibleLabel = countLabel(input.visibleLayerCount, 'visible layer');
-    const hiddenLabel = countLabel(input.hiddenLayerCount, 'hidden layer');
+    const label = countNoun(input.layerCount, 'layer');
+    const visibleLabel = countNoun(input.visibleLayerCount, 'visible layer');
+    const hiddenLabel = countNoun(input.hiddenLayerCount, 'hidden layer');
     const detail = label + ' in the document; ' + visibleLabel + ', ' + hiddenLabel;
 
     return {
@@ -606,8 +556,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
           ? 'Group'
           : 'Raster';
     const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
-    const label = countLabel(input.effectCount, 'live effect');
-    const styleLabel = countLabel(input.styleCount, 'layer style');
+    const label = countNoun(input.effectCount, 'live effect');
+    const styleLabel = countNoun(input.styleCount, 'layer style');
     const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
 
     return {
@@ -619,8 +569,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   }
 
   if (panel === 'history') {
-    const undoLabel = countLabel(input.historyUndoCount, 'undo state');
-    const redoLabel = countLabel(input.historyRedoCount, 'redo state');
+    const undoLabel = countNoun(input.historyUndoCount, 'undo state');
+    const redoLabel = countNoun(input.historyRedoCount, 'redo state');
     const memoryPercentLabel = input.historyMemoryPercentLabel?.trim();
     const memoryText = memoryPercentLabel ? '; history memory ' + memoryPercentLabel : '';
 
@@ -675,8 +625,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     };
   }
 
-  const savedLabel = countLabel(input.savedColorCount, 'saved color');
-  const recentLabel = countLabel(input.recentColorCount, 'recent color');
+  const savedLabel = countNoun(input.savedColorCount, 'saved color');
+  const recentLabel = countNoun(input.recentColorCount, 'recent color');
 
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,

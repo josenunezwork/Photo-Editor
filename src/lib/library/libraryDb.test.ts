@@ -1981,6 +1981,26 @@ describe('libraryDb recent assets', () => {
     expect(Math.min(...remaining.map((asset) => asset.updatedAt))).toBe(total - MAX_RECENT_ASSETS);
   });
 
+  it('writes nothing when pruning to the residency cap fails', async () => {
+    for (let index = 0; index < MAX_RECENT_ASSETS; index += 1) {
+      await saveRecentAsset(makeAsset({ id: `asset-${index}`, updatedAt: index }));
+    }
+    const remove = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementationOnce(() => {
+      throw new DOMException('The eviction failed.', 'UnknownError');
+    });
+    try {
+      await expect(saveRecentAsset(makeAsset({ id: 'late', updatedAt: 1_000 }))).rejects.toThrow('The eviction failed.');
+    } finally {
+      remove.mockRestore();
+    }
+
+    // The save and its eviction are one write: a rejected save must not leave
+    // the record behind, over the cap, where the caller's cache never sees it.
+    const remaining = await loadRecentAssets();
+    expect(remaining).toHaveLength(MAX_RECENT_ASSETS);
+    expect(remaining.map((asset) => asset.id)).not.toContain('late');
+  });
+
   it('rejects an oversized recent-asset thumbnail', async () => {
     await expect(
       saveRecentAsset(makeAsset({ thumbnail: 'x'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES + 1) })),

@@ -705,3 +705,169 @@ export function normalizeRemovalMatteForFlux(matte: ResolvedMatte): ResolvedMatt
   const { admitsEdgeWrites: _omit, ...rest } = matte;
   return rest;
 }
+
+/** Signals one local removal draft is judged on against another draft of the same zone. Lower is better. */
+export interface RemovalDraftSignalVector {
+  /** Weighted fraction of the original target's contrast against the surround that the draft keeps (0 = gone, 1 = untouched). */
+  readonly residue: number;
+  /** Bleed-safe normal step across the zone rim. */
+  readonly seam: number;
+  /** Tangential contour continuation error at strong exterior edges (0 when fewer than 8 edges reach the rim). */
+  readonly contour: number;
+  /** Periodic phase mismatch across the zone (0 when the surround is not periodic). */
+  readonly phase: number;
+  /** Mean distance of interior patches to the nearest clean-surround patch. */
+  readonly texture: number;
+  /** Interior smear / flatness against the surround's fine and mid detail. */
+  readonly smear: number;
+  /** Interior noise far above the surround's. */
+  readonly explosion: number;
+  /** Mean per-channel change outside the zone, inside the region of interest. */
+  readonly outside: number;
+  readonly penalty: number;
+}
+
+const RESIDUE_MIN_ANOMALY = 20;
+const RESIDUE_DECISIVE = 0.25;
+const RESIDUE_DECISIVE_GAP = 0.15;
+const OUTSIDE_DECISIVE_GAP = 2;
+const PENALTY_DECISIVE_ABS = 0.05;
+const PENALTY_DECISIVE_REL = 0.12;
+const SIGNAL_WORSE_REL = 0.25;
+/** Absolute slack per signal before a challenger counts as worse on it (photo noise and rounding). */
+const SIGNAL_WORSE_ABS = Object.freeze({
+  residue: 0.1, seam: 4, contour: 4, phase: 0.1, texture: 2, smear: 0.15, explosion: 0.15, outside: 1,
+} satisfies Record<Exclude<keyof RemovalDraftSignalVector, 'penalty'>, number>);
+
+/**
+ * Fraction of the target's contrast that survives in `draft`. A pixel counts when `before` differs from the
+ * clean collar mean by at least max(20, 2.5 collar sigma); its weight is that difference.
+ */
+export function measureRemovalResidue(before: Raster, draft: Raster, matte: ResolvedMatte): number {
+  const { width, data: bData } = before;
+  const dData = draft.data;
+  const { roi, alpha, band } = matte;
+  let n = 0;
+  const sum = [0, 0, 0];
+  const sq = [0, 0, 0];
+  for (let y = 0; y < roi.height; y += 1) {
+    for (let x = 0; x < roi.width; x += 1) {
+      const idx = y * roi.width + x;
+      if (band[idx]! < 128 || alpha[idx]! > 0) continue;
+      const o = ((roi.y + y) * width + roi.x + x) * 4;
+      if (bData[o + 3] !== 255) continue;
+      for (let c = 0; c < 3; c += 1) {
+        sum[c] += bData[o + c]!;
+        sq[c] += bData[o + c]! ** 2;
+      }
+      n += 1;
+    }
+  }
+  if (n === 0) return 0;
+  const mean = sum.map(v => v / n);
+  const sigma = Math.sqrt(sq.reduce((acc, v, c) => acc + Math.max(0, v / n - mean[c]! ** 2), 0) / 3);
+  const floor = Math.max(RESIDUE_MIN_ANOMALY, 2.5 * sigma);
+  let kept = 0;
+  let weight = 0;
+  for (let y = 0; y < roi.height; y += 1) {
+    for (let x = 0; x < roi.width; x += 1) {
+      if (alpha[y * roi.width + x]! < 128) continue;
+      const o = ((roi.y + y) * width + roi.x + x) * 4;
+      if (bData[o + 3] !== 255) continue;
+      let anomaly = 0;
+      let change = 0;
+      for (let c = 0; c < 3; c += 1) {
+        anomaly += (bData[o + c]! - mean[c]!) ** 2;
+        change += (dData[o + c]! - bData[o + c]!) ** 2;
+      }
+      anomaly = Math.sqrt(anomaly / 3);
+      if (anomaly < floor) continue;
+      kept += anomaly * Math.max(0, 1 - Math.sqrt(change / 3) / anomaly);
+      weight += anomaly;
+    }
+  }
+  return weight > 0 ? kept / weight : 0;
+}
+
+function measureOutsideChange(before: Raster, draft: Raster, matte: ResolvedMatte): number {
+  const { width, data: bData } = before;
+  const dData = draft.data;
+  const { roi, alpha } = matte;
+  let sum = 0;
+  let n = 0;
+  for (let y = 0; y < roi.height; y += 1) {
+    for (let x = 0; x < roi.width; x += 1) {
+      if (alpha[y * roi.width + x] !== 0) continue;
+      const o = ((roi.y + y) * width + roi.x + x) * 4;
+      sum += (Math.abs(dData[o]! - bData[o]!) + Math.abs(dData[o + 1]! - bData[o + 1]!) + Math.abs(dData[o + 2]! - bData[o + 2]!)) / 3;
+      n += 1;
+    }
+  }
+  return n > 0 ? sum / n : 0;
+}
+
+/** Measures every removal draft signal at $0. `model` comes from `buildRemovalSurroundModel(before, matte)`. */
+export function measureRemovalDraftSignals(
+  before: Raster,
+  draft: Raster,
+  matte: ResolvedMatte,
+  model: RemovalSurroundModel,
+  localNoiseSigma: number,
+): RemovalDraftSignalVector {
+  const interior = measureRemovalInteriorTexture(draft, matte, model);
+  const boundary = measureRemovalBoundaryContinuity(before, draft, matte, localNoiseSigma);
+  const phase = measureRemovalPeriodicPhase(before, draft, matte);
+  const residue = measureRemovalResidue(before, draft, matte);
+  const outside = measureOutsideChange(before, draft, matte);
+  const contour = boundary.edgeTangCount >= 8 ? boundary.edgeTangErr : 0;
+  const phaseMismatch = phase.supported ? phase.mismatch : 0;
+  // Weights follow the generated-vs-local removal bundle in generatedDraftSelection.ts, plus residue and outside change.
+  const penalty = Math.min(2, interior.patchManifoldMean / 7) * 0.36
+    + Math.min(2, contour / 20) * 0.16
+    + Math.min(2, boundary.bleedSafeSeam / 16) * 0.08
+    + Math.min(1.5, phaseMismatch / 0.45) * 0.16
+    + Math.min(2, interior.textureCollapse / 0.4) * 0.28
+    + Math.min(2, interior.fineExplosion / 0.9) * 0.08
+    + Math.min(2, residue / 0.15) * 0.14
+    + Math.min(2, outside / 4) * 0.1;
+  return Object.freeze({
+    residue, seam: boundary.bleedSafeSeam, contour, phase: phaseMismatch,
+    texture: interior.patchManifoldMean, smear: interior.textureCollapse, explosion: interior.fineExplosion,
+    outside, penalty,
+  });
+}
+
+export type RemovalDraftDecision = 'residue' | 'outside' | 'penalty' | 'tie';
+
+/**
+ * Deterministic order of two removal drafts. Rules, first match wins:
+ * 1. residue: a draft keeping at least 25% of the target's contrast loses to one keeping at most half as much and 15 points less;
+ * 2. outside: a draft changing pixels outside the zone by 2 levels more (mean) loses;
+ * 3. penalty: the draft whose weighted penalty is lower by max(0.05, 12% of the larger) wins, provided it is not
+ *    worse than the other on any single signal by more than max(that signal's slack, 25% of the larger value);
+ * 4. tie: otherwise neither draft is decisively better (mixed or close signals); callers may ask a ranker or keep
+ *    `incumbent`, and `challengerWins` is false.
+ */
+export function compareRemovalDrafts(
+  incumbent: RemovalDraftSignalVector,
+  challenger: RemovalDraftSignalVector,
+): Readonly<{ challengerWins: boolean; decidedBy: RemovalDraftDecision }> {
+  const residueLoser = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) =>
+    a.residue >= RESIDUE_DECISIVE && b.residue <= a.residue / 2 && a.residue - b.residue >= RESIDUE_DECISIVE_GAP;
+  if (residueLoser(incumbent, challenger)) return { challengerWins: true, decidedBy: 'residue' };
+  if (residueLoser(challenger, incumbent)) return { challengerWins: false, decidedBy: 'residue' };
+  if (Math.abs(incumbent.outside - challenger.outside) >= OUTSIDE_DECISIVE_GAP) {
+    return { challengerWins: challenger.outside < incumbent.outside, decidedBy: 'outside' };
+  }
+  const margin = Math.max(PENALTY_DECISIVE_ABS, PENALTY_DECISIVE_REL * Math.max(incumbent.penalty, challenger.penalty));
+  const worseSomewhere = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) =>
+    (Object.keys(SIGNAL_WORSE_ABS) as (keyof typeof SIGNAL_WORSE_ABS)[]).some(key =>
+      a[key] - b[key] > Math.max(SIGNAL_WORSE_ABS[key], SIGNAL_WORSE_REL * Math.max(a[key], b[key])));
+  if (incumbent.penalty - challenger.penalty >= margin && !worseSomewhere(challenger, incumbent)) {
+    return { challengerWins: true, decidedBy: 'penalty' };
+  }
+  if (challenger.penalty - incumbent.penalty >= margin && !worseSomewhere(incumbent, challenger)) {
+    return { challengerWins: false, decidedBy: 'penalty' };
+  }
+  return { challengerWins: false, decidedBy: 'tie' };
+}

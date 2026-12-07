@@ -299,6 +299,13 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(normalGroup, 2)).toBe('Group · 2 children · 50% · Normal');
   });
 
+  it('never prints a non-finite group child count', () => {
+    const group = createGroupLayer({ height: 10, name: 'Group', width: 10 });
+
+    expect(layerRowMetaText(group, Number.NaN)).toBe('Group · 0 children');
+    expect(layerRowMetaTooltip(group, Number.NaN)).toMatch(/^Contains 0 direct children\. /);
+  });
+
   it('calls out pass-through groups that are isolated by aggregate modifiers', () => {
     const opacityGroup = createGroupLayer({
       height: 10,

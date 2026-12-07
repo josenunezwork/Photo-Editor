@@ -32,6 +32,16 @@ describe('readGeneralImageRouteOfferBlocker', () => {
     expect(Number(match?.[1]?.replaceAll('_', ''))).toBe(FRESH_SEND_IMAGE_ALLOWANCE_MICROS);
   });
 
+  it('lets an explicit Preferences choice outrank what the last request remembered, as the Send card does', () => {
+    // Sent with paid images off, then turned on in Preferences: a fresh Send starts with the image service on.
+    expect(readGeneralImageRouteOfferBlocker({ ...base, setup: off, paidImageChoice: true })).toBeNull();
+    // That fresh Send offers the default allowance, never the remembered zero.
+    expect(readGeneralImageRouteOfferBlocker({ ...base, setup: off, paidImageChoice: true,
+      worker: { ...worker, imageService: { ...service, maxCostMicrosPerCall: FRESH_SEND_IMAGE_ALLOWANCE_MICROS } } })).toBeNull();
+    // With no explicit choice the remembered refusal still stands.
+    expect(readGeneralImageRouteOfferBlocker({ ...base, setup: off, paidImageChoice: null })).toBe('consent-declined');
+  });
+
   it('fails closed while the engine is unknown', () => {
     expect(readGeneralImageRouteOfferBlocker({ ...base, connected: false })).toBe('unknown');
     expect(readGeneralImageRouteOfferBlocker({ ...base, worker: null })).toBe('unknown');

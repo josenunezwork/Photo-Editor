@@ -428,3 +428,120 @@ describe('detectImageSurfacePanel', () => {
     console.log(`box-tilted-surface end-to-end changedPx=${changedCount} maeVsOracle=${mae.toFixed(4)} keepVsColdMaxDelta=0`);
   });
 });
+
+function renderShadeScene(options: {
+  readonly corners: QuadCorners;
+  readonly panel: (u: number, v: number) => readonly [number, number, number];
+  readonly background: (u: number, v: number, x: number, y: number) => readonly [number, number, number];
+  readonly width?: number;
+  readonly height?: number;
+}) {
+  const width = options.width ?? 220;
+  const height = options.height ?? 176;
+  const inverse = invertHomography(homographyFromUnitSquare(options.corners)!)!;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let cov = 0;
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+          const p = applyHomography(inverse, { x: x + (sx + 0.5) / 4, y: y + (sy + 0.5) / 4 });
+          if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) cov += 1 / 16;
+        }
+      }
+      const c = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 }) ?? { x: 0.5, y: 0.5 };
+      const bg = options.background(c.x, c.y, x, y);
+      const fg = options.panel(Math.max(0, Math.min(1, c.x)), Math.max(0, Math.min(1, c.y)));
+      const hash = (Math.imul(x, 0x45d9f3b) ^ Math.imul(y, 0x119de1f3)) & 15;
+      const grain = ((hash / 15) * 2 - 1) * 2;
+      for (let ch = 0; ch < 3; ch++) {
+        data[(y * width + x) * 4 + ch] = Math.max(0, Math.min(255, Math.round((bg[ch]! * (1 - cov) + fg[ch]! * cov) + grain)));
+      }
+      data[(y * width + x) * 4 + 3] = 255;
+    }
+  }
+  const pad = 16;
+  const box = { x: pad, y: pad, width: width - pad * 2, height: height - pad * 2 };
+  const mask = new Uint8Array(width * height);
+  for (let y = box.y; y < box.y + box.height; y++) mask.fill(255, y * width + box.x, y * width + box.x + box.width);
+  return { image: { width, height, data } as RgbaImage, mask, box, corners: options.corners };
+}
+
+const SHADE_CORNERS: QuadCorners = [{ x: 42, y: 40 }, { x: 182, y: 54 }, { x: 170, y: 136 }, { x: 52, y: 146 }];
+
+describe('detectImageSurfacePanel shadowed and slatted panels', () => {
+  it('locks a tilted panel whose bottom and right sides sit in shadow beside a bright top and left', () => {
+    // Background luma ~62 beside the top/left sides (panel step ~138) and ~186 beside the
+    // bottom/right sides (panel step ~14): one global gradient threshold starves the soft sides.
+    const ramp = (t: number) => Math.max(0, Math.min(1, (t - 0.85) / 0.3));
+    const scene = renderShadeScene({
+      corners: SHADE_CORNERS,
+      panel: () => [200, 198, 190],
+      background: (u, v) => {
+        const l = 62 + 124 * ramp(u + v);
+        return [l, l, l];
+      },
+    });
+    const detected = detectImageSurfacePanel(scene.image, scene.mask, scene.box);
+    expect(detected).not.toBeNull();
+    expect(maxCornerError(scene.corners, detected!)).toBeLessThan(2.5);
+  });
+
+  it('tolerates a single side with only a faint step while the other three are crisp, and rejects a uniformly faint panel', () => {
+    const ramp = (t: number) => Math.max(0, Math.min(1, (t - 0.85) / 0.3));
+    const oneSoft = renderShadeScene({
+      corners: SHADE_CORNERS,
+      panel: () => [200, 198, 190],
+      background: (_u, v) => {
+        const l = 62 + 130 * ramp(v);
+        return [l, l, l];
+      },
+    });
+    const detected = detectImageSurfacePanel(oneSoft.image, oneSoft.mask, oneSoft.box);
+    expect(detected).not.toBeNull();
+    expect(maxCornerError(oneSoft.corners, detected!)).toBeLessThan(2.5);
+
+    const faint = renderShadeScene({
+      corners: SHADE_CORNERS,
+      panel: () => [200, 198, 190],
+      background: () => [194, 193, 186],
+    });
+    expect(detectImageSurfacePanel(faint.image, faint.mask, faint.box)).toBeNull();
+  });
+
+  it('locks a tilted panel whose edge against the background is chromatic with almost no luma step', () => {
+    const scene = renderShadeScene({
+      corners: SHADE_CORNERS,
+      panel: () => [196, 120, 70],
+      background: () => [70, 150, 200],
+    });
+    // Same luma on both sides (to within a few levels), clearly different hue.
+    const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    expect(Math.abs(luma(196, 120, 70) - luma(70, 150, 200))).toBeLessThan(8);
+    const detected = detectImageSurfacePanel(scene.image, scene.mask, scene.box);
+    expect(detected).not.toBeNull();
+    expect(maxCornerError(scene.corners, detected!)).toBeLessThan(2.5);
+  });
+
+  it('returns the outer quad of a tilted slatted panel, not a slat', () => {
+    const seam = (v: number) => Math.min(Math.abs(v - 0.34), Math.abs(v - 0.67)) < 0.018;
+    const scene = renderShadeScene({
+      corners: SHADE_CORNERS,
+      panel: (_u, v) => (seam(v) ? [96, 94, 90] : [206, 204, 196]),
+      background: () => [58, 66, 78],
+    });
+    const detected = detectImageSurfacePanel(scene.image, scene.mask, scene.box);
+    expect(detected).not.toBeNull();
+    expect(maxCornerError(scene.corners, detected!)).toBeLessThan(2.5);
+  });
+
+  it('still rejects a slatted panel lying flat and axis-aligned (control)', () => {
+    const flat: QuadCorners = [{ x: 42, y: 40 }, { x: 182, y: 40 }, { x: 182, y: 146 }, { x: 42, y: 146 }];
+    const scene = renderShadeScene({
+      corners: flat,
+      panel: (_u, v) => (Math.abs(v - 0.5) < 0.02 ? [96, 94, 90] : [206, 204, 196]),
+      background: () => [58, 66, 78],
+    });
+    expect(detectImageSurfacePanel(scene.image, scene.mask, scene.box)).toBeNull();
+  });
+});

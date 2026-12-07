@@ -209,18 +209,19 @@ export interface PendingPboRead {
   byteLength: number;
 }
 
+/**
+ * Encodes a thumbnail read back through the thumbnail shader. That shader
+ * already samples the bottom-up layer texture flipped, so `pixels` arrive
+ * top row first, like every `readTextureSrgb` result, and are written as is.
+ */
 export function encodeThumbnailDataUrl(pixels: Uint8ClampedArray, width: number, height: number): string | null {
-  const flipped = new Uint8ClampedArray(pixels.length);
-  const rowBytes = width * 4;
-  for (let y = 0; y < height; y += 1) {
-    flipped.set(pixels.subarray(y * rowBytes, (y + 1) * rowBytes), (height - 1 - y) * rowBytes);
-  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
   if (!context) return null;
-  context.putImageData(new ImageData(flipped, width, height), 0, 0);
+  // The copy gives ImageData the plain ArrayBuffer it requires; PBO reads may be views.
+  context.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
   return canvas.toDataURL('image/png');
 }
 

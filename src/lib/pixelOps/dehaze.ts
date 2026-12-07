@@ -15,11 +15,7 @@
  * soften patch blockiness → recover J = (I − A)/max(t, t0) + A. Pure, deterministic.
  */
 
-export interface DehazeImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface DehazeOptions {
   /** Min-filter / dark-channel patch radius. Default 7. */
@@ -226,9 +222,9 @@ export function estimateAtmosphere(
 /**
  * Dehaze an RGBA image. Returns a new image; the input is not mutated.
  */
-export function dehaze(img: DehazeImage, options: DehazeOptions = {}): DehazeImage {
+export function dehaze(img: RgbaImage, options: DehazeOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: DehazeImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 1 || height < 1) return out;
 
   const radius = Math.max(1, Math.floor(options.patchRadius ?? 7));

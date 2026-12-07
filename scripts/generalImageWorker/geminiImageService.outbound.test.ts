@@ -113,7 +113,40 @@ describe('Gemini outbound request bytes', () => {
     const body = JSON.parse(sent[0]!) as { input: { type: string; mime_type?: string; text?: string }[] };
     expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
     expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* Inside the marked area at x \d+–\d+, y \d+–\d+ px of Image 1/u);
-    expect(digest).toBe('ffa7dc51c216182f9463d06542c5de74e88f11e5310a129fbf2680c2df0ad9bf');
+    expect(digest).toBe('8b6ca8c6e21e6b74bba4783b15a3911b415e230583270f807650dc0d84c91b98');
+  });
+
+  it('a soft zone leaves the regional removal wire byte-identical, and a soft zone off the photo grid is refused before any POST', async () => {
+    const width = 400, height = 300;
+    const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length), zoneBytes = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([(x * 7 + y * 3) % 256, (x * 2 + y * 11) % 256, (x * 5 + 40) % 256, 255], offset);
+      if (x >= 180 && x < 220 && y >= 130 && y < 160) maskBytes[offset + 3] = 255;
+      zoneBytes.set([x >= 190 && x < 210 && y >= 140 && y < 150 ? 255 : 0, 0, 0, 255], offset);
+    }
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    const request: GeneralImageServiceRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
+      source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(width, height, maskBytes)!, id: 'mask', name: 'Mask', role: 'mask' },
+      imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
+      softZone: encodeGeneralImagePixels(width, height, zoneBytes)!,
+    };
+    // Same request as the test above plus a soft zone: the same wire digest (re-pinned after w1-prompt changed the remove template).
+    expect(await outboundDigest(adapter, request, sent)).toBe('8b6ca8c6e21e6b74bba4783b15a3911b415e230583270f807650dc0d84c91b98');
+    sent.length = 0;
+    const offGrid = { ...request, softZone: encodeGeneralImagePixels(1, 1, new Uint8Array([255, 0, 0, 255]))! };
+    await expect(adapter.imageEdit(offGrid, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    await expect(adapter.imageEdit({ ...request, patchKind: 'surgical-repair' }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect(sent).toHaveLength(0);
   });
 
   it('admits one host-verified samePhotoReference as Image 3 on cropOnly inside the regional bound and rejects cross-photo or tampered digests fail-closed with 0 network calls', async () => {

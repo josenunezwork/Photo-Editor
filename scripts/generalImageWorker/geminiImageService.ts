@@ -17,7 +17,7 @@ import {
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
-import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
 import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
@@ -42,7 +42,7 @@ import {
   parseGeneralImageUpstreamFailureReason,
   sanitizeGeneralImageUpstreamFailureText,
 } from '@/lib/automation/generalImage/imageReceipt';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
@@ -442,6 +442,24 @@ export function focusWindowHasEnoughExteriorAnchors(
  * max(width, height) > 1024 or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K'
  * otherwise. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
  */
+/**
+ * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected; cropped to the focus
+ * window when there is one. A soft zone that does not match the source grid is refused before anything is sent.
+ */
+function geminiSoftZonePlanes(pixels: GeneralImagePixels, width: number, height: number, focus: GeminiFocusWindow | null): GenerativeSoftZone {
+  const rgba = pixels.width === width && pixels.height === height ? decodeGeneralImagePixels(pixels) : null;
+  if (!rgba) throw new ImageServiceFailure('input', 'notSent', 'The soft zone does not match the photo.', undefined, 'invalid-input');
+  const window = focus ? cropGeminiFocusWindow(rgba, focus) : rgba;
+  const count = window.length / 4, core = new Uint8Array(count), protectedPixels = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    if (window[i * 4]) core[i] = 255;
+    if (window[i * 4 + 1]) protectedPixels[i] = 255;
+  }
+  if (window !== rgba) window.fill(0);
+  rgba.fill(0);
+  return { core, protectedPixels };
+}
+
 export function selectGeminiFullFramePlan(
   width: number,
   height: number,
@@ -1097,7 +1115,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
         || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null
           || selectedReference || requestedApprovedReferences.length > 0))
-        || (request.patchKind !== undefined && !isPaidPatchKind(request.patchKind))) {
+        || (request.patchKind !== undefined && !isPaidPatchKind(request.patchKind))
+        || (request.softZone !== undefined && (request.cropOnly !== true || request.mask === null
+          || (request.patchKind !== 'remove' && request.patchKind !== 'clean-plate')))) {
         throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
       }
       const resolvedPatchKind = request.patchKind ?? detectPaidPatchKind(request.prompt);
@@ -1108,7 +1128,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       // A focused carrier can still come from a full-photo request with references. Only explicit crop scope gets the regional price.
       const regionalLow = cropOnly && request.quality === 'low';
       if (fullFrame && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
-      const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief } =
+      const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief, softZone } =
         await runWorkerRaster(signal, async () => {
           const source = decodeGeneralImagePixels(request.source);
           const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
@@ -1155,6 +1175,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(requiredMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`, undefined, 'allowance-insufficient');
           }
           const target = focus ? { source: cropGeminiFocusWindow(source, focus), mask: cropGeminiFocusWindow(mask!, focus), width: focus.width, height: focus.height } : { source, mask, width, height };
+          const softZone = request.softZone === undefined ? null : geminiSoftZonePlanes(request.softZone, width, height, focus);
           const binding = fullFrame ? { taskId: request.taskId, intentEpoch: request.intentEpoch, prompt: request.prompt, patchKind: request.patchKind, maxCostMicros: request.maxCostMicros, referenceSource: request.reference?.source, approvedRefs: approvedReferenceSnapshot(request), approvedDigests: JSON.stringify(request.approvedReferenceDigests ?? null), samePhotoRef: samePhotoReferenceSnapshot(request), width, height, rgbaBase64: request.source.rgbaBase64, maskWidth: request.mask?.width ?? null, maskHeight: request.mask?.height ?? null, maskRgbaBase64: request.mask?.rgbaBase64 ?? null } : null;
           const stillBound = () => !binding || request.imageService?.provider === 'gemini' && request.imageService.model === imageModel && request.imageService.executionRevision === executionRevision && request.imageService.maxCostMicrosPerCall === cap && request.taskId === binding.taskId && request.intentEpoch === binding.intentEpoch && request.prompt === binding.prompt && request.patchKind === binding.patchKind && request.maxCostMicros === binding.maxCostMicros && request.reference?.source === binding.referenceSource && approvedReferenceSnapshot(request) === binding.approvedRefs && JSON.stringify(request.approvedReferenceDigests ?? null) === binding.approvedDigests && samePhotoReferenceSnapshot(request) === binding.samePhotoRef && request.source.width === binding.width && request.source.height === binding.height && request.source.rgbaBase64 === binding.rgbaBase64 && (request.mask?.width ?? null) === binding.maskWidth && (request.mask?.height ?? null) === binding.maskHeight && (request.mask?.rgbaBase64 ?? null) === binding.maskRgbaBase64;
           const x = mapping ? 0 : Math.floor((canvas.width - width) / 2), y = mapping ? 0 : Math.floor((canvas.height - height) / 2);
@@ -1177,7 +1198,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference target binding is not admitted.');
             }
           }
-          return { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief };
+          return { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief, softZone };
         }).catch(error => {
           if (error instanceof PaidPatchSubjectError) throw new ImageServiceFailure('input', 'notSent', error.message, undefined, 'invalid-input');
           throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent');
@@ -1446,6 +1467,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               registrationReference,
               carrierRegistration,
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },
+              ...(softZone ? { softZone } : {}),
               ...(checkTrace ? { checkTrace } : {}),
             });
             } catch (error) {

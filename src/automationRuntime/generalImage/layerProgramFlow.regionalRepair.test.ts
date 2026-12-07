@@ -14,8 +14,12 @@ const plan = { kind: 'layer-program-plan' as const, queries: [], reframe: null, 
 
 interface Dispatch { readonly source: Source; readonly scope: ReturnType<typeof paidMarkSourceScope>; readonly crop: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } }
 
-/** A synthetic photo: a grey panel with a dark cable; the local fill leaves a flat silhouette the critic names. */
-function setup(overrides: Partial<LayerProgramFlowInput> = {}) {
+/**
+ * A synthetic photo: a grey panel with a dark cable; the local fill leaves a flat silhouette the critic names. The flat
+ * fill is one the pass-1 witness flags, so it takes the witness route; `'textured'` fills the matte with the surround's
+ * own texture, which the witness calls clean, so the critic, planner and follow-up routes are the ones that decide.
+ */
+function setup(overrides: Partial<LayerProgramFlowInput> = {}, localFill: 'flat' | 'textured' = 'flat') {
   const f = createFixture('single');
   const mask = f.masks.s1!;
   // Texture outside the matte so any write there is visible byte for byte.
@@ -52,6 +56,7 @@ function setup(overrides: Partial<LayerProgramFlowInput> = {}) {
         // The provider re-imagines its whole crop: the mask clean, the rest of the registered zone as it was, and
         // garbage outside the zone, which the pixel lock must keep off the photo.
         if (paid) { if (mask[at]) data.set([124, 127, 119, 255], (y * crop.width + x) * 4); else if (!inZone(gx, gy)) data.set([250, 0, 250, 255], (y * crop.width + x) * 4); }
+        else if (mask[at] && localFill === 'textured') { const tone = 120 + (at * 7) % 31; data.set([tone, tone + 3, tone - 5, 255], (y * crop.width + x) * 4); }
         else if (mask[at]) data.set([92, 70, 50, 255], (y * crop.width + x) * 4);
       }
       return { ...crop, data };
@@ -66,7 +71,7 @@ function finalRaster(outcome: LayerProgramFlowOutcome) {
 }
 
 it('(a) a review finding on a removal layer, with capacity, dispatches exactly one matte-registered regional source', async () => {
-  const { input, dispatches, trace, mask } = setup();
+  const { input, dispatches, trace, mask } = setup({}, 'textured');
   await runLayerProgramFlow(input);
   expect(dispatches).toHaveLength(1);
   const [call] = dispatches;
@@ -75,7 +80,7 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   // The brief is built from the target's name, not the critic's sentence, so its words do not change run to run.
   const prompt = ('generative' in call!.source) ? call!.source.generative.prompt : '';
   expect(prompt).not.toContain(FINDING);
-  expect(prompt).toBe('the surface under the cable');
+  expect(prompt).toBe('the surface continuing unbroken where the cable was');
   // The registered alpha is the removal zone around the matte (halo and relight band), not the frame.
   const { roi, alpha } = call!.scope!;
   expect(alpha.filter(Boolean).length).toBeLessThan(size.width * size.height);
@@ -113,7 +118,7 @@ it('(c) a planner-authored full-frame generative source is never dispatched in r
       nextRepair: (_program: LayerProgram, doubt: Doubt) => (repairTurns++ === 0
         ? { kind: 'host-step', layerId: doubt.layerId, action: 'touch-up-over', patch: { over: doubt.layerId, source: { inpaint: 'donor' }, detail: 'none' }, rung: 'host:touch-up-over' }
         : { kind: 'model-prompt', layerId: doubt.layerId, mode: 'repair-layer', doubt, rung: 'model:repair-layer' }),
-    });
+    }, 'textured');
     const propose: LayerProgramFlowInput['propose'] = async context => context.mode === 'plan' ? plan
       : context.mode === 'repair'
         ? { kind: 'layer-program-repair', targetLayerId: 's1', queries: [], reframe: null, replacementLayers: [wholeFrame], summary: 'Generate.' }
@@ -134,13 +139,13 @@ it('(c) a planner-authored full-frame generative source is never dispatched in r
 
 it('(d) the follow-up words reach one regional dispatch instead of a diff, and stay refused without consent', async () => {
   // Local draft first, as the follow-up session holds it.
-  const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) });
+  const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
   const local = await runLayerProgramFlow(first.input);
   expect(first.dispatches).toHaveLength(0);
   const existingProgram = local.program!;
 
   const followup = (imageServicesAllowed: boolean, available = true) => {
-    const run = setup({ imageServicesAllowed, review: async () => ({ state: 'clean', doubts: [] }) });
+    const run = setup({ imageServicesAllowed, review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
     const proposeModes: string[] = [];
     const { generativeEditAvailable: _unused, ...withoutService } = run.input.scene;
     const scene = available ? run.input.scene : withoutService;
@@ -179,7 +184,7 @@ it('records why the paid step was refused when no regional call fits', async () 
 
 it('(f) the paid regional step comes only after one free rung left the same finding reported', async () => {
   const attempts: string[] = [];
-  const { input, dispatches, trace } = setup({ onProgram: program => { attempts.splice(0, attempts.length, ...program.attempts.map(item => `${item.rung}/${item.outcome}/${item.reason ?? ''}`)); } });
+  const { input, dispatches, trace } = setup({ onProgram: program => { attempts.splice(0, attempts.length, ...program.attempts.map(item => `${item.rung}/${item.outcome}/${item.reason ?? ''}`)); } }, 'textured');
   const outcome = await runLayerProgramFlow(input);
   expect(dispatches, JSON.stringify({ attempts, trace, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null })).toHaveLength(1);
   const paidAt = attempts.findIndex(item => item.startsWith('source:generative/'));
@@ -194,14 +199,14 @@ it('(g) with image-service consent off a persistent finding makes zero paid call
 });
 
 it('(h) one paid call per removal layer holds across runs and repeated follow-up taps', async () => {
-  const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) });
+  const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
   const existingProgram = (await runLayerProgramFlow(first.input)).program!;
   const spentPaidRemovals = new Set<string>();
   let total = 0;
   const traces: RegionalRepairTraceEvent[][] = [];
   for (let tap = 0; tap < 3; tap++) {
     // The paid patch loses every time (it repaints the matte with the flat silhouette), so nothing is cached.
-    const run = setup({ review: async () => ({ state: 'clean', doubts: [] }) });
+    const run = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
     const local = run.input.runSource!;
     let paidCalls = 0;
     await runLayerProgramFlow({ ...run.input, existingProgram, steerEpoch: tap + 1, spentPaidRemovals,
@@ -233,7 +238,7 @@ describe('live-run gaps (watch and sneaker)', () => {
   it('(j) a free model turn that answers cannot-meet keeps the finding open for the one regional call', async () => {
     const { input, dispatches, trace } = setup({
       nextRepair: (_program: LayerProgram, doubt: Doubt) => ({ kind: 'model-prompt', layerId: doubt.layerId, mode: 'repair-layer', doubt, rung: 'model:repair-layer' }),
-    });
+    }, 'textured');
     const propose: LayerProgramFlowInput['propose'] = async context => context.mode === 'plan' ? plan
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'No local tool can rebuild this texture.', deliverBestDraft: true, summary: 'Cannot.' };
     await runLayerProgramFlow({ ...input, propose });
@@ -437,7 +442,8 @@ it('the regional removal prompt names the grounded target instead of the critic 
   // Live 2026-12-07 (watch, long goal): the finding sentence went to the image model as "with no trace of The white
   // charging cable and both plugs remain clearly visible as ... ghosts", and the model redrew both plugs.
   const note = 'The white charging cable and both plugs remain clearly visible as translucent, wood-textured ghosts instead of being removed';
-  const ctx = setup();
+  // A draft the pass-1 witness calls clean, so the review-finding route makes the call (the witness route has its own brief).
+  const ctx = setup({}, 'textured');
   const residue: Doubt = { ...finding, note };
   await runLayerProgramFlow({
     ...ctx.input,
@@ -449,7 +455,7 @@ it('the regional removal prompt names the grounded target instead of the critic 
   expect(ctx.dispatches).toHaveLength(1);
   const source = ctx.dispatches[0]!.source;
   const prompt = 'generative' in source ? source.generative.prompt : '';
-  expect(prompt).toBe('the surface under the white charging cable and plug');
+  expect(prompt).toBe('the surface continuing unbroken where the white charging cable and plug was');
   expect(prompt).not.toMatch(/\b(?:remain|visible|ghosts?)\b/iu);
 });
 

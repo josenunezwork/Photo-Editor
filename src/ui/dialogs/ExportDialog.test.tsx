@@ -814,6 +814,16 @@ describe('ExportDialog', () => {
     }
   });
 
+  it('keeps the preset row wrappable and the size fields on one label column for narrow windows', () => {
+    renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('label')!;
+    expect(presetRow.className).toContain('flex-wrap');
+    const edgeColumn = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).closest('label')!.parentElement!;
+    expect(edgeColumn.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
+    // Scale, Long edge, Width and Height all sit in that one label column, so every input starts at the same x.
+    expect(edgeColumn.querySelectorAll('label')).toHaveLength(4);
+  });
+
   it('saves an edited long edge as a pixel cap on differently sized photos', async () => {
     const user = userEvent.setup({ delay: null });
     const first = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
@@ -1680,20 +1690,22 @@ describe('ExportDialog', () => {
     expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toBe(width);
   });
 
-  it('gives Width and Height their own two-column row so a four-digit size still reads', () => {
-    // G1 measured Width as "160(" at 1280x720: three columns inside the fixed
-    // 330 px right track leave ~99 px each, minus the label span and padding.
+  it('stacks Width and Height in the same label column as Scale so a four-digit size still reads', () => {
+    // G1 measured Width as "160(" at 1280x720 when Width and Height shared a
+    // two-column grid. Each field now takes the full column width and its input
+    // starts at the same x as Scale and Long edge.
     renderExportDialog();
 
     const width = screen.getByRole('spinbutton', { name: 'Width' });
     const height = screen.getByRole('spinbutton', { name: 'Height' });
     const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
 
-    const dimensionRow = width.closest('label')?.parentElement;
-    expect(dimensionRow).toBeTruthy();
-    expect(dimensionRow?.className).toContain('grid-cols-2');
-    expect(dimensionRow?.contains(height)).toBe(true);
-    expect(dimensionRow?.contains(scale)).toBe(false);
+    const column = width.closest('label')?.parentElement;
+    expect(column).toBeTruthy();
+    expect(column?.className).not.toContain('grid-cols-2');
+    expect(column?.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
+    expect(height.closest('label')?.parentElement).toBe(column);
+    expect(scale.closest('label')?.parentElement).toBe(column);
   });
 
   it('lets a refused export state its whole reason instead of one clipped line', async () => {
@@ -2287,7 +2299,7 @@ describe('Export for Web in Essentials', () => {
 
   const moreOptions = () => screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL });
   const form = () => screen.getByRole('dialog').getAttribute('data-export-form');
-  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .truncate')?.textContent;
+  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .line-clamp-2')?.textContent;
 
   it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
     const user = userEvent.setup({ delay: null });

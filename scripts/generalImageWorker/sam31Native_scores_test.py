@@ -167,6 +167,14 @@ class DetectionScoreTransferParity(unittest.TestCase):
         big_box = [{'score': 0.9, 'bbox': {'x': 100, 'y': 100, 'width': 500, 'height': 500}, 'area': 250000}]
         self.assertFalse(native.should_run_adaptive_text(big_box, 1000, 1000, 'mailbox'))
 
+    def test_strict_threshold_guard_for_animal_face_and_hand_prompts(self):
+        # A watch dial scored 0.94 as a bare "face"; people, animals, faces and hands never drop below the strict floor.
+        for strict in ('animal', 'animals', 'face', 'human face', 'faces', 'hand', 'human hand', 'hands'):
+            self.assertTrue(native.is_strict_prompt(strict), strict)
+            self.assertFalse(native.should_run_adaptive_text([], 1024, 1024, strict), strict)
+        for adaptive in ('watch dial', 'badge', 'logo', 'window'):
+            self.assertFalse(native.is_strict_prompt(adaptive), adaptive)
+
     def test_2x2_tiles_overlap_and_nms_prefers_unclipped_detections(self):
         import numpy as np
         tiles = native.compute_2x2_tiles(1000, 1000)
@@ -199,6 +207,48 @@ class DetectionScoreTransferParity(unittest.TestCase):
         self.assertEqual(len(merged), 1)
         self.assertAlmostEqual(merged[0]['score'], 0.70)
         self.assertEqual(merged[0]['area'], 200)
+
+    def test_tiling_runs_only_for_missed_or_tiny_objects(self):
+        # One confident object covering 5% of the frame: the primary pass found it, so no 2x2 tiling.
+        area = int(1000 * 1000 * 0.05)
+        large = [{'score': 0.9, 'bbox': {'x': 0, 'y': 0, 'width': 200, 'height': 250}, 'area': area}]
+        self.assertFalse(native.should_run_adaptive_text(large, 1000, 1000, 'mailbox'))
+        # Five clear objects (>= 1.5% each) also skip tiling.
+        five = large * 5
+        self.assertFalse(native.should_run_adaptive_text(five, 1000, 1000, 'mailbox'))
+        # A tiny object (0.1% of frame) and a missed object (no boxes) still tile.
+        tiny = [{'score': 0.8, 'bbox': {'x': 0, 'y': 0, 'width': 20, 'height': 50}, 'area': 1000}]
+        self.assertTrue(native.should_run_adaptive_text(tiny, 1000, 1000, 'window'))
+        self.assertTrue(native.should_run_adaptive_text([], 1000, 1000, 'window'))
+
+    def test_source_ref_hits_cache_and_misses_once(self):
+        import numpy as np
+        image = np.zeros((2, 2, 3), dtype=np.uint8)
+        ref = {'sourceRef': {'sha256': 'a' * 64, 'width': 2, 'height': 2}}
+        cache = {'key': 'a' * 64 + ':2x2', 'encoded': object(), 'image': image}
+        line = json.dumps({'version': native.VERSION, 'requestId': 'r', 'mode': 'interactive', 'source': ref,
+                           'prompts': {'foreground': [[.5, .5]], 'background': [], 'box': None}})
+        (request, source, got), = list(native.requests([line], cache))
+        self.assertIs(got, image)
+        self.assertEqual((source['sha256'], source['width'], source['height']), ('a' * 64, 2, 2))
+        # An evicted or different cache entry reports one miss for the whole line instead of decoding pixels.
+        batch = json.dumps({'mode': 'text-batch', 'source': ref, 'prompts': [{'requestId': 'a', 'text': 'x'}, {'requestId': 'b', 'text': 'y'}]})
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(list(native.requests([batch], {'key': 'other', 'image': image})), [])
+        self.assertEqual(json.loads(out.getvalue()), {'kind': 'cache-miss', 'sourceSha256': 'a' * 64})
+
+    def test_checkpoint_is_hashed_once_per_process(self):
+        import tempfile, hashlib
+        with tempfile.NamedTemporaryFile() as handle:
+            handle.write(b'weights'); handle.flush()
+            self.assertEqual(native.checkpoint_sha256(handle.name), hashlib.sha256(b'weights').hexdigest())
+        tree = ast.parse(Path(native.__file__).read_text())
+        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'main')
+        calls = [n for n in ast.walk(main) if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'checkpoint_sha256']
+        self.assertEqual(len(calls), 1)
+        self.assertFalse([n for n in ast.walk(main) if isinstance(n, ast.Attribute) and n.attr == 'sha256'])
 
 
 if __name__ == '__main__':

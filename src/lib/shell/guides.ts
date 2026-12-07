@@ -192,7 +192,7 @@ export function layerGuideSnapCandidates(
   ];
 }
 
-export function nearestLayerGuideSnap(
+function nearestLayerGuideSnap(
   rect: GuideRect,
   orientation: GuideOrientation,
   guides: readonly Guide[],

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { afterImagePaint } from './afterImagePaint';
 import { decodeImageInWorker } from './decodeWorkerClient';
@@ -57,5 +59,42 @@ describe('progressive import format parity', () => {
     ])).toBe('waiting for paint');
     finishPaint();
     expect((await opened.fullResolutionReady)?.bitmap).toBe(full);
+  });
+
+  it('opens a HEIC photo that carries a .jpg name instead of handing its bytes to the JPEG preview path', async () => {
+    vi.mocked(decodeImageInWorker).mockReset().mockResolvedValue(null);
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    vi.stubGlobal('ImageData', class {
+      constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+    });
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:test', revokeObjectURL: vi.fn() });
+    // A browser cannot decode HEIC through <img>.
+    vi.stubGlobal('Image', class {
+      onerror: (() => void) | null = null;
+      set src(_value: string) { queueMicrotask(() => this.onerror?.()); }
+    });
+    const heic = readFileSync(resolve(import.meta.dirname, '../../../tests/fixtures/formats/heic.heic'));
+    const file = new File([new Uint8Array(heic)], 'IMG_0001.jpg', { type: 'image/jpeg' });
+    const resources = { disposeAll: vi.fn(), dispose: vi.fn(), createLayerSourceTexture: vi.fn() } as unknown as ResourceManager;
+    const upload = vi.fn();
+    const opened = await decodeToDocument(file, resources, upload, { progressive: true, uploadPreviewToLayer: vi.fn() });
+    expect(opened.document).toMatchObject({ name: 'IMG_0001', width: 64, height: 48 });
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('closes the decoded preview when the file can no longer be read', async () => {
+    vi.mocked(decodeImageInWorker).mockReset();
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    class Bitmap { close = vi.fn(); }
+    vi.stubGlobal('ImageBitmap', Bitmap);
+    const preview = new Bitmap();
+    vi.mocked(decodeImageInWorker).mockResolvedValueOnce({ bitmap: preview as unknown as ImageBitmap });
+    const file = new File([encodedHeader('jpeg')], 'photo.jpeg', { type: 'image/jpeg' });
+    file.arrayBuffer = () => Promise.reject(new DOMException('The file changed on disk.', 'NotReadableError'));
+    const resources = { disposeAll: vi.fn(), dispose: vi.fn(), createLayerSourceTexture: vi.fn() } as unknown as ResourceManager;
+    await expect(decodeToDocument(file, resources, vi.fn(), { progressive: true, uploadPreviewToLayer: vi.fn() }))
+      .rejects.toThrow('The file changed on disk.');
+    expect(preview.close).toHaveBeenCalledOnce();
+    expect(resources.disposeAll).not.toHaveBeenCalled();
   });
 });

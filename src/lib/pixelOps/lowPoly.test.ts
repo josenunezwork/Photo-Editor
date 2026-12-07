@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { delaunay, lowPoly, type LowPolyImage, type Point } from './lowPoly';
+import { delaunay, lowPoly, type Point } from './lowPoly';
+import type { RgbaImage } from './rgbaImage';
 
-function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): LowPolyImage {
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {

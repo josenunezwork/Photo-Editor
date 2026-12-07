@@ -15,4 +15,19 @@ describe('downsamplePixelBuffer leaf', () => {
     expect(same.data).toEqual(data);
     expect(same.data).not.toBe(data);
   });
+  it('keeps colour when one output pixel averages more than 66,052 opaque samples', () => {
+    // 255 x 255 per sample overflows a 32-bit sum after 66,052 samples.
+    const width = 70_000;
+    const data = new Uint8Array(width * 4).fill(255);
+    const out = downsamplePixelBuffer({ width, height: 1, data }, 1);
+    expect(Array.from(out.data)).toEqual([255, 255, 255, 255]);
+  });
+  it('keeps the right-hand columns of a result wider than 65,536 pixels', () => {
+    const width = 70_000;
+    const data = new Uint8Array(width * 4).fill(255);
+    const out = downsamplePixelBuffer({ width, height: 1, data }, 66_000);
+    expect(out.width).toBe(66_000);
+    expect(Array.from(out.data.subarray((out.width - 1) * 4))).toEqual([255, 255, 255, 255]);
+    expect(out.data.every(value => value === 255)).toBe(true);
+  });
 });

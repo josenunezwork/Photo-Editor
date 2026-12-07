@@ -34,8 +34,8 @@ export function SeriesMemoryPanel({ projectId, examples, projection, previewUrls
       <p className="text-xs text-secondary">{identity}</p>
       <p className="text-xs text-secondary">{copy.reuseTemperature}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" ref={node => { actionRefs.current = { ...actionRefs.current, [example.id]: node }; }} disabled={busy || !previewUrls[example.id]} onClick={() => onUse(example.id)} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.useSavedExample(identity)}</button>
-        <button type="button" disabled={busy} onClick={() => { setDeleted({ id: example.id, index }); onDelete(example.id); }} className="focus-ring min-h-11 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.deleteSavedExample(identity)}</button>
+        <button type="button" ref={node => { actionRefs.current = { ...actionRefs.current, [example.id]: node }; }} disabled={busy || !previewUrls[example.id]} onClick={() => onUse(example.id)} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.useSavedExample(identity)}</button>
+        <button type="button" disabled={busy} onClick={() => { setDeleted({ id: example.id, index }); onDelete(example.id); }} className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-xs text-primary hover:bg-hover disabled:opacity-50">{copy.deleteSavedExample(identity)}</button>
       </div>
     </article>;
     })}

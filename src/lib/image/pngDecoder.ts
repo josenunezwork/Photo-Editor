@@ -37,6 +37,7 @@ const SUPPORTED_DEPTHS: Readonly<Record<number, readonly number[]>> = {
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 /** Deflate expands at most about 1032:1, so one 16 KiB slice can emit at most about 16 MiB before the size check. */
 const INFLATE_SLICE_BYTES = 16 * 1024;
+const MAX_DEFLATE_EXPANSION = 1_032;
 
 interface PngHeader {
   width: number;
@@ -52,6 +53,8 @@ interface ParsedPng {
   transparency: Uint8Array | null;
   /** Offset of the first IDAT chunk's length field. */
   firstDataOffset: number;
+  /** Total IDAT payload bytes. */
+  compressedLength: number;
 }
 
 interface Pass {
@@ -108,6 +111,11 @@ export async function decodePngPixels(bytes: Uint8Array): Promise<Rgba8Pixels> {
   const channels = CHANNELS[colorType]!;
   const passes = passLayout(width, height, interlace, channels * bitDepth);
   const expected = passes.reduce((total, pass) => total + pass.height * (1 + pass.rowBytes), 0);
+  // The header is untrusted: a few bytes of image data under a huge declared size are refused here,
+  // before the result and scanline buffers (up to 1 GiB together) are allocated for them.
+  if ((parsed.compressedLength + 64) * MAX_DEFLATE_EXPANSION < expected) {
+    throw new PngDecodeError('PNG image data is too short for its dimensions.');
+  }
   const data = new Uint8Array(byteLength);
   // The writer's own format lands here bit-for-bit, so unfilter straight into
   // the result and skip the expansion copy entirely.
@@ -210,7 +218,7 @@ function parsePngStructure(bytes: Uint8Array): ParsedPng {
   if (!sawEnd || compressedLength === 0) throw new PngDecodeError('PNG image data is incomplete.');
   if (header.colorType === 3 && !palette) throw new PngDecodeError('Invalid PNG palette.');
 
-  return { header, palette, transparency, firstDataOffset };
+  return { header, palette, transparency, firstDataOffset, compressedLength };
 }
 
 function readHeader(view: DataView, offset: number): PngHeader {

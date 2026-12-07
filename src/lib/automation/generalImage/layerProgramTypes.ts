@@ -409,6 +409,13 @@ export interface RgbCrop extends RgbaImage {
   readonly placedAssetBox?: NormRect;
   readonly matchRingReplay?: true;
   readonly deviceDonorReplay?: true;
+  /**
+   * Coverage a worker removal grew beyond the requested matte before solving (a thin structure's rim, its attached cast
+   * shadow), on this crop's grid. `alpha` is 255 only outside the requested matte; `data` is the worker's RGBA for the
+   * whole crop. The Source boundary still writes only the matte: the compositor alone may publish these pixels, and
+   * only inside its write zone.
+   */
+  readonly grownCoverage?: Readonly<{ alpha: Uint8Array; data: Uint8Array }>;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */

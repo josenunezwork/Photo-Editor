@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { isRetouchRemoveRequest, isSpotHealRequest, readRetouchRemoveTarget } from './spotHealRequest';
 
+describe('spot repair phrasings', () => {
+  it.each([
+    'fix the scratch', 'repair this dent', 'retouch the scuffs', 'buff out the scratches', 'heal the dust specks', 'remove the smudge',
+    'get rid of the stain', 'touch up the chip', 'patch the gouge', 'fix the crease',
+  ])('recognizes %s', words => {
+    expect(isSpotHealRequest(words)).toBe(true);
+  });
+  it.each(['add a scratch', 'remove the whole table', 'fix the lighting', 'fix the scratch and make it warmer', 'recolor the dent'])('leaves %s alone', words => {
+    expect(isSpotHealRequest(words)).toBe(false);
+  });
+});
+
 describe('spot repair requests', () => {
   it.each(['remove the spot', 'remove this blemish', 'clean up the dust', 'Please remove these spots.'])('recognizes %s', words => {
     expect(isSpotHealRequest(words)).toBe(true);
