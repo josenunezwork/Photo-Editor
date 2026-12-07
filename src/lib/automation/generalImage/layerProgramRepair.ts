@@ -79,8 +79,11 @@ export interface NextRepairContext {
   readonly unavailableSources?: ReadonlySet<string>;
   readonly triedForFinding?: ReadonlySet<string>;
   readonly imageServicesAllowed?: boolean;
-  /** The removal layer's written footprint (normalized), when the host knows it; bounds flat touch-ups. */
-  readonly removalLayerBox?: (layerId: string) => NormRect | null;
+  /**
+   * Share of a removal layer's written alpha that `box` covers; null when the host cannot measure it. When provided,
+   * a flat match-ring touch-up on a removal layer is allowed only when this is known and below the limit (fails closed).
+   */
+  readonly removalCoverage?: (layerId: string, box: NormRect) => number | null;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
 }
@@ -185,13 +188,6 @@ export function triedRungsForLayer(program: LayerProgram, layerId: string): Read
 const MAX_LOCAL_TOUCHUP_AREA_FRACTION = 0.45;
 /** A flat touch-up may cover at most this share of a removal layer's footprint. */
 export const MAX_FLAT_TOUCHUP_REMOVAL_FRACTION = 0.5;
-
-function coveredFraction(box: NormRect, target: NormRect): number {
-  const width = Math.max(0, Math.min(box.right, target.right) - Math.max(box.left, target.left));
-  const height = Math.max(0, Math.min(box.bottom, target.bottom) - Math.max(box.top, target.top));
-  const area = Math.max(0, target.right - target.left) * Math.max(0, target.bottom - target.top);
-  return area > 0 ? (width * height) / area : 0;
-}
 
 /** True when `box` covers a genuinely localized area (<= 45% of the frame) suitable for an `over` touch-up rather than a full redo. */
 export function isLocalizedDoubtBox(box: NormRect | null): box is NormRect {
@@ -549,8 +545,10 @@ export function nextRepairWithContext(
     const touchUpSource = chooseTouchUpSource(layer, doubt, tried, primaryTried);
     if (!touchUpSource) return null;
     // A flat match-ring touch-up over most of a removal would paint a flat patch over its texture.
-    const removalBox = 'fill' in touchUpSource && touchUpSource.fill === 'match-ring' ? context?.removalLayerBox?.(layer.id) : null;
-    if (removalBox && doubt.box && coveredFraction(doubt.box, removalBox) >= MAX_FLAT_TOUCHUP_REMOVAL_FRACTION) return null;
+    if ('fill' in touchUpSource && touchUpSource.fill === 'match-ring' && context?.removalCoverage) {
+      const coverage = doubt.box ? context.removalCoverage(layer.id, doubt.box) : null;
+      if (coverage === null || coverage >= MAX_FLAT_TOUCHUP_REMOVAL_FRACTION) return null;
+    }
     return Object.freeze({
       kind: 'host-step' as const,
       layerId: layer.id,

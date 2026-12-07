@@ -1215,7 +1215,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
       onWorkerSourceOutcome: outcome => {
         if (!current()) return;
-        ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome })]
+        ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome, summary: outcome.summary.slice(0, 300) })]
           .slice(-WORKER_SOURCE_OUTCOME_LIMIT)) });
       },
       dispatchGenerativeSource,
@@ -2081,7 +2081,6 @@ export function createGeneralImageProgramTask<RequestToken>(
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
       if (current() && ports.view().regionalRepairTrace) ports.set({ regionalRepairTrace: undefined });
-      if (current() && ports.view().programAttempts) ports.set({ programAttempts: undefined });
       if (current() && ports.view().workerSourceOutcomes) ports.set({ workerSourceOutcomes: undefined });
       if (current() && ports.view().fringeGrowth) ports.set({ fringeGrowth: undefined });
       flowOutcome = await runLayerProgramFlow({
@@ -2347,7 +2346,6 @@ export function createGeneralImageProgramTask<RequestToken>(
             );
             ports.set({
               layerProgram: prog,
-              programAttempts: prog.attempts,
               steerEpoch: prog.steerEpoch,
               ...(reqs.length > 0 ? { requirements: Object.freeze(reqs) } : {}),
             });

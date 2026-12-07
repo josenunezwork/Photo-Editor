@@ -33,19 +33,24 @@ export function createFindingLedger() {
         }
         used.add(findingId);
         findingFrames.set(findingId, frame);
-        // A re-review may word or place the same defect differently. Rungs already tried on the same layer lineage
-        // for the same kind of defect stay tried, so the ladder does not restart at its first free rung.
-        if (!tried.has(findingId)) {
-          const carried = new Set<string>();
-          for (const old of previous) {
-            if (!old.findingId || old.findingId === findingId || old.from !== doubt.from || old.primitive !== doubt.primitive
-              || !lineage.has(old.layerId)) continue;
-            for (const rung of tried.get(old.findingId) ?? []) carried.add(rung);
-          }
-          if (carried.size) tried.set(findingId, carried);
-        }
         return { ...doubt, findingId };
       });
+      // A re-review may word the same defect differently and get a new id. Its tried rungs carry over only from an old
+      // finding that is gone from this verdict, on the same layer lineage, of the same kind (from, primitive, about)
+      // and place (overlapping boxes, or both unboxed). A different, still-open finding never donates its rungs.
+      const current = new Set(doubts.map(doubt => doubt.findingId));
+      for (const doubt of doubts) {
+        if (tried.has(doubt.findingId)) continue;
+        const lineage = repairLayerLineage(program, doubt.layerId);
+        const carried = new Set<string>();
+        for (const old of previous) {
+          if (!old.findingId || current.has(old.findingId) || !lineage.has(old.layerId) || old.from !== doubt.from
+            || old.primitive !== doubt.primitive || old.about !== doubt.about
+            || !(overlaps(old.box, doubt.box) || (!old.box && !doubt.box))) continue;
+          for (const rung of tried.get(old.findingId) ?? []) carried.add(rung);
+        }
+        if (carried.size) tried.set(doubt.findingId, carried);
+      }
       return { ...verdict, doubts };
     },
     exhausted(doubt: Doubt, program?: LayerProgram): boolean {

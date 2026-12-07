@@ -987,6 +987,20 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+/** Share of the written alpha (pixels > 0) of a patch that falls inside the normalized `box`. */
+export function writtenAlphaCoverage(roi: PixelRect, alpha: Uint8Array, size: Readonly<{ width: number; height: number }>, box: import('@/lib/automation/generalImage/layerProgramTypes').NormRect): number | null {
+  const left = box.left * size.width / 10_000, right = box.right * size.width / 10_000;
+  const top = box.top * size.height / 10_000, bottom = box.bottom * size.height / 10_000;
+  let written = 0, covered = 0;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (!alpha[y * roi.width + x]) continue;
+    written++;
+    const gx = x + roi.x + 0.5, gy = y + roi.y + 0.5;
+    if (gx >= left && gx <= right && gy >= top && gy <= bottom) covered++;
+  }
+  return written ? covered / written : null;
+}
+
 /** Std of 3x3 high-pass luminance over the interior pixels of `roi` where `include(alpha)` holds. */
 export function removalHighPassStd(raster: Raster, roi: PixelRect, alpha: Uint8Array, include = (value: number) => value > 0): number {
   const lum = (x: number, y: number) => {
@@ -1016,13 +1030,68 @@ export function removalHighPassStd(raster: Raster, roi: PixelRect, alpha: Uint8A
  * surround (the unwritten pixels of the patch crop) is textured. On a flat surround a flat fill is the right answer,
  * and texture left in the prior draft is residue, not surface.
  */
-export function repairFlattensRemoval(prior: Raster, candidate: Raster, roi: PixelRect, alpha: Uint8Array, surround: Raster): boolean {
-  const before = Math.min(removalHighPassStd(prior, roi, alpha),
-    removalHighPassStd({ ...surround, width: roi.width, height: roi.height }, { x: 0, y: 0, width: roi.width, height: roi.height }, alpha, value => value === 0));
+export function repairFlattensRemoval(prior: Raster, candidate: Raster, roi: PixelRect, alpha: Uint8Array, source: Raster): boolean {
+  const surround = surroundTextureStd(source, roi, alpha);
+  if (surround === null) return false;
+  const before = Math.min(removalHighPassStd(prior, roi, alpha), surround);
   return before >= REMOVAL_TEXTURE_MIN_STD && removalHighPassStd(candidate, roi, alpha) < before * REMOVAL_FLATTEN_RATIO;
 }
 const REMOVAL_TEXTURE_MIN_STD = 1.5;
 const REMOVAL_FLATTEN_RATIO = 0.5;
+const SURROUND_MIN_SAMPLES = 256;
+const SURROUND_BLOCK_PX = 8;
+
+/**
+ * Median of block-wise high-pass std over the photo around the matte (unwritten pixels within a ring outside it),
+ * so one hard edge in a flat wall does not read as texture. The ring widens until it holds SURROUND_MIN_SAMPLES
+ * interior pixels; null when it never does.
+ */
+export function surroundTextureStd(source: Raster, roi: PixelRect, alpha: Uint8Array): number | null {
+  const inMatte = (gx: number, gy: number) => {
+    const x = gx - roi.x, y = gy - roi.y;
+    return x >= 0 && y >= 0 && x < roi.width && y < roi.height && alpha[y * roi.width + x]! > 0;
+  };
+  const lum = (gx: number, gy: number) => {
+    const at = (gy * source.width + gx) * 4;
+    return 0.299 * source.data[at]! + 0.587 * source.data[at + 1]! + 0.114 * source.data[at + 2]!;
+  };
+  for (const ring of [12, 24, 48]) {
+    const x0 = Math.max(1, roi.x - ring), y0 = Math.max(1, roi.y - ring);
+    const x1 = Math.min(source.width - 1, roi.x + roi.width + ring), y1 = Math.min(source.height - 1, roi.y + roi.height + ring);
+    const blocks = new Map<number, { n: number; sum: number; sq: number }>();
+    let samples = 0;
+    for (let gy = y0; gy < y1; gy++) for (let gx = x0; gx < x1; gx++) {
+      let clear = true;
+      for (let dy = -1; dy <= 1 && clear; dy++) for (let dx = -1; dx <= 1; dx++) if (inMatte(gx + dx, gy + dy)) { clear = false; break; }
+      if (!clear) continue;
+      let mean = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mean += lum(gx + dx, gy + dy);
+      const value = lum(gx, gy) - mean / 9;
+      const key = Math.floor(gy / SURROUND_BLOCK_PX) * 100_000 + Math.floor(gx / SURROUND_BLOCK_PX);
+      const block = blocks.get(key) ?? { n: 0, sum: 0, sq: 0 };
+      block.n++; block.sum += value; block.sq += value * value;
+      blocks.set(key, block);
+      samples++;
+    }
+    if (samples < SURROUND_MIN_SAMPLES) continue;
+    const stds = [...blocks.values()].filter(block => block.n >= 16)
+      .map(block => Math.sqrt(Math.max(0, block.sq / block.n - (block.sum / block.n) ** 2))).sort((a, b) => a - b);
+    if (!stds.length) continue;
+    return stds[Math.floor(stds.length / 2)]!;
+  }
+  return null;
+}
+
+/**
+ * Whether a model turn that could not repair a finding may hand it to the one regional paid call. Only a reviewed
+ * synthesis defect qualifies (as on the ladder's own paid step), and only after a real free attempt: either an earlier
+ * free rung on this finding, or this single-finding turn itself. A grouped assessment does not count as one.
+ */
+export function regionalAfterFreeTurnAllowed(doubt: Doubt, turn: Readonly<{ freeAttemptMade: boolean; assessTogether: boolean }>): boolean {
+  if (doubt.from !== 'review' || !doubt.repairable || doubt.about !== 'what'
+    || doubt.primitive === 'protected-detail' || doubt.primitive === 'composition') return false;
+  return turn.freeAttemptMade || !turn.assessTogether;
+}
 
 function isPaidRepairRung(rung: string): boolean {
   return rung === 'model:generative-source' || rung === 'source:generative';
@@ -3147,7 +3216,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               continue;
             }
             // A repair must not trade the removal's texture for a flat patch.
-            if (repairFlattensRemoval(prior, candidate, patch.roi, patch.alpha, patch.workingSource)) {
+            // A paid patch already had to beat the local draft in the paid comparison.
+            if (!candidateWasPaid && repairFlattensRemoval(prior, candidate, patch.roi, patch.alpha, workingSource)) {
               program = rollBackRepair(program, 'The repair painted a flatter fill than the draft it replaced.');
               pendingForcedDoubt = target;
               continue;
@@ -4016,9 +4086,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           competitionAlternatives: competitionAlternativesByLayer,
           // The ladder may offer the paid step only when one regional call on this removal layer can be dispatched.
           imageServicesAllowed: regionalRepairOffered(program, [repairDoubt.layerId], execution ?? bestExecution),
-          removalLayerBox: layerId => {
+          removalCoverage: (layerId, box) => {
             const patch = (execution ?? bestExecution)?.retainedPatches.find(item => item.layerId === layerId);
-            return patch ? pixelRectToNormRect(patch.roi, patch.sourceSize.width, patch.sourceSize.height) : null;
+            return patch ? writtenAlphaCoverage(patch.roi, patch.alpha, patch.sourceSize, box) : null;
           },
           unavailableSources,
           failedSourcesByLayer: findings.failedSources,
@@ -4359,9 +4429,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // The model turn was this finding's free rung. When it can do no more for a reviewed defect on a removal layer,
     // the finding stays open and goes to the one regional paid call (all guards in regionalRepairRefusal).
     const regionalAfterFreeTurn = async (layerId: string): Promise<boolean> => {
-      // Only a reviewed synthesis defect (texture, residue, silhouette) qualifies, as on the ladder's own paid step.
-      if (repairDoubt.from !== 'review' || !repairDoubt.repairable || repairDoubt.about !== 'what'
-        || repairDoubt.primitive === 'protected-detail' || repairDoubt.primitive === 'composition'
+      if (!regionalAfterFreeTurnAllowed(repairDoubt, { freeAttemptMade, assessTogether })
         || !program || regionalRepairRefusal(program, layerId, repairDraft) !== null) return false;
       const dispatched = await dispatchRegionalRepair('review-finding', program, layerId,
         `surrounding surface texture with no trace of ${repairDoubt.note}`, repairDraft);
@@ -4374,17 +4442,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (parsedRepair.kind === 'layer-program-repair-findings') {
       const byId = new Map(parsedRepair.decisions.map(decision => [decision.findingId, decision]));
       const primaryFinding = openFindings.find(finding => finding.findingId === repairDoubt.findingId);
-      if (primaryFinding && byId.get(primaryFinding.findingId)?.decision === 'cannot'
-        && await regionalAfterFreeTurn(primaryFinding.targetLayerId)) {
+      // The grouped turn is recorded for the primary finding; a paid call then needs an earlier free rung of its own.
+      if (primaryFinding) findings.recordRung(repairDoubt, assessmentRung);
+      const primaryToPaid = primaryFinding !== undefined && byId.get(primaryFinding.findingId)?.decision === 'cannot'
+        && await regionalAfterFreeTurn(primaryFinding.targetLayerId);
+      if (primaryToPaid) {
         const halted = checkLive(program);
         if (halted) return halted;
-        continue;
       }
       const accountedFor = new Set(triedOperations);
       let stopReason = parsedRepair.summary;
       for (const finding of openFindings) {
         const decision = byId.get(finding.findingId)!;
         const doubt = verdict.doubts.find(item => item.findingId === finding.findingId)!;
+        // The primary finding is with the paid call; the other findings keep their decisions.
+        if (primaryToPaid && finding.findingId === repairDoubt.findingId) continue;
         if (decision.decision === 'cannot') {
           findings.declareCannot(doubt, program);
           if (finding.findingId === repairDoubt.findingId) stopReason = decision.reason;
@@ -4401,6 +4473,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           namedRepairs.set(finding.findingId, { reply: repair, target: targetVersion(program, finding.targetLayerId) });
         }
       }
+      // The paid call renders next; the other findings' named repairs follow from the next review.
+      if (primaryToPaid) continue;
       pendingForcedDoubt = nextNamedDoubt(openDoubts(verdict, program));
       if (pendingForcedDoubt) continue;
       program = recordLayerProgramAttempt(program, {

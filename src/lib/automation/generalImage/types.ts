@@ -790,11 +790,9 @@ export interface RegionalRepairTraceEvent {
 export interface GeneralImageTaskView {
   readonly paidRescueTrace?: readonly PaidRescueTraceEvent[];
   readonly regionalRepairTrace?: readonly RegionalRepairTraceEvent[];
-  /** Every attempt of the current flow run's program, latest first-to-last (receipt data only). */
-  readonly programAttempts?: readonly import('./layerProgramTypes').Attempt[];
-  /** Each worker layer-source result of this run: kind, refusal and the removal method the solver chose (receipt data only). */
-  /** Fringe growth applied to removal mattes in this run's grounding (receipt data only). */
+  /** Fringe growth applied to removal mattes in this run's grounding (receipt data only). Attempts are on layerProgram.attempts. */
   readonly fringeGrowth?: readonly (import('./layerProgramGrounding').FringeGrowthReceipt & { readonly id: string })[];
+  /** Each worker layer-source result of this run: kind, refusal and the removal method the solver chose (receipt data only). */
   readonly workerSourceOutcomes?: readonly Readonly<{ kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string }>[];
 
   readonly localAlternatives?: Readonly<{ winnerId: string; loading: boolean }>;

@@ -181,7 +181,7 @@ describe('product defaults and session-wide spend', () => {
 it('the controller snapshot carries the program attempts for the receipt', async () => {
   const f = fixture(gemini);
   await f.start(2_000_000);
-  expect(Array.isArray(f.controller.getSnapshot().programAttempts)).toBe(true);
+  expect(Array.isArray(f.controller.getSnapshot().layerProgram?.attempts)).toBe(true);
 });
 
 it('each worker source outcome lands on the controller snapshot', async () => {
@@ -195,6 +195,7 @@ it('each worker source outcome lands on the controller snapshot', async () => {
   const run = flowModule.runLayerProgramFlow;
   const flowSpy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => {
     report?.({ kind: 'op:remove-mark', refused: false, removalMethod: 4, textureTiles: 3, summary: 'patch synthesis' });
+    report?.({ kind: 'inpaint:lama', refused: false, summary: 'x'.repeat(2_000) });
     return run(input);
   });
   onTestFinished(() => { sourcesSpy.mockRestore(); flowSpy.mockRestore(); });
@@ -202,6 +203,7 @@ it('each worker source outcome lands on the controller snapshot', async () => {
   await f.start(2_000_000);
   expect(f.controller.getSnapshot().workerSourceOutcomes).toEqual([
     { kind: 'op:remove-mark', refused: false, removalMethod: 4, textureTiles: 3, summary: 'patch synthesis' },
+    { kind: 'inpaint:lama', refused: false, summary: 'x'.repeat(300) },
   ]);
 });
 
