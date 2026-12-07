@@ -34,6 +34,8 @@ export interface WorkerMarkRemovalRequest {
   readonly ring: Uint8Array;
   readonly inpaintQualified?: boolean;
   readonly ventGuard?: boolean;
+  /** The competition also runs a separate `inpaint:lama` candidate on this region. */
+  readonly lamaCompetes?: boolean;
 }
 
 export interface WorkerDonorInpaintRequest {
@@ -219,5 +221,7 @@ export function clampCropToMatte(
     ...(produced.flatAsset ? { flatAsset: produced.flatAsset } : {}),
     ...(produced.placedAssetBox ? { placedAssetBox: produced.placedAssetBox } : {}),
     ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}),
-    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}) };
+    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}),
+    // Grown coverage is a proposal the compositor bounds by its write zone; the clamped bytes above stay inside alpha.
+    ...(produced.grownCoverage ? { grownCoverage: produced.grownCoverage } : {}) };
 }

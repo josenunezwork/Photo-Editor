@@ -98,3 +98,88 @@ describe('open-edge removal source compositing', () => {
     expect(pixel(result.raster, 14, 7)).toEqual([180, 180, 180, 255]);
   });
 });
+
+describe('worker-grown removal coverage', () => {
+  const width = 48, height = 24;
+  const paper = [200, 200, 200, 255];
+  // A 3 px red cable on plain paper; the worker grew 2 px above it and 3 px below, plus one row past the edge band.
+  const cableRow = (y: number) => y >= 10 && y < 13;
+  const grownRow = (y: number) => y === 5 || (y >= 8 && y < 10) || (y >= 13 && y < 16);
+  function cable(scale = 1) {
+    const w = width * scale, h = height * scale;
+    const roi = { x: 0, y: 0, width: w, height: h };
+    const data = new Uint8Array(w * h * 4);
+    const alpha = new Uint8Array(w * h);
+    for (let i = 0; i < alpha.length; i++) {
+      const x = Math.floor(i % w / scale), y = Math.floor(Math.floor(i / w) / scale);
+      const mark = cableRow(y) && x >= 4 && x < 44;
+      alpha[i] = mark ? 255 : 0;
+      data.set(mark ? [215, 30, 45, 255] : paper, i * 4);
+    }
+    const crop: RgbCrop = { ...roi, roi, data };
+    const matte: ResolvedMatte = { roi, alpha, band: computeRing(alpha, w, h, DEFAULT_MATTE_BAND_PX), reliable: true, edge: 'open' };
+    return { crop, matte };
+  }
+  // The worker's reply after the Source boundary: bytes inside the matte only, grown solve carried beside them.
+  const grownSolver = vi.fn<RunSourceFn>((_source, c, mask) => {
+    const solved = c.data.slice();
+    const grown = new Uint8Array(mask.length);
+    for (let i = 0; i < mask.length; i++) {
+      const x = i % c.width, y = Math.floor(i / c.width);
+      if (!mask[i] && grownRow(y) && x >= 2 && x < 46) grown[i] = 255;
+      if (mask[i] || grown[i]) solved.set([90, 90, 90, 255], i * 4);
+    }
+    const data = c.data.slice();
+    mask.forEach((value, i) => { if (value) data.set(solved.subarray(i * 4, i * 4 + 4), i * 4); });
+    return { ...c, data, grownCoverage: { alpha: grown, data: solved } };
+  });
+  const atlas = { nativeSize: { width, height }, workingSize: { width, height },
+    getMask: () => null, listPicks: () => [], listParts: () => [], isReliable: () => true };
+
+  it.each(sources)('publishes %j grown rim inside the edge band at preview and native Keep', async source => {
+    const { crop, matte } = cable();
+    const result = await renderLayerSource(source, crop, matte, undefined, grownSolver, crop, 'none');
+    expect(pixel(result.raster, 20, 8)).toEqual([90, 90, 90, 255]);
+    expect(pixel(result.raster, 20, 15)).toEqual([90, 90, 90, 255]);
+    // Row 5 is grown but beyond the 4 px band: byte-identical.
+    expect(pixel(result.raster, 20, 5)).toEqual(paper);
+    for (let i = 0; i < width * height; i++) {
+      const y = Math.floor(i / width);
+      if (!matte.alpha[i] && !(grownRow(y) && y !== 5)) expect(pixel(result.raster, i % width, y)).toEqual(pixel(crop, i % width, y));
+    }
+    const { crop: native } = cable(2);
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: crop, roi: matte.roi, patch: result.patch, mask: result.alpha, band: matte.band,
+      workingSource: crop, detail: 'none', nativeReplay: result.nativeReplay, featherPx: 0,
+    });
+    expect(pixel(kept, 40, 17)).toEqual([90, 90, 90, 255]);
+    expect(pixel(kept, 40, 29)).toEqual([90, 90, 90, 255]);
+    expect(pixel(kept, 40, 10)).toEqual(paper);
+  });
+
+  it('never publishes grown coverage outside the matte write scope', async () => {
+    const { crop, matte } = cable();
+    const scope = new Uint8Array(width * height);
+    for (let i = 0; i < scope.length; i++) if (i % width < 24) scope[i] = 255;
+    const scoped: ResolvedMatte = { ...matte, writeScope: () => scope };
+    const stage = { raster: crop, atlas, grid: 'working' as const, frame: null };
+    const result = await renderLayerSource({ op: 'remove-mark', params: {} }, crop, scoped, stage, grownSolver, crop, 'none');
+    expect(pixel(result.raster, 20, 14)).toEqual([90, 90, 90, 255]);
+    // The scope admits row 5, but the verifier's edge band does not.
+    expect(pixel(result.raster, 20, 5)).toEqual(paper);
+    for (let y = 0; y < height; y++) {
+      for (let x = 24; x < width; x++) if (!matte.alpha[y * width + x]) expect(pixel(result.raster, x, y)).toEqual(pixel(crop, x, y));
+    }
+    // A scope with no stage grid cannot be evaluated, so the grown pixels stay out.
+    const blind = await renderLayerSource({ op: 'remove-mark', params: {} }, crop, scoped, undefined, grownSolver, crop, 'none');
+    expect(pixel(blind.raster, 20, 14)).toEqual(paper);
+  });
+
+  it('ignores grown coverage on a bounded edge', async () => {
+    const { crop, matte } = cable();
+    const result = await renderLayerSource({ inpaint: 'lama' }, crop, { ...matte, edge: 'bounded' }, undefined, grownSolver, crop, 'none');
+    for (let i = 0; i < width * height; i++) {
+      if (!matte.alpha[i]) expect(pixel(result.raster, i % width, Math.floor(i / width))).toEqual(paper);
+    }
+  });
+});
