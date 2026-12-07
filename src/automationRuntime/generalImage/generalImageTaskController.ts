@@ -280,7 +280,12 @@ export function createGeneralImageTaskController(
     && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
 
-  const serviceAvailability = (regional = false) =>
+  /**
+   * `forNextTurn` reads availability for the turn a person would start next (correct and repair both call startTurn),
+   * so the finished turn's paid-call count is not a reason to hide the offer. Dispatch inside a turn never passes it:
+   * that is what holds one turn to `turnPaidImageCallLimit` calls.
+   */
+  const serviceAvailability = (regional = false, forNextTurn = false) =>
     generalImageServiceAvailability({
       runtimeReady: status?.runtime === 'ready',
       priceCeiling: status?.imageService
@@ -296,15 +301,17 @@ export function createGeneralImageTaskController(
       taskImageCeilings: spend.state.taskImageCeilings,
       taskImageCalls: spend.state.taskImageCalls,
       callLimit: GENERAL_IMAGE_LIMITS.maxExperiments,
-      turnPaidImageCalls: spend.state.turnPaidImageCalls,
-      turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
+      ...(forNextTurn ? {} : {
+        turnPaidImageCalls: spend.state.turnPaidImageCalls,
+        turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
+      }),
     });
-  const imageServiceCapacity = (regional = false) => !isLocalFrameTask() && serviceAvailability(regional) === 'available';
+  const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available';
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
-  const imageRouteBlocker = (): GeneralImageImageRouteBlocker | null => {
+  const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
     const blocker = readImageRouteBlocker({
       imageService: status?.imageService ?? null,
-      serviceAvailability: serviceAvailability(true),
+      serviceAvailability: serviceAvailability(true, forNextTurn),
       imageServicesAllowed: spend.state.assignmentAllowance > 0,
       remainingHeadroomMicros: Math.min((input?.maxImageCostMicros ?? 0) - spend.state.taskImageCeilings,
         spend.state.assignmentAllowance - spend.state.assignmentReserved),
@@ -1064,8 +1071,8 @@ export function createGeneralImageTaskController(
     approvedReferences: () => taskApprovedReferences,
     live,
     fail,
-    imageServiceCapacity,
-    imageRouteBlocker,
+    imageServiceCapacity: regional => imageServiceCapacity(regional),
+    imageRouteBlocker: () => imageRouteBlocker(),
     waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,
     endRequest,
@@ -1168,8 +1175,9 @@ export function createGeneralImageTaskController(
       return async review => input?.binding === binding && view.taskId === taskId && !taskRetired()
         ? keep(review, retained) : { status: 'invalid' };
     },
-    imageRouteAvailable: () => imageRouteBlocker() === null,
-    imageRouteBlocker,
+    // Between turns these answer for the next turn; while one runs, for that turn.
+    imageRouteAvailable: () => imageRouteBlocker(!lifecycle.running) === null,
+    imageRouteBlocker: () => imageRouteBlocker(!lifecycle.running),
     followupCandidateGate(candidate, purpose) {
       if (purpose === 'keep') return keepGateStatus(candidate);
       if (candidate.upscale) {
@@ -1540,7 +1548,7 @@ export function createGeneralImageTaskController(
       const overrideFeasibility = correction.trim() === GENERAL_IMAGE_FEASIBILITY_COPY.override;
       const feasibilityHold = overrideFeasibility && view.notice?.kind === 'needs-clean-source'
         ? layerProgramSession?.feasibilityHold : undefined;
-      if (overrideFeasibility && (!feasibilityHold || lifecycle.keeping || lifecycle.transition || !imageServiceCapacity(true))) return;
+      if (overrideFeasibility && (!feasibilityHold || lifecycle.keeping || lifecycle.transition || !imageServiceCapacity(true, !lifecycle.running))) return;
       let frameHandoff: GeneralImageFrameHandoff | undefined;
       if (isLocalUpscaleTask() || (isLocalFrameTask() && !layerProgramSession)) {
         const current = input;
