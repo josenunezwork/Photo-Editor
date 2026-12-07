@@ -1992,6 +1992,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
     && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'));
   // One stage band in place of the stacked strips: import, waiting, last export and the export run.
+  // A finished export's receipt joins the status band's Details; removal, progress and mark notices stay on the page.
+  const exportResultInBand = selection.result?.operation.kind === 'export' && selection.removal === null
+    && selection.progress === null && !selection.markNotice;
   const stageModel = catalogueStage({
     photoCount: project.documents.length,
     importing: ingestPhase ? {
@@ -2001,7 +2004,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       stopTitle: ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP,
     } : importStatus?.landing ? { label: importStatus.landing, stopping: false } : null,
     importResult: importStatus ? { needsLook: importStatus.needsLook } : null,
-    exportRun: exportView ? {
+    exportRun: !exportView && exportResultInBand ? { pending: false, stopping: false, label: '', problem: false } : exportView ? {
       pending: exportPending,
       stopping: exportView.phase === 'stopping',
       label: exportPending
@@ -2161,6 +2164,30 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   });
 
+  const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
+      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+        exportProjectName={batchExport.view?.projectName}
+        exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
+        busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
+        returnFocusFallback={() => selectionTriggerRef.current ?? addPhotosRef.current}
+        onRetry={() => {
+          const operation = selection.result?.operation;
+          if (operation?.kind === 'export') {
+            const previous = reviewedExportRun.current;
+            const guard = previous?.operation === operation ? previous.guard : undefined;
+            selection.retry(refs => reviewExport({
+              documents: refs,
+              lookStates: photoLookStates,
+              scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
+              keptOnly: operation.keptOnly,
+              resume: operation.resume,
+              lookName: guard?.lookName,
+            }, guard));
+          } else selection.retry();
+        }}
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+        onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
+        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -2524,8 +2551,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
-          'export-run': <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
-            detailsElsewhere={exportDetailsElsewhere} />,
+          'export-run': <>
+            <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
+              detailsElsewhere={exportDetailsElsewhere} />
+            {exportResultInBand ? selectionResults : null}
+          </>,
           delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
             <p className="text-primary">{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
               PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
@@ -2660,30 +2690,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {selection.inspecting ? <Suspense fallback={null}><ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working} onLoadClose={selection.toggleInspection}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /></Suspense> : null}
-      {selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
-        ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
-          exportProjectName={batchExport.view?.projectName}
-          exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
-          busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
-          returnFocusFallback={() => selectionTriggerRef.current ?? addPhotosRef.current}
-          onRetry={() => {
-            const operation = selection.result?.operation;
-            if (operation?.kind === 'export') {
-              const previous = reviewedExportRun.current;
-              const guard = previous?.operation === operation ? previous.guard : undefined;
-              selection.retry(refs => reviewExport({
-                documents: refs,
-                lookStates: photoLookStates,
-                scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
-                keptOnly: operation.keptOnly,
-                resume: operation.resume,
-                lookName: guard?.lookName,
-              }, guard));
-            } else selection.retry();
-          }}
-          onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
-          onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
-          notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null}
+      {selectionResults && !exportResultInBand ? selectionResults : null}
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {productList.notice}
