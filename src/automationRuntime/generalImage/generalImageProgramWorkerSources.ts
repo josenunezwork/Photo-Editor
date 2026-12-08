@@ -1,5 +1,5 @@
 import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
-import { deterministicWorkerRefusal } from '@/lib/automation/generalImage/layerProgramRunner';
+import { deterministicWorkerRefusal, TileSourceRefusedError } from '@/lib/automation/generalImage/layerProgramRunner';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -510,7 +510,10 @@ function workerSourcesForStage(
       if (!crop) throw new SourceUnavailableError('worker:layer-source', 'Could not encode a helper tile.');
       const request = build(crop, window, sliceLayerSourceMask(alpha, raster.width, window));
       if (!request) return tile;
-      return decodeWorkerCrop(await runLayerSource!(request, signal), { x: 0, y: 0, width: tile.width, height: tile.height });
+      const result = await runLayerSource!(request, signal);
+      // A tile's refusal says nothing about the other tiles or about the whole matte as one crop.
+      if (result.kind === 'refused') throw new TileSourceRefusedError(result.sourceKind, result.reason);
+      return decodeWorkerCrop(result, { x: 0, y: 0, width: tile.width, height: tile.height });
     }, signal, context);
     return Object.freeze({ width: roi.width, height: roi.height, roi: resultRoi,
       data: sliceDestinationRoi(output.raster, roi) });
@@ -522,6 +525,11 @@ function workerSourcesForStage(
     ({ ...roi, x: ctx.offX, y: ctx.offY });
   // Native-ROI stage rasters are already bounded to the scaled <= 1.5 MP context window.
   const contextPad = stage?.grid === 'native-roi' ? NATIVE_ROI_MAX_CONTEXT_PAD_PX : WORKER_SOURCE_CONTEXT_PAD_PX;
+  // One wider retry is bounded: never on the native ROI, only on a working photo that fits one wire crop, and only when
+  // the padded crop did not already hold the whole photo.
+  const canWidenCrop = (padded: Size) => stage?.grid !== 'native-roi'
+    && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
+    && (padded.width < photo.width || padded.height < photo.height);
   const dispatchWorkerRecolor = runLayerSource && activeWorkerLayerSources.has('recolor-surface')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
@@ -566,10 +574,8 @@ function workerSourcesForStage(
         const first = await runLayerSource!(request, signal);
         // A wider backdrop can support the fit when the initial crop is too tightly framed. A refusal for what the
         // region is repeats on any backdrop, so only context starvation and unlisted refusals widen.
-        if (first.kind === 'refused' && stage?.grid !== 'native-roi'
-          && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
-          && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
-          && (padded.width < photo.width || padded.height < photo.height)) {
+        if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
+          && canWidenCrop(padded)) {
           const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
           const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
           if (encodedFull) {
@@ -631,8 +637,20 @@ function workerSourcesForStage(
         }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('inpaint:lama', 'Could not encode LaMa inpaint crop.');
-        const res = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
-        return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
+        const first = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
+        // Context starvation is the one LaMa refusal a wider backdrop can answer; every other reason is sent once.
+        if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) === 'context'
+          && canWidenCrop(padded)) {
+          const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
+          const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
+          if (encodedFull) {
+            const retry = await runLayerSource!(buildRequest(encodedFull, full.embedMask(req.alpha)), signal);
+            return decodeWorkerCrop(retry, req.rgbCrop.roi,
+              { width: full.win.width, height: full.win.height, offX: full.offX, offY: full.offY });
+          }
+        }
+        return decodeWorkerCrop(first, req.rgbCrop.roi, padded);
       }
     : undefined;
   const dispatchWorkerGroundComposite = runLayerSource && activeWorkerLayerSources.has('ground-composite')

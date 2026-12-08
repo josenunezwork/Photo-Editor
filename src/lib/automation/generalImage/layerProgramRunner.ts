@@ -116,6 +116,12 @@ export class LayerSourceRefusedError extends SourceUnavailableError {
 }
 
 /**
+ * A worker refusal for one tile of a tiled request. It judges that tile's slice of the matte, not the region, so the
+ * deterministic refusal table does not apply to it. The error keeps the base name, so its reported text is unchanged.
+ */
+export class TileSourceRefusedError extends SourceUnavailableError {}
+
+/**
  * How a worker refusal behaves on a re-sent request: `region`, `context`, or null for transient. The closed table lives
  * in `sources/workerRefusalReasons.ts`, pinned there to the worker's wording.
  */
@@ -1392,8 +1398,9 @@ export async function renderNativeLayerRoi(
   } catch (error) {
     signal?.throwIfAborted();
     // A region refusal repeats on the working grid (another crop, another worker job), so the layer refuses here.
-    if (error instanceof SourceUnavailableError
-      && deterministicWorkerRefusal(error.sourceKind, error.message) !== 'region') return null;
+    // A tile's refusal judges only its slice; the working grid sends the whole matte as one crop, so it still runs.
+    if (error instanceof SourceUnavailableError && (error instanceof TileSourceRefusedError
+      || deterministicWorkerRefusal(error.sourceKind, error.message) !== 'region')) return null;
     throw error;
   }
   signal?.throwIfAborted();
