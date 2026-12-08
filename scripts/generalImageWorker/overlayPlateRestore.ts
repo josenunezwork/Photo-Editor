@@ -291,7 +291,29 @@ export interface PostEditOverlayPlateRestoreRunner {
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
 }
 
+/** What this task's local (pass-1) remove-mark runs measured, tallied per task. Refused runs report nothing and count as neither. */
+export interface LocalRemovalEvidence { opaque: number; translucent: number }
+
+/** Tally one successful local remove-mark outcome. Unmix (method 2) or a translucent-ink flag is translucent; fill/LaMa/patch are not. */
+export function recordLocalRemovalEvidence(
+  evidence: LocalRemovalEvidence | undefined,
+  measurements: Readonly<Record<string, number>>,
+): LocalRemovalEvidence {
+  const next = { opaque: evidence?.opaque ?? 0, translucent: evidence?.translucent ?? 0 };
+  const method = measurements.removalMethod;
+  if (method === 2 || measurements.translucentInkEvidence === 1) next.translucent += 1;
+  else if (method === 1 || method === 3 || method === 4) next.opaque += 1;
+  return next;
+}
+
+/** True when pass 1 removed at least one mark locally and none of them showed translucent ink: the probe cannot find any. */
+export function localRemovalProvesOpaque(evidence: LocalRemovalEvidence | undefined): boolean {
+  return evidence !== undefined && evidence.opaque > 0 && evidence.translucent === 0;
+}
+
 export interface RunPostEditOverlayPlateRestoreInput {
+  /** Pass 1 already showed every local target opaque: skip the sandbox substrate probe. */
+  readonly skipSubstrateProbe?: boolean;
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly source: GeneralImageAsset;
@@ -345,7 +367,7 @@ async function substrateTransmitsThroughMark(input: RunPostEditOverlayPlateResto
 
 /**
  * Runs deterministic post-edit unmix_overlay_text(mode='plates', clean_white_backdrop=True) inside the worker sandbox.
- * Returns null when the substrate-transmission evidence is absent, the image exceeds pixel limits or a test stub omits plate telemetry; parse failures,
+ * Returns null when the substrate-transmission evidence is absent (or pass 1 already proved the targets opaque), the image exceeds pixel limits or a test stub omits plate telemetry; parse failures,
  * refusals, and execution errors return an explicit fallback with a visible failure note instead of dropping silently.
  */
 export async function runPostEditOverlayPlateRestore(
@@ -360,6 +382,7 @@ export async function runPostEditOverlayPlateRestore(
   ) {
     return null;
   }
+  if (input.skipSubstrateProbe) return null;
   if (!await substrateTransmitsThroughMark(input)) return null;
   const assets: readonly GeneralImageAsset[] = [
     { id: 'source', name: source.name, role: 'source', width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 },

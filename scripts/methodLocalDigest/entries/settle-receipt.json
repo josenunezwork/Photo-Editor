@@ -1,14 +1,15 @@
 {
-  "base": "e340a8442653107fc785fe4918a46293f86c4fee03fe96c82f1c83481e45d1aa",
-  "accepted": "6078666cddef60fa1e76160c900fe253a53e3898cdf2bb868ec9301adcf76f0c",
+  "base": "6078666cddef60fa1e76160c900fe253a53e3898cdf2bb868ec9301adcf76f0c",
+  "accepted": "d5b87c21acfeebc589e8923383118bef71028033a9d8a52605c6c4096a3524fe",
   "declarations": [
     {
-      "lane": "fx-recovery3",
+      "lane": "mtcedge",
       "files": [
-        "src/lib/image/decodeWorkerClient.ts"
+        "src/lib/marketplace/plainBackgroundCutout.ts",
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only adds a stall watchdog, onmessageerror handling and worker replacement after a worker-level failure. A decode that answers returns the same message through the same unpack path, so no saved Look can decode to different pixels; the only new outcome is a rejection after 30 s + 1 s per source megapixel of silence (measured 100 MP decode under 1 s). decodeWorkerClient.test.ts covers the unchanged reply path."
+      "kind": "identity-change",
+      "reason": "Saved Looks with shadow keep render differently. On sweeps darker than off-white, studioSweepCutout peels floor shade a coloured product's mask swallowed (it rendered as a torn, backdrop-coloured band), so the product box can shrink and need more enlargement than the Look allows. The look runner (filterStudioShadowStrokes) keeps shade tinted by a tinted floor or by product bounce light with a soft weight instead of a hard neutral cut, and carries it under the matte's soft edge (no light torn line where product meets shadow, also on white sweeps). The rim pass gives a sharpening halo brighter than a visibly darker backdrop no coverage. Ask and other callers stay bit-identical (subjectBackgroundFill merge-base guard passes)."
     }
   ],
   "legacyIdentity": []

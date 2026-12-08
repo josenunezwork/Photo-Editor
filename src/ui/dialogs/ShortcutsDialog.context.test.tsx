@@ -30,6 +30,10 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     cleanup();
     expect(chords('review')).toContain('J / K');
     cleanup();
+    const checking = chords('checking');
+    expect(checking).toEqual(expect.arrayContaining(['O', 'L', 'A', 'U', 'Esc']));
+    expect(checking).not.toContain('J / K');
+    cleanup();
     const ask = chords('ask');
     expect(ask).toContain(shortcutGlyphLabel('Cmd+Enter'));
     expect(ask).toContain(shortcutGlyphLabel('Cmd+K'));
@@ -49,6 +53,10 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(detectShortcutContext(document, false)).toBe('ask');
     document.body.innerHTML = '<section data-project-method-review="ready"></section>';
     expect(detectShortcutContext(document, true)).toBe('review');
+    document.body.innerHTML = '<section data-catalogue-check-strip="job" tabindex="0"></section>';
+    expect(detectShortcutContext(document, true)).toBe('project');
+    document.querySelector<HTMLElement>('[data-catalogue-check-strip]')!.focus();
+    expect(detectShortcutContext(document, true)).toBe('checking');
     document.body.innerHTML = '<section data-project-method-review="ready"></section><div data-project-quick-look="true"></div>';
     expect(detectShortcutContext(document, true)).toBe('quicklook');
     document.body.innerHTML = '';

@@ -90,7 +90,7 @@ import { extractChromaStrokeMask, growTextOverlayMask, inferRequestedTextBadgeCo
 export { extractChromaStrokeMask, inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 export type { TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
-import { appendOverlayPlateSummary, isOverlayPlateRestoreIntent, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
+import { appendOverlayPlateSummary, isOverlayPlateRestoreIntent, localRemovalProvesOpaque, recordLocalRemovalEvidence, type LocalRemovalEvidence, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA, GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, type GeneralImageGenerativeReviewCapability } from '@/lib/automation/generalImage/featureCapabilities';
@@ -206,7 +206,7 @@ class PersonCheckFailedError extends Error {
 interface TaskGrant {
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
-  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null
+  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null; localRemovalEvidence?: LocalRemovalEvidence
 }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
@@ -1819,6 +1819,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           : await runSource(options.runner.experiment);
         try {
           if (beforeDeadline()) {
+            if (grant && parsed.kind === 'remove-mark' && result.kind === 'pixels') grant.localRemovalEvidence = recordLocalRemovalEvidence(grant.localRemovalEvidence, result.measurements);
             if (result.kind === 'pixels') cacheOutput(result.pixels, response);
             await sendPacketOrJson(request, response, 200, result, origin);
           }
@@ -3106,6 +3107,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             mask: writeMask,
             runner: options.runner,
             signal: controller.signal,
+            skipSubstrateProbe: localRemovalProvesOpaque(grant.localRemovalEvidence),
             restoreOutside: enforceOverlayMask,
           });
           if (plateRestore && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch) {

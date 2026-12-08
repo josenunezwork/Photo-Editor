@@ -47,7 +47,18 @@ import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
 import { auditPaidNeighbours, paidNeighbourIds } from './paidNeighbourAttacks';
+import { runPaidPipelineDryRun } from './paidPipelineDryRun';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Check ids, results and paths — Check ids, result shapes, subset ids, the development-path guard, Python resolution and timing.
+//   2. Receipt evaluation — Insertion, damage-repair and blocked-verdict receipt checks.
+//   3. Subset and turn-1 checks — Insertion and damage subsets and the turn-1 local-first and crop-hold check.
+//   4. Worker and paid-carrier check — The Python exec driver, boundary measures and the worker plus paid-carrier check.
+//   5. Typecheck, cassette and ratchet checks — Scripts typecheck, cassette replay, the paid dry run and the live guard ratchet.
+//   6. Runner — Runs the selected checks within the budget and summarises them.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Check ids, results and paths ──────────────────────────────────────────
 const exec = promisify(execFile);
 
 export const RUNTIME_GATE_CHECK_IDS = [
@@ -58,6 +69,7 @@ export const RUNTIME_GATE_CHECK_IDS = [
   'typecheck-scripts',
   'guard-ratchet',
   'paid-carrier-cassette-replay',
+  'paid-pipeline-dry-run',
 ] as const;
 
 export type RuntimeGateCheckId = typeof RUNTIME_GATE_CHECK_IDS[number];
@@ -187,6 +199,7 @@ async function timed(
   }
 }
 
+// ── 2. Receipt evaluation ────────────────────────────────────────────────────
 export interface InsertionReceiptTableRow {
   readonly split: string;
   readonly family: string;
@@ -344,6 +357,7 @@ export function findBlockedVerdictInJson(path: string, rawJson: string): Blocked
   return null;
 }
 
+// ── 3. Subset and turn-1 checks ──────────────────────────────────────────────
 async function runInsertionBlendSubsetCheck(repo: string, workDir: string, python: string): Promise<RuntimeGateCheckResult> {
   return timed('insertion-blend-subset', async () => {
     const env = childEnv(python);
@@ -770,6 +784,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
   });
 }
 
+// ── 4. Worker and paid-carrier check ─────────────────────────────────────────
 const PYTHON_EXEC_DRIVER = `
 import base64, json, sys
 import numpy as np
@@ -1218,6 +1233,7 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
   });
 }
 
+// ── 5. Typecheck, cassette and ratchet checks ────────────────────────────────
 async function runTypecheckScriptsCheck(repo: string): Promise<RuntimeGateCheckResult> {
   return timed('typecheck-scripts', async () => {
     try {
@@ -1309,6 +1325,30 @@ export async function runPaidCarrierCassetteReplayCheck(
     const metrics = { cassetteVerdictChanges: changed.length, replayPixelsChanged: pixelsChanged, networkCalls };
     if (networkCalls > 0) return { reason: `Paid carrier replay attempted ${networkCalls} network call(s).`, executed, metrics };
     if (changed.length > 0) return { reason: `Paid carrier verdict changed on ${changed.length} cassette(s): ${changed.join('; ')}. ${rerecord}`, executed, metrics };
+    return { reason: null, executed, metrics };
+  });
+}
+
+/**
+ * $0 end-to-end paid removal dry run (paidPipelineDryRun): the real brief, request, Gemini adapter (stubbed fetcher, captured
+ * POST JSON) and composition on synthetic live-shaped photos. Fails on any live-10 class: the target unnamed or named twice,
+ * a mask image that is not the gate's geometry, a reframed reply composed, a ring, stipple or drift on the written core,
+ * a pixel changed outside the zone, or a call reaching the provider host.
+ */
+export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResult> {
+  return timed('paid-pipeline-dry-run', async (): Promise<CheckOutcome> => {
+    const report = await runPaidPipelineDryRun();
+    const accepted = report.scenarios.filter(item => item.outcome === 'accepted').length;
+    const executed = {
+      scenarios: report.scenarios.length,
+      posts: report.scenarios.reduce((sum, item) => sum + item.posts, 0),
+      acceptedReplies: accepted,
+      refusedReplies: report.scenarios.length - accepted,
+      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2).length,
+    };
+    const metrics = { networkCalls: report.networkCalls, issues: report.issues.length };
+    if (executed.posts !== report.scenarios.length) return { reason: `Paid dry run sent ${executed.posts} POSTs for ${report.scenarios.length} scenarios.`, executed, metrics };
+    if (report.issues.length > 0) return { reason: `Paid pipeline dry run: ${report.issues.join('; ')}.`, executed, metrics };
     return { reason: null, executed, metrics };
   });
 }
@@ -1464,6 +1504,7 @@ async function runGuardRatchetCheck(
   });
 }
 
+// ── 6. Runner ────────────────────────────────────────────────────────────────
 export interface RunRuntimeGateOptions {
   readonly repo: string;
   readonly only?: readonly RuntimeGateCheckId[];
@@ -1508,6 +1549,9 @@ export async function runRuntimeGate(options: RunRuntimeGateOptions): Promise<Ru
     }
     if (selected.has('paid-carrier-cassette-replay')) {
       tasks.push(runPaidCarrierCassetteReplayCheck().then(res => { results.set(res.id, res); }));
+    }
+    if (selected.has('paid-pipeline-dry-run')) {
+      tasks.push(runPaidPipelineDryRunCheck().then(res => { results.set(res.id, res); }));
     }
     if (selected.has('guard-ratchet')) {
       tasks.push(runGuardRatchetCheck(repo, { baseRef, checkCommit: options.checkCommit }).then(res => { results.set(res.id, res); }));

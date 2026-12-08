@@ -46,7 +46,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         title={ASK_AREA_COPY.pointToolTooltip}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'point')}
-        onClick={() => toggleAskAreaToolMode('point')}
+        onClick={(event) => { toggleAskAreaToolMode('point'); if (event.detail === 0) focusAskAreaSurface(); }}
       >
         <MousePointerClick size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.pointToolShort}</span>
@@ -59,13 +59,18 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         title={ASK_AREA_COPY.brushToolTooltip}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'brush')}
-        onClick={() => toggleAskAreaToolMode('brush')}
+        onClick={(event) => { toggleAskAreaToolMode('brush'); if (event.detail === 0) focusAskAreaSurface(); }}
       >
         <Brush size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.brushToolShort}</span>
       </button>
     </div>
   );
+}
+
+/** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */
+function focusAskAreaSurface(): void {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ask-area-surface]')?.focus({ preventScroll: true }));
 }
 
 /**

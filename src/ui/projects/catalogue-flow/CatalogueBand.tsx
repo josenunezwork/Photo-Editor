@@ -72,6 +72,8 @@ export interface CatalogueBandHandlers {
   /** Keep All Ready for one finished run, from the band. Absent where the page cannot keep. */
   readonly onKeepReady?: (jobId: string, opener: HTMLButtonElement) => void;
   readonly onStopKeep?: () => void;
+  /** Brings back the suggested look after Not Now. */
+  readonly onShowProposal?: () => void;
 }
 
 /**
@@ -116,6 +118,7 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
         case 'export-changed': handlers.onExportChanged(); return;
         case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget); return;
         case 'stop-keep': handlers.onStopKeep?.(); return;
+        case 'show-proposal': handlers.onShowProposal?.(); return;
       }
     }}>{primary.label}</button> : null;
 

@@ -33,7 +33,9 @@ export type CataloguePrimary =
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
-  | { readonly kind: 'export'; readonly label: string };
+  | { readonly kind: 'export'; readonly label: string }
+  /** Brings back the look the page suggested after Not Now. */
+  | { readonly kind: 'show-proposal'; readonly label: string };
 
 /** What Details holds, in this order. */
 export type CatalogueDetail = 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
@@ -78,6 +80,8 @@ export interface CatalogueStageInputs {
   readonly canKeepReady?: boolean;
   /** A Keep All Ready started from the band, while it runs. */
   readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean } | null;
+  /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
+  readonly proposal?: 'showing' | 'dismissed' | null;
 }
 
 function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
@@ -180,6 +184,12 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   }
   if (photoCount > 0) {
     // The header's Make These Consistent is the one way in, so the band points at it instead of repeating it.
+    if (inputs.canChooseLook && inputs.proposal === 'showing') {
+      return result('no-look', COPY.proposalShowing, 'active', undefined, importNote);
+    }
+    if (inputs.canChooseLook && inputs.proposal === 'dismissed') {
+      return result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
+    }
     if (inputs.canChooseLook) {
       return result('no-look', COPY.noLookNext, inputs.firstRun === true ? 'active' : 'quiet', undefined, importNote ?? COPY.noLookDetail);
     }

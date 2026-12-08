@@ -127,6 +127,16 @@ function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kin
   return null;
 }
 
+/**
+ * A removal solves once on the grown mask. The solve's pixels outside the original mask are not the removal's to
+ * publish (only fitted edge pixels are), so they revert to the source, as a separate original-mask solve would leave them.
+ */
+function keepOnlyMask<T extends RgbCrop>(solved: T, crop: RgbCrop, alpha: Uint8Array): T {
+  const data = solved.data.slice();
+  for (let i = 0; i < alpha.length; i++) if (!alpha[i]) data.set(crop.data.subarray(i * 4, i * 4 + 4), i * 4);
+  return { ...solved, data };
+}
+
 function isRemovalSource(source: Source): boolean {
   if ('inpaint' in source) return true;
   if ('fill' in source) return source.fill === 'match-ring' || isStructuralRemovalFill(source.fill);
@@ -341,15 +351,19 @@ export async function renderLayerSource(
         const producer = recoloring
           ? { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } }
           : source;
-        const needsFallback = grewHole || (!repairing && !('fill' in source));
+        const retriesOriginal = grewHole || (!repairing && !('fill' in source));
+        // A removal solves once on the grown mask: that solve already holds the interior, so a second
+        // original-mask call (20-33 s of Docker work) only swaps a clean interior for a contaminated one.
+        const needsFallback = retriesOriginal && !isRemovalSource(source);
         let raw: RgbCrop;
         try {
           raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
+          if (!(error instanceof SourceUnavailableError) || !retriesOriginal) throw error;
           return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
         let fallback = raw;
+        if (retriesOriginal && !needsFallback) fallback = keepOnlyMask(raw, crop, alpha);
         if (needsFallback) {
           // Growing a removal mask changes the solver's context. The original-mask patch
           // supplies the interior in the preview and in native Keep.
@@ -552,14 +566,9 @@ export function renderNativeMatchRing(
         if (!raw) {
           patch = runFill(alpha, band);
         } else {
-          let fallback = raw;
-          if (grewHole) {
-            try {
-              fallback = runFill(alpha, band);
-            } catch (error) {
-              if (!(error instanceof SourceUnavailableError)) throw error;
-            }
-          }
+          // Match-ring and donor are removal sources: like renderLayerSource, solve once on the grown mask so
+          // native Keep reproduces the preview patch exactly.
+          const fallback = grewHole ? keepOnlyMask(raw, crop, alpha) : raw;
           const output = fallback.data.slice();
           const previewAlpha = alpha.slice();
           for (let i = 0; i < alpha.length; i++) {

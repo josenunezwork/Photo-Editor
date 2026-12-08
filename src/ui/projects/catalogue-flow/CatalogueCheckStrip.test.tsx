@@ -86,16 +86,46 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
     expect(shown()).toBe('p0');
   });
 
-  it('settles three photos with three keys and then closes itself', async () => {
+  it('settles three photos with three keys, then stays on All checked with Undo Last until it goes by itself', async () => {
     await setup(3);
     press('o');
     await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
     press('l');
     await waitFor(() => expect(progress()).toBe(COPY.progress(1, 1)));
     expect(handlers.onClose).not.toHaveBeenCalled();
+    const timers = vi.spyOn(window, 'setTimeout');
     press('o');
-    await waitFor(() => expect(handlers.onClose).toHaveBeenCalledWith('settled'));
+    await waitFor(() => expect(progress()).toBe(COPY.allChecked));
     expect(decisions()).toHaveLength(3);
+    // Not closed: the last decision can still be taken back, with the strip's own keys.
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    expect(strip().getAttribute('aria-label')).toBe(COPY.allChecked);
+    expect(screen.getByRole('button', { name: new RegExp(COPY.undoLast) })).toBeTruthy();
+    expect(document.activeElement).toBe(strip());
+    const goes = timers.mock.calls.find(([, delay]) => delay === 10_000);
+    expect(goes).toBeTruthy();
+    act(() => (goes![0] as () => void)());
+    expect(handlers.onClose).toHaveBeenCalledWith('settled');
+  });
+
+  it('Undo Last on the end state brings the last photo back, and Close ends it', async () => {
+    await setup(1);
+    press('o');
+    await waitFor(() => expect(progress()).toBe(COPY.allChecked));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(COPY.undoLast) }));
+    expect(decisions()).toEqual([]);
+    expect(fixes()).toEqual([]);
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 1)));
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    press('l');
+    await waitFor(() => expect(progress()).toBe(COPY.allChecked));
+    // The key works there too.
+    press('u');
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 1)));
+    press('o');
+    await waitFor(() => expect(progress()).toBe(COPY.allChecked));
+    fireEvent.click(screen.getByRole('button', { name: COPY.close }));
+    expect(handlers.onClose).toHaveBeenCalledWith('closed');
   });
 
   it('moves with the arrow keys and J/K, wrapping, and tells the page where it is', async () => {
@@ -143,9 +173,20 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
 
   it('does not open Ask while Ask is not connected, and says why', async () => {
     await setup(2);
+    // The reason is on the page, not only in a tooltip, and the button points at it.
+    const reason = strip().querySelector('[data-catalogue-check-ask-reason]')!;
+    expect(reason.textContent).toBe(COPY.askNotConnected);
+    expect(screen.getByRole('button', { name: new RegExp(COPY.ask) }).getAttribute('aria-describedby')).toBe(reason.id);
     press('a');
     expect(handlers.onOpenInAsk).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toBe(COPY.askNotConnected);
+  });
+
+  it('shows no Ask reason once Ask is connected', async () => {
+    engine.phase = 'connected';
+    await setup(2);
+    expect(strip().querySelector('[data-catalogue-check-ask-reason]')).toBeNull();
+    expect(screen.getByRole('button', { name: new RegExp(COPY.ask) }).getAttribute('aria-describedby')).toBeNull();
   });
 
   it('starts on the photo the page remembered', async () => {

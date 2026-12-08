@@ -1,7 +1,7 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
-import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { sampleStudioSweepAt, sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { buildRebuiltShadowField } from './groundedContactShadow';
@@ -193,6 +193,26 @@ function subjectRimDepthSq(width: number, height: number, subjectAlpha: Uint8Arr
   return depthSq;
 }
 
+/** Largest linear-light gain over the backdrop that still reads as a sharpening halo rather than a highlight. */
+const RIM_HALO_MAX_GAIN = 1.35;
+/** Largest spread of the per-channel gain: a halo brightens the backdrop's own colour. */
+const RIM_HALO_MAX_SPREAD = 0.1;
+/**
+ * Squared linear-light backdrop-to-background distance from which a halo is visible: an off-white backdrop of
+ * about sRGB 239 under white leaves a halo at the new background's own colour, a grey one a pale line.
+ */
+const RIM_HALO_MIN_BACKDROP_CHANGE = 0.1;
+
+/** True when an sRGB8 pixel is the linear backdrop brightened in its own colour, as a sharpening halo is. */
+function isBackdropHalo(rgba: Uint8Array, p: number, bgLin: Float64Array): boolean {
+  let gMin = Infinity, gMax = -Infinity;
+  for (let c = 0; c < 3; c += 1) {
+    const gain = SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.02, bgLin[c]!);
+    gMin = Math.min(gMin, gain); gMax = Math.max(gMax, gain);
+  }
+  return gMin >= 0.99 && gMax <= RIM_HALO_MAX_GAIN && gMax - gMin <= RIM_HALO_MAX_SPREAD;
+}
+
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
   [-1, -1], [1, -1], [-1, 1], [1, 1],
@@ -337,7 +357,8 @@ export function decontaminateSubjectForeground(input: {
         const i = y * width + x;
         if (subjectAlpha[i] === 0 || depthSq[i]! > rimLimitSq) continue;
         if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
-        if (glassFactor && glassFactor[i]! > 0) continue;
+        // Clear glass keeps its rim; only a halo, which reads as glass to the sweep normalisation above, is re-measured.
+        const glass = glassFactor !== null && glassFactor[i]! > 0;
         const slot = rim.push(i) - 1;
         measured[slot] = alpha[i]!;
         // The product colour comes from behind the band and the backdrop colour from outside the matte.
@@ -382,6 +403,13 @@ export function decontaminateSubjectForeground(input: {
         // Backdrop left on a rim cannot be seen against a new background of the same colour, and
         // those photos keep the matte's coverage exactly.
         if (visible <= RIM_MIN_BACKDROP_CHANGE) continue;
+        // A sharpened photo rings: just outside a dark product the backdrop is brighter than itself.
+        // That halo is the backdrop, so it gets no coverage, however far it sits off the mix line.
+        if (visible >= RIM_HALO_MIN_BACKDROP_CHANGE && contrast > RIM_MIN_CONTRAST && projection < 0 && isBackdropHalo(rgba, i * 4, bgArr)) {
+          measured[slot] = 0;
+          continue;
+        }
+        if (glass) continue;
         // Only a pixel that reads as a mix of the local product and backdrop colours is re-measured;
         // a rim with a colour of its own (a highlight, a label edge) keeps the matte's coverage.
         if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= RIM_MAX_RESIDUAL) continue;
@@ -720,6 +748,59 @@ function filterKeptStudioShadowField(input: {
   return { shadowStrokeDetected };
 }
 
+/**
+ * How much of a kept pixel's darkening is shade. The on-device look runner (which opts in with the stroke
+ * filter) takes tinted and bounce-lit shade softly; every other caller keeps the hard neutral test and its
+ * exact pixels.
+ */
+function keptShadeWeight(rgba: Uint8Array, p: number, bPix: Float64Array, rMin: number, rMax: number, soft: boolean): number {
+  if (soft) return sweepShadowWeight(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, bPix);
+  return rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055 ? 0 : 1;
+}
+
+/** Passes of one pixel each: the soft band of a framed matte is one to two output pixels deep. */
+const SOFT_EDGE_SHADE_PASSES = 2;
+/** Squared distance from the half-coverage outline within which the outline's own pixels are filled. */
+const SOFT_EDGE_SHADE_BAND_SQ = 6.25;
+/** Pixels outward along one direction that must all be shaded: a real shadow is wider than the edge's mix ring. */
+const SOFT_EDGE_SHADE_REACH = 4;
+
+/**
+ * A kept shadow is measured from the photo, and the pixels along the matte's outline mix product into
+ * the backdrop, so they never read as shade: with the soft edge and any rim coverage lowered to show
+ * the new background, a light, torn line where the product meets its shadow. Carry the shade from the
+ * outside in across that band, one pixel per pass, never from a pixel the matte covers more.
+ */
+function carryShadeUnderSoftEdge(darkening: Float32Array, alpha: Float32Array, distSq: Float64Array | Float32Array,
+  width: number, height: number): void {
+  for (let pass = 0; pass < SOFT_EDGE_SHADE_PASSES; pass += 1) {
+    const before = darkening.slice();
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x, a = alpha[i]!;
+        if (a >= 0.999 || distSq[i]! > SOFT_EDGE_SHADE_BAND_SQ) continue;
+        let shade = before[i]!;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const nx = x + dx, j = ny * width + nx;
+            if (nx < 0 || nx >= width || alpha[j]! > a) continue;
+            // Only shade that reaches on outward, not the one- or two-pixel ring where the product's own edge mixes in.
+            let reach = before[j]!;
+            for (let step = 2; step <= SOFT_EDGE_SHADE_REACH && reach > shade; step += 1) {
+              const fx = x + dx * step, fy = y + dy * step;
+              reach = fx < 0 || fx >= width || fy < 0 || fy >= height ? 0 : Math.min(reach, before[fy * width + fx]!);
+            }
+            if (reach > shade) shade = reach;
+          }
+        }
+        darkening[i] = shade;
+      }
+    }
+  }
+}
+
 function applyShadowToBackground(
   rgba: Uint8Array,
   alpha: Float32Array,
@@ -837,12 +918,16 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         measureAgainstSweep(rgba, p, bPix, measured);
         const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
         if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[i] = lumaDropAgainstSweep(rgba, p, bPix);
-        if (!sweep.sweepShadow[wi]) continue;
-        if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
+        // The look runner also keeps shade outside the neutral sweep-shadow region (a tinted floor's deeper hue,
+        // bounce light off the product); its stroke filter keeps only shade connected to the product.
+        if (!sweep.sweepShadow[wi] && !filterStrokes) continue;
+        // Shade keeps only its darkening: a tinted floor's deeper hue is never carried onto the new background.
+        const shade = keptShadeWeight(rgba, p, bPix, rMin, rMax, filterStrokes);
+        if (shade === 0) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
-        darkening[i] = rawDrop * reachFade * cleanFade * (1 - alpha[i]!);
+        darkening[i] = rawDrop * reachFade * cleanFade * (1 - alpha[i]!) * shade;
       }
     }
     if (srgbDrop) {
@@ -860,6 +945,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
+    if (filterStrokes) carryShadeUnderSoftEdge(darkening, alpha, distSq, width, height);
     footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
   }
   return {
@@ -1056,9 +1142,11 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
             castDarkening[di * 3 + c] = Math.round(255 * Math.max(0, 1 - transmission) * cleanFade * castCoverage);
           }
         }
-        if (outAlpha[di]! >= 0.5 || !isSweepShadow || rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
+        if (outAlpha[di]! >= 0.5 || (!isSweepShadow && !filterStrokes)) continue;
+        const shade = keptShadeWeight(rgba, sp, bPix, rMin, rMax, filterStrokes);
+        if (shade === 0) continue;
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
-        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
+        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!) * shade;
       }
     }
     if (srgbDrop) {
@@ -1076,6 +1164,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
+    if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false, castDarkening ?? undefined);
   }
 

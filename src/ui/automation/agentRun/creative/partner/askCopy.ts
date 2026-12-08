@@ -77,6 +77,8 @@ export const ASK_COPY = Object.freeze({
   keepToSelectedArea: 'Keep It to This Area',
   wholePhoto: 'This Photo', reviewedArea: 'This Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
+  /** A request refused with an area marked: never "mark the area" again. The chips after it work in the area. */
+  areaCannot: 'I can’t do that in this area yet. These work here:', areaRefusalStarters: 'Works in this area',
   showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',

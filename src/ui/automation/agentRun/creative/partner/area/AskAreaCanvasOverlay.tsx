@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
@@ -65,6 +65,38 @@ function readAskSignatureRgb(): readonly [number, number, number] {
   return token ? parseCssColorRgb(token) : DEFAULT_ASK_RGB;
 }
 
+export interface AskAreaKeyboardRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** The keyboard box's first place: a centred third of the photo. */
+export function askAreaKeyboardStartRect(width: number, height: number): AskAreaKeyboardRect {
+  return { x: Math.round(width / 3), y: Math.round(height / 3), width: Math.max(1, Math.round(width / 3)), height: Math.max(1, Math.round(height / 3)) };
+}
+
+/**
+ * One arrow-key step on the keyboard box: arrows move it by 2 % of the photo's longer edge, Shift+arrows grow or shrink
+ * its right and bottom edges. It never leaves the photo and never shrinks below one step.
+ */
+export function stepAskAreaKeyboardRect(rect: AskAreaKeyboardRect, key: string, resize: boolean, width: number, height: number): AskAreaKeyboardRect {
+  const step = Math.max(1, Math.round(Math.max(width, height) * 0.02));
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+  if (resize) {
+    const w = Math.min(width - rect.x, Math.max(step, rect.width + dx));
+    const h = Math.min(height - rect.y, Math.max(step, rect.height + dy));
+    return { ...rect, width: w, height: h };
+  }
+  return { ...rect, x: Math.min(width - rect.width, Math.max(0, rect.x + dx)), y: Math.min(height - rect.height, Math.max(0, rect.y + dy)) };
+}
+
+/** The keyboard box as an area weight, added to any area already marked. */
+export function askAreaKeyboardRectMask(rect: AskAreaKeyboardRect, width: number, height: number, base: Float32Array | null): Float32Array {
+  const mask = base && base.length === width * height ? Float32Array.from(base) : new Float32Array(width * height);
+  const x1 = Math.min(width, rect.x + rect.width);
+  const y1 = Math.min(height, rect.y + rect.height);
+  for (let y = Math.max(0, rect.y); y < y1; y += 1) mask.fill(1, y * width + Math.max(0, rect.x), y * width + x1);
+  return mask;
+}
+
 export interface AskAreaCanvasOverlayProps {
   readonly active: boolean;
   readonly suppressed?: boolean;
@@ -108,6 +140,8 @@ export function AskAreaCanvasOverlay({
     height: number;
   } | null>(null);
   const pickAbortRef = useRef<AbortController | null>(null);
+  /** The box arrow keys move while the marking surface has keyboard focus; null until the first arrow key. */
+  const [keyboardRect, setKeyboardRect] = useState<AskAreaKeyboardRect | null>(null);
 
   useEffect(() => {
     setHost(document.getElementById('canvas-workspace'));
@@ -130,6 +164,7 @@ export function AskAreaCanvasOverlay({
     if (area.toolMode === 'idle') {
       setLiveBrushMask(null);
       setCursorDoc(null);
+      setKeyboardRect(null);
       return undefined;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -254,6 +289,33 @@ export function AskAreaCanvasOverlay({
       x: Math.min(openDocument.width - 0.001, Math.max(0, x)),
       y: Math.min(openDocument.height - 0.001, Math.max(0, y)),
     };
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!interactive || area.finding || event.metaKey || event.ctrlKey || event.altKey) return;
+    const { width, height } = openDocument;
+    if (event.key.startsWith('Arrow')) {
+      event.preventDefault();
+      event.stopPropagation();
+      setKeyboardRect(current => current === null
+        ? askAreaKeyboardStartRect(width, height)
+        : stepAskAreaKeyboardRect(current, event.key, event.shiftKey, width, height));
+      return;
+    }
+    if (event.key !== 'Enter' || keyboardRect === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const binding = { documentId: openDocument.id, revision: openDocument.revision, width, height };
+    const base = area.source === 'ask' ? area.featheredMask : null;
+    const mask = askAreaKeyboardRectMask(keyboardRect, width, height, base);
+    setKeyboardRect(null);
+    if (getAskAreaRawState().pendingRequest !== null) {
+      completeAskAreaMarkedGesture(binding, mask);
+    } else {
+      setAskMarkedArea(binding, mask);
+      setAskAreaToolMode('idle');
+    }
+    composerRef?.current?.focus({ preventScroll: true });
   };
 
   const strokeMask = (stroke: NonNullable<typeof strokeRef.current>): Float32Array => stroke.erase && stroke.baseMask
@@ -431,8 +493,14 @@ export function AskAreaCanvasOverlay({
     >
       <div
         data-ask-area-surface={interactive ? area.toolMode : undefined}
-        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none'}`}
+        // Keyboard marking: the surface takes focus, arrows place a box, Shift+arrows size it, Enter marks it.
+        tabIndex={interactive ? 0 : undefined}
+        role={interactive ? 'application' : undefined}
+        aria-label={interactive ? ASK_AREA_COPY.keyboardMark : undefined}
+        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0' : 'pointer-events-none'}`}
         style={frame}
+        onKeyDown={handleKeyDown}
+        onBlur={() => setKeyboardRect(null)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => {
@@ -456,6 +524,18 @@ export function AskAreaCanvasOverlay({
             data-ask-area-wash={outline ? 'outline' : 'true'}
             className="pointer-events-none absolute inset-0 h-full w-full select-none"
           />
+        ) : null}
+        {interactive && keyboardRect ? (
+          <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"
+            viewBox={`0 0 ${openDocument.width} ${openDocument.height}`} data-ask-area-keyboard-rect="true">
+            <rect x={keyboardRect.x} y={keyboardRect.y} width={keyboardRect.width} height={keyboardRect.height}
+              fill="var(--ask)" fillOpacity="0.18" stroke="var(--ask)" strokeWidth="2" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+          </svg>
+        ) : null}
+        {interactive ? (
+          <p aria-hidden="true" className="pointer-events-none absolute left-2 top-2 hidden rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md [[data-ask-area-surface]:focus-visible_&]:block">
+            {ASK_AREA_COPY.keyboardMark}
+          </p>
         ) : null}
         {area.toolMode === 'brush' && cursorDoc ? (
           <svg

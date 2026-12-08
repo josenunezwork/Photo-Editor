@@ -40,6 +40,8 @@ import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubje
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison, type ProjectMethodSectionComparisonView } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
+import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
+import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import {
@@ -267,6 +269,8 @@ function stepReadyCard(
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
 function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
+  // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
+  const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
@@ -345,6 +349,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const keepAbort = useRef<AbortController | null>(null);
+  // A multi-photo Keep is tracked per project outside this component (the band shows its progress and Stop), so closing
+  // Review does not stop it: it finishes where it started unless Stop is pressed.
+  const keepOutlivesReview = useRef(false);
+  const reviewGone = useRef(false);
   const reviewMutationInProgress = useRef(false);
   const reviewRasters = useRef<ProjectMethodReviewRasters | null>(null);
   const [inspectorRasters, setInspectorRasters] = useState<ProjectMethodReviewRasters | null>(null);
@@ -371,13 +379,18 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     | null
   >(null);
   const { seen: seenReady, markSeen: markReadySeen, observe: observeReadySeen } = useProjectMethodReviewSeen();
-  // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
-  useEffect(() => () => {
-    keepAbort.current?.abort();
-    stopUndoAll.current = true;
-    groupResolveAbort.current?.abort();
-    reviewRasters.current?.dispose();
-    reviewRasters.current = null;
+  // Leaving the review stops a one-photo Keep before the next photo; a multi-photo Keep carries on in the background
+  // (see `keepOutlivesReview`) and is stopped from its Stop, here or in the project's status band.
+  useEffect(() => {
+    reviewGone.current = false;
+    return () => {
+      reviewGone.current = true;
+      if (!keepOutlivesReview.current) keepAbort.current?.abort();
+      stopUndoAll.current = true;
+      groupResolveAbort.current?.abort();
+      reviewRasters.current?.dispose();
+      reviewRasters.current = null;
+    };
   }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
@@ -843,6 +856,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     onSettled?: (keptSingle: boolean) => void,
   ) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
+    // A second bulk Keep over a running one (started from the band) would race it for the same photos.
+    const shared = ordinals.length > 1 ? beginCatalogueKeepAll(project.id, ordinals.length) : null;
+    if (ordinals.length > 1 && !shared) return;
+    keepOutlivesReview.current = shared !== null;
     setOperationPins(new Set(ordinals));
     const ownerCard = owner?.closest<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]') ?? null;
     const ownedFocus = owner ? focusReviewStatus(owner) : false;
@@ -853,6 +870,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     } : null;
     const controller = new AbortController();
     keepAbort.current = controller;
+    // A bulk Keep stops through the shared run's signal, so Stop in Review and Stop in the band are one thing.
+    const signal = shared ?? controller.signal;
     reviewMutationInProgress.current = true;
     const rasters = reviewRasters.current ?? (reviewPlan && profile
       ? new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height) : undefined);
@@ -868,7 +887,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     let summary: KeepSummary | null = null;
     let keptSingle = false;
     try {
-      const onProgress = (done: number) => setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
+      const onProgress = (done: number) => {
+        if (shared) reportCatalogueKeepAll(project.id, done, ordinals.length);
+        setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
+      };
       const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome) => {
         // These outcomes acknowledge a settled journal. Review can move the card without reopening the ledger.
         if (outcome !== 'kept' && outcome !== 'already-kept') return;
@@ -884,8 +906,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       const onStorageRefusal = (ordinal: number, message: string) => { storageDetails.set(ordinal, message); };
       const outcomes = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
-        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress);
+          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, signal, onProgress), () => warmKeep.current?.take()))
+        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, signal, onProgress);
       keptSingle = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
       if (keepFocus.current) keepFocus.current.kept = keptSingle;
       const singleFullSizeFailure = ordinals.length === 1 && outcomes[0] === 'full-size-check-failed';
@@ -912,22 +934,29 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       });
     } finally {
       rasters?.dispose();
+      if (shared) endCatalogueKeepAll(project.id);
+      keepOutlivesReview.current = false;
       await Promise.all([
         measureProjectMethodTiming('review.jobs-refresh', () => useAutomationJobsStore.getState().refresh().catch(() => undefined)),
         measureProjectMethodTiming('review.capacity-refresh', refreshHeadroom),
       ]);
       const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
       lastRefresh.current = { terminal: Boolean(latest && !projectMethodReviewIsLive(latest)), updatedAt: latest?.updatedAt };
-      await refresh(true);
-      reviewMutationInProgress.current = false;
-      focusKeepStop.current = false;
-      // The smaller-results filter hides Need a check, where a rejected draft can land.
-      if (summary?.requested === 1) setShowOnly(null);
-      setKeepSummary(summary);
-      setOperationPins(null);
-      onSettled?.(keptSingle);
-      setActivity(null);
-      keepAbort.current = null;
+      if (reviewGone.current) {
+        // Review closed mid-Keep: the project page reads the same job store, so only the person's message is left to say.
+        if (summary && summary.kept < summary.requested && !signal.aborted) actions.showToast(CATALOGUE_BAND_COPY.keptSome(summary.kept, summary.requested), 'error');
+      } else {
+        await refresh(true);
+        reviewMutationInProgress.current = false;
+        focusKeepStop.current = false;
+        // The smaller-results filter hides Need a check, where a rejected draft can land.
+        if (summary?.requested === 1) setShowOnly(null);
+        setKeepSummary(summary);
+        setOperationPins(null);
+        onSettled?.(keptSingle);
+        setActivity(null);
+        keepAbort.current = null;
+      }
       markProjectMethodTiming('review.keep-complete');
     }
   };
@@ -1864,7 +1893,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               disabled={activity.stopping}
               onClick={event => {
                 focusReviewStatus(event.currentTarget);
-                keepAbort.current?.abort();
+                if (keepOutlivesReview.current) stopCatalogueKeepAll(project.id); else keepAbort.current?.abort();
                 setActivity(current => current?.kind === 'keep' ? { ...current, stopping: true } : current);
               }}
               ref={bindKeepStop}
@@ -1903,8 +1932,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </button>
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
-            disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
-            onClick={event => keepAllReady(event.currentTarget)} type="button">{COPY.keepPassing(passing.length)}</button>;
+            disabled={busy || bandKeeping !== null || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
+            onClick={event => keepAllReady(event.currentTarget)} type="button">
+            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(passing.length)}
+          </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
           onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">

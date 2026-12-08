@@ -15,6 +15,8 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   cannotDecide: 'This photo changed since the run. Open the full review to settle it.',
   move: 'Move',
   undo: 'Undo',
+  undoLast: 'Undo Last',
+  allChecked: 'All checked',
   close: 'Close',
   closeLabel: 'Close checks',
   previous: 'Previous photo',

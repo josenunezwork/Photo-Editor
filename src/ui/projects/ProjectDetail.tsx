@@ -4,6 +4,9 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
 import { catalogueStage } from './catalogue-flow/catalogueStage';
+import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
+import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
+import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { readCatalogueCheckSession, rememberCatalogueCheckSession, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
@@ -240,6 +243,8 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
 // Photos needing a check, settled on the page; it shares Review's chunk, so it loads on first use.
 const CatalogueCheckStrip = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueCheckStrip }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+// The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
+const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
@@ -455,6 +460,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     focusCatalogueBand();
   }, [checkStripJobId, focusCatalogueBand, openFullCheckReview, setCheckStrip]);
   const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
+  // The suggested look: put away per project with Not Now; whether this project can have one is learned when it mounts.
+  const lookProposalPutAway = useSyncExternalStore(subscribeLookProposalDismissals, () => lookProposalDismissed(project.id));
+  const [lookProposalFound, setLookProposalFound] = useState<{ readonly projectId: string; readonly available: boolean } | null>(null);
+  const lookProposalAsked = useRef(false);
+  // Settings the full dialog held when it closed without saving; the suggestion (kept mounted beneath it) adopts them.
+  const [lookProposalAdopt, setLookProposalAdopt] = useState<{ readonly id: number; readonly settings: HandBuiltMethodSettings } | null>(null);
+  const lookProposalAvailable = lookProposalFound?.projectId === project.id ? lookProposalFound.available : null;
   useEffect(() => {
     if (!methodsOpen) return;
     const onFocusIn = (event: FocusEvent) => {
@@ -2090,7 +2102,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
     keeping: keepingReady,
+    proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   });
+  // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
+  const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
+    && lookProposalAvailable !== false && !checkStrip && !working;
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
   const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
@@ -2307,7 +2323,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+        onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({
           reviewJobId: jobId,
@@ -2631,7 +2648,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
           onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
           onStopKeep: () => stopCatalogueKeepAll(project.id),
+          onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
         }} />
+
+      {lookProposalShown ? <Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt}
+        onAvailability={available => {
+          setLookProposalFound({ projectId: project.id, available });
+          // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
+          if (available) finishFirstRunHint();
+          else if (lookProposalAsked.current) setMethodsOpen({ reviewJobId: null });
+          lookProposalAsked.current = false;
+        }}
+        onStarted={focusCatalogueBand}
+        onChange={lookProposal => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null, lookProposal }); }}
+        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense> : null}
 
       {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
       {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}

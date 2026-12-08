@@ -47,7 +47,7 @@ const SAMPLE_PREVIEW_EDGE = 96;
 const SAMPLE_READ_BATCH = 4;
 const MAX_SAMPLE_READ_BATCH = 32;
 
-interface SampleInventory {
+export interface SampleInventory {
   readonly key: string;
   readonly seed: readonly ProjectSampleOption[];
   readonly options: readonly ProjectSampleOption[];
@@ -163,6 +163,13 @@ export interface ProjectLookSaved {
   readonly proofMarkScope: { readonly markLearningDocumentIds?: readonly string[]; readonly provedWithLearnedMarks?: true } | null;
   readonly sourceProjectName?: string;
   readonly sizeChoice?: { readonly photoIds: readonly string[]; readonly choice: NonNullable<SizeScopeChoice> };
+}
+
+/** The project page's suggested look, carried into the dialog's settings step by Change…, so it does not start over. */
+export interface ProjectLookProposalHandoff {
+  readonly sizeChoice: SizeScopeChoice;
+  readonly samples: readonly string[];
+  readonly settings: HandBuiltMethodSettings;
 }
 
 export interface ProjectLookAuthoringHost {

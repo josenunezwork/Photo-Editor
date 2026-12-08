@@ -6,7 +6,7 @@ import { NATIVE_ROI_MAX_PIXELS, padPixelRect, previewNativeRoi, retainNativeRoi 
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { isRemovalRequest } from './removalRequest';
 import { classifyCompetitionKind } from './sources/compete';
-import { SourceUnavailableError } from './sources/types';
+import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { buildCandidateContactSheet } from './reviewContract';
 import {
   boundedRepairDelta, PAID_SURGICAL_TRACE_PREFIX, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair,
@@ -237,6 +237,32 @@ function hasAppliedTouchUp(program: LayerProgram, layerId: string): boolean {
       && (attempt.rung === 'host:touch-up-over' || attempt.rung === 'host:touch-up-over:fallback')
       && !refusedRungs.has(attempt.rung),
   );
+}
+
+/** Share of a removal layer's written alpha at which a reviewed finding counts as the whole target, not a corner. */
+export const WHOLE_TARGET_REMOVAL_FRACTION = 0.4;
+const LOCAL_REMOVAL_INPAINT_KINDS = ['inpaint:donor', 'inpaint:lama'] as const;
+
+/**
+ * True when the layer's first-pass competition already rendered every local inpaint Source over the whole layer and
+ * the reviewed finding covers at least 40% of it (measured; unknown coverage fails closed). An `over` touch-up with
+ * donor or LaMa would then repeat a draft the competition already scored, so the competition counts as the
+ * finding's free rung. Each inpaint kind must be the layer's own Source, a passing runner-up, or tried or refused.
+ */
+function localRemovalSourcesSpent(
+  layer: Layer,
+  doubt: Doubt,
+  tried: ReadonlySet<string>,
+  alternatives: readonly CompetitionAlternative[] | undefined,
+  context: NextRepairContext | undefined,
+): boolean {
+  if (layer.kind !== 'patch' || !alternatives?.length || !doubt.box || !context?.removalCoverage) return false;
+  const own = describeSourceKind(layer.source);
+  const competed = LOCAL_REMOVAL_INPAINT_KINDS.every(kind => kind === own || tried.has(`source:${kind}`)
+    || alternatives.some(alternative => alternative.sourceKind === kind));
+  if (!competed) return false;
+  const coverage = context.removalCoverage(layer.id, doubt.box);
+  return coverage !== null && coverage >= WHOLE_TARGET_REMOVAL_FRACTION;
 }
 
 /**
@@ -520,11 +546,11 @@ export function nextRepairWithContext(
   // (touch-up, competition alternative, source retry or a model repair turn) has left the same finding reported.
   // A perimeter seam labeled `about: 'where'` on a removal layer also qualifies once a free matte or model rung was tried.
   const triedForFinding = [...(context?.triedForFinding ?? [])];
-  const freeRungTried = triedForFinding
-    .some(rung => rung !== 'model:generative-source' && rung !== 'source:generative');
   const freeMatteOrModelTried = triedForFinding
     .some(rung => rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer');
   const isRemovalLayer = layer.kind === 'patch' && classifyCompetitionKind(layer.source) === 'removal';
+  const freeRungTried = triedForFinding.some(rung => rung !== 'model:generative-source' && rung !== 'source:generative')
+    || (isRemovalLayer && localRemovalSourcesSpent(layer, doubt, tried, layerAlternatives, context));
   const admitsPaidForDoubt = doubt.about === 'where'
     ? (doubt.primitive === 'seam' && isRemovalLayer && freeMatteOrModelTried)
     : (layer.kind === 'patch' && ('inpaint' in layer.source

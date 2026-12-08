@@ -1,5 +1,5 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { canvasDraftRect, canvasDraftSeat, canvasFitInsets, CANVAS_SEAT_GAP, photoSeatRect, sameCanvasInsets, seatsTouch, type CanvasFitInsets } from '@/lib/shell/canvasFitInsets';
+import { canvasDraftRect, canvasDraftSeat, canvasFitInsets, CANVAS_SEAT_GAP, photoSeatRect, sameCanvasInsets, seatsTouch, type CanvasDraftSeat, type CanvasFitInsets, type CanvasSeatRect } from '@/lib/shell/canvasFitInsets';
 import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 
@@ -11,8 +11,25 @@ const DRAFT_BAR_ROW_HEIGHT = 42;
 const RULER = '[data-canvas-horizontal-ruler]';
 const INSTANT_EFFECT_PILL = '[data-instant-effect-pill]';
 const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-controls], ${INSTANT_EFFECT_PILL}`;
-/** Bottom-row controls the draft bar must not cover; only the view bar also reserves fit space. */
-const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notification-seat], [data-automation-jobs-launcher]';
+/**
+ * Bottom-row controls the draft bar must not cover, the editor's selection bar included (the bar sits beside or above
+ * it); only the view bar also reserves fit space.
+ */
+const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notification-seat], [data-automation-jobs-launcher], [data-selection-hud]';
+/**
+ * The draft seat, lifted again while it would cover a row seat above the bottom row. The selection bar floats one
+ * row up, exactly where a bar lifted over the view bar lands; `canvasDraftSeat` only weighs the bottom row.
+ */
+function clearDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[]): CanvasDraftSeat {
+  const seat = canvasDraftSeat(canvas, leftInset, height, seats);
+  for (let lifts = 0; lifts < seats.length; lifts += 1) {
+    const covered = seats.filter(other => seatsTouch(canvasDraftRect(canvas, seat, height), other));
+    if (!covered.length) break;
+    seat.bottom = Math.max(seat.bottom, ...covered.map(other => canvas.bottom - other.top + CANVAS_SEAT_GAP));
+  }
+  return seat;
+}
+
 const FIT_SEATS = `${BOTTOM_SEATS}, ${DRAFT_BAR}, ${RULER}, ${DRAFT_ROW_SEATS}, ${ASK_PANEL}`;
 /** `RulerOverlay`'s `w-7` vertical strip, present whenever the horizontal ruler is. */
 const VERTICAL_RULER_WIDTH_PX = 28;
@@ -95,14 +112,14 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         const leftInset = ruler ? VERTICAL_RULER_WIDTH_PX : 0;
         if (draft) {
           const height = draft.getBoundingClientRect().height;
-          const seat = canvasDraftSeat(canvas, leftInset, height, rowSeats);
+          const seat = clearDraftSeat(canvas, leftInset, height, rowSeats);
           css('--canvas-draft-bottom', seat.bottom);
           css('--canvas-draft-x', seat.centerX);
           css('--canvas-draft-width', seat.width);
           roomHeight = Math.max(roomHeight, height);
         }
         const height = roomHeight || DRAFT_BAR_ROW_HEIGHT;
-        const bar = canvasDraftRect(canvas, canvasDraftSeat(canvas, leftInset, height, rowSeats), height);
+        const bar = canvasDraftRect(canvas, clearDraftSeat(canvas, leftInset, height, rowSeats), height);
         if (state.document) {
           const fitted = fitViewport(state.document, { ...state.canvasSize, width: canvas.width, height: canvas.height, fitInsets: { top: 0, bottom: bottomInset } });
           const photo = photoSeatRect(canvas, fitted, state.document.width, state.document.height);

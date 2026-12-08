@@ -15,6 +15,7 @@ import {
   getAskAreaRawState,
   resetAskAreaState,
   resolveActiveAskArea,
+  setAskAreaToolMode,
   setAskMarkedArea,
   subscribeAskAreaPendingRequestComplete,
 } from './askAreaState';
@@ -287,6 +288,33 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     } finally {
       act(() => publishCanvasDraftPresence(false));
     }
+  });
+
+  it('marks a box from the keyboard: arrows place and move it, Shift+arrows resize it, Enter marks it', () => {
+    const w = 100;
+    const h = 50;
+    const doc = createBlankDocument(w, h, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskAreaToolMode('brush'));
+    render(<AskAreaCanvasOverlay active />);
+    const surface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="brush"]')!;
+    expect(surface.tabIndex).toBe(0);
+    expect(surface.getAttribute('aria-label')).toBe(ASK_AREA_COPY.keyboardMark);
+    surface.focus();
+    fireEvent.keyDown(surface, { key: 'ArrowRight' }); // places the centred box (33,17 33×17)
+    fireEvent.keyDown(surface, { key: 'ArrowRight' }); // moves it 2 px right
+    fireEvent.keyDown(surface, { key: 'ArrowDown', shiftKey: true }); // 2 px taller
+    expect(workspace.querySelector('[data-ask-area-keyboard-rect] rect')?.getAttribute('x')).toBe('35');
+    fireEvent.keyDown(surface, { key: 'Enter' });
+    const marked = resolveActiveAskArea(useEditorStore.getState().document);
+    expect(marked.source).toBe('ask');
+    const at = (x: number, y: number) => marked.featheredMask![y * w + x]!;
+    expect(at(36, 18)).toBe(1);
+    expect(at(67, 35)).toBe(1);
+    expect(at(34, 18)).toBe(0);
+    expect(at(36, 37)).toBe(0);
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('refuses a one-click subject confirmation that finds no clean edge instead of applying the rough disc', async () => {

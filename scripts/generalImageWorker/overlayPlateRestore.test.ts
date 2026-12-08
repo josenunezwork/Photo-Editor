@@ -5,6 +5,8 @@ import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageExpe
 import {
   isOverlayPlateRestoreIntent,
   isOverlayTextRemovalTask,
+  localRemovalProvesOpaque,
+  recordLocalRemovalEvidence,
   OVERLAY_PLATE_RESTORE_PROGRAM,
   OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM,
   runPostEditOverlayPlateRestore,
@@ -57,6 +59,36 @@ describe('overlay plate restore trigger', () => {
     const { runner, programs } = stubRunner(0);
     expect(await run(runner)).toBeNull();
     expect(programs).toEqual([OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM]);
+  });
+
+  it('spawns no sandbox probe when pass 1 proved the target opaque (sticker/cable)', async () => {
+    const { runner, programs } = stubRunner(1);
+    const evidence = recordLocalRemovalEvidence(undefined, { removalMethod: 3 });
+    expect(localRemovalProvesOpaque(evidence)).toBe(true);
+    const outcome = await runPostEditOverlayPlateRestore({
+      taskId: 't', intentEpoch: 0, source: asset('source', 'source'), editResult: pixels, mask: asset('mask', 'mask'), runner,
+      signal: new AbortController().signal, skipSubstrateProbe: localRemovalProvesOpaque(evidence),
+    });
+    expect(outcome).toBeNull();
+    expect(programs).toEqual([]);
+  });
+
+  it('keeps the probe for translucent overlays and when pass 1 left no evidence', async () => {
+    expect(localRemovalProvesOpaque(undefined)).toBe(false);
+    expect(localRemovalProvesOpaque(recordLocalRemovalEvidence(undefined, { removalMethod: 0 }))).toBe(false);
+    const translucent = recordLocalRemovalEvidence(undefined, { removalMethod: 2, overlayAlpha: 0.4 });
+    expect(localRemovalProvesOpaque(translucent)).toBe(false);
+    // One opaque and one translucent mark in the same task: the probe still runs.
+    expect(localRemovalProvesOpaque(recordLocalRemovalEvidence(translucent, { removalMethod: 3 }))).toBe(false);
+    // Translucent ink that failed unmix (flag set, fell back to LaMa) is still translucent evidence.
+    expect(localRemovalProvesOpaque(recordLocalRemovalEvidence(undefined, { removalMethod: 3, translucentInkEvidence: 1 }))).toBe(false);
+    const { runner, programs } = stubRunner(1);
+    const outcome = await runPostEditOverlayPlateRestore({
+      taskId: 't', intentEpoch: 0, source: asset('source', 'source'), editResult: pixels, mask: asset('mask', 'mask'), runner,
+      signal: new AbortController().signal, skipSubstrateProbe: localRemovalProvesOpaque(translucent),
+    });
+    expect(programs).toEqual([OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM, OVERLAY_PLATE_RESTORE_PROGRAM]);
+    expect(outcome?.applied).toBe(true);
   });
 
   it('treats a failed or refused evidence probe as no evidence', async () => {

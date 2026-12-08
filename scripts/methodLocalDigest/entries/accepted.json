@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 4,
+  "epoch": 5,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -439,7 +439,7 @@
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
-      "row": "d54c6a5620d2714f21ea5a4b09379c298fac93573a4129c8b8d864e0e5655be0",
+      "row": "e9af8aa062514d8133ba3e4bbc113385893dd3153cea50d4763594cc9b9a8264",
       "accepted": "e9af8aa062514d8133ba3e4bbc113385893dd3153cea50d4763594cc9b9a8264"
     },
     {
@@ -459,7 +459,7 @@
     },
     {
       "file": "src/lib/image/open.ts",
-      "row": "33b2c44e4655c3f77b74ecb58bda90f1ed4fb6c389bf5334b98dae722629802e",
+      "row": "d8b79f652cd3d6d04162b5e95229b9df5daa55c12492fe5d6644098a429c73c9",
       "accepted": "d8b79f652cd3d6d04162b5e95229b9df5daa55c12492fe5d6644098a429c73c9"
     },
     {
@@ -549,8 +549,8 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "02df629d9edb1a7d9ce08456e6cb570fddef5739afb7bb89d945b5cd4b14bd5b",
-      "accepted": "02df629d9edb1a7d9ce08456e6cb570fddef5739afb7bb89d945b5cd4b14bd5b"
+      "row": "7d912ee70bf8de0dccdfdab05ef49dcb03cdbd7095445a7f798256db161a0e1f",
+      "accepted": "7d912ee70bf8de0dccdfdab05ef49dcb03cdbd7095445a7f798256db161a0e1f"
     },
     {
       "file": "src/lib/selection/groundedContactShadow.ts",
@@ -579,8 +579,8 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "58748614b859c81878c9b56bf11b7346061dbc81827f103a2fbc8933ae8d766f",
-      "accepted": "58748614b859c81878c9b56bf11b7346061dbc81827f103a2fbc8933ae8d766f"
+      "row": "fbb7ff4a392de51d7c6d50c07eb2dea31d5a44b32cbd9511e565b2b066157e9e",
+      "accepted": "fbb7ff4a392de51d7c6d50c07eb2dea31d5a44b32cbd9511e565b2b066157e9e"
     },
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",

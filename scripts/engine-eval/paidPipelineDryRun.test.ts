@@ -1,0 +1,59 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PAID_PIPELINE_DRY_RUN_SCENARIOS, runPaidPipelineDryRun, type PaidPipelineDryRunReport } from './paidPipelineDryRun';
+import { runPaidPipelineDryRunCheck } from './runtimeGateChecks';
+
+// Break-and-restore (2026-12-07, local patches, not committed): each live-check-10 defect put back makes this suite red.
+//   paidPatchPrompt surfaceHint without namedTargetHint (w1-prompt NO_TRACE strip)  -> cable-no-trace-brief names "cable" 0 times
+//   geminiImageService mask gate read on the soft-zone core (w2-maskgate)            -> every cable-* sends a mask image its own geometry does not need
+//   weightGenerativeSoftZone without the 2 px core rim weight (w1-softzone rim)       -> cable-clean refused (hardware-inventory reads the kept ring)
+//   alignment-outside-mask + textured-residual + exterior-residual disabled          -> cable-reframed accepted
+describe('paid pipeline dry run', () => {
+  let report: PaidPipelineDryRunReport;
+  const processFetch = vi.fn<typeof fetch>(async () => { throw new Error('no network in the paid dry run'); });
+  beforeAll(async () => {
+    vi.stubGlobal('fetch', processFetch);
+    report = await runPaidPipelineDryRun();
+  }, 120_000);
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  it('runs the whole chain on every scenario with no issue and nothing on the network', () => {
+    expect(report.issues).toEqual([]);
+    expect(report.networkCalls).toBe(0);
+    expect(processFetch).not.toHaveBeenCalled();
+    expect(report.scenarios.map(item => item.name)).toEqual(PAID_PIPELINE_DRY_RUN_SCENARIOS.map(item => item.name));
+    for (const item of report.scenarios) expect(item.posts, item.name).toBe(1);
+  });
+
+  it('sends the short lead mask-free, naming the cable exactly once; two separate marks keep the mask image', () => {
+    const byName = new Map(report.scenarios.map(item => [item.name, item]));
+    for (const name of ['cable-clean', 'cable-dark-lift', 'cable-no-trace-brief', 'cable-reframed']) {
+      expect(byName.get(name)?.sentImages, name).toBe(1);
+      expect(byName.get(name)?.targetMentions, name).toBe(1);
+    }
+    expect(byName.get('two-marks-mask')?.sentImages).toBe(2);
+    // The structured brief's keep-list reaches the wire whole; the finding fallback stays a surface clause.
+    expect(byName.get('cable-clean')?.instruction).toContain('where the cable was, and the ceramic bowl left intact');
+    expect(byName.get('cable-no-trace-brief')?.instruction).toContain('continuing unbroken where the white cable was');
+  });
+
+  it('composes the accepted replies inside the zone only and refuses the reframed one', () => {
+    for (const item of report.scenarios) {
+      if (item.name === 'cable-reframed') {
+        expect(item.outcome).toBe('refused');
+        expect(item.refusal).toMatch(/check (?:alignment-outside-mask|textured-residual|exterior-residual)/u);
+        continue;
+      }
+      expect(item.outcome, item.name).toBe('accepted');
+      expect(item.metrics.outsideZoneChanged, item.name).toBe(0);
+    }
+  });
+});
+
+describe('paid-pipeline-dry-run runtime gate check', () => {
+  it('passes on the current chain and reports what it executed', async () => {
+    const check = await runPaidPipelineDryRunCheck();
+    expect(check.reason).toBeNull();
+    expect(check.executed).toMatchObject({ scenarios: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, posts: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, refusedReplies: 1, maskImagesSent: 1 });
+    expect(check.metrics).toMatchObject({ networkCalls: 0, issues: 0 });
+  }, 120_000);
+});

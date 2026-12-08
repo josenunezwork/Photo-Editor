@@ -86,6 +86,7 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
     data-project-photo-conflict="true">
     <div className={editor ? EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring' : undefined} tabIndex={editor ? 0 : undefined}>
       <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
+      <p>{COPY.conflictEditsOpen}</p>
       {failure ? <p role="status">{COPY.reloadFailed}</p> : null}
     </div>
     <div className={editor ? 'flex shrink-0 gap-1.5' : 'flex flex-wrap gap-1.5'}>

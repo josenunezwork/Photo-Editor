@@ -28,6 +28,8 @@ export const PROJECT_LINKED_COPY = {
   stalePhoto: 'This photo changed in another tab.',
   stalePhotoLocal: 'This photo changed in the project since you opened it.',
   conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
+  /** Said beside Reload Latest and Save as New Version: a refused save loses nothing. */
+  conflictEditsOpen: 'Your edits are still open in this tab. Nothing was saved over the other change.',
   reviewSaveConflict: 'Review Save Conflict',
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
