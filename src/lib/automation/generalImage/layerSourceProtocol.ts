@@ -12,6 +12,9 @@ export const GENERAL_IMAGE_DONOR_PHASE_REFUSAL = 'The repeat could not be verifi
 export const GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER = 'X-Gimpshop-Layer-Source-Concurrency' as const;
 export const GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY = 3;
 
+/** The client's connection to the worker dropped during one layer-source request (after its one retry); never an abort. */
+export class GeneralImageLayerSourceTransportError extends Error {}
+
 export const GENERAL_IMAGE_WORKER_LAYER_SOURCES = /*#__PURE__*/ Object.freeze([
   'recolor-surface',
   'remove-mark',

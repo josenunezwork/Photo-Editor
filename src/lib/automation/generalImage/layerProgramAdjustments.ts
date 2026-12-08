@@ -194,6 +194,8 @@ function gaussianBlurRoi(
  * Evaluates a non-destructive `AdjustmentNodeValue` over `source` strictly inside `roi` and `alpha`
  * in linear light / GIMP math for previews and offscreen verification.
  * Pixels outside `roi` or with `alpha === 0` stay byte-identical to `source`.
+ * Spatial radii are in source pixels. `spatialScale` is the raster's size over the source's size
+ * (working over native for a preview, 1 at native Keep) and multiplies the Gaussian sigmas only.
  */
 export function applyAdjustmentNodeToRaster(
   source: Raster,
@@ -202,6 +204,7 @@ export function applyAdjustmentNodeToRaster(
   node: AdjustmentNodeValue,
   catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA,
   curveSampling?: 'editor',
+  spatialScale = 1,
 ): Raster {
   if (!hasOp(node.type)) {
     throw new Error(`Unsupported adjustment node type: ${String(node.type)}`);
@@ -232,7 +235,9 @@ export function applyAdjustmentNodeToRaster(
         ? Math.max(1, numParam(node, 'radius', 40) * 0.25)
         : numParam(node, 'stdDev', node.type === 'sharpen' ? 0.75 : 3);
     const stdDevY = node.type === 'gaussian-blur' ? numParam(node, 'stdDevY', 1.5) : stdDevX;
-    const blurred = gaussianBlurRoi(source, roi, stdDevX, stdDevY);
+    // The 24 px kernel cap applies on this raster's grid, after scaling.
+    const gridScale = Number.isFinite(spatialScale) && spatialScale > 0 ? spatialScale : 1;
+    const blurred = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
     const scale = node.type === 'clarity'
       ? numParam(node, 'amount', 0.3) * 0.65
       : numParam(node, 'scale', node.type === 'sharpen' ? 0.6 : 0.5);

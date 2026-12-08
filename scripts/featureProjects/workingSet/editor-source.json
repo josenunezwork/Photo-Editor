@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "139c3d54c9a323092878d5d886036c28421abf0a",
-  "editorRevision": "139c3d54c9a323092878d5d886036c28421abf0a",
+  "qualifiedBase": "a61b062ea76c385291b22fe1d33ae21cfffc0bc4",
+  "editorRevision": "a61b062ea76c385291b22fe1d33ae21cfffc0bc4",
   "files": [
     {
       "path": "index.html",
@@ -1536,8 +1536,8 @@
     },
     {
       "path": "scripts/generalImageWorker/generativeDriftCorrection.ts",
-      "sha256": "4dcceb0e0d7d99892276de2acac3841c2dbfdaef2aa18b1aa9aa351629b68737",
-      "bytes": 22616
+      "sha256": "cb85a9ae1666c45c1c5c735900a6f672700b84f7532a67742dfac21f0116d12a",
+      "bytes": 23476
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "3973db459b120df1ecc2763da8d3a819d4945de9937f5f715af64dc07594abd7",
-      "bytes": 346955
+      "sha256": "5c21770361a52319f1fbc597ed61fb1a3e573420595c0cef3fbb4652fcc545bd",
+      "bytes": 348053
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -4936,8 +4936,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "e3408c8d40b2b8a2239a3192b898174dfff7003591308d63db6220ce8ffa38b3",
-      "bytes": 47076
+      "sha256": "f831c41888f4ce63835a13eb84bf9a1a53334a05b7a6013a2e775f557ebac26d",
+      "bytes": 47097
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
@@ -5451,8 +5451,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/failureBrief.ts",
-      "sha256": "47cfa8ffe94f8ab0df574434094f9cb18bf35aa1f855d90bbfdac45550d97443",
-      "bytes": 10918
+      "sha256": "d96d14c6fa09c4ec3eaf1cc719244e129334582a982e781752526dbe4c1e6f6d",
+      "bytes": 11174
     },
     {
       "path": "src/lib/automation/generalImage/feasibilityClassifier.ts",
@@ -5566,8 +5566,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "5631a2edce76073d135068c08fc2260f14257917e1adc1f0996e5ed163128c93",
-      "bytes": 26564
+      "sha256": "15077d6557e677dc105b454c1cdfe02a4bc551ef405bcbdb0d1caee882bf8def",
+      "bytes": 26970
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -5606,8 +5606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "c2d61539415d4654191561817fdc7f11d7c5c955bb823adec3d1e9204d8f0f96",
-      "bytes": 123655
+      "sha256": "11ab9f12df8ef01519eb25ba9a55f7e132ea7ef97de7fa702311e27b36339746",
+      "bytes": 124025
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5621,8 +5621,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
-      "sha256": "dea7f47e891c0a4898153c691a764e6bff1d017ccec2652e3479ac1e2e78142a",
-      "bytes": 13582
+      "sha256": "01732cc1b156f5fd78d7efa47693c9a843a7085b993735bb29ff0603b6ffa4d0",
+      "bytes": 13775
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceTiling.ts",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "aa38d80b42155a76496a9aed4ef834843d94de117b4d9467f0921102a5e74e61",
-      "bytes": 89718
+      "sha256": "0130b46a54bfcfcab268abd2f0f17eda74b2a0b2970e1c59d7013ec7ce338c2c",
+      "bytes": 90880
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
