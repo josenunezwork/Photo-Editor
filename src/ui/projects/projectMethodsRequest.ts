@@ -1,3 +1,4 @@
+import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
 /**
  * Ask offers "Make These Consistent" as a starting point; the project page owns the flow. This entry-safe channel
  * carries only the project id across that boundary.
@@ -47,6 +48,8 @@ export interface OpenProjectMethodsFlow {
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
   readonly targetPhotoIds?: readonly string[];
+  /** Change… on the page's suggested look: the dialog opens on its settings step with these samples and settings. */
+  readonly lookProposal?: ProjectLookProposalHandoff;
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();
 export function openProjectMethodsFlow(projectId: string): OpenProjectMethodsFlow | null { return openFlows.get(projectId) ?? null; }

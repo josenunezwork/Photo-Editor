@@ -33,7 +33,8 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
 import { ProjectMethodComparison, prepareMethodComparison } from './ProjectMethodComparison';
-import { beginCatalogueKeepAll, catalogueKeepAllProgress, stopCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
+import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, stopCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 
 vi.mock('./ProjectMethodComparison', async importOriginal => {
   const module = await importOriginal<typeof import('./ProjectMethodComparison')>();
@@ -465,6 +466,20 @@ it('moves a committed card while Keep is running and refreshes the ledger once a
   await act(async () => finish());
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);
   expect(listItems).toHaveBeenCalledTimes(1);
+});
+
+it('shows the band\'s running Keep in Review instead of a Keep All Ready that would do nothing', async () => {
+  await capacityJob([0, 1, 2]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
+  act(() => { beginCatalogueKeepAll(project.id, 3); });
+  const keeping = await footer.findByRole('button', { name: CATALOGUE_BAND_COPY.keeping(0, 3) });
+  expect(keeping).toHaveProperty('disabled', true);
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(3) })).toBeNull();
+  act(() => { endCatalogueKeepAll(project.id); });
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(3) })).toHaveProperty('disabled', false);
 });
 
 it('keeps going when Review closes mid-Keep, shows it to the band, and Stop there still stops it', async () => {

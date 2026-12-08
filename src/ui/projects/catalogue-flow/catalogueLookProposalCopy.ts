@@ -1,0 +1,41 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+/** The look the project page proposes on its own, in the panel under the status band. */
+export const CATALOGUE_LOOK_PROPOSAL_COPY = {
+  region: 'Suggested look',
+  title: 'A look for these photos',
+  /** The one primary: save the look and start it on every photo it covers. */
+  applyToAll: (count: number) => `Use This Look on All ${count}`,
+  change: 'Change…',
+  notNow: 'Not Now',
+  /** One plain line for the look: background, size, margin, then anything not left at its default. */
+  summary: (parts: readonly string[]) => parts.join(' · '),
+  background: (name: string) => `${name} background`,
+  size: (width: number, height: number) => `${width} × ${height} px`,
+  /** The look keeps the photos' own size: the person reads it as "no resizing", not as a big number. */
+  originalSize: (width: number, height: number) => `Original size (${width} × ${height} px)`,
+  margin: (percent: number) => `${percent}% margin`,
+  shadowRemoved: 'shadow removed',
+  shadowAdded: 'soft shadow',
+  logoRemoved: 'corner logos removed',
+  /** Photos outside the size the look is made for keep their own size; the run leaves them for the check strip. */
+  otherSizes: (count: number) => `${countNoun(count, 'photo')} of another size will need a check`,
+  choosingSamples: 'Choosing three sample photos…',
+  trying: (done: number, total: number) => `Trying the look on sample ${Math.min(done + 1, total)} of ${total}…`,
+  replacing: (from: string, to: string) => `${from} did not suit the look, so ${to} is tried instead.`,
+  wideningMargin: 'Making room so no product is enlarged…',
+  starting: (done: number, total: number) => `Starting · reading ${done} of ${total} photos…`,
+  saving: 'Saving the look…',
+  waiting: 'Waiting',
+  trialFailed: (name: string, reason: string) => `${name}: ${reason}`,
+  /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
+  stuck: 'Three samples did not pass with this look. Change… lets you choose other samples or settings.',
+  tooFew: 'Fewer than three photos have a product this look can find. Change… lets you choose samples yourself.',
+  failed: 'The suggested look could not be prepared. Make These Consistent can make one by hand.',
+  before: (name: string) => `${name} before`,
+  after: (name: string) => `${name} after`,
+  pairsLabel: 'Sample photos before and after',
+  /** One sample's pair opens larger; the name says what it opens and the keyboard reaches it like any button. */
+  enlarge: (name: string) => `Larger view: ${name}`,
+  largeTitle: (name: string) => `${name}, before and after`,
+} as const;
