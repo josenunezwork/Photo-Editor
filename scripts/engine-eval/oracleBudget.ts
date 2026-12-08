@@ -305,7 +305,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     out: { type: 'string', default: '.tmp/p26oracle' }, photos: { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
-    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:cx-p23merge-main-40bf5141d' },
+    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:experimental-toolkit-v4-lama' },
     prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
     // Private directory outside the repository; every main-arm draft is saved there for draftChoiceEval.ts.
     'dump-candidates': { type: 'string' },

@@ -291,15 +291,21 @@ type Proposal = Awaited<ReturnType<GeneralImageWorkerPort['propose']>>['proposal
 export interface FrozenReplayRecorder {
   /** Counts a model turn; call before the request is sent, as failed turns keep their number. */
   beginTurn(): number;
-  /** Records what a returned proposal contributes: a planned program, the program a repair started from, a rank pick. */
-  observeProposal(turnIndex: number, request: ProposeRequest, proposal: Proposal): void;
+  /**
+   * Records what a returned proposal contributes: a planned program, the program a repair started from, a rank pick.
+   * True when the turn now holds a program (its file will be `programs/<turnIndex>.json`).
+   */
+  observeProposal(turnIndex: number, request: ProposeRequest, proposal: Proposal): boolean;
   /** A worker port whose model turns are recorded; every other member is passed through untouched. */
   observeWorker<T extends GeneralImageWorkerPort>(worker: T): T;
   /** The production matte resolver, recording each working-grid matte and the atlas it came from. */
   readonly resolveMatte: ResolveMatteFn;
   onRetainedFrame(pixels: object, frame: GeneralImageRetainedFrame): void;
-  /** Call on every controller change: binds the program the task now holds to the turn that produced it. */
-  observeView(view: Pick<GeneralImageTaskView, 'layerProgram'>): void;
+  /**
+   * Call on every controller change: binds the program the task now holds to the turn that produced it. Returns
+   * that turn's index when this call bound a program, else null.
+   */
+  observeView(view: Pick<GeneralImageTaskView, 'layerProgram'>): number | null;
   retainedFrameFor(pixels: object | null | undefined): GeneralImageRetainedFrame | null;
   write(runDir: string, view: Pick<GeneralImageTaskView, 'layerProgram'>, deliveredPixels?: object | null): Promise<RecordedFrozenReplayCapture | undefined>;
 }
@@ -344,12 +350,16 @@ export function createFrozenReplayRecorder(options: {
         });
         if (candidateProgram) capturedPrograms.set(turnIndex, { mode: 'plan', program: candidateProgram });
         pendingProgramTurn = { turnIndex, mode: 'plan' };
-      } else if (p.kind === 'layer-program-repair' || p.kind === 'layer-program-repair-findings' || p.kind === 'layer-program-diff') {
+        return candidateProgram !== null;
+      }
+      if (p.kind === 'layer-program-repair' || p.kind === 'layer-program-repair-findings' || p.kind === 'layer-program-diff') {
         const mode = p.kind === 'layer-program-diff' ? 'diff' as const : 'repair' as const;
         pendingProgramTurn = { turnIndex, mode };
         const baseProgram = request.layerProgram?.currentProgram ? parseLayerProgram(request.layerProgram.currentProgram) : null;
         if (baseProgram) capturedPrograms.set(turnIndex, { mode, program: baseProgram });
-      } else if (p.kind === 'layer-program-rank') {
+        return baseProgram !== null;
+      }
+      if (p.kind === 'layer-program-rank') {
         const parsedInstructions = parseCompetitionRankInstructions(request.layerProgram?.review?.instructions);
         capturedRankPicks.push({
           turnIndex,
@@ -362,6 +372,7 @@ export function createFrozenReplayRecorder(options: {
           reason: p.decision.reason,
         });
       }
+      return false;
     },
     observeWorker(worker) {
       return new Proxy(worker, {
@@ -398,10 +409,12 @@ export function createFrozenReplayRecorder(options: {
       lastRetainedFrame = frame;
     },
     observeView(view) {
-      if (!view.layerProgram || view.layerProgram === lastObservedProgram) return;
+      if (!view.layerProgram || view.layerProgram === lastObservedProgram) return null;
       lastObservedProgram = view.layerProgram;
       const parsed = parseLayerProgram(view.layerProgram);
-      if (parsed && pendingProgramTurn) capturedPrograms.set(pendingProgramTurn.turnIndex, { mode: pendingProgramTurn.mode, program: parsed });
+      if (!parsed || !pendingProgramTurn) return null;
+      capturedPrograms.set(pendingProgramTurn.turnIndex, { mode: pendingProgramTurn.mode, program: parsed });
+      return pendingProgramTurn.turnIndex;
     },
     retainedFrameFor: pixels => (pixels ? framed.get(pixels) : undefined) ?? lastRetainedFrame,
     write: (runDir, view, deliveredPixels) => writeFrozenReplayCapture({
