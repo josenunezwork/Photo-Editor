@@ -3,6 +3,7 @@ import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState,
 import {
   useEditorStore,
 } from '@/state/editorStore';
+import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -206,7 +207,7 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
 function StatusBarCursorField() {
   // Cursor coordinates change on every pointermove; isolating the subscription
   // here prevents the whole status bar from re-deriving memory and layer copy.
-  const cursor = useEditorStore((state) => state.cursor);
+  const cursor = useCanvasPointer();
   return (
     <span className={statusBarFieldClass('cursor')}>
       {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
