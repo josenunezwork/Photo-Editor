@@ -16,6 +16,9 @@
 //   a mug scribble that ran onto the table (5 points on the mug, 3 on the table, measured) is dropped, and so is a
 //   point that fell on the fabric inside a headphone band. Inside an object seen by three or more points, a pixel
 //   needs two of them: one point's loose hull (headphones plus a rim of fabric, measured) adds nothing alone.
+// - Click follow-up: one more decode of the click together with the far end of its mask, used only when that answer
+//   is the same object plus an attached part (selectClickPairPlane); the model has no box or negative prompt, but it
+//   takes two positive points.
 // - Both: holes enclosed by the mask and smaller than 1 % of its area are filled (model speckle in texture; a mug
 //   handle's hole is larger and stays), and loose islands under 1 % that hold no prompt point are removed.
 //
@@ -292,6 +295,121 @@ export function finishPromptMask(plane: Float32Array, width: number, height: num
   let area = 0;
   for (let i = 0; i < alpha.length; i++) if (alpha[i]) area++;
   return { width, height, alpha, coverage: area / alpha.length };
+}
+
+/** Cells of a plane above zero, as a 0/1 map, and their count. */
+function insideOf(plane: Float32Array): { inside: Uint8Array; area: number } {
+  const inside = new Uint8Array(PLANE);
+  let area = 0;
+  for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { inside[i] = 1; area++; }
+  return { inside, area };
+}
+
+/**
+ * The follow-up prompt for a click: the interior cell of the chosen mask farthest from the click (in `width` x
+ * `height` pixels), so a second decode of the click and that point together can reach a part attached beyond it.
+ * Null when the click found no object or the mask has no interior cell.
+ */
+export function clickFollowUpPoint(decode: PromptDecode, click: PromptPoint, width: number, height: number): PromptPoint | null {
+  const k = pickClickCandidate(promptCandidateStats(decode, [click], width, height));
+  if (k === null) return null;
+  const { inside } = insideOf(candidatePlane(decode, k));
+  let best = -1, bestDistance = -1;
+  for (let y = 1; y < M - 1; y++) {
+    for (let x = 1; x < M - 1; x++) {
+      const i = y * M + x;
+      if (!inside[i] || !inside[i - 1] || !inside[i + 1] || !inside[i - M] || !inside[i + M]) continue;
+      const dx = ((x + 0.5) * width) / M - click.x, dy = ((y + 0.5) * height) / M - click.y;
+      const distance = dx * dx + dy * dy;
+      if (distance > bestDistance) { bestDistance = distance; best = i; }
+    }
+  }
+  return best < 0 ? null : { x: (((best % M) + 0.5) * width) / M, y: ((Math.floor(best / M) + 0.5) * height) / M };
+}
+
+/** Cells of `mask` in 8-connected parts that do not touch `anchor` (a second object somewhere else in the frame). */
+function detachedArea(mask: Uint8Array, anchor: Uint8Array): number {
+  const seen = new Uint8Array(PLANE), stack = new Int32Array(PLANE);
+  let top = 0, attached = 0, area = 0;
+  for (let i = 0; i < PLANE; i++) {
+    if (mask[i]) area++;
+    if (mask[i] && anchor[i]) { seen[i] = 1; stack[top++] = i; }
+  }
+  while (top) {
+    const i = stack[--top]!;
+    attached++;
+    const x = i % M, y = (i - x) / M;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= M) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= M) continue;
+        const j = ny * M + nx;
+        if (mask[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+      }
+    }
+  }
+  return area - attached;
+}
+
+/** The second mask must keep this share of the first. */
+export const PROMPT_PAIR_KEEPS_FIRST = 0.9;
+/** The second mask replaces the first only when it adds at least this share of it... */
+export const PROMPT_PAIR_MIN_GROWTH = 0.03;
+/** ...and at most this share (an attached part, not the table it stands on). */
+export const PROMPT_PAIR_MAX_GROWTH = 1;
+
+export interface PromptPairDecision {
+  readonly choice: PromptPlaneChoice | null;
+  /** Why the follow-up mask was used or not, for receipts and tests. */
+  readonly reason: 'no-object' | 'first-only' | 'no-pair-candidate' | 'loses-first' | 'no-growth' | 'grows-too-much' | 'more-frame-edges' | 'detached' | 'pair';
+}
+
+/**
+ * Point mark with a follow-up: `first` is the click alone, `second` the click plus {@link clickFollowUpPoint}. The
+ * second decode's candidates qualify only as objects (both points inside, under the coverage cap, fewer than three
+ * frame edges) that keep nearly all of the first mask, grow it by a part's worth (3 % to 100 %), touch no frame edge
+ * the first did not and add nothing detached from it; the qualifying one with the highest predicted IoU is used.
+ * Otherwise the answer is exactly the click alone. Measured on the 8 demo photos (markstable, 2026-12-08): the
+ * bottle's cap and the whole headphones on a click on one cup are added; 23 of 27 marks are unchanged. The lamp's
+ * base is not added (the only candidate that reaches it also touches the frame's bottom edge, and is ragged).
+ */
+export function selectClickPairPlane(first: PromptDecode, second: PromptPointsDecode | null, click: PromptPoint, width: number, height: number): PromptPairDecision {
+  const one = selectClickPlane(first, click, width, height);
+  if (!one) return { choice: null, reason: 'no-object' };
+  if (!second) return { choice: one, reason: 'first-only' };
+  const firstStats = promptCandidateStats(first, [click], width, height)[one.candidates[0]!]!;
+  const pairStats = promptCandidateStats(second, second.points, width, height);
+  const objects = pairStats.filter((s) => s.contains === 1 && s.coverage <= PROMPT_MASK_MAX_COVERAGE && s.edges < PROMPT_MASK_BACKGROUND_EDGES);
+  if (!objects.length) return { choice: one, reason: 'no-pair-candidate' };
+  const a = insideOf(one.plane);
+  let reason: PromptPairDecision['reason'] = 'no-pair-candidate';
+  let best: { index: number; iou: number } | null = null;
+  for (const pick of objects) {
+    const b = insideOf(candidatePlane(second, pick.index));
+    let shared = 0;
+    for (let i = 0; i < PLANE; i++) shared += a.inside[i]! & b.inside[i]!;
+    if (shared < PROMPT_PAIR_KEEPS_FIRST * a.area) { reason = 'loses-first'; continue; }
+    if (b.area < (1 + PROMPT_PAIR_MIN_GROWTH) * a.area) { reason = 'no-growth'; continue; }
+    if (b.area > (1 + PROMPT_PAIR_MAX_GROWTH) * a.area) { reason = 'grows-too-much'; continue; }
+    if (pick.edges > firstStats.edges) { reason = 'more-frame-edges'; continue; }
+    if (detachedArea(b.inside, a.inside) > PROMPT_MASK_ISLAND_FRACTION * b.area) { reason = 'detached'; continue; }
+    if (!best || pick.iou > best.iou) best = { index: pick.index, iou: pick.iou };
+  }
+  if (!best) return { choice: one, reason };
+  return { choice: { plane: candidatePlane(second, best.index).slice(), candidates: [one.candidates[0]!, best.index], dropped: 0 }, reason: 'pair' };
+}
+
+/** A decoder answer with every point of its prompt (`point` is the one it was decoded for). */
+export interface PromptPointsDecode extends PromptPointDecode {
+  readonly points: readonly PromptPoint[];
+}
+
+/** Point mark with a follow-up decode (see {@link selectClickPairPlane}). Null means the click found no object. */
+export function resolveClickPairMask(first: PromptDecode, second: PromptPointsDecode | null, click: PromptPoint, width: number, height: number): PromptMask | null {
+  const { choice } = selectClickPairPlane(first, second, click, width, height);
+  return choice ? finishPromptMask(choice.plane, width, height, [click]) : null;
 }
 
 /** Point mark: one decode of the click (plus padding). Null means the click found no object; fall back. */

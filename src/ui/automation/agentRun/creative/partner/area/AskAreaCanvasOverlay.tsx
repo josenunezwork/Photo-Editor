@@ -466,7 +466,7 @@ export function AskAreaCanvasOverlay({
   const screenRadiusPx = area.pendingRequest !== null ? 15 : 22;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
 
-  const clientToDocument = (event: ReactPointerEvent<HTMLDivElement>, clamp = true): AskAreaPoint => {
+  const clientToDocument = (event: Readonly<{ clientX: number; clientY: number }>, clamp = true): AskAreaPoint => {
     const rect = host.getBoundingClientRect();
     const zoom = viewport.zoom > 0 && Number.isFinite(viewport.zoom) ? viewport.zoom : 1;
     const x = (event.clientX - rect.left - viewport.panX) / zoom;
@@ -662,10 +662,20 @@ export function AskAreaCanvasOverlay({
     if (!stroke || stroke.pointerId !== pointerId) return;
     event.preventDefault();
     event.stopPropagation();
-    const prev = stroke.points[stroke.points.length - 1]!;
-    if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < Math.max(1, stroke.radiusDocPx * 0.2)) return;
-    stroke.points.push(pt);
-    setLiveBrushMask(strokeMask(stroke));
+    // A busy frame hands over several pointer moves as one event. Reading every one keeps the stroke's path, and so
+    // the object it resolves to, the same however the frames fell (the last position alone cut the stroke's corners).
+    const native = event.nativeEvent as Partial<Pick<PointerEvent, 'getCoalescedEvents'>>;
+    const coalesced = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents.call(event.nativeEvent) : [];
+    const samples = coalesced.length > 0 ? coalesced.map(sample => clientToDocument(sample)) : [pt];
+    const step = Math.max(1, stroke.radiusDocPx * 0.2);
+    let added = false;
+    for (const sample of samples) {
+      const prev = stroke.points[stroke.points.length - 1]!;
+      if (Math.hypot(sample.x - prev.x, sample.y - prev.y) < step) continue;
+      stroke.points.push(sample);
+      added = true;
+    }
+    if (added) setLiveBrushMask(strokeMask(stroke));
   };
 
   const finishBrushStroke = (pointerId: number, target: HTMLDivElement) => {
