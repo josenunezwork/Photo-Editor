@@ -242,9 +242,9 @@ describe('paid carrier cassette replay check', () => {
   it('passes on the committed synthetic bank with every verdict pinned, offline', async () => {
     const check = await runPaidCarrierCassetteReplayCheck();
     expect(check.reason).toBeNull();
-    expect(check.executed).toMatchObject({ acceptedCassettes: 2, refusedCassettes: 3 });
+    expect(check.executed).toMatchObject({ acceptedCassettes: 6, refusedCassettes: 4 });
     expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
-  }, 30_000);
+  }, 90_000);
 
   it('fails, naming the cassette and the re-record command, when a composition change flips a recorded verdict', async () => {
     const { composePaidCarrierResult } = await import('../generalImageWorker/composePaidCarrierResult');
@@ -253,10 +253,10 @@ describe('paid carrier cassette replay check', () => {
       throw new Error('stricter drift');
     } });
     expect(stricter.passed).toBe(false);
-    expect(stricter.reason).toMatch(/verdict changed on 5 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
+    expect(stricter.reason).toMatch(/verdict changed on 10 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
     const looser = await runPaidCarrierCassetteReplayCheck({ compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) });
     expect(looser.reason).toMatch(/alignment-outside-mask-refusal: recorded refused\(alignment-outside-mask\) now replays refused\(-\)/);
-  }, 30_000);
+  }, 120_000);
 
   it('commits verdicts only: the manifest is synthetic and no image sits beside it', async () => {
     const { readdir } = await import('node:fs/promises');

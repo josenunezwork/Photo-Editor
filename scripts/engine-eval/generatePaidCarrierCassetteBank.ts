@@ -1,4 +1,5 @@
 // SYNTHETIC paid-carrier cassettes, generated at run time into a temp dir; only manifest.json (verdicts) is committed.
+// The `pipeline-*` cassettes are the live-shaped paidPipelineDryRun scenarios filed through the real Gemini adapter.
 // Every pixel is computed from the formulas below: no photograph, crop or receipt is involved, so the bank is safe in the
 // public repository. Each cassette is filed by the real archive writer around a fake paid service that composes exactly as
 // the Gemini adapter does (same planes, same check record), then its recorded verdict is listed in manifest.json.
@@ -13,6 +14,7 @@ import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarri
 import { createGeminiFrameMapping, cropGeminiFocusWindow, type GeminiFocusWindow } from '../generalImageWorker/geminiFrameMapping';
 import { paidCarrierDiagnostics, withPaidResponseArchive } from '../generalImageWorker/paidResponseArchive';
 import { loadPaidCarrierCassette, replayPaidCarrierCassette } from './paidCarrierCassette';
+import { PAID_PIPELINE_DRY_RUN_SCENARIOS, runPaidPipelineDryRunScenario, type DryRunScenario } from './paidPipelineDryRun';
 
 export const PAID_CARRIER_BANK_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/paidCarrierCassettes');
 export const PAID_CARRIER_BANK_MANIFEST = 'manifest.json';
@@ -147,11 +149,34 @@ export async function recordBankScenario(scenario: BankScenario, outDir: string)
   }
 }
 
+/**
+ * Files one live-shaped dry-run scenario (paidPipelineDryRun: the real brief, request, Gemini adapter and composition, with a
+ * scripted reply behind a stubbed fetcher) as a cassette at `<outDir>/pipeline-<name>`, through the real archive writer.
+ */
+export async function recordPipelineScenario(scenario: DryRunScenario, outDir: string): Promise<BankManifestEntry> {
+  const root = await mkdtemp(join(tmpdir(), 'paid-bank-pipeline-'));
+  try {
+    await runPaidPipelineDryRunScenario(scenario, { wrapService: service => withPaidResponseArchive(service, root, 'gemini') });
+    const [call] = await readdir(root);
+    if (!call) throw new Error(`Dry-run scenario ${scenario.name} filed no paid call.`);
+    const name = `pipeline-${scenario.name}`;
+    const target = join(outDir, name);
+    await rm(target, { recursive: true, force: true });
+    await mkdir(target, { recursive: true });
+    for (const file of await readdir(join(root, call))) if (file !== 'receipt.json') await copyFile(join(root, call, file), join(target, file));
+    const recorded = (await loadPaidCarrierCassette(target)).recorded;
+    return { name, describes: scenario.describes, verdict: recorded.verdict, rejectedCheck: recorded.rejectedCheck };
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 /** Generates every scenario's cassette under `outDir` (a temp dir: no image is ever committed) and returns the recorded verdicts. */
 export async function generateBank(outDir: string): Promise<BankManifestEntry[]> {
   await mkdir(outDir, { recursive: true });
   const entries: BankManifestEntry[] = [];
   for (const scenario of BANK_SCENARIOS) entries.push(await recordBankScenario(scenario, outDir));
+  for (const scenario of PAID_PIPELINE_DRY_RUN_SCENARIOS) entries.push(await recordPipelineScenario(scenario, outDir));
   return entries;
 }
 
