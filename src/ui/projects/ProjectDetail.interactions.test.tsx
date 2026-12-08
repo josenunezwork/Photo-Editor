@@ -77,6 +77,13 @@ describe('Project Detail view controls', () => {
     expect(await screen.findByRole('dialog', { name: /rename/i })).toBeTruthy();
   });
 
+  it('names the Sort and Cull controls for photos in a photo project', () => {
+    renderDetail(project());
+    expect(screen.getByRole('combobox', { name: 'Sort photos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cull photos' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Sort documents' })).toBeNull();
+  });
+
   it('closes the Cull trigger tooltip while the culling overlay is open', async () => {
     const shown = project();
     renderDetail(shown);
@@ -155,8 +162,12 @@ describe('Project Detail footer', () => {
 
     await user.click(details);
     expect(details.getAttribute('aria-expanded')).toBe('true');
-    for (const label of [FOOTER_COPY.layers, FOOTER_COPY.megapixels, FOOTER_COPY.created, FOOTER_COPY.lastOpened, FOOTER_COPY.timesOpened]) {
+    for (const label of [FOOTER_COPY.megapixels, FOOTER_COPY.created]) {
       expect(footer.getByText(label)).toBeTruthy();
+    }
+    // One layer per photo, never opened: these rows would only say "1", "—" and "Never".
+    for (const label of [FOOTER_COPY.layers, FOOTER_COPY.lastOpened, FOOTER_COPY.timesOpened]) {
+      expect(footer.queryByText(label)).toBeNull();
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
     expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();

@@ -90,7 +90,7 @@ import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/acti
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
@@ -449,6 +449,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const peek = useAgentWorkspacePeek();
   const askIds = useId();
   const setLook = askSetLook.look;
+  const setLookReasonId = `${askIds}-set-look-reason`;
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const admittedDocument = useRef<Document | null>(null);
@@ -2278,7 +2279,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
             onReturnToConversation={() => navigateBody('conversation')} /></> : undefined, sourceActions: session ? <ProtectedAreaControls controls={session.protection} /> : undefined,
-        optionActions: <>{setLook ? <AskOptionAction onAction={askSetLook.open}>{ASK_SET_COPY.action}</AskOptionAction> : <button type="button" className={ASK_CONTROL_CLASS} disabled>{ASK_SET_COPY.action}</button>}{!setLook ? <p className="text-[11px] text-secondary">{ASK_SET_COPY.unavailable}</p> : null}{session ? <ReviewedAreasLauncher
+        optionActions: <>{setLook ? <AskOptionAction onAction={askSetLook.open}>{ASK_SET_COPY.action}</AskOptionAction> : <div className="grid" data-ask-option-row="set-look"><button type="button" className={ASK_MENU_ROW_CLASS} disabled aria-describedby={`${setLookReasonId}`} title={ASK_SET_COPY.unavailable}>{ASK_SET_COPY.action}</button><p id={setLookReasonId} className={ASK_MENU_ROW_NOTE_CLASS}>{ASK_SET_COPY.unavailable}</p></div>}{session ? <ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           foreground={demonstrationForeground}
@@ -2292,7 +2293,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           }} /> : null}
           {view.publication === 'committed' ? <div className="grid gap-1">
             <AskOptionAction onAction={openSeriesReview}>{COPY.seriesFromKept}</AskOptionAction>
-            <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
+            <p className={ASK_MENU_ROW_NOTE_CLASS}>{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
         series: savedSeriesId !== null
           ? <SavedSeriesReviewBody key={savedSeriesId} entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
             onReturn={() => { setSavedSeriesId(null); navigateBody('activity'); }} />

@@ -34,6 +34,8 @@ import {
   parseCandidateRankResponse,
   parseReviewModelResponse,
   rankCandidatesWithReviewer,
+  reviewDefectArraySchema,
+  reviewFindingsToDoubts,
   reviewDraft,
   subtractControlFlaws,
   synthesizeVerdict,
@@ -740,3 +742,92 @@ describe('defect-only critic output and on-device repair hits', () => {
     console.info('detector review separation: reached=3 triggered=2 adversarialRejected=1');
   });
 });
+
+describe('structured critic severity', () => {
+  const box = { left: 2000, top: 2000, right: 3000, bottom: 3000 };
+  const compact = { l: 'patch', d: 'swf', b: [box.left, box.top, box.right, box.bottom], n: 'Edge halo.' };
+
+  it('parses severity, actionability and the pre-existing flag, and old replies still parse as major and actionable', () => {
+    const [nit] = parseReviewModelResponse({ findings: [{ ...compact, s: 'm', a: 0, p: 1 }] }, ['patch'])!;
+    expect(nit).toMatchObject({ severity: 'minor', actionable: false, preExisting: true });
+    const [old] = parseReviewModelResponse({ findings: [compact] }, ['patch'])!;
+    expect(old).not.toHaveProperty('severity');
+    expect(old).not.toHaveProperty('actionable');
+    expect(old?.preExisting).toBe(false);
+    expect(reviewFindingsToDoubts([old!], {}, CALIBRATED_PRIMITIVE_CALIBRATION)[0]).toMatchObject({ repairable: true });
+    for (const [s, severity] of [['m', 'minor'], ['j', 'major'], ['c', 'critical']] as const) {
+      expect(parseReviewModelResponse({ findings: [{ ...compact, s, a: 1, p: 0 }] })?.[0]).toMatchObject({ severity, actionable: true });
+    }
+    // The expanded shape the worker hands back keeps the new keys through a second parse.
+    const worker = parseGeneralImageLayerProgramReply({ kind: 'layer-program-review', findings: [{ ...compact, s: 'c', a: 1, p: 0 }] });
+    if (worker?.kind !== 'layer-program-review') throw new Error('Compact review refused by worker');
+    expect(parseReviewModelResponse({ findings: worker.findings })?.[0]).toMatchObject({ severity: 'critical', actionable: true });
+    for (const row of [{ ...compact, s: 'x' }, { ...compact, a: 2 }, { ...compact, p: true }, { ...compact, s: 'minor' }]) {
+      expect(parseReviewModelResponse({ findings: [row] })).toBeNull();
+    }
+    const schema = reviewDefectArraySchema(['patch'], true) as { items: { required: string[]; properties: Record<string, unknown> } };
+    expect(schema.items.required).toEqual(['l', 'd', 's', 'a', 'p', 'b', 'n']);
+    expect(schema.items.properties.s).toEqual({ type: 'string', enum: ['m', 'j', 'c'] });
+  });
+
+  it('carries a three-line severity rubric in the review instructions', () => {
+    const photo = texturedRaster(24, 24);
+    const { instructions } = buildReviewPromptPayload({ before: photo, after: photo, maxEdge: 24 }, [], []);
+    expect(instructions).toMatch(/s=c critical:/);
+    expect(instructions).toMatch(/s=j major:/);
+    expect(instructions).toMatch(/s=m minor:/);
+    expect(instructions).toMatch(/p=1/);
+  });
+
+  it('subtracts a compact finding the critic marks as already in before, but never a missed edit', () => {
+    const findings = parseReviewModelResponse({ findings: [
+      { ...compact, p: 1 },
+      { ...compact, d: 'eof', p: 1, n: 'Ghost remains.' },
+    ] })!;
+    const { kept, dropped } = subtractControlFlaws(findings, { crops: [] });
+    expect(dropped.map(entry => [entry.finding.primitive, entry.reason])).toEqual([['seam', 'model-preexisting']]);
+    expect(kept.map(entry => entry.primitive)).toEqual(['edit-effect']);
+  });
+
+  it('stops auto-repairing minor or non-actionable nits but keeps them, gating and person protection repairable', () => {
+    const rows = parseReviewModelResponse({ findings: [
+      { ...compact, s: 'm', a: 1, p: 0 },
+      { ...compact, s: 'j', a: 0, p: 0 },
+      { ...compact, s: 'j', a: 1, p: 0 },
+      { ...compact, d: 'pwf', s: 'm', a: 0, p: 0, n: 'Faint bite on the handle.' },
+      { ...compact, d: 'swu', s: 'c', a: 1, p: 0 },
+    ] })!;
+    const doubts = reviewFindingsToDoubts(rows, {}, EMPTY_GATES);
+    expect(doubts).toHaveLength(5);
+    expect(doubts.map(doubt => doubt.repairable === true)).toEqual([false, false, true, true, false]);
+    expect(doubts.map(doubt => doubt.severity)).toEqual(['minor', 'major', 'major', 'minor', 'critical']);
+    // A gating finding is always repairable, whatever severity the critic gave it.
+    const gated = reviewFindingsToDoubts([rows[0]!], {}, ALL_SEAMS_GATE);
+    expect(gated[0]).toMatchObject({ gating: true, repairable: true });
+    expect(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: doubts.slice(0, 1) }).state).toBe('look');
+  });
+
+  it('ranks a repair that fixes a major ghost but leaves minor nits above the unrepaired draft', () => {
+    const base: TrackedFinding = {
+      findingId: 'f1', layerId: 'patch', from: 'review', primitive: 'seam', about: 'what', box, gating: false, note: 'Ghost outline.',
+    };
+    const ghost: Verdict = { state: 'look', doubts: [{ ...base, severity: 'major' }] };
+    const nits: Verdict = { state: 'look', doubts: [
+      { ...base, findingId: 'f2', primitive: 'surface', severity: 'minor', note: 'Faint grain change.' },
+      { ...base, findingId: 'f3', primitive: 'surface', severity: 'minor', note: 'Slight speckle.' },
+    ] };
+    expect(compareLayerProgramVerdicts(nits, ghost)).toBeLessThan(0);
+    expect(compareLayerProgramVerdicts(ghost, nits)).toBeGreaterThan(0);
+    const critical: Verdict = { state: 'look', doubts: [{ ...base, severity: 'critical' }] };
+    const twoMajor: Verdict = { state: 'look', doubts: [{ ...base, findingId: 'f2' }, { ...base, findingId: 'f3' }] };
+    expect(compareLayerProgramVerdicts(twoMajor, critical)).toBeLessThan(0);
+    // Old doubts without severity keep the plain count order.
+    expect(compareLayerProgramVerdicts({ state: 'look', doubts: [base] }, twoMajor)).toBeLessThan(0);
+  });
+});
+
+const EMPTY_GATES: PrimitiveCalibrationTable = { overall: {}, byLayerKind: {} };
+const ALL_SEAMS_GATE: PrimitiveCalibrationTable = {
+  overall: { seam: { precision: 1, recall: 1, support: 100 } },
+  byLayerKind: { unknown: { seam: { precision: 1, recall: 1, support: 100 } } },
+};

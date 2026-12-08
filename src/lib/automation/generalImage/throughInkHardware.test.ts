@@ -436,3 +436,124 @@ describe('through-ink hardware recovery and inventory audit', () => {
     expect(proposeThroughInkHardwareRepair(draft, auth, audit)).toBeNull();
   });
 });
+
+describe('hardware is never invented or deleted: bounded audit, lattice, opaque occluders', () => {
+  const ink: readonly [number, number, number] = [224, 36, 23];
+  const rect = (w: number, h: number, x0: number, y0: number, x1: number, y1: number): Uint8Array => {
+    const m = new Uint8Array(w * h);
+    for (let y = y0; y < y1; y++) m.fill(255, y * w + x0, y * w + x1);
+    return m;
+  };
+
+  it('audits a write area above the single-pass limit in bounded tiles instead of admitting it unchecked', () => {
+    const w = 768, h = 640;
+    const base = makePanel(w, h, (x, y) => {
+      const tone = 165 + Math.round((x / w) * 35) - Math.round((y / h) * 15);
+      return [tone, tone - 2, tone - 4];
+    });
+    const truth = { width: w, height: h, data: base.data.slice() };
+    drawLockStamp(truth, 300, 320);
+    const overlay = rect(w, h, 260, 290, 340, 350);
+    const source = compositeTranslucentInk(truth, overlay, ink, 0.62);
+    const auth = rect(w, h, 60, 60, 720, 600); // 356,400 written pixels, 491,520 in the raster
+    const erased = auditHardwareInventory({ source, draft: base, authorizedWriteMask: auth, overlayMask: overlay });
+    expect(erased.stats.reached).toBe(1);
+    expect(erased.stats.unaudited).toBe(0);
+    expect(erased.stats.tiles).toBeGreaterThan(1);
+    expect(erased.stats.maxTilePixels).toBeLessThanOrEqual(262_144);
+    expect(erased.admitted).toBe(false);
+    expect(erased.erasedIslands.length).toBeGreaterThanOrEqual(1);
+    const [cx, cy] = erased.erasedIslands[0]!.centroid;
+    expect(Math.hypot(cx - 300, cy - 320)).toBeLessThan(8);
+    // Full-frame outputs are kept by default, so the recovery proposal still works on the large raster.
+    expect(proposeThroughInkHardwareRepair(base, auth, erased)).not.toBeNull();
+
+    const sham = auditHardwareInventory({ source, draft: truth, authorizedWriteMask: auth, overlayMask: overlay });
+    expect(sham.stats.reached).toBe(1);
+    expect(sham.admitted).toBe(true);
+  });
+
+  it('fails closed when even a bounded audit cannot run, and runs in summary mode', () => {
+    const w = 2100, h = 2000;
+    const source = makePanel(w, h, () => [180, 178, 176]);
+    const auth = rect(w, h, 1000, 1000, 1100, 1100);
+    const overlay = rect(w, h, 1020, 1020, 1080, 1080);
+    const retained = auditHardwareInventory({ source, draft: source, authorizedWriteMask: auth, overlayMask: overlay });
+    expect(retained.stats.unaudited).toBe(1);
+    expect(retained.admitted).toBe(false);
+    const summary = auditHardwareInventory({ source, draft: source, authorizedWriteMask: auth, overlayMask: overlay, retainRasters: false });
+    expect(summary.stats.unaudited).toBe(0);
+    expect(summary.stats.reached).toBe(1);
+    expect(summary.admitted).toBe(true);
+  });
+
+  it('refuses hardware invented over an opaque occluder and admits the plain clean plate', () => {
+    const w = 160, h = 120;
+    const truth = makePanel(w, h, (x, y) => {
+      const tone = 170 + Math.round((x / w) * 20) - Math.round((y / h) * 10);
+      return [tone, tone - 2, tone - 4];
+    });
+    const overlay = rect(w, h, 40, 30, 120, 90);
+    const source = compositeTranslucentInk(truth, overlay, ink, 1.0);
+    const auth = rect(w, h, 36, 26, 124, 94);
+    const clean = auditHardwareInventory({ source, draft: truth, authorizedWriteMask: auth, overlayMask: overlay });
+    expect(clean.opacityFit.valid).toBe(false);
+    expect(clean.admitted).toBe(true);
+    const invented = { width: w, height: h, data: truth.data.slice() };
+    drawLockStamp(invented, 80, 60);
+    const audit = auditHardwareInventory({ source, draft: invented, authorizedWriteMask: auth, overlayMask: overlay });
+    expect(audit.stats.opaqueInvented).toBeGreaterThanOrEqual(1);
+    expect(audit.hallucinatedCount).toBeGreaterThanOrEqual(1);
+    expect(audit.admitted).toBe(false);
+  });
+
+  describe('a row of repeated hardware', () => {
+    const w = 320, h = 120;
+    const panel = () => makePanel(w, h, () => [182, 180, 176]);
+    const truth = panel();
+    for (const x of [40, 80, 120, 160, 200, 240, 280]) drawLockStamp(truth, x, 60);
+    const overlay = rect(w, h, 168, 40, 192, 80); // a sticker between two locks, covering neither
+    const source = compositeTranslucentInk(truth, overlay, ink, 1.0);
+    const auth = rect(w, h, 146, 36, 214, 84); // both neighbouring locks lie inside the write area
+    const deleted = panel();
+    for (const x of [40, 80, 120, 160, 240, 280]) drawLockStamp(deleted, x, 60);
+
+    it('refuses a removal that deletes a visible lattice element and admits one that keeps the row', () => {
+      const kept = auditHardwareInventory({ source, draft: truth, authorizedWriteMask: auth, overlayMask: overlay });
+      expect(kept.lattice.fitted).toBe(true);
+      expect(kept.stats.latticeRemoved).toBe(0);
+      expect(kept.admitted).toBe(true);
+      const audit = auditHardwareInventory({ source, draft: deleted, authorizedWriteMask: auth, overlayMask: overlay });
+      expect(audit.stats.latticeRemoved).toBeGreaterThanOrEqual(1);
+      expect(audit.admitted).toBe(false);
+    });
+
+    it('refuses a removal that fills a blank visible lattice site', () => {
+      const gapSource = compositeTranslucentInk(deleted, overlay, ink, 1.0); // the source row has no lock at x = 200
+      const plain = auditHardwareInventory({ source: gapSource, draft: deleted, authorizedWriteMask: auth, overlayMask: overlay });
+      expect(plain.stats.latticeAdded).toBe(0);
+      expect(plain.admitted).toBe(true);
+      const filled = auditHardwareInventory({ source: gapSource, draft: truth, authorizedWriteMask: auth, overlayMask: overlay });
+      expect(filled.stats.latticeAdded).toBeGreaterThanOrEqual(1);
+      expect(filled.admitted).toBe(false);
+    });
+
+    it('uses the whole frame around a tight crop to find the lattice', () => {
+      const crop = { x: 140, y: 20, width: 80, height: 80 };
+      const cut = (r: Raster): Raster => {
+        const data = new Uint8Array(crop.width * crop.height * 4);
+        for (let y = 0; y < crop.height; y++) data.set(r.data.subarray(((crop.y + y) * w + crop.x) * 4, ((crop.y + y) * w + crop.x + crop.width) * 4), y * crop.width * 4);
+        return { width: crop.width, height: crop.height, data };
+      };
+      const cutPlane = (m: Uint8Array) => Uint8Array.from({ length: crop.width * crop.height }, (_, i) => m[(crop.y + Math.floor(i / crop.width)) * w + crop.x + (i % crop.width)]!);
+      const tight = { source: cut(source), draft: cut(deleted), authorizedWriteMask: cutPlane(auth), overlayMask: cutPlane(overlay) };
+      expect(auditHardwareInventory(tight).stats.latticeRemoved).toBe(0);
+      const withContext = auditHardwareInventory({ ...tight, fullFrameContext: { raster: source, x: crop.x, y: crop.y } });
+      expect(withContext.lattice.fitted).toBe(true);
+      expect(withContext.stats.latticeRemoved).toBeGreaterThanOrEqual(1);
+      expect(withContext.admitted).toBe(false);
+      const keptContext = auditHardwareInventory({ ...tight, draft: cut(truth), fullFrameContext: { raster: source, x: crop.x, y: crop.y } });
+      expect(keptContext.admitted).toBe(true);
+    });
+  });
+});

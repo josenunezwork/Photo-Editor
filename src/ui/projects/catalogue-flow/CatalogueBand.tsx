@@ -1,0 +1,157 @@
+import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import { ChevronDown, X } from 'lucide-react';
+
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import {
+  diffProjectDeliveryState,
+  readProjectDeliveryHeads,
+  subscribeProjectDeliveryLedger,
+} from '@/lib/library/projectDeliveryLedger';
+import {
+  projectExportReceiptStatus,
+  readProjectExportActivity,
+  subscribeProjectExportActivity,
+  type ProjectExportReceipt,
+  type ProjectExportReceiptStatus,
+} from '@/lib/library/projectExportActivity';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+
+import { GHOST, TINTED } from '@/ui/projects/projectButtonStyles';
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDocuments';
+import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
+import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { catalogueBandShown, type CatalogueDetail, type CatalogueStage, type CatalogueTone } from './catalogueStage';
+
+const subscribeDelivery = (listener: () => void) => {
+  const offActivity = subscribeProjectExportActivity(listener);
+  const offLedger = subscribeProjectDeliveryLedger(listener);
+  return () => { offActivity(); offLedger(); };
+};
+
+export interface CatalogueDelivery {
+  readonly receipt: ProjectExportReceipt;
+  readonly status: ProjectExportReceiptStatus;
+  /** Photos changed or added since their last delivery; null while the ledger is unread. */
+  readonly changed: readonly LibraryDocumentRef[] | null;
+}
+
+/**
+ * The newest export receipt for this project on this device and what changed since, read the way the old
+ * delivery receipt bar read it: held and need-a-check photos are not delivered by the next export, so they
+ * never count as changed.
+ */
+export function useCatalogueDelivery(
+  project: Pick<LibraryProject, 'id' | 'createdAt'>,
+  documents: readonly LibraryDocumentRef[],
+  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>,
+): CatalogueDelivery | null {
+  const receipts = useSyncExternalStore(subscribeDelivery, readProjectExportActivity, readProjectExportActivity);
+  const heads = useSyncExternalStore(subscribeDelivery,
+    () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
+  const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
+  const changed = useMemo(() => heads ? diffProjectDeliveryState(projectDeliverableDocuments(documents, lookStates), heads).changedOrNew : null,
+    [documents, heads, lookStates]);
+  return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed } : null, [changed, receipt]);
+}
+
+/** One small status dot per Details row; the waiting row carries its own dot. */
+const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
+
+const TONE: Record<CatalogueTone, string> = { quiet: 'bg-muted', active: 'bg-accent', attention: 'bg-warn' };
+
+export interface CatalogueBandHandlers {
+  readonly onOpenWaiting: (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => void;
+  readonly onStopImport: () => void;
+  readonly onStopExport: () => void;
+  readonly onExport: () => void;
+  readonly onExportChanged: () => void;
+  readonly onDismissNewPhotos: () => void;
+}
+
+/**
+ * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
+ * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
+ */
+export function CatalogueBand({ model, details, primaryDisabled = false, handlers }: {
+  readonly model: CatalogueStage;
+  /** The content for each Details section the model names; a section without content is left out. */
+  readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
+  /** Export actions follow the page's busy state, as the old receipt bar's did. */
+  readonly primaryDisabled?: boolean;
+  readonly handlers: CatalogueBandHandlers;
+}) {
+  if (!catalogueBandShown(model)) return null;
+  const { primary } = model;
+  const sections = model.details.filter(key => details[key] != null);
+  const waitingDestination = primary?.kind === 'waiting' ? primary.waiting.destination : null;
+  const isNewPhotos = waitingDestination?.kind === 'new-photos';
+  const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
+  const disabled = primary?.kind === 'stop-import' || primary?.kind === 'stop-export'
+    ? primary.disabled : exportKind && primaryDisabled;
+  const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
+
+  const button = primary ? <button type="button" className={TINTED}
+    aria-label={primary.kind === 'export-changed' ? primary.ariaLabel : undefined}
+    data-catalogue-band-primary={primary.kind}
+    data-project-method-review-open={waitingDestination?.kind === 'review' ? 'true' : undefined}
+    data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
+    data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
+    disabled={disabled}
+    title={primary.kind === 'stop-import' ? primary.title : undefined}
+    onClick={primary.kind === 'waiting' && primary.waiting.reviewBatches ? undefined : event => {
+      switch (primary.kind) {
+        case 'waiting': handlers.onOpenWaiting(primary.waiting.destination, event.currentTarget); return;
+        case 'stop-import': handlers.onStopImport(); return;
+        case 'stop-export': handlers.onStopExport(); return;
+        case 'export': handlers.onExport(); return;
+        case 'export-changed': handlers.onExportChanged(); return;
+      }
+    }}>{primary.label}</button> : null;
+
+  return (
+    <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
+      className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
+      data-catalogue-band={model.stage}
+      data-project-method-band="true"
+      data-project-waiting={waitingDestination ? '' : undefined}
+      data-project-new-photos={isNewPhotos ? '' : undefined}>
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${TONE[model.tone]}`} data-catalogue-band-dot />
+      <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}
+        data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
+        <span>{model.headline}</span>
+        {model.secondary ? <span className="text-secondary"> · {model.secondary}</span> : null}
+      </p>
+      <span className="flex shrink-0 items-center gap-1">
+        {sections.length > 0 ? <Popover.Root>
+          <Popover.Trigger asChild>
+            <button aria-label={COPY.detailsLabel} className={`${GHOST} gap-1`} data-catalogue-band-details="true" type="button">
+              {COPY.details}
+              <ChevronDown aria-hidden="true" className="size-3.5" />
+            </button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content align="end" sideOffset={4} collisionPadding={12}
+              aria-label={COPY.detailsLabel}
+              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] overflow-auto rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl"
+              data-catalogue-band-details-panel="true">
+              {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
+                {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
+                <div className="min-w-0 flex-1" data-detail-body>{details[key]}</div>
+              </div>)}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root> : null}
+        {isNewPhotos && waitingDestination.kind === 'new-photos' ? <button type="button"
+          aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
+          className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
+          onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button> : null}
+        {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
+          ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
+          : button}
+      </span>
+    </section>
+  );
+}

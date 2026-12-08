@@ -10,7 +10,8 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { useId, useState, type ReactNode, type Ref } from 'react';
-import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+import { LoaderCircle } from 'lucide-react';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
@@ -109,10 +110,30 @@ export interface AskConversationProps {
    */
   readonly question?: string | null;
   readonly questionActions?: ReactNode;
+  /**
+   * ASKTOUR: while the latest request runs, what Ask is doing now, said where its reply will land (directly under the
+   * person's words) with a moving mark and the control that stops it. Null when nothing is running.
+   */
+  readonly working?: Readonly<{ line: string; action: ReactNode }> | null;
+  /**
+   * ASKTOUR2: a request that ended without a draft (Stopped, a failure, a refusal), said where the working line stood.
+   * The live region announces the same words, so this visible copy is not read a second time. `action` sits under it.
+   */
+  readonly outcome?: Readonly<{ line: string; action: ReactNode }> | null;
 }
 
+/** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
+export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
+  return <div data-ask-working="true" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-pop-in">
+    <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
+      <LoaderCircle data-ask-working-mark="true" className="shrink-0 text-ask motion-safe:animate-spin" size={14} aria-hidden="true" />
+      <span>{line}</span>
+    </p>
+    {action}
+  </div>;
+}
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null }: AskConversationProps) {
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
@@ -166,7 +187,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
       {questionActions}
     </div> : null}
-    {(messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+    {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
+    {working && !question ? <AskWorking line={working.line} action={replyAction ? <>{working.action}{replyAction}</> : working.action} />
+      : outcome && !question ? <div data-ask-outcome="true" className="grid min-w-0 gap-2 px-1">
+        <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{outcome.line}</p>
+        {outcome.action}
+      </div>
+      : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
       data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
       <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>
@@ -218,10 +245,10 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
   });
   const reuse = requests.length > 0 && (onReviewRequestReplacement || onUseRequestAsDraft);
   if (!reuse && !view.brief?.clauses.length) return null;
-  return <div data-ask-request-options="true" className="grid gap-2 text-[12px] leading-5 text-primary">
+  return <div data-ask-request-options="true" className="grid gap-1 text-[12px] leading-5 text-primary">
     {reuse && (onReviewRequestReplacement || requestDraftDisabledReason) ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
       {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}
-    {reuse ? <ul className="grid gap-2">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2">
+    {reuse ? <ul className="grid gap-1">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2 px-2">
       <p className="min-w-0 flex-1 truncate text-secondary">{`“${message.text}”`}</p>
       {onReviewRequestReplacement
       ? <button type="button" className={ASK_CONTROL_CLASS}
@@ -233,10 +260,10 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
         aria-describedby={requestDraftDisabledReason !== null ? requestDraftReasonId : undefined}
         onClick={event => onUseRequestAsDraft(message.id, event.currentTarget)}>{ASK_COPY.useAsDraft}</button> : null}</li>)}</ul> : null}
     {/* A disclosure button, not a nested <details>: More Options is itself the one <details> Ask has. */}
-    {view.brief?.clauses.length ? <div className="rounded border border-border bg-panel">
+    {view.brief?.clauses.length ? <div className="grid gap-1">
       <button type="button" aria-expanded={understoodOpen} aria-controls={understoodId} onClick={() => setUnderstoodOpen(open => !open)}
-        className="focus-ring flex min-h-7 w-full items-center px-3 py-1 text-left text-[12px] font-medium leading-4 [@media(pointer:coarse)]:min-h-11">{ASK_COPY.interpretation}</button>
-      <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 border-t border-border p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
+        className={ASK_MENU_ROW_CLASS}>{ASK_COPY.interpretation}</button>
+      <ul id={understoodId} hidden={!understoodOpen} className={`${understoodOpen ? 'grid' : 'hidden'} gap-2 rounded border border-border p-3`}>{view.brief.clauses.map(clause => <li key={clause.clauseId}>
         <p className="break-words">{clause.wording}</p><p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]} · {ASK_ASSESSMENT_COPY[clause.assessment]}</p>
       </li>)}</ul>
     </div> : null}

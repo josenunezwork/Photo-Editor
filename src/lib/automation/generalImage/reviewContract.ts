@@ -30,6 +30,7 @@ import type {
   ResolvedMatte,
   ReviewDraftFn,
   ReviewOverview,
+  ReviewSeverity,
   Verdict,
   VerdictState,
 } from './layerProgramTypes';
@@ -183,7 +184,12 @@ export interface BuildReviewPromptOptions {
 }
 
 const DEFECT_FIELDS = ['l', 'd', 'b', 'n'] as const;
+/** Optional so replies saved before severity existed still parse (absent: major, actionable, not pre-existing). */
+const DEFECT_OPTIONAL_FIELDS = ['s', 'a', 'p'] as const;
 const LEGACY_FINDING_FIELDS = ['layerId', 'primitive', 'about', 'result', 'box', 'note', 'preExisting', 'matchesControl'] as const;
+const LEGACY_OPTIONAL_FIELDS = ['severity', 'actionable'] as const;
+const DEFECT_SEVERITIES = { m: 'minor', j: 'major', c: 'critical' } as const satisfies Readonly<Record<string, ReviewSeverity>>;
+const REVIEW_SEVERITIES: readonly ReviewSeverity[] = Object.values(DEFECT_SEVERITIES);
 const DEFECT_PRIMITIVES = {
   e: 'edit-effect', s: 'seam', p: 'protected-detail', t: 'surface', c: 'composition', i: 'intent',
 } as const satisfies Readonly<Record<string, Primitive>>;
@@ -200,10 +206,13 @@ export function reviewDefectArraySchema(allowedLayerIds: readonly string[] = [],
     items: {
       type: 'object',
       additionalProperties: false,
-      required: [...DEFECT_FIELDS],
+      required: ['l', 'd', ...DEFECT_OPTIONAL_FIELDS, 'b', 'n'],
       properties: {
         l: { type: 'string', minLength: 1, maxLength: 64, ...(allowedLayerIds.length ? { enum: [...allowedLayerIds] } : {}) },
         d: { type: 'string', enum: DEFECT_CODES },
+        s: { type: 'string', enum: Object.keys(DEFECT_SEVERITIES) },
+        a: { type: 'integer', enum: [0, 1] },
+        p: { type: 'integer', enum: [0, 1] },
         b: requireBox ? box : { anyOf: [{ type: 'null' }, box] },
         n: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
       },
@@ -215,6 +224,10 @@ export const DEFECT_ONLY_REVIEW_INSTRUCTIONS = [
   'Return only visible edit defects or uncertainty about a required check in findings. Omit passed checks and flaws already visible identically in before or the unchanged control. Use findings=[] when clear.',
   'For each finding copy the layer ID into l. Put the box in b as [left, top, right, bottom] on the full draft’s 0..10000 grid or null when permitted. Give one short note in n.',
   'Use three letters in d: primitive (e edit-effect, s seam, p protected-detail, t surface, c composition, i intent), aspect (w where, o what, i intent), result (f fail, u unclear). For example, swf means a clear seam-location defect.',
+  'Grade each finding in s. s=c critical: the target is unedited or destroyed, or protected hardware, lettering or a person is damaged.',
+  's=j major: a ghost, halo, seam or smear visible at normal viewing size.',
+  's=m minor: a subtle pixel-level nit visible only when zoomed to 200%.',
+  'Set a=1 when another edit of that layer could fix it, a=0 when it is a judgement call or a limit of the photo. Set p=1 when the same flaw is already visible in before or the unchanged control, else p=0.',
 ].join(' ');
 
 /**
@@ -308,6 +321,18 @@ export interface ReviewModelFinding {
   readonly preExisting: boolean;
   readonly matchesControl: boolean;
   readonly note: string;
+  /** Present only when the reply graded it; read with `findingSeverity`. */
+  readonly severity?: ReviewSeverity;
+  /** Present only when the reply said so; read with `findingActionable`. */
+  readonly actionable?: boolean;
+}
+
+export function findingSeverity(finding: Readonly<{ severity?: ReviewSeverity }>): ReviewSeverity {
+  return finding.severity ?? 'major';
+}
+
+export function findingActionable(finding: Readonly<{ actionable?: boolean }>): boolean {
+  return finding.actionable !== false;
 }
 
 function parseNormRect(value: unknown): NormRect | null {
@@ -337,7 +362,7 @@ export function parseReviewModelResponse(
   const allowedSet = allowedLayerIds ? new Set(allowedLayerIds) : null;
   const parsed: ReviewModelFinding[] = [];
   for (const entry of rows) {
-    const defect = readExactDataRecord(entry, { required: DEFECT_FIELDS });
+    const defect = readExactDataRecord(entry, { required: DEFECT_FIELDS, optional: DEFECT_OPTIONAL_FIELDS });
     // Worker adapters normalize replies before the controller sees them. Saved replies use that
     // same expanded shape and still need control subtraction when replayed.
     let row: Record<string, unknown> | null;
@@ -345,17 +370,24 @@ export function parseReviewModelResponse(
       if (typeof defect.d !== 'string' || !DEFECT_CODES.includes(defect.d)) return null;
       const coords = defect.b === null ? null : readDenseDataArray(defect.b, 4);
       if (defect.b !== null && coords?.length !== 4) return null;
+      if ((defect.s !== undefined && (typeof defect.s !== 'string' || !Object.hasOwn(DEFECT_SEVERITIES, defect.s)))
+        || (defect.a !== undefined && defect.a !== 0 && defect.a !== 1)
+        || (defect.p !== undefined && defect.p !== 0 && defect.p !== 1)) return null;
       row = {
         layerId: defect.l, note: defect.n,
         primitive: DEFECT_PRIMITIVES[defect.d[0] as keyof typeof DEFECT_PRIMITIVES],
         about: DEFECT_ASPECTS[defect.d[1] as keyof typeof DEFECT_ASPECTS],
         result: DEFECT_RESULTS[defect.d[2] as keyof typeof DEFECT_RESULTS],
         box: coords ? { left: coords[0], top: coords[1], right: coords[2], bottom: coords[3] } : null,
-        preExisting: false, matchesControl: false,
+        preExisting: defect.p === 1, matchesControl: false,
+        ...(defect.s !== undefined ? { severity: DEFECT_SEVERITIES[defect.s as keyof typeof DEFECT_SEVERITIES] } : {}),
+        ...(defect.a !== undefined ? { actionable: defect.a === 1 } : {}),
       };
     } else {
-      row = readExactDataRecord(entry, { required: LEGACY_FINDING_FIELDS });
+      row = readExactDataRecord(entry, { required: LEGACY_FINDING_FIELDS, optional: LEGACY_OPTIONAL_FIELDS });
       if (!row || typeof row.preExisting !== 'boolean' || typeof row.matchesControl !== 'boolean') return null;
+      if ((row.severity !== undefined && !REVIEW_SEVERITIES.includes(row.severity as ReviewSeverity))
+        || (row.actionable !== undefined && typeof row.actionable !== 'boolean')) return null;
     }
     if (
       typeof row.layerId !== 'string' || !row.layerId.trim() || row.layerId.length > 64
@@ -378,6 +410,8 @@ export function parseReviewModelResponse(
       preExisting: row.preExisting === true,
       matchesControl: row.matchesControl === true,
       note: row.note.trim(),
+      ...(row.severity !== undefined ? { severity: row.severity as ReviewSeverity } : {}),
+      ...(typeof row.actionable === 'boolean' ? { actionable: row.actionable } : {}),
     }));
   }
   return Object.freeze(parsed);
@@ -945,6 +979,10 @@ export function reviewFindingsToDoubts(
     const decision = finding.result === 'fail'
       ? isPrimitiveGatingForKind(finding.primitive, layerKind, calibration)
       : { gating: false, usedRealOnly: false, reason: 'Unclear findings advise rather than gate.' };
+    // A minor or non-actionable nit stays on the verdict (it still blocks Ready) but does not start an automatic
+    // repair. Gating findings and protected-detail (people, hardware, lettering) always stay repairable.
+    const autoRepair = decision.gating || finding.primitive === 'protected-detail'
+      || (findingActionable(finding) && findingSeverity(finding) !== 'minor');
     doubts.push(Object.freeze({
       layerId: finding.layerId,
       primitive: finding.primitive,
@@ -952,7 +990,9 @@ export function reviewFindingsToDoubts(
       box: finding.box,
       from: 'review' as const,
       gating: decision.gating,
-      ...(finding.result === 'fail' ? { repairable: true as const } : {}),
+      ...(finding.result === 'fail' && autoRepair ? { repairable: true as const } : {}),
+      ...(finding.severity !== undefined ? { severity: finding.severity } : {}),
+      ...(finding.actionable !== undefined ? { actionable: finding.actionable } : {}),
       note: finding.note,
     }));
   }
@@ -1018,6 +1058,13 @@ export function synthesizeVerdict(input: Readonly<{
   return Object.freeze({ state, doubts: allDoubts });
 }
 
+const SEVERITY_WEIGHT: Readonly<Record<ReviewSeverity, number>> = { minor: 1, major: 4, critical: 10 };
+
+/** Severity-weighted doubt count; doubts without a severity weigh as major, so old verdicts keep plain count order. */
+function severityWeight(verdict: Verdict): number {
+  return verdict.doubts.reduce((sum, doubt) => sum + SEVERITY_WEIGHT[findingSeverity(doubt)], 0);
+}
+
 /** Order review verdicts after the flow checks for measurable regressions, which doubt counts cannot represent. */
 export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { readonly resolvedTargetFinding?: string }): number {
   const target = options?.resolvedTargetFinding;
@@ -1035,7 +1082,7 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { 
       - b.doubts.filter(d => d.primitive === 'protected-detail').length
     || a.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
       - b.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
-    || a.doubts.length - b.doubts.length
+    || severityWeight(a) - severityWeight(b)
     || Number(resolvedWithoutRegression(b, a)) - Number(resolvedWithoutRegression(a, b));
 }
 

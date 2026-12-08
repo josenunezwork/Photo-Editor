@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 1,
+  "epoch": 2,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -19,8 +19,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "row": "4d74a8bd4d32bdaf270440e9a3b41bd847b3e39ff9c3d68709e53f6fded7f456",
-      "accepted": "4d74a8bd4d32bdaf270440e9a3b41bd847b3e39ff9c3d68709e53f6fded7f456"
+      "row": "6bedd562724b2b12a0072f1a6cdd6d75429723a7562f4e64bc3af8fcb3b1e24e",
+      "accepted": "6bedd562724b2b12a0072f1a6cdd6d75429723a7562f4e64bc3af8fcb3b1e24e"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -275,7 +275,7 @@
     {
       "file": "src/lib/library/projectDocuments.ts",
       "row": "89b6e04bb5c1172e214f1158e8af085e598baeb728650398e74221db7ae74c0f",
-      "accepted": "89b6e04bb5c1172e214f1158e8af085e598baeb728650398e74221db7ae74c0f"
+      "accepted": "574f086832aa01b2cbecd9bbcb58ad2673f46809eadab652ac8626f1e948cd4f"
     },
     {
       "file": "src/lib/library/projectPhotoHead.ts",
@@ -460,7 +460,7 @@
     {
       "file": "src/lib/image/open.ts",
       "row": "15b9040ba9b30c5c3de4acecc8a5e1546355dd872781ec1ad25eaa01f6b596eb",
-      "accepted": "15b9040ba9b30c5c3de4acecc8a5e1546355dd872781ec1ad25eaa01f6b596eb"
+      "accepted": "33b2c44e4655c3f77b74ecb58bda90f1ed4fb6c389bf5334b98dae722629802e"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -504,7 +504,7 @@
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
-      "row": "65bcbc4177cdf0807cdf130da47eba22fc14b6dd8e7116731ce9e6ba5f4b65a1",
+      "row": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9",
       "accepted": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9"
     },
     {
@@ -549,8 +549,8 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "9ebe47255534c5bfda7bab39b1c8dbfc3942c117b1af95612b68531419cbf5db",
-      "accepted": "9ebe47255534c5bfda7bab39b1c8dbfc3942c117b1af95612b68531419cbf5db"
+      "row": "02df629d9edb1a7d9ce08456e6cb570fddef5739afb7bb89d945b5cd4b14bd5b",
+      "accepted": "02df629d9edb1a7d9ce08456e6cb570fddef5739afb7bb89d945b5cd4b14bd5b"
     },
     {
       "file": "src/lib/selection/groundedContactShadow.ts",

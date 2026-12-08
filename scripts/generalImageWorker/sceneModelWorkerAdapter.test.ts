@@ -119,7 +119,7 @@ describe('sceneModelWorkerAdapter', () => {
     const photo = makePhoto();
     const segmenter: WorkerSceneModelSegmenter = {
       async segment(req) {
-        if (req.mode === 'text' && req.text === 'face') throw new Error('Detector unavailable');
+        if (req.mode === 'text' && req.text === 'human face') throw new Error('Detector unavailable');
         return {
           version: SAM31_VERSION, requestId: req.requestId, sourceSha256: photo.sha,
           width: photo.width, height: photo.height, mode: 'text', modelId: SAM31_MODEL_ID,
@@ -131,7 +131,33 @@ describe('sceneModelWorkerAdapter', () => {
     const tools = createWorkerSceneModelTools(photo.pixels, photo.sha, segmenter);
     const signal = new AbortController().signal;
     expect(await tools.segmentText!('person', signal)).toEqual([]);
-    expect(await tools.segmentText!('face', signal)).toBeNull();
+    expect(await tools.segmentText!('human face', signal)).toBeNull();
+  });
+
+  it('admits a corroborable 0.68 text mask across the transport and reports a sub-floor search as empty, not failed', async () => {
+    const photo = makePhoto();
+    const plug = new Uint8Array(photo.width * photo.height);
+    for (let y = 60; y < 70; y++) plug.fill(255, y * photo.width + 60, y * photo.width + 76);
+    const answer = (req: Sam31Request, scores: number[], text: boolean): Sam31Response => ({
+      version: SAM31_VERSION, requestId: req.requestId, sourceSha256: photo.sha, width: photo.width, height: photo.height,
+      mode: text ? 'text' : 'interactive', modelId: SAM31_MODEL_ID,
+      checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND, detectedCount: scores.length, hasMore: false,
+      elapsedMs: { encode: 1, decode: 1 },
+      masks: scores.map(score => ({ alpha8Base64: bytesToBase64(plug), score, scoreKind: text ? 'detector-confidence' as const : 'predicted-iou' as const })),
+    } as Sam31Response);
+    const scores = new Map<string, number[]>([['plug', [0.68]], ['sticker', [0.3]], ['human face', [0.2]]]);
+    const segmenter: WorkerSceneModelSegmenter = {
+      async segment(req) {
+        return answer(req, req.mode === 'text' ? scores.get(req.text) ?? [] : [0.62, 0.3], req.mode === 'text');
+      },
+    };
+    const tools = createWorkerSceneModelTools(photo.pixels, photo.sha, segmenter);
+    const signal = new AbortController().signal;
+    expect((await tools.segmentText!('plug', signal))?.map(m => m.score)).toEqual([0.68]);
+    expect(await tools.segmentText!('sticker', signal), 'completed, nothing above 0.50: [] not null').toEqual([]);
+    expect((await tools.segmentText!('human face', signal))?.map(m => m.score), 'protection keeps weak scores').toEqual([0.2]);
+    const box = { left: 0, top: 0, right: 10000, bottom: 10000 };
+    expect((await tools.segmentBox!(box, 'plug', signal))?.map(m => m.score)).toEqual([0.62]);
   });
 
   it('degrades cleanly to Tier-0 when segmenter is failed or absent', () => {
