@@ -1,6 +1,0 @@
-{
-  "lane": "tl-release",
-  "files": ["scripts/catalogue/methodRun.ts", "scripts/catalogue/methodWorker.ts"],
-  "kind": "equivalent",
-  "reason": "No saved Look renders different pixels, mattes, tones or hold status. methodRun.ts adds an optional witnessSources run option (set scans learn marks and captions from a named superset of the run's photos); omitted, entries are scanned exactly as before and run.json is unchanged (only an explicit witnessSources adds a binding key). methodWorker.ts: when the recurring-caption retry clears margin-text but is held for another reason, the row now reports that retry's hold instead of the stale first-pass margin-text; status stays needs-check and the checks-passed and logo-release paths are unchanged (methodWorker.captionRetry.test.ts). Both files are CLI-only; the in-app saved-Look path (projectPhotoPrepStore) does not run them."
-}

@@ -485,7 +485,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "a8ced772defa1ed1e6e39ada89b06741c087ae76fe6df5aa843bd614d2821a66",
-      "accepted": "a8ced772defa1ed1e6e39ada89b06741c087ae76fe6df5aa843bd614d2821a66"
+      "accepted": "e421fdb8f267d995337af35381a716a994b5443cddae49856a473dbe2004570e"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -500,7 +500,7 @@
     {
       "file": "scripts/catalogue/methodWorker.ts",
       "row": "d9fa945bc24ce13224bb3623f73dcb8cdf37436bb605c27b40119ed2e67e8df5",
-      "accepted": "d9fa945bc24ce13224bb3623f73dcb8cdf37436bb605c27b40119ed2e67e8df5"
+      "accepted": "633c170d8290d5abab77507e734fa91dd42f83a83b01d1278c4039f121bb307e"
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",

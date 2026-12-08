@@ -1,14 +1,15 @@
 {
-  "base": "1c3a129418e492851769e7e7bd4dd433be45f9096cf3fca20daa486b55b0e2ce",
-  "accepted": "f97726427d1600a6a56e287a98150b065ae6c9396e2e58b51b0e629ed5955749",
+  "base": "f97726427d1600a6a56e287a98150b065ae6c9396e2e58b51b0e629ed5955749",
+  "accepted": "3a2da083648516fb71ae2c84ae3c4fd830b7f7409f7dc36b98d1f287d6a491a5",
   "declarations": [
     {
-      "lane": "tl-cylmark",
+      "lane": "tl-release",
       "files": [
-        "src/lib/automation/generalImage/logoPlacement.ts"
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/methodWorker.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Mark replacement on a detected side-on cylinder (bottle, mug, can) now wraps the artwork on the cylinder projection and, on that curved path only, applies a clamped scene white-balance cast, specular lift and a legibility floor. A saved Look that replaces a mark on a curved part can therefore produce different pixels and must be qualified again. Flat quads, canvas anchors and every placement without a detected cylinder are unchanged: paintBrandMark only takes the new finish when the caller sets surface.sceneLight, which only the curved mark-replace path does."
+      "kind": "equivalent",
+      "reason": "No saved Look renders different pixels, mattes, tones or hold status. methodRun.ts adds an optional witnessSources run option (set scans learn marks and captions from a named superset of the run's photos); omitted, entries are scanned exactly as before and run.json is unchanged (only an explicit witnessSources adds a binding key). methodWorker.ts: when the recurring-caption retry clears margin-text but is held for another reason, the row now reports that retry's hold instead of the stale first-pass margin-text; status stays needs-check and the checks-passed and logo-release paths are unchanged (methodWorker.captionRetry.test.ts). Both files are CLI-only; the in-app saved-Look path (projectPhotoPrepStore) does not run them."
     }
   ],
   "legacyIdentity": []
