@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c5311da834a4990addb4c801a21e52f5e944a4b7",
-  "editorRevision": "c5311da834a4990addb4c801a21e52f5e944a4b7",
+  "qualifiedBase": "ed8ac04227f89b0a0a6d13e895fdf7f8074fe480",
+  "editorRevision": "ed8ac04227f89b0a0a6d13e895fdf7f8074fe480",
   "files": [
     {
       "path": "index.html",
@@ -11301,8 +11301,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOnDevice.ts",
-      "sha256": "9254337a5477e463642c6a0febada7effbdf531aeb6147f687aabec499d6790b",
-      "bytes": 5363
+      "sha256": "5654a58b9cac9bf285bb9aff0f5c75b4256dca101b75ec053ddd132e528425ea",
+      "bytes": 6805
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askOptionsClose.tsx",
@@ -11626,8 +11626,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "5c622b2a1b03d660d424c569008f2b3341a672e4cd8b5655249e2c95ee5dfa72",
-      "bytes": 159389
+      "sha256": "f8918d02ec32ca5c69df2020e4fb400bf5bfacc05ef7c27cb1d4ec0ab060abfb",
+      "bytes": 159494
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -11681,8 +11681,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskCommandCatalog.ts",
-      "sha256": "d3a6fea68c34ccd19aada932efb5d1671cf585b59fa1821028309c9279c5ec41",
-      "bytes": 695
+      "sha256": "eb82880e9a1972fdcb01d008ed3421b13e67dfc5de9a0adc8aff05a5859d07b4",
+      "bytes": 724
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskDraftReplacement.ts",
@@ -12996,8 +12996,8 @@
     },
     {
       "path": "src/ui/automation/shared/EditorCommandRegistry.tsx",
-      "sha256": "1b6954e186d156d4e4d7422970f61453a6e9929c2c4b75c498c49dd77b29c299",
-      "bytes": 5375
+      "sha256": "bfc197b808931189b88ce813445fd67a9cae838b0aa6afaede4885206fec54a0",
+      "bytes": 5971
     },
     {
       "path": "src/ui/automation/shared/automationMutationExecutor.ts",
