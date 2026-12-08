@@ -430,8 +430,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     if (!split.crop || split.straighten || split.denoise || split.frameSubject || split.floorShadow
       || !split.mappedGraph.regions.length
       || !split.mappedGraph.operations.every(op => op.scope.kind === 'region' && (op.kind === 'color-fill' || op.kind === 'exposure'))) return null;
-    const operation = buildGeometryKeepOperationV1(anchor.document, split.crop, null);
-    const plan = planDocumentGeometry(anchor.document, operation);
+    // Plan on the immutable source, not the live anchor: the anchor also holds the masked layers of
+    // earlier Keeps in this session, which this draft re-mints from its graph (and crops through
+    // keepMasks). Planning on the anchor refused "crop to square" after a kept transparent background.
+    const operation = buildGeometryKeepOperationV1(sourceDocument, split.crop, null);
+    const plan = planDocumentGeometry(sourceDocument, operation);
     // The crop may move/scale the source layer without rewriting its pixels. Only newly minted masks need resources.
     return plan.kind === 'planned' && plan.resourceEntries.every(entry => !entry.source && !entry.mask) ? operation : null;
   }
@@ -482,6 +485,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   };
   // ── 3. Draft Display and Proof ─────────────────────────────────────────────
 
+  /**
+   * `commit` reuses the kept layers' ids and mask resources. A masked crop passes false: its Keep
+   * installs cropped masks, and a reused id would keep the earlier full-size mask resource.
+   */
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const ordered = usesOrderedAdjustmentStagesV1(graph);
@@ -1461,7 +1468,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // Stripped twins keep the Keep's repeated model checks off the selection's pixel plane; the
         // selection-neutral compiler maps them back to the very selection object (see that module).
         compileInput: { sourceDocument, anchorDocument: creativePartnerDocumentWithoutSelectionV1(anchor.document), graph: c.split.mappedGraph, ownedIds: c.ids, regions: c.split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: c.attempt.origin, documentUnitInstanceIds: c.documentUnitInstanceIds },
-        preview: c.compiled.document.selection === null ? c.compiled : { ...c.compiled, document: creativePartnerDocumentWithoutSelectionV1(c.compiled.document) }, previewIds: c.ids, commitIds: ids(c.split.mappedGraph, true), anchor, masks: c.masks, signal: c.controller.signal };
+        preview: c.compiled.document.selection === null ? c.compiled : { ...c.compiled, document: creativePartnerDocumentWithoutSelectionV1(c.compiled.document) }, previewIds: c.ids, commitIds: ids(c.split.mappedGraph, !localMaskedCrop(c.split)), anchor, masks: c.masks, signal: c.controller.signal };
       claims.set(ticket.token, preparation); claimCandidates.set(preparation, c); reviews.set(review, ticket);
       const retained = candidateReviews.get(c) ?? new Set<CreativeAssignmentPublicationReviewV1>();
       retained.add(review); candidateReviews.set(c, retained);

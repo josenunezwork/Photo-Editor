@@ -1197,6 +1197,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
+  // An editor selection marks the area to change and leaves the photo as it was. Without this, a selection made
+  // after a request left Ask on "The photo changed" and the next Enter did nothing.
+  useEffect(() => {
+    if (!session || view?.sourceStatus !== 'changed' || checkingRef.current || !session.selectionOnlyChange?.()) return;
+    void admitSource();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- admitSource reads live refs; the photo and status decide when.
+  }, [session, view?.sourceStatus, currentDocumentRevision]);
   /**
    * Undo of a Keep, from its button or from words ("undo that"): expected-command Undo of that History command,
    * then — only after replay settles and returns a verified preimage — the restored photo is admitted afresh and
