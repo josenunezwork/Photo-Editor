@@ -998,6 +998,14 @@ export function createGeneralImageProgramTask<RequestToken>(
                 },
               }
             : {}),
+          ...(captured.removalSeed && !userMask
+            ? {
+                resolveRemovalSeed: async () => Object.freeze({
+                  alpha: captured.removalSeed!.alpha, width: captured.removalSeed!.width, height: captured.removalSeed!.height,
+                  score: 1, scoreKind: 'predicted-iou' as const,
+                }),
+              }
+            : {}),
         });
         prewarm = sceneTools.prewarm;
         sceneModel = buildTier0SceneModel({

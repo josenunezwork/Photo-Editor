@@ -212,6 +212,46 @@ describe('the object selector runtime', () => {
     expect(math.resolved).toEqual([4, 1]);
   });
 
+  it('re-encodes a window of the photo only when the zoom plan asks, maps prompts into it, and keeps two windows', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath();
+    let windows = [{ x0: 0.5, y0: 0, x1: 1, y1: 1 }];
+    const zoomed: { decodes: number; zooms: { window: unknown; point: unknown }[] }[] = [];
+    math.zoomPlan = mode => (mode === 'click' ? windows.map(window => ({ window, prompts: [[{ x: 30, y: 10 }], [{ x: 35, y: 15 }]] })) : []);
+    math.resolveZoom = (_mode, decodes, zooms, width, height) => { zoomed.push({ decodes: decodes.length, zooms: zooms.map(z => ({ window: z.window, point: z.point })) }); return new Uint8Array(width * height).fill(7); };
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const click = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+
+    // The 4 x 2 photo's right half is a 2 x 2 crop: output point (30, 10) is its pixel (1, 1).
+    expect(math.prompts).toEqual([[{ x: 10, y: 5 }], [{ x: 1, y: 1 }], [{ x: 1.5, y: 1.5 }]]);
+    expect(click).toMatchObject({ decodes: 3 });
+    expect(click.alpha[0]).toBe(7);
+    expect(zoomed).toEqual([{ decodes: 1, zooms: [{ window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, point: { x: 30, y: 10 } }, { window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, point: { x: 35, y: 15 } }] }]);
+    expect(lite.encoder.run).toHaveBeenCalledTimes(2);
+
+    // The same window again costs no encode; a stroke has no plan; a third window evicts the oldest embedding.
+    await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'stroke', output);
+    expect(runtime.stats).toMatchObject({ encodes: 1, zoomEncodes: 1 });
+    windows = [{ x0: 0, y0: 0, x1: 0.5, y1: 1 }, { x0: 0.25, y0: 0, x1: 0.75, y1: 1 }];
+    await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect(runtime.stats).toMatchObject({ encodes: 1, zoomEncodes: 3 });
+    expect(lite.deleted.filter(name => name === 'embedding')).toHaveLength(1);
+    await runtime.release();
+    expect(lite.deleted.filter(name => name === 'embedding')).toHaveLength(4);
+  });
+
+  it('keeps the full-frame answer when the zoom rules decline', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath();
+    math.zoomPlan = () => [{ window: { x0: 0, y0: 0, x1: 0.5, y1: 1 }, prompts: [[{ x: 5, y: 5 }]] }];
+    math.resolveZoom = () => null;
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const click = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect(click.alpha.every(v => v === 255)).toBe(true);
+    expect(click.decodes).toBe(2);
+  });
+
   it('encodes a photo once and decodes every later mark on its resident embeddings', async () => {
     const lite = fakeLiteRt(); const math = fakeMath();
     const loadModelFiles = vi.fn(modelFiles);

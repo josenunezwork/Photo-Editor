@@ -49,6 +49,8 @@ export const SYNTH_PLANNED_REMOVAL_SOURCE = Object.freeze({ fill: 'match-ring' a
 
 /** The header line `verificationDossier.ts` puts in front of the dossier lines in a review turn. */
 const DOSSIER_HEADER = 'Verification dossier (device evidence';
+/** The dossier's hotspot line for the witness's advisory `missed-sibling` read (left, top, right, bottom). */
+const MISSED_SIBLING_LINE = /Witness hotspot missed-sibling at (\d+),(\d+),(\d+),(\d+)/g;
 
 export interface SynthModelTurnRecord {
   readonly mode: SynthModelMode;
@@ -57,6 +59,8 @@ export interface SynthModelTurnRecord {
   readonly promptTextBytes: number;
   readonly previewCount: number;
   readonly dossierPresent: boolean;
+  /** Boxes (0..10000 grid) of the dossier's advisory missed-sibling hotspots in this turn's text, in listed order. */
+  readonly missedSiblingBoxes: readonly (readonly [number, number, number, number])[];
   /** `accepted`, or the contract's refusal reason for the scripted reply. */
   readonly admission: string;
   readonly replyKind: string;
@@ -388,6 +392,8 @@ export function createSynthBackend(current: () => SynthScene, log: SynthAdapterL
       log.turns.push({
         mode, role: request.role, promptTextBytes: prompt.bytes, previewCount: prompt.previews,
         dossierPresent: prompt.text.includes(DOSSIER_HEADER), admission, replyKind: reply.kind,
+        missedSiblingBoxes: [...prompt.text.matchAll(MISSED_SIBLING_LINE)].map(hit =>
+          [Number(hit[1]), Number(hit[2]), Number(hit[3]), Number(hit[4])] as const),
         failureBrief: (request.layerProgram?.repair?.failureBrief?.length ?? 0) > 0,
         findingStrip: request.previews.some(preview => preview.assetId === REPAIR_FINDING_STRIP_ID),
       });

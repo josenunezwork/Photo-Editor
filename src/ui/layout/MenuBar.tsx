@@ -9,7 +9,8 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
 import { ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -479,6 +480,127 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
 }
 
 // ── 4. Command and rendering closure ─────────────────────────────────────────
+
+/**
+ * One menu of the bar. The trigger keeps its identity across renders, so the
+ * closed menu's Radix tree skips the bar's re-renders (see Dropdown) and only
+ * an open menu reads the rebuilt items.
+ */
+const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef }: {
+  admit: (group: string, item: DropdownItem) => boolean;
+  items: DropdownItem[];
+  label: string;
+  triggerRef: RefObject<HTMLButtonElement> | undefined;
+}) {
+  const trigger = useMemo(() => (
+    <button
+      className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+      ref={triggerRef}
+      type="button"
+    >
+      {label}
+    </button>
+  ), [label, triggerRef]);
+  const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);
+  return <Dropdown beforeSelect={beforeSelect} items={items} trigger={trigger} />;
+});
+
+/**
+ * The bar's right-hand launchers, on plain props and stable handlers so a
+ * document or colour change re-renders none of their tooltips.
+ */
+const MenuBarLaunchers = memo(function MenuBarLaunchers({
+  commandCount, compactPaletteLauncherRef, experienceMode, hasDocument, launch, widePaletteLauncherRef,
+}: {
+  commandCount: number;
+  compactPaletteLauncherRef: RefObject<HTMLButtonElement>;
+  experienceMode: ExperienceMode;
+  hasDocument: boolean;
+  launch: { changeExperienceMode: (mode: ExperienceMode) => void; copyEditorHandoffPack: () => void; openCommandPalette: () => void };
+  widePaletteLauncherRef: RefObject<HTMLButtonElement>;
+}) {
+  const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
+  const experienceToggle = experienceModeToggleMeta(experienceMode);
+  const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
+  return (
+    <>
+    <Tooltip
+      content={(
+        <span className="block max-w-[230px]">
+          <span className="block font-medium">{experienceToggle.label}</span>
+          <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
+          {/* D9-4 — a fresh install lands in Essentials and this toggle is
+              the only in-editor route to Pro, but it stated the action
+              without ever saying what the other workspace adds. The
+              sentence is Preferences' own, so the two cannot disagree. */}
+          <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
+          <span className="mt-1 block leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</span>
+        </span>
+      )}
+      side="bottom"
+    >
+      <button
+        aria-label={experienceToggle.ariaLabel}
+        className={clsx(
+          'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+          'border-border bg-input text-secondary',
+        )}
+        data-experience-mode={experienceMode}
+        onClick={() => launch.changeExperienceMode(experienceToggle.nextMode)}
+        type="button"
+      >
+        {experienceMode === 'essentials' ? (
+          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : (
+          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+        )}
+        <span className="hidden min-[1120px]:inline">{experienceToggle.currentLabel}</span>
+      </button>
+    </Tooltip>
+    {experienceMode === 'pro' ? (
+      <Tooltip content={handoffLauncher.tooltip} side="bottom">
+        <button
+          aria-label={handoffLauncher.ariaLabel}
+          className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={launch.copyEditorHandoffPack}
+          type="button"
+        >
+          <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
+    ) : null}
+    <Tooltip content={paletteLauncher.tooltip} side="bottom">
+      <button
+        aria-label={paletteLauncher.ariaLabel}
+        className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:hidden"
+        onClick={launch.openCommandPalette}
+        ref={compactPaletteLauncherRef}
+        type="button"
+      >
+        <Search aria-hidden="true" className="h-3.5 w-3.5" />
+        <span className="sr-only">{paletteLauncher.compactLabel}</span>
+      </button>
+    </Tooltip>
+    <Tooltip content={paletteLauncher.tooltip} side="bottom">
+      <button
+        aria-label={paletteLauncher.ariaLabel}
+        className="focus-ring mr-2 hidden h-7 min-w-[188px] items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:flex"
+        onClick={launch.openCommandPalette}
+        ref={widePaletteLauncherRef}
+        type="button"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{paletteLauncher.label}</span>
+        </span>
+        <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted">
+          {paletteLauncher.shortcut}
+        </kbd>
+      </button>
+    </Tooltip>
+    </>
+  );
+});
 
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
@@ -3991,6 +4113,7 @@ export function MenuBar() {
   const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(
     () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
   );
+  const menuAdmission = useStableHandlers({ admitMenuItem });
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
     if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
@@ -4006,9 +4129,11 @@ export function MenuBar() {
     return () => registration.release();
   }, [agentSafePaletteCommands, commandRegistry, hubOpen]);
 
-  const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
-  const experienceToggle = experienceModeToggleMeta(experienceMode);
-  const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
+  const launcherHandlers = useStableHandlers({
+    changeExperienceMode,
+    copyEditorHandoffPack,
+    openCommandPalette: () => setCommandPaletteOpen(true),
+  });
 
   const submitNewDocument = () => {
     void actions?.createNewDocument({ width: newWidth, height: newHeight, dpi: newDpi, fill });
@@ -4204,19 +4329,12 @@ export function MenuBar() {
               width change when a mode switch adds or removes a menu. */}
           <div className="flex min-w-max items-center">
             {visibleMenus.map((menu) => (
-              <Dropdown
-                beforeSelect={(item) => admitMenuItem(menu.label, item)}
+              <MenuBarMenu
+                admit={menuAdmission.admitMenuItem}
                 items={menu.items}
                 key={menu.label}
-                trigger={
-                  <button
-                    className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
-                    ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
-                    type="button"
-                  >
-                    {menu.label}
-                  </button>
-                }
+                label={menu.label}
+                triggerRef={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
               />
             ))}
           </div>
@@ -4239,80 +4357,14 @@ export function MenuBar() {
             </Suspense>
           ) : null}
           {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
-          <Tooltip
-            content={(
-              <span className="block max-w-[230px]">
-                <span className="block font-medium">{experienceToggle.label}</span>
-                <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
-                {/* D9-4 — a fresh install lands in Essentials and this toggle is
-                    the only in-editor route to Pro, but it stated the action
-                    without ever saying what the other workspace adds. The
-                    sentence is Preferences' own, so the two cannot disagree. */}
-                <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
-                <span className="mt-1 block leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</span>
-              </span>
-            )}
-            side="bottom"
-          >
-            <button
-              aria-label={experienceToggle.ariaLabel}
-              className={clsx(
-                'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-                'border-border bg-input text-secondary',
-              )}
-              data-experience-mode={experienceMode}
-              onClick={() => changeExperienceMode(experienceToggle.nextMode)}
-              type="button"
-            >
-              {experienceMode === 'essentials' ? (
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              ) : (
-                <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden min-[1120px]:inline">{experienceToggle.currentLabel}</span>
-            </button>
-          </Tooltip>
-          {experienceMode === 'pro' ? (
-            <Tooltip content={handoffLauncher.tooltip} side="bottom">
-              <button
-                aria-label={handoffLauncher.ariaLabel}
-                className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={copyEditorHandoffPack}
-                type="button"
-              >
-                <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
-          ) : null}
-          <Tooltip content={paletteLauncher.tooltip} side="bottom">
-            <button
-              aria-label={paletteLauncher.ariaLabel}
-              className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:hidden"
-              onClick={() => setCommandPaletteOpen(true)}
-              ref={compactCommandPaletteLauncherRef}
-              type="button"
-            >
-              <Search aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="sr-only">{paletteLauncher.compactLabel}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={paletteLauncher.tooltip} side="bottom">
-            <button
-              aria-label={paletteLauncher.ariaLabel}
-              className="focus-ring mr-2 hidden h-7 min-w-[188px] items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:flex"
-              onClick={() => setCommandPaletteOpen(true)}
-              ref={wideCommandPaletteLauncherRef}
-              type="button"
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{paletteLauncher.label}</span>
-              </span>
-              <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted">
-                {paletteLauncher.shortcut}
-              </kbd>
-            </button>
-          </Tooltip>
+          <MenuBarLaunchers
+            commandCount={hubScopedPaletteCommands.length}
+            compactPaletteLauncherRef={compactCommandPaletteLauncherRef}
+            experienceMode={experienceMode}
+            hasDocument={hasDocument}
+            launch={launcherHandlers}
+            widePaletteLauncherRef={wideCommandPaletteLauncherRef}
+          />
         </div>
       </header>
 
