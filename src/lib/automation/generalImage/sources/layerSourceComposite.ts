@@ -9,7 +9,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { clampCropToMatte, describeSourceKind, SourceUnavailableError } from './types';
-import { workerRefusalBehaviour } from './workerRefusalReasons';
+import { WORKER_SANDBOX_MEMORY_REFUSAL, workerRefusalBehaviour } from './workerRefusalReasons';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { fillMatchRing } from './fillSource';
 import { runDeviceDonorInpaint } from './inpaintSource';
@@ -207,10 +207,12 @@ function isRemovalSource(source: Source): boolean {
  * A refusal the worker table lists (`region` or `context`) is a property of the request, so it is not sent again on the
  * original mask or on the edge-less matte: that is the same region less its fitted rim. Across 153 saved live timelines,
  * 59 such retries (23 donor, 36 mark removal) all refused again, at 2-7 s each. The wider-crop retry for `context` lives
- * in the worker-sources wrapper. An unlisted reason (sandbox, timeout, transport) is retried once where the path retries.
+ * in the worker-sources wrapper. The sandbox's out-of-memory refusal is not a table row but is never retried either: the original-mask request has the same crop size
+ * and runs the sandbox out of memory again. Any other unlisted reason (timeout, transport, sandbox error) is retried once where the path retries.
  */
 function retriesAfterRefusal(source: Source, error: unknown): boolean {
   if (!(error instanceof SourceUnavailableError)) return false;
+  if (error.message === WORKER_SANDBOX_MEMORY_REFUSAL) return false;
   return !workerRefusalBehaviour(describeSourceKind(source), error.message)
     && !workerRefusalBehaviour(error.sourceKind, error.message);
 }

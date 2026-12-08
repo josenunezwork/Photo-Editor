@@ -5,7 +5,7 @@ import type { ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automati
 import { renderLayerSource } from './layerSourceComposite';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { SourceUnavailableError } from './types';
-import { DONOR_PHASE_UNVERIFIED, MARK_REMOVAL_NO_SUPPORTED_REMOVAL } from './workerRefusalReasons';
+import { DONOR_PHASE_UNVERIFIED, MARK_REMOVAL_NO_SUPPORTED_REMOVAL, MARK_REMOVAL_TOO_LITTLE_CONTEXT, WORKER_SANDBOX_MEMORY_REFUSAL } from './workerRefusalReasons';
 
 const REMOVE_MARK: Source = { op: 'remove-mark', params: {} };
 const TRANSPORT = 'The worker connection closed before the reply.';
@@ -105,6 +105,30 @@ describe('refusal retry on the original mask follows the worker refusal table', 
     const reason = 'LaMa did not change the target pixels.';
     const runSource = vi.fn<RunSourceFn>(() => { throw new SourceUnavailableError('inpaint:lama', reason); });
     await expect(renderLayerSource({ inpaint: 'lama' }, crop, matte, undefined, runSource, crop, 'none')).rejects.toThrow(reason);
+    expect(runSource).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['op:remove-mark', REMOVE_MARK],
+    ['inpaint:lama', { inpaint: 'lama' } as Source],
+  ])('sends a %s removal whose sandbox ran out of memory once', async (kind, source) => {
+    const { crop, matte } = markedStripe();
+    const runSource = vi.fn<RunSourceFn>(() => { throw new SourceUnavailableError(kind, WORKER_SANDBOX_MEMORY_REFUSAL); });
+    await expect(renderLayerSource(source, crop, matte, undefined, runSource, crop, 'none')).rejects.toThrow(WORKER_SANDBOX_MEMORY_REFUSAL);
+    expect(runSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('still sends an unlisted non-memory reason twice', async () => {
+    const { crop, matte } = markedStripe();
+    const runSource = vi.fn<RunSourceFn>(() => { throw new SourceUnavailableError('op:remove-mark', 'The local image worker timed out.'); });
+    await expect(renderLayerSource(REMOVE_MARK, crop, matte, undefined, runSource, crop, 'none')).rejects.toThrow('timed out');
+    expect(runSource).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a context reason as on main: sent once on the grown mask', async () => {
+    const { crop, matte } = markedStripe();
+    const runSource = vi.fn<RunSourceFn>(() => { throw new SourceUnavailableError('op:remove-mark', MARK_REMOVAL_TOO_LITTLE_CONTEXT); });
+    await expect(renderLayerSource(REMOVE_MARK, crop, matte, undefined, runSource, crop, 'none')).rejects.toThrow(MARK_REMOVAL_TOO_LITTLE_CONTEXT);
     expect(runSource).toHaveBeenCalledTimes(1);
   });
 });
