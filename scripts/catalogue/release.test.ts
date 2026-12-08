@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageRow } from './report';
 import type { MethodRunRow } from './methodRun';
-import { combineReleaseReport, heldReleaseSources, parseReleaseArgs, planCatalogueRelease, releaseWorkers, runCatalogueRelease } from './release';
+import { combineReleaseReport, heldReleaseSources, type ReleaseSkipped, methodProgressLine, parseReleaseArgs, releaseSummaryText, planCatalogueRelease, releaseWorkers, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -44,6 +44,22 @@ describe('catalogue release handoff and report', () => {
     expect(combineReleaseReport(at(5175), [method('a.jpg', 'needs-check', ['x'])])).toEqual(first);
     expect(first.rows[0]?.reasons).toEqual(['Unable to decode image.', 'x']);
   });
+  it('groups undecodable originals once, without the browser wrapper text', () => {
+    const rows = [prepared('a.jpg', 'error', ['page.evaluate: Error: Unable to decode image "source.jpg".\n    at img']),
+      prepared('b.png', 'error', ['page.evaluate: Error: Unable to decode image "source.png".']),
+      prepared('c.jpg', 'error', ['page.evaluate: Error: The source image could not be decoded.'])];
+    const report = combineReleaseReport(rows, []);
+    expect(report.holdGroups).toContainEqual({ reason: 'source-unreadable', count: 3, photos: ['a.jpg', 'b.png', 'c.jpg'] });
+    expect(report.rows[0]?.reasons).toContain('Unable to decode image "source.jpg".');
+  });
+  it('summarises the outcome in a few terminal lines, largest hold group first', () => {
+    const report = combineReleaseReport([prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held', ['x']), prepared('c.jpg', 'held', ['y']),
+      prepared('d.jpg', 'held', ['y'])], [method('b.jpg', 'needs-check'), method('c.jpg', 'needs-check'), method('d.jpg', 'needs-check')],
+    undefined, [{ source: 'e.webp', reason: 'unsupported-format', photo: true }]);
+    expect(releaseSummaryText(report, '/r/report.json').split('\n')).toEqual([
+      'Release complete: 1 of 4 photos released, 3 held, 1 not read.', '  held 2: y', '  held 1: x',
+      '  not read: e.webp (unsupported-format)', 'Report: /r/report.json (exit 2)']);
+  });
   it('groups holds by the check that held them and keeps measured details in each row', () => {
     const framing = (fill: string) => `qualification:framing(segmentation=subject-matte-needs-check,fill=${fill},centreOffset=0.000)`;
     const rows = [prepared('a.jpg', 'held', [framing('0.851')]), prepared('b.jpg', 'held', [framing('0.850')]),
@@ -62,6 +78,14 @@ describe('catalogue release handoff and report', () => {
     expect(() => combineReleaseReport(rows, [])).toThrow('coverage');
     expect(() => combineReleaseReport(rows, [method('b.jpg', 'written')])).toThrow('coverage');
     expect(() => combineReleaseReport(rows, [method('a.jpg', 'written'), method('a.jpg', 'written')])).toThrow('coverage');
+  });
+  it('prints one Method progress line per photo with the hold reason', () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => { lines.push(line); });
+    methodProgressLine({ completed: 1, count: 2, skipped: false, row: method('a.jpg', 'written') });
+    methodProgressLine({ completed: 2, count: 2, skipped: true, row: { ...method('b.jpg', 'needs-check', ['not-separated\n  at x']), holdReason: undefined } });
+    spy.mockRestore();
+    expect(lines).toEqual(['Method [1/2] written "a.jpg"', 'Method [2/2] resumed needs-check "b.jpg" (not-separated)']);
   });
   it('parses only the closed local options and refuses reserved paths', () => {
     expect(parseReleaseArgs(['--in', 'photos', '--out', 'release'])).toEqual({ input: resolve('photos'), out: resolve('release') });
@@ -95,6 +119,11 @@ describe('catalogue release orchestration', () => {
     await writeFile(join(options.input, 'a.jpg'), 'changed');
     await expect(runCatalogueRelease(options, { prepare, method: runMethod })).rejects.toThrow('changed');
     expect(prepare).toHaveBeenCalledTimes(2);
+  });
+  it('holds a Prepare photo with a detached island (a corner logo Prepare kept) so Method can remove it', async () => {
+    const options = await fixture();
+    await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: vi.fn() });
+    expect(JSON.parse(await readFile(join(options.out, 'spec.json'), 'utf8')).blockingQc).toContain('components');
   });
   it('skips Method when Prepare releases every photo', async () => {
     const options = await fixture();
@@ -173,6 +202,20 @@ describe('catalogue release orchestration', () => {
     await planCatalogueRelease({ ...options, dryRun: true });
     expect(await readdir(options.out)).toEqual([]);
     await expect(planCatalogueRelease({ ...options, out: join(options.input, 'out'), dryRun: true })).rejects.toThrow('separate');
+  });
+  it('lists photos it cannot read and subfolders instead of silently dropping them, and exits 2 for them', async () => {
+    const options = await fixture();
+    for (const name of ['c.webp', 'd.TIF', 'e.heic', 'notes.txt', '.DS_Store']) await writeFile(join(options.input, name), name);
+    await mkdir(join(options.input, 'more')); await writeFile(join(options.input, 'more', 'a.jpg'), 'a.jpg');
+    const expected = [
+      { source: 'c.webp', reason: 'unsupported-format', photo: true }, { source: 'd.TIF', reason: 'unsupported-format', photo: true },
+      { source: 'e.heic', reason: 'unsupported-format', photo: true }, { source: 'more/', reason: 'subfolder-not-read', photo: true },
+      { source: 'notes.txt', reason: 'not-an-image', photo: false },
+    ] satisfies ReleaseSkipped[];
+    expect(await planCatalogueRelease({ ...options, dryRun: true })).toMatchObject({ count: 2, skipped: expected });
+    const report = await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: vi.fn() });
+    expect(report).toMatchObject({ count: 2, released: 2, held: 0, skippedPhotos: 4, skipped: expected, exitCode: 2 });
+    expect(combineReleaseReport([prepared('a.jpg', 'prepared')], [], undefined, [expected[4]!]).exitCode).toBe(0);
   });
   it('produces an identical report at concurrency 1 and 4', async () => {
     const run = async (n: number) => {

@@ -5,7 +5,7 @@ import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '../../../tests/ru
 import { batchInput, batchRead, refuseHeldOutPath } from '../batchJournal';
 import { canonical, hash } from '../identity';
 import type { MethodRunRow } from '../methodRun';
-import { combineReleaseReport, releaseFallbackEdge, releaseLongEdge } from '../release';
+import { combineReleaseReport, RELEASE_BLOCKING_QC, releaseFallbackEdge, releaseLongEdge } from '../release';
 import type { ImageRow } from '../report';
 
 // This proof reads registered development filenames only; the folder commands see staging copies.
@@ -84,7 +84,7 @@ try {
   await writeFile(join(work, 'spec.json'), JSON.stringify({
     version: 1, background: '#ffffff', shadow: 'keep', sizes: [{ name: 'square', width: edge, height: edge }],
     format: 'jpeg', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null, filename: '{listingId}-{n}.{ext}',
-    blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'], stages: { separation: 'editor', tone: 'match' },
+    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' },
   }, null, 2));
   await step('scripts/catalogue/cli.ts', ['--listings', join(work, 'listings.json'), '--assets', input, '--spec', join(work, 'spec.json'),
     '--out', join(work, 'prepared'), '--local-only', '--on-error', 'report-and-continue', '--resume'], [0]);

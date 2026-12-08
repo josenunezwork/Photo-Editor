@@ -4,7 +4,10 @@ Runs Prepare, then Method on the held originals, entirely on device.
 Input is a flat PNG/JPEG folder. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
   sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long
   edge of the originals (originals under 800 px count only when none reach it). It stays 2000 px only when that
-  edge is 2000 or more, or when any original's size cannot be read from its header. \`audit-set\` shows the same size.
+  edge is 2000 or more, or when no original's size can be read from its header (unreadable ones are left out of
+  the count). \`audit-set\` shows the same size.
+Other files are not processed but are listed under "skipped" in the plan and report: WebP, TIFF, HEIC and other
+  photo formats, and subfolders, count as not released (exit 2); dotfiles are ignored.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this
@@ -13,4 +16,4 @@ Method learns shared marks and captions from every original in the folder; relea
 --help  Print this text from anywhere on the command line.
 Rerun the same command to verify and resume. Keep sources and Look unchanged.
 Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
-Exit 0: all released; 2: completed with holds; 1: invalid or incomplete run.`;
+Exit 0: all released; 2: completed with holds or skipped photos; 1: invalid or incomplete run.`;
