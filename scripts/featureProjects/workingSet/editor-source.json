@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "17228c0f2fb3ae7d1e564a1bf8ff7bd50e7bbc7e",
-  "editorRevision": "17228c0f2fb3ae7d1e564a1bf8ff7bd50e7bbc7e",
+  "qualifiedBase": "d5c06ed8c4d6ae66c27f20b26e285380c7c16338",
+  "editorRevision": "d5c06ed8c4d6ae66c27f20b26e285380c7c16338",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "93d1b6ac07dfa1fa8457264a8c73c3ba9f2e58b88df76620fd9aebbd7b3ec725",
-      "bytes": 16042
+      "sha256": "7cb3d15a06fba49e71d9f81950ab73d7efebc1792810bc6315c2e42f88cc19ff",
+      "bytes": 16089
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -9906,8 +9906,8 @@
     },
     {
       "path": "src/lib/segmentation/sam2ZoomSelection.ts",
-      "sha256": "204f0917e326c153ca6259caccac13f16c8dd62803ceb2057cb1d5a8f83c34aa",
-      "bytes": 18298
+      "sha256": "d117b1a3eddc5df45ed29bbcf88919467b07375d0f673e17c541d786bcf89738",
+      "bytes": 20661
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
@@ -11261,8 +11261,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "85db22a72a02d7cb45da0ed768cadc56bba9fc93ccb1a42135f2e99e12f8b553",
-      "bytes": 38573
+      "sha256": "7994e12726cf0f62817b195dc33c8ddbb5c9aa3deda9dd7218c947d43cb9ff48",
+      "bytes": 38980
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
@@ -11296,8 +11296,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSegmentation.ts",
-      "sha256": "dc35bb356a38c7332caa32b2e26d78118ca66c53513100403bd5a0148441bc47",
-      "bytes": 8012
+      "sha256": "1d71bbe012c2f9b3d6fbe843522bb9e4bbb2f7b14783a4468b799e84b453b8a7",
+      "bytes": 8267
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload.ts",
@@ -14176,8 +14176,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/askObjectSelector.ts",
-      "sha256": "f0ae6d7e9fae1a00ab83bcab454820dc3732637026df33f273d5051c8e7757f0",
-      "bytes": 8442
+      "sha256": "745e0ecf8ccbc2fb15d873dc8681efb1e452053ed7fe02472ae0d6b98bafcef6",
+      "bytes": 9481
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts",
@@ -14241,28 +14241,28 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts",
-      "sha256": "cb1e70c89585ada0d046aeca49632d3febaada18a2d969ffcbd7747acb9e6b5d",
-      "bytes": 2917
+      "sha256": "d609243e7aabcd303a9f3dbc9df9726543cae463b0f6750ec5b88521ea87d420",
+      "bytes": 3853
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts",
-      "sha256": "86d01a2770b480dacd55c75e6c15ed53e85841ab22ded308190e2a29bed1bec2",
-      "bytes": 8173
+      "sha256": "4e64d9699334628e724fc28a496aa83b461734a3a2281aff77d6215d3b3e3fcf",
+      "bytes": 9566
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts",
-      "sha256": "1f588e7dfa779e41365c56722fc56068f3af71c50c237ff8dfe3842695d218e8",
-      "bytes": 3397
+      "sha256": "c21b99fff990ef03ca07a84a73c128aa8b894765df4e911f44c65b6fd02fedce",
+      "bytes": 3733
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationProtocol.ts",
-      "sha256": "bf87e3dfb6995f29bb348f4be925b824c54cc85eabafd12e8cc9663fbfe7268b",
-      "bytes": 3524
+      "sha256": "04be631850754ecfc9cd53893dfc8c245ec0d0071d4d118f258ec8ac546ea67e",
+      "bytes": 4169
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts",
-      "sha256": "ad66a6b3f8864803fe254eb907dbedac7cbb8f61eb275cfadee0ee24bb19e917",
-      "bytes": 24375
+      "sha256": "33c38299cc9b5a27261f2b4d973565bbf88648c0e583604c4d92052db4505d75",
+      "bytes": 26963
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/samSelectionClient.ts",
@@ -18486,8 +18486,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "4bb9253355a7d9ba9ea5c278f83b750190b71f3f1479551dcdb3c3d0a92de614",
-      "bytes": 154265
+      "sha256": "5abc4acb6366b1453d2855d69287eb85bd0be696fe64ddecbcf507755f5ffcbb",
+      "bytes": 154373
     }
   ]
 }
