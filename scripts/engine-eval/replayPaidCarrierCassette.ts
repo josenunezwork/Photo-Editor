@@ -1,7 +1,7 @@
 // $0 replay of recorded paid carrier calls on the current code (see paidCarrierCassette.ts for the cassette format).
 // Usage: npx vite-node scripts/engine-eval/replayPaidCarrierCassette.ts [--json] [--fail-on-change] <call dir | paid-responses dir>...
 // Cassettes hold photo-derived pixels: keep them outside the repository (live-task files them under <out>/paid-responses).
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPaidCarrierCassettes, loadPaidCarrierCassette, replayPaidCarrierCassette, type PaidCarrierReplayReport } from './paidCarrierCassette';
@@ -47,4 +47,15 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   return values['fail-on-change'] && changed ? 1 : reports.some(report => report.networkCalls) ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main();
+/**
+ * True when this file is the program being run. `vite-node <file>` (without --script) rewrites argv[1] to its own bin and
+ * drops the file, so the usual argv[1] === this-file test never matched and the CLI printed nothing. Only the test suite
+ * imports this module, under vitest, whose argv[1] is neither.
+ */
+export function isDirectRun(argv: readonly string[], self: string): boolean {
+  const entry = argv[1];
+  if (!entry) return false;
+  return resolve(entry) === self || /^vite-node(?:\.m?js)?$/u.test(basename(entry));
+}
+
+if (isDirectRun(process.argv, fileURLToPath(import.meta.url))) process.exitCode = await main();

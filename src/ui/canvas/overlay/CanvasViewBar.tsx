@@ -49,7 +49,7 @@ export interface CanvasViewBarProps {
  * surface, not the icon button's shared active slab with its blue edge: on a
  * floating bar over a photo that slab reads as a second selection.
  */
-const PRESSED_VIEW_TOGGLE_CLASS = '!border-transparent !bg-accent-surface !text-primary [&:not(:focus-visible)]:!shadow-none';
+const PRESSED_VIEW_TOGGLE_CLASS = '!border-transparent !bg-accent-surface !text-primary !shadow-none';
 
 /**
  * Publishes the bar's own measured width on the root element, so the bell and

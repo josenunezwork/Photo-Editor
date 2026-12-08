@@ -260,6 +260,32 @@ it('lays a live task out as a capture directory the frozen solver replays with n
   expect(fail).not.toHaveBeenCalled();
 });
 
+it.each(['off', 'captured'] as const)('replays a recorded authored matte with its surround under --ranking %s', async ranking => {
+  // The production resolver records a working matte's box tight to its coverage. A ring-matched fill reads the
+  // pixels around the coverage, so the loaded authored matte must carry that surround or the fill is refused.
+  const out = await makeTempDir();
+  const source = syntheticSource();
+  const { recorder, program, deliveredPixels } = recordedLiveTask(source);
+  await writeLiveTaskReplayCapture({
+    out, recorder, view: { layerProgram: program }, goal: 'Remove the red mark cleanly.', source, result: source, deliveredPixels,
+    plannerProvider: 'fixture-cli', plannerModel: 'fixture-model', engineRevision: 'a'.repeat(40),
+    contractDigest: layerProgramContractDigest('toolkit-test'), capturedAt: '2026-12-07T00:00:00.000Z',
+  });
+  const record = JSON.parse(await readFile(join(out, 'runs/live-task.json'), 'utf8')) as LiveTaskCaptureRecord;
+  expect(record.capturedReplay.mattes[0]!.authoredRoi).toEqual({ x: 24, y: 24, width: 16, height: 16 });
+  const fail = vi.fn(async (): Promise<never> => { throw new Error('A frozen replay must not call a model or paid route.'); });
+  const worker: GeneralImageWorkerPort = { status: fail, propose: fail, experiment: fail, imageEdit: fail, cancel: vi.fn(async () => {}) };
+  const replay = (mode: 'off' | 'captured' | 'source') => rehearseFrozenSolver({
+    captureDir: out, worker, dockerImageId: 'sha256:offline-test', memory: askTierDockerMemoryLimit(), ranking: mode,
+    signal: new AbortController().signal,
+  });
+  const report = await replay(ranking);
+  expect(report.cases[0]!.metrics.roi.changedGt0).toBeGreaterThan(0);
+  // The same coverage and the same ring: the authored replay fills the mark exactly as the executed one does.
+  expect(report.cases[0]!.sha256).toBe((await replay('source')).cases[0]!.sha256);
+  expect(fail).not.toHaveBeenCalled();
+});
+
 it('captures a task run by the production controller the way the live task wires it, and the capture replays', async () => {
   const out = await makeTempDir();
   const source = syntheticSource();
