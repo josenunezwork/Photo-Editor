@@ -51,6 +51,7 @@ import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
+import { measureSceneGeometry } from './sceneModelAnalysis';
 import { canExecuteNativeRoi, copyNativeRoiPatch, nativeContextPadPx, padPixelRect, previewNativeRoi, retainNativeRoi, type NativeRoiPatch } from './nativeRoiExecution';
 import type {
   AdjustmentNodeValue,
@@ -721,6 +722,48 @@ function layerPhotoReframeOutput(
   return layerPhotoReframeUsesWorkingGrid(reframe, source) ? source : preview;
 }
 
+type StraightenSpec = Extract<ReframeSpec, { kind: 'straighten' }>;
+const STRAIGHTEN_TILT_UNMEASURED = 'No tilt could be measured in this photo, so it was not rotated. Give an angle to straighten it.';
+
+/**
+ * The scene tilt the program was admitted with, re-measured from the same working pixels and mapped as
+ * `toOperationScene` maps it: a roll under 0.25 degrees on a measured axis is level (0), no axis is unknown (null).
+ */
+function measureAdmittedSceneTilt(source: Raster): number | null {
+  const { chosenAxis, recommendedRollDegrees } = measureSceneGeometry(source, source, 'plain', null, {}).tilt;
+  if (recommendedRollDegrees !== null && Math.abs(recommendedRollDegrees) >= 0.25) return recommendedRollDegrees;
+  return chosenAxis !== null ? 0 : null;
+}
+
+/**
+ * The contract lets a straighten leave `rotationDegrees` null for the host to fill from the measured tilt. Resolve it
+ * once, from the working pixels, with the sign the saved-method path uses (`rotationDegrees = sceneTilt`), so preview
+ * and native Keep rotate by one angle. With no measurable tilt the reframe refuses rather than rotating by 0.
+ */
+function resolveLayerStraightenAngle(spec: StraightenSpec, stage: Raster): StraightenSpec {
+  if (spec.rotationDegrees !== null) return spec;
+  const tilt = measureAdmittedSceneTilt(stage);
+  if (tilt === null) throw new LayerSourceRefusedError('reframe', 'reframe:straighten', STRAIGHTEN_TILT_UNMEASURED);
+  return Object.freeze({ ...spec, rotationDegrees: tilt });
+}
+
+/** A post patch over the added canvas replaces the padding, which then stays the neutral carrier main always used. */
+function postPatchFillsFrameExtension(program: LayerProgram): boolean {
+  return program.post.some(layer => layer.kind === 'patch'
+    && collectMatteRefs(layer.where).some(ref => 'part' in ref && ref.part === FRAME_EXTENSION_PART));
+}
+
+/**
+ * Resolves the values a reframe leaves to the host from the stage pixels: a null straighten angle from the working
+ * source, and `auto` expansion padding from the photo border when no post patch fills the added canvas.
+ */
+function resolveHostReframe(spec: ReframeSpec, program: LayerProgram, working: Raster, stage: Raster): ReframeSpec {
+  if (spec.kind === 'frame' && spec.expand && spec.padding === 'auto' && !postPatchFillsFrameExtension(program)) {
+    return Object.freeze({ ...spec, padding: estimateBorderRgb(stage) });
+  }
+  return spec.kind === 'straighten' ? resolveLayerStraightenAngle(spec, working) : spec;
+}
+
 function planLayerStraightenFrame(
   source: Size, reframe: Extract<ReframeSpec, { kind: 'straighten' }>, target: RenderTarget, native: Size,
 ): GeneralImageRetainedFrame | null {
@@ -850,7 +893,7 @@ export function planLayerReframeFrame(
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
   if (reframe.kind === 'straighten') {
-    return planLayerStraightenFrame(sourceSize, reframe, target, native);
+    return planLayerStraightenFrame(sourceSize, resolveLayerStraightenAngle(reframe, source), target, native);
   }
   return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
     : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
@@ -1001,7 +1044,7 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'straighten') {
-    const frame = planLayerStraightenFrame(sourceSize, reframe, target, native);
+    const frame = planLayerStraightenFrame(sourceSize, resolveLayerStraightenAngle(reframe, source), target, native);
     if (!frame) throw new Error('Could not plan straighten transform for requested dimensions.');
     const { output } = frame.transform;
     const data = renderGeneralImageFrame(source, output, frame.transform, null);
@@ -2125,7 +2168,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
-    const spec = program.reframe;
+    // Values the contract leaves to the host resolve once here, so the cache key, the retained frame and Keep share them.
+    const spec = retained || input.executeReframe ? program.reframe
+      : resolveHostReframe(program.reframe, program, input.workingSource, preReframe);
     const expansion = spec.kind === 'frame' && spec.expand;
     const perspective = spec.kind === 'perspective';
     const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
@@ -2145,7 +2190,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -2159,7 +2204,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
         reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
       } else if (model && !input.executeReframe) {
-        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize, cropMarks);
+        const frame = planLayerReframeFrame(preReframe, spec, null, target, atlas.nativeSize, cropMarks);
         if (!frame?.requestedSize) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.size);
         const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
         retainLayerUpscale(frame, preReframe, raster, model);
@@ -2167,7 +2212,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
-          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
+          : applyLayerReframe(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks);
       }
       reframeFrame = reframed.frame;
       if (cacheReframe && !isStale()) {
