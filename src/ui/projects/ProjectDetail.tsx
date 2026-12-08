@@ -2441,11 +2441,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {dragActive && !ingestBusy ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-veil"
+          className={`pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg ${project.documents.length > 0 ? 'border-2 border-dashed border-accent bg-accent-veil' : 'bg-accent-veil opacity-50'}`}
           data-project-ingest-affordance="true"
           onPointerDown={(event) => event.stopPropagation()}
         >
-          {/* An empty project's own box names the drop where the person is looking; a label here would repeat it. */}
+          {/* An empty project's own box is the one lit target (dashed outline and label); this page layer is only a quiet tint there. */}
           {project.documents.length > 0 ? <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
             <Upload aria-hidden="true" className="h-4 w-4 text-accent" />
             {PROJECT_DETAIL_COPY.dropToAdd(project.name)}

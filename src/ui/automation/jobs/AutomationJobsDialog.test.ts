@@ -579,7 +579,7 @@ describe('Jobs degraded-health presentation', () => {
       ),
     ).toBeNull();
     expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Options → Apply Recipe…');
-    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Make These Consistent');
+    expect(AUTOMATION_JOBS_EMPTY_COPY).toContain('Looks…');
     expect(AUTOMATION_JOBS_EMPTY_COPY).not.toMatch(/canary|Automate Project/i);
   });
 
