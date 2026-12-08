@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d750ac1c5cff6959011741a18c87c3120fa4452e",
-  "editorRevision": "d750ac1c5cff6959011741a18c87c3120fa4452e",
+  "qualifiedBase": "17228c0f2fb3ae7d1e564a1bf8ff7bd50e7bbc7e",
+  "editorRevision": "17228c0f2fb3ae7d1e564a1bf8ff7bd50e7bbc7e",
   "files": [
     {
       "path": "index.html",
@@ -5516,13 +5516,23 @@
     },
     {
       "path": "src/lib/automation/generalImage/graphicFidelity.ts",
-      "sha256": "6b66c5f62ca3501b7db46c748bd5dce3f21742de26d8f2573ee0dd17f913376a",
-      "bytes": 33509
+      "sha256": "10cce2fe3219efa16a14db50ea76c72ff6f6d74ad199b729d2845922719b6014",
+      "bytes": 35063
+    },
+    {
+      "path": "src/lib/automation/generalImage/graphicPrintRoute.ts",
+      "sha256": "06001e16fa8476081b3b744e307bbd5756a2139b43a0cfa1bc7dcf1dccbe1efd",
+      "bytes": 10159
     },
     {
       "path": "src/lib/automation/generalImage/graphicSubstrate.ts",
       "sha256": "9f88616db6cfefd522dea791e208920660a3873c6c3850dce39b1adf24557d97",
       "bytes": 8967
+    },
+    {
+      "path": "src/lib/automation/generalImage/graphicSurfaceReference.ts",
+      "sha256": "545021c0e4025869076f146c21fd522c63426fd6140dfc91a11d98ad49c045a6",
+      "bytes": 12703
     },
     {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
