@@ -226,7 +226,31 @@ export function applyRetainedMaskedPatch(
   const studioShadow = step.nativeReplay?.kind === 'studio-shadow';
   const recolor = step.nativeReplay?.kind === 'recolor';
   const structural = step.nativeReplay?.kind === 'seam' || step.nativeReplay?.kind === 'rail';
-  const replay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
+  const stepReplay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
+  if (stepReplay?.kind === 'component-local') {
+    if (!mapping && step.mask?.length === workingRoi.width * workingRoi.height
+      && (!limit || limit.length === nativeRoi.width * nativeRoi.height)
+      && (!permission || permission.length === current.width * current.height)) {
+      const cover = step.nativeProtection?.(nativeRoi, current);
+      if (step.nativeProtection && (!cover || cover.length !== nativeRoi.width * nativeRoi.height)) return current;
+      const alpha = project(step.mask).slice();
+      for (let i = 0; i < alpha.length; i += 1) {
+        const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
+        alpha[i] = cover?.[i] ? 0 : Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
+      }
+      if (!alpha.some(Boolean)) return current;
+      const healed = healComponentLocalNative(current, step.sourceSize, nativeRoi, alpha, step.nativeProtection, stepReplay);
+      if (healed) {
+        const composited = compositeDetailTransferPatch({
+          destination: current, roi: nativeRoi, alpha, patch: healed, workingSource: null, detail: 'none', inwardFeatherPx: 0,
+        }).raster;
+        return blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
+      }
+    }
+  }
+  // A native mask that is no longer a set of specks, a cluster without clean native source, or protection that
+  // cannot answer for the collar keeps the replay this step had before the component-local one existed.
+  const replay = stepReplay?.kind === 'component-local' ? stepReplay.declined : stepReplay;
   if (replay?.kind === 'recolor') {
     const alpha = project(replay.allowed);
     if ((limit && limit.length !== alpha.length) || (permission && permission.length !== current.width * current.height)) return current;
@@ -269,27 +293,6 @@ export function applyRetainedMaskedPatch(
       }
     }
     return { ...current, data };
-  }
-  if (replay?.kind === 'component-local' && !mapping && step.mask?.length === workingRoi.width * workingRoi.height
-    && (!limit || limit.length === nativeRoi.width * nativeRoi.height)
-    && (!permission || permission.length === current.width * current.height)) {
-    const cover = step.nativeProtection?.(nativeRoi, current);
-    if (step.nativeProtection && (!cover || cover.length !== nativeRoi.width * nativeRoi.height)) return current;
-    const alpha = project(step.mask).slice();
-    for (let i = 0; i < alpha.length; i += 1) {
-      const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
-      alpha[i] = cover?.[i] ? 0 : Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
-    }
-    if (!alpha.some(Boolean)) return current;
-    const healed = healComponentLocalNative(current, step.sourceSize, nativeRoi, alpha, cover ?? null, replay);
-    // A native mask that is no longer a set of specks, or a cluster without clean native source, keeps the
-    // upsampled preview patch below, exactly as before this replay existed.
-    if (healed) {
-      const composited = compositeDetailTransferPatch({
-        destination: current, roi: nativeRoi, alpha, patch: healed, workingSource: null, detail: 'none', inwardFeatherPx: 0,
-      }).raster;
-      return blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
-    }
   }
   const isAssetReplay = replay?.kind === 'surface-asset' || replay?.kind === 'flat-asset';
   const resolvedNative = (isAssetReplay || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
@@ -576,10 +579,12 @@ export function applyRetainedMaskedPatch(
 /**
  * Reruns `componentLocalFill` on native pixels under the native write alpha. Sources come from a native window
  * covering every collar; the working-grid exclusion is projected onto it (protected parts and people grown by half a
- * working pixel, so a rounded boundary never lends their colour) and native protection is added inside the ROI.
+ * working pixel, so a rounded boundary never lends their colour) and native protection is added across the whole
+ * window, since collars reach past the ROI. Protection that cannot answer for the window declines the heal.
  */
 function healComponentLocalNative(
-  current: RgbaImage, sourceSize: Size, nativeRoi: PixelRect, alpha: Uint8Array, cover: Uint8Array | null,
+  current: RgbaImage, sourceSize: Size, nativeRoi: PixelRect, alpha: Uint8Array,
+  protection: GeneralImageMaskedPatchStep['nativeProtection'],
   replay: Extract<LayerEdgeReplay, { kind: 'component-local' }>,
 ): RgbaImage | null {
   const sx = current.width / sourceSize.width, sy = current.height / sourceSize.height;
@@ -620,10 +625,10 @@ function healComponentLocalNative(
       for (let dy = Math.max(0, y - radius); dy <= Math.min(height - 1, y + radius); dy++) excluded[dy * width + x] = 1;
     }
   }
-  if (cover) {
-    for (let i = 0; i < cover.length; i++) {
-      if (cover[i]) excluded[(nativeRoi.y - y0 + Math.floor(i / nativeRoi.width)) * width + nativeRoi.x - x0 + i % nativeRoi.width] = 1;
-    }
+  if (protection) {
+    const cover = protection(window, current);
+    if (!cover || cover.length !== width * height) return null;
+    for (let i = 0; i < cover.length; i++) if (cover[i]) excluded[i] = 1;
   }
   const fill = componentLocalFill({ width, height, data: sliceDestinationRoi(current, window) },
     { ...nativeRoi, x: nativeRoi.x - x0, y: nativeRoi.y - y0 }, alpha,

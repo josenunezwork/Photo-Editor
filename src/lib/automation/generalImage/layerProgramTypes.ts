@@ -522,8 +522,11 @@ export type StandardLayerEdgeReplay =
     }>
   /** `op:repair-compression` ran on native pixels for the preview; Keep reruns the same repair on the native grid. */
   | Readonly<{ kind: 'compression-repair' }>
-  /** Scattered specks healed per cluster from their own collar; Keep reruns `componentLocalFill` on native pixels. */
-  | Readonly<{ kind: 'component-local' } & ComponentLocalReplay>;
+  /**
+   * Scattered specks healed per cluster from their own collar; Keep reruns `componentLocalFill` on native pixels.
+   * `declined` is the replay Keep uses when the native heal declines (the matte-edge replay on an edge matte).
+   */
+  | Readonly<{ kind: 'component-local'; declined?: StandardLayerEdgeReplay } & ComponentLocalReplay>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';
