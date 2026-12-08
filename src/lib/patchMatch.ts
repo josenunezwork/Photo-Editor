@@ -54,6 +54,14 @@ export interface InpaintOptions {
 }
 
 /**
+ * Test seam, unset in production: with a context mask, called on every patch distance with the masked function's result,
+ * the result the search used, and whether that pixel was dispatched to the unmasked function.
+ */
+export const patchDistanceProbe: {
+  compare: ((masked: number, used: number, unmaskedDispatch: boolean) => void) | null;
+} = { compare: null };
+
+/**
  * mulberry32 — a tiny, fast, deterministic 32-bit PRNG. Returns a function that
  * yields floats in [0, 1). Used so inpainting is reproducible (and testable)
  * instead of depending on Math.random.
@@ -271,7 +279,19 @@ export function inpaintDetailed(image: InpaintImage, mask: Uint8Array, options: 
     }
     return sum / area;
   };
-  const patchDistance = skipContext ? maskedPatchDistance : unmaskedPatchDistance;
+  // Per target pixel: a fully usable patch (`usedArea === area`) takes the unmasked function. That is exact: the masked
+  // loop visits the same clamped pixels in the same order, never skips one, compares against `cutoff * used` with
+  // `used === area`, and returns `sum / used`, so both return the identical double (and the same early exit).
+  const distanceFor = (p: number) => {
+    const pick = usedArea && usedArea[p] !== area ? maskedPatchDistance : unmaskedPatchDistance;
+    const probe = patchDistanceProbe.compare;
+    if (!probe || !usedArea) return pick;
+    return (tx: number, ty: number, scx: number, scy: number, cutoff: number) => {
+      const picked = pick(tx, ty, scx, scy, cutoff);
+      probe(maskedPatchDistance(tx, ty, scx, scy, cutoff), picked, pick === unmaskedPatchDistance);
+      return picked;
+    };
+  };
 
   const maxRadius = Math.max(width, height);
 
@@ -286,6 +306,7 @@ export function inpaintDetailed(image: InpaintImage, mask: Uint8Array, options: 
       const p = holePixels[k];
       const px = p % width;
       const py = (p / width) | 0;
+      const patchDistance = distanceFor(p);
 
       let bestSrc = nnf[p];
       let bestDist = patchDistance(px, py, bestSrc % width, (bestSrc / width) | 0, Number.POSITIVE_INFINITY);
