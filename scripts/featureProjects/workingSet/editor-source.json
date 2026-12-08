@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c7249fa9ce2c1f2c4acb3f9d500dcd8798036d19",
-  "editorRevision": "c7249fa9ce2c1f2c4acb3f9d500dcd8798036d19",
+  "qualifiedBase": "2e497e7586bf6a1de329f310cf0697f4654ef645",
+  "editorRevision": "2e497e7586bf6a1de329f310cf0697f4654ef645",
   "files": [
     {
       "path": "index.html",
@@ -16556,8 +16556,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "b6e2fe9f8182194f362d33c04d797642837de343eaa4e984b33fa542f6ee92c8",
-      "bytes": 213099
+      "sha256": "a78c2f18cfbdc876cb2c865fe715e54ec7c53ff4979120cdc117df7f09417743",
+      "bytes": 216165
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -16760,6 +16760,11 @@
       "bytes": 9273
     },
     {
+      "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
+      "sha256": "4f2d4ef033c40fc349c1575218afc07c58e3e485491b591df649f8a71ad2fb9d",
+      "bytes": 4226
+    },
+    {
       "path": "src/ui/projects/batch-export-review-lazy/convertBatchExportFile.ts",
       "sha256": "5176c54c9d4eb4f3b5ef7974ffbfc2513f0a6a22f00c3ec189f39b4d4bd7fc60",
       "bytes": 7169
@@ -16816,8 +16821,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueBand.tsx",
-      "sha256": "09e9ef550c71328c42d13f1fee08b35035b383cc23563164d8cf4e73b07eb36e",
-      "bytes": 10771
+      "sha256": "c8c1f26b696ed4db71efbcd762ac284891f9e0d12a3e6e1048c7dd43f9ef700b",
+      "bytes": 12792
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
@@ -16831,8 +16836,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
-      "sha256": "1968026d539a7cf8528620ccf66fe1f771d3b7b39bc1d7466cbe57cc19e59f66",
-      "bytes": 2286
+      "sha256": "736a5ba152db1c2721ffce3e5da9c22ae55ba56cdc80fe1aca8ec1d185de6c3f",
+      "bytes": 3201
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckKeys.ts",
@@ -16903,6 +16908,11 @@
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
       "sha256": "0d081e1168e9e66d03c6714d4d2fa8b2054f665b68a88f25d8efc5ba6ac1a9a0",
       "bytes": 13286
+    },
+    {
+      "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
+      "sha256": "bd2546a27fd7e408913736fa5927d91b5a58fe345f3ab1d0254d3114aaec7b44",
+      "bytes": 916
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookApply.ts",
