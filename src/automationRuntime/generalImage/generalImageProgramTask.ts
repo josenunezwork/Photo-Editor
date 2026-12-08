@@ -300,6 +300,8 @@ export interface GeneralImageFrameHandoff {
 }
 
 const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
+/** Model-turn failures that are a reply the editor could not use; reported as one, not as the provider being down. */
+const MALFORMED_REPLY_REASONS: ReadonlySet<GeneralImageModelTurnError['reason']> = new Set(['invalid-proposal', 'invalid-json', 'output-incomplete']);
 const WORKER_SOURCE_OUTCOME_LIMIT = 32;
 
 interface ProgramTaskPorts<RequestToken> {
@@ -529,6 +531,7 @@ export async function runDeltaReview({ overview, delta, paired, layerKinds, prop
       }
     } catch (error) {
       if (error instanceof ModelAdmissionError) throw error;
+      if ((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError') throw error;
     }
     return { state: 'look', doubts: delta.affected, reviewIncomplete: true };
 }
@@ -2785,7 +2788,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     } catch (error) {
       if (!current()) return;
       const reason = error instanceof ModelAdmissionError ? error.reason
-        : error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal' ? 'invalid-proposal' : 'provider-unavailable';
+        // A malformed, unparseable or truncated reply is the model's answer, not an outage: say so.
+        : error instanceof GeneralImageModelTurnError && MALFORMED_REPLY_REASONS.has(error.reason) ? 'invalid-proposal' : 'provider-unavailable';
       if (repairStarted || (latestCandidate && !(error instanceof WholePhotoScopeRequiredError))) {
         if (await deliverRetainedDraft(reason, undefined, error instanceof ModelAdmissionError ? error.refusalCause : null) || !current()) return;
       }

@@ -54,6 +54,7 @@ function signature(overrides: Partial<OverlayLiveSignature> = {}): OverlayLiveSi
     quickMaskSession: null,
     quickMaskRevision: -1,
     selectionCarry: null,
+    pressBlocked: false,
     ...overrides,
   };
 }
@@ -107,6 +108,7 @@ describe('overlay idle repaint fence — behaviour', () => {
       { quickMaskSession: { revision: 1 }, quickMaskRevision: 1 },
       { quickMaskRevision: 7 },
       { selectionCarry: { x: 3, y: 0 } },
+      { pressBlocked: true },
     ];
     for (const override of moved) {
       expect(

@@ -1203,7 +1203,9 @@ export async function reviewDraft(
   let rawResponse: unknown;
   try {
     rawResponse = await transport(payload);
-  } catch {
+  } catch (error) {
+    // A cancelled review is an abort, not an unfinished review: the caller stops instead of judging the draft.
+    if ((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError') throw error;
     return incompleteReview('Visual review could not complete. Inspect the draft before keeping.');
   }
   const parsed = parseReviewModelResponse(rawResponse, allowedLayerIds.length > 0 ? allowedLayerIds : undefined);

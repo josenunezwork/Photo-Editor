@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a61b062ea76c385291b22fe1d33ae21cfffc0bc4",
-  "editorRevision": "a61b062ea76c385291b22fe1d33ae21cfffc0bc4",
+  "qualifiedBase": "640ac465712e73f56a4a72a1f3f2900b40c6e20d",
+  "editorRevision": "640ac465712e73f56a4a72a1f3f2900b40c6e20d",
   "files": [
     {
       "path": "index.html",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "136da91ca172a919b91c3609555ce962e29c6edf6927dda693eaa3421a87dc00",
-      "bytes": 165171
+      "sha256": "64a9c1a93d0be3b5ace043ac273ea493884afc493e6d60336b0b9da731a97e63",
+      "bytes": 165661
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "5c21770361a52319f1fbc597ed61fb1a3e573420595c0cef3fbb4652fcc545bd",
-      "bytes": 348053
+      "sha256": "ace38de588faca996f85f0bb6078b4a0970a1e3f94c827782c18b6d06e62c51c",
+      "bytes": 350436
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -3321,8 +3321,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "1b6752dc6c3858e63ce0995eaf1df65691f9fb0510ee6c1c3c3bb833544cbc50",
-      "bytes": 36036
+      "sha256": "e5c108a040a91980009b3015053fccc4f9232fb2143e4fa05b9fdf2b329527ce",
+      "bytes": 36622
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -6351,8 +6351,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/reviewContract.ts",
-      "sha256": "a6dd814676ad7ddbe99a86f1e813d117eef37dc92e2edc30585bf96fe57e1235",
-      "bytes": 80825
+      "sha256": "28626eebc20b9956641aa973f8282b4315f365b0870d1410d497b17808ac086b",
+      "bytes": 81056
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
@@ -13046,8 +13046,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "8cf4816b872538adf96c0bbdf0c4c924a8f5eab0eb615968af0fa09319aaafe4",
-      "bytes": 551888
+      "sha256": "5950ac1a99032eae184237b1e2b9e67a4d07de4515156bde073523f2f7e9c977",
+      "bytes": 552798
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13111,13 +13111,18 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "8d5a0ebaa1881c41081c308ce9e473b53e38d30f1b52b0e1d323032ffaf1f3e3",
-      "bytes": 133634
+      "sha256": "bb842958aff52ab8b3e6634058db931762d8366edc06ce16b9dc5a6e448e2b80",
+      "bytes": 134345
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
-      "sha256": "4a882084a6bde05b172606462737c6286aaab27b5613ff31da346c9fe54cdc2b",
-      "bytes": 40336
+      "sha256": "8468b82508643d3daa468aeb5d369ce4d630396ae790415c7228d6a2a8eff9b8",
+      "bytes": 23209
+    },
+    {
+      "path": "src/ui/canvas/agent/creativePartnerKeepCommits.ts",
+      "sha256": "ee80db7012cf6beef9c1e8df2f49018ff8c9aa1300a76803c08f643066a72dd0",
+      "bytes": 21187
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeptProof.ts",
@@ -13131,8 +13136,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerMarkRemoval.ts",
-      "sha256": "5cb3ba7ee9c8e772958cb66bfc960b6e9b9d32a0b327f48ce873c4377d5c64b6",
-      "bytes": 3859
+      "sha256": "f902b1e5d9b5a47a8da010cf9df54293159463a6e6e91aa0026f5f9c39a7aace",
+      "bytes": 698
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerNativeProof.ts",
@@ -13545,6 +13550,21 @@
       "bytes": 1271
     },
     {
+      "path": "src/ui/canvas/hooks/toolCursor.ts",
+      "sha256": "8ca088a1b460b0b6cd03ca23d1596262fe872c12c59dc7d7d0da31cc7c09284c",
+      "bytes": 1586
+    },
+    {
+      "path": "src/ui/canvas/hooks/toolPressBlock.ts",
+      "sha256": "03421b0cc5d2271ae7e1e4604aae5b6fc5c9bd57e89b0d23884a313153f2747b",
+      "bytes": 2826
+    },
+    {
+      "path": "src/ui/canvas/hooks/toolPressBlockCopy.ts",
+      "sha256": "d42a8730694423a31efd94236fdc710e638c9707bb20b37274b522685f5f3226",
+      "bytes": 475
+    },
+    {
       "path": "src/ui/canvas/hooks/useAgentCanvasGateway.ts",
       "sha256": "839cac37c494310cfbd9a6864666cb3cbb488d34f801a9ae1bd178a7ad0684c4",
       "bytes": 4695
@@ -13556,13 +13576,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "987c5c71adacd6ec27f22ed0e94c385a087c0e731c8e34b40b96e7b53271dd71",
-      "bytes": 321225
+      "sha256": "13436f6754f69c3891dd109279f0e0a47fe8345ba53287730cb7f0a82ca7f98a",
+      "bytes": 322854
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
-      "sha256": "4737e4ba6b229392a2509c7babf8ca1ab259f6e28401e7a7344806a663005203",
-      "bytes": 7194
+      "sha256": "5e6279a89d62eceb11d32dd27a319d667061860a6bf895a21e42bfa9f2dfb95f",
+      "bytes": 7416
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasKeyboardInteraction.ts",
@@ -16031,8 +16051,8 @@
     },
     {
       "path": "src/ui/panels/properties/BlendIfWidget.tsx",
-      "sha256": "563754c35dac6bc9005f716d2297e8929100b6ef91bd466ad0c71235b44a6604",
-      "bytes": 13931
+      "sha256": "3bba3f2f3ec896da4d6f0d9c01c3a162fe1f572451c9e3194166d8b539626b0a",
+      "bytes": 13948
     },
     {
       "path": "src/ui/panels/properties/ChannelMixerReviewLauncher.tsx",
@@ -16541,8 +16561,8 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "776906c1787a896ab3d977e7f1717c1d44b21601c06613557e8fec323b87ccfb",
-      "bytes": 6983
+      "sha256": "808eb2d4caa692f89dd1d26a75dad72e4f93f148034694831c535ea90d161abb",
+      "bytes": 7000
     },
     {
       "path": "src/ui/primitives/ToggleGroup.tsx",
@@ -18371,8 +18391,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "99f03def1d678795c4dc0212af0b481c7c04d414f1c5631b70201c12ef527654",
-      "bytes": 150816
+      "sha256": "2dcd5390df67e82e3cde948c48505999519ac9a4fccbeb2d40aa3549f1eb854c",
+      "bytes": 151137
     }
   ]
 }

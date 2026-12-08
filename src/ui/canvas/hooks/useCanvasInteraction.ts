@@ -257,6 +257,8 @@ import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
+import { toolCursorClass } from './toolCursor';
+import { toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import type {
   CanvasInteraction,
   CloneSession,
@@ -1813,6 +1815,9 @@ export interface CanvasInteractionResult {
   readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
   readonly clearHealEdgeReadout: () => void;
   readonly healEdgeReadoutRef: MutableRefObject<HTMLDivElement | null>;
+  /** Set while a press with the active tool would be refused; its reason fills the readout. */
+  readonly pressBlock: ToolPressBlock | null;
+  readonly pressBlockReadoutRef: MutableRefObject<HTMLDivElement | null>;
   readonly clearPointerCursor: () => void;
   readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
   /**
@@ -2007,6 +2012,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, []);
   const {
     brushCursorRef,
+    pressBlockedRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -3333,6 +3339,36 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'heal') updateHealEdgeReadout(healHoverPointRef.current);
     else clearHealEdgeReadout();
   }, [activeTool, clearHealEdgeReadout, updateHealEdgeReadout, toolOptions]);
+
+  // A press the handler below would refuse, read ahead so the cursor and a
+  // one-line readout beside it say so before the click instead of a silent no.
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
+  const settingSource = modifierKeys.altKey || Boolean(toolOptions.cloneSourceArmed);
+  const pressBlock = useMemo(() => toolPressBlock({ activeTool, document, activeEditTarget, quickMaskActive, settingSource }),
+    [activeEditTarget, activeTool, document, quickMaskActive, settingSource]);
+  const pressBlockRef = useRef(pressBlock);
+  pressBlockRef.current = pressBlock;
+  pressBlockedRef.current = pressBlock !== null;
+  const pressBlockReadoutRef = useRef<HTMLDivElement | null>(null);
+  /** Moves the readout with the pointer by transform only; null hides it. */
+  const placePressBlockReadout = useCallback((point: LocalPoint | null) => {
+    const readout = pressBlockReadoutRef.current;
+    if (!readout) return;
+    // Space turns the press into a pan, which is never refused.
+    if (!point || !pressBlockRef.current || spacePressedRef.current) {
+      if (!readout.hidden) readout.hidden = true;
+      return;
+    }
+    if (readout.hidden) readout.hidden = false;
+    // Beside the pointer, flipped to its other side near the canvas's right or bottom edge.
+    const bounds = readout.parentElement;
+    const x = bounds && point.x + 16 + readout.offsetWidth > bounds.clientWidth - 8 ? point.x - 12 - readout.offsetWidth : point.x + 16;
+    const y = bounds && point.y + 20 + readout.offsetHeight > bounds.clientHeight - 8 ? point.y - 12 - readout.offsetHeight : point.y + 20;
+    readout.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }, [spacePressedRef]);
+  useLayoutEffect(() => {
+    placePressBlockReadout(pressBlock ? brushCursorRef.current : null);
+  }, [brushCursorRef, placePressBlockReadout, pressBlock]);
 
   const cancelHealStroke = useCallback(() => {
     const session = healStrokeRef.current;
@@ -6527,6 +6563,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       && pressMovesSelection({ selection: document?.selection ?? null, point: docPoint, shiftKey: event.shiftKey, altKey: event.altKey, mode: toolOptions.selectionMode });
     setSelectionMoveHover((current) => (current === overSelection ? current : overSelection));
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
+    if (pressBlockRef.current) placePressBlockReadout(point);
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -7875,17 +7912,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? activeHandleCursorClass
             : activeSelectionCursorClass
               ? activeSelectionCursorClass
-              : activeTool === 'move' || activeTool === 'transform'
-                ? 'cursor-move'
-                : activeTool === 'zoom'
-                  ? modifierKeys.altKey ? 'cursor-zoom-tool-out' : 'cursor-zoom-tool'
-                  : activeTool === 'picker'
-                    ? 'cursor-picker-tool'
-                    : activeTool === 'text'
-                      ? 'cursor-text'
-                    : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket' || activeTool === 'pen' || activeTool === 'shape'
-                      ? 'cursor-crosshair'
-                      : 'cursor-default';
+              : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource });
   const clearPointerCursor = useCallback(() => {
     clearHealEdgeReadout();
     straightPaintGesture?.leave();
@@ -7896,7 +7923,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSelectionMoveHover(false);
     setCursor(null);
     hideWandPreview();
-  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
+    placePressBlockReadout(null);
+  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
@@ -7941,6 +7969,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
+    pressBlock,
+    pressBlockReadoutRef,
     updateCropPreviewRect,
   };
 }
