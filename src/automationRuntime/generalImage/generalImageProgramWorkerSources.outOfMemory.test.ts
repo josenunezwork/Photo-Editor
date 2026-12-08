@@ -7,7 +7,7 @@ import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/ge
 import {
   MARK_REMOVAL_NO_SUPPORTED_REMOVAL, MARK_REMOVAL_TOO_LITTLE_CONTEXT, WORKER_SANDBOX_MEMORY_REFUSAL as WORKER_SANDBOX_MEMORY_REASON,
 } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
-import { IMAGE_SANDBOX_MEMORY_MESSAGE } from '../../../scripts/generalImageWorker/dockerRunner';
+import { IMAGE_SANDBOX_MEMORY_MESSAGE } from '@/../scripts/generalImageWorker/dockerRunner';
 import { createGeneralImageProgramWorkerSources, WORKER_SANDBOX_MEMORY_REFUSAL } from './generalImageProgramWorkerSources';
 
 type Dispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
