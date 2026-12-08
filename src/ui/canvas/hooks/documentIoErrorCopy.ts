@@ -4,6 +4,7 @@ export const DOCUMENT_IO_ERROR_COPY = {
   closeTab: 'The editor could not confirm the tab closed. Check which tabs are open and save your work before trying again.',
   closedCleanup: 'The tab closed, but the editor could not finish freeing its memory. If the editor slows down, save your other work and reload.',
   openFile: (name: string) => `“${name}” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again.`,
+  openStalled: (name: string) => `Opening ${name} stopped responding. Your open work is unchanged. Try opening it again.`,
   openPickedFile: 'The file could not be opened. Your work is still open. Choose the file again or check that you can access it.',
   openFolder: 'The folder could not be read. Your files are unchanged. Check that you can access the folder and try again.',
   placeFile: (name: string) => `“${name}” could not be added. The file may be empty or damaged. Choose a different image.`,

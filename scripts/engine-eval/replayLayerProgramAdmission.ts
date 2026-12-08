@@ -23,6 +23,7 @@ import { resolveAgySessionKey } from '../generalImageWorker/agyCliProvider';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 function prohibited(path: string): boolean {
   return path.split(/[\\/]/u).some(segment => /^(?:heldout|holdout)(?:$|[-_])/iu.test(segment));
@@ -1023,7 +1024,7 @@ export async function runKt5Replay() {
 }
 
 // Execute directly when invoked as a CLI script via `vite-node --script`.
-if (process.argv[1]?.endsWith('replayLayerProgramAdmission.ts')) {
+if (isEntryModule(import.meta.url)) {
   const report = await runKt5Replay();
   console.log(JSON.stringify(report, null, 2));
   if (report.dev.rate < 0.95 || report.forged.rate < 0.95 || report.open40.rate < 0.95 || !report.loopBounds.allWithinBounds) {

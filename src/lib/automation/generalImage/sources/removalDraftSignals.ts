@@ -4,6 +4,8 @@ import { encodedLuma, photoGradientTolerance } from '@/lib/automation/generalIma
 
 const PATCH_RADIUS = 2;
 const PATCH_AREA = (2 * PATCH_RADIUS + 1) ** 2;
+/** Rows a patch centre keeps from the frame edge: the descriptor's vertical gradient reads one row past the patch. */
+const PATCH_ROW_MARGIN = PATCH_RADIUS + 1;
 const NEAR_COLLAR_PAD_PX = 48;
 const WIDE_PANEL_MIN_PAD_PX = 88;
 const WIDE_PANEL_MAX_PAD_PX = 180;
@@ -187,9 +189,9 @@ export function buildRemovalSurroundModel(before: Raster, matte: ResolvedMatte):
     salientCap: number,
   ): number => {
     const x0 = Math.max(PATCH_RADIUS, roi.x - pad);
-    const y0 = Math.max(PATCH_RADIUS, roi.y - pad);
+    const y0 = Math.max(PATCH_ROW_MARGIN, roi.y - pad);
     const x1 = Math.min(width - PATCH_RADIUS, roi.x + roi.width + pad);
-    const y1 = Math.min(height - PATCH_RADIUS, roi.y + roi.height + pad);
+    const y1 = Math.min(height - PATCH_ROW_MARGIN, roi.y + roi.height + pad);
     if (x1 <= x0 || y1 <= y0) return 0;
     const stride = Math.max(minStride, Math.floor(Math.sqrt(Math.max(1, (x1 - x0) * (y1 - y0)) / targetScan)));
     const entries: { readonly f: Float32Array; readonly sal: number }[] = [];
@@ -254,8 +256,8 @@ export function measureRemovalInteriorTexture(
   const colorDists: number[] = [];
   const inLaps: number[] = [];
   const inGrads: number[] = [];
-  const y0 = Math.max(PATCH_RADIUS, roi.y);
-  const y1 = Math.min(height - PATCH_RADIUS, roi.y + roi.height);
+  const y0 = Math.max(PATCH_ROW_MARGIN, roi.y);
+  const y1 = Math.min(height - PATCH_ROW_MARGIN, roi.y + roi.height);
   const x0 = Math.max(PATCH_RADIUS, roi.x);
   const x1 = Math.min(width - PATCH_RADIUS, roi.x + roi.width);
 
@@ -837,15 +839,27 @@ export function measureRemovalDraftSignals(
   });
 }
 
-export type RemovalDraftDecision = 'residue' | 'outside' | 'penalty' | 'tie';
+export type RemovalDraftDecision = 'residue' | 'outside' | 'collapse' | 'penalty' | 'clean' | 'tie';
+
+/**
+ * Smear at which a draft has flattened a textured surround: 2.5 times the penalty's smear scale. `textureCollapse`
+ * is measured against the surround's own detail, so a flat fill on a flat surround stays near 0.
+ */
+const SMEAR_COLLAPSED = 1;
+/** Penalty under which a draft reads as clean on every signal (residue, seam, texture, smear, outside). */
+const CLEAN_PENALTY = 0.3;
+const CLEAN_RESIDUE = 0.1;
 
 /**
  * Deterministic order of two removal drafts. Rules, first match wins:
  * 1. residue: a draft keeping at least 25% of the target's contrast loses to one keeping at most half as much and 15 points less;
  * 2. outside: a draft changing pixels outside the zone by 2 levels more (mean) loses;
- * 3. penalty: the draft whose weighted penalty is lower by max(0.05, 12% of the larger) wins, provided it is not
+ * 3. collapse: a draft that flattened a textured surround (smear at least 1) loses to one with at most half its
+ *    smear, a closer patch match to the surround, a lower penalty, and less than 25% of the target's contrast left;
+ * 4. penalty: the draft whose weighted penalty is lower by max(0.05, 12% of the larger) wins, provided it is not
  *    worse than the other on any single signal by more than max(that signal's slack, 25% of the larger value);
- * 4. tie: otherwise neither draft is decisively better (mixed or close signals); callers may ask a ranker or keep
+ * 5. clean: both drafts score under 0.3 penalty and 0.1 residue, so either can be kept; `incumbent` stays;
+ * 6. tie: otherwise neither draft is decisively better (mixed or close signals); callers may ask a ranker or keep
  *    `incumbent`, and `challengerWins` is false.
  */
 export function compareRemovalDrafts(
@@ -859,6 +873,11 @@ export function compareRemovalDrafts(
   if (Math.abs(incumbent.outside - challenger.outside) >= OUTSIDE_DECISIVE_GAP) {
     return { challengerWins: challenger.outside < incumbent.outside, decidedBy: 'outside' };
   }
+  const collapseLoser = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) =>
+    a.smear >= SMEAR_COLLAPSED && b.smear <= a.smear / 2 && b.texture < a.texture && b.residue < RESIDUE_DECISIVE
+    && b.penalty < a.penalty;
+  if (collapseLoser(incumbent, challenger)) return { challengerWins: true, decidedBy: 'collapse' };
+  if (collapseLoser(challenger, incumbent)) return { challengerWins: false, decidedBy: 'collapse' };
   const margin = Math.max(PENALTY_DECISIVE_ABS, PENALTY_DECISIVE_REL * Math.max(incumbent.penalty, challenger.penalty));
   const worseSomewhere = (a: RemovalDraftSignalVector, b: RemovalDraftSignalVector) =>
     (Object.keys(SIGNAL_WORSE_ABS) as (keyof typeof SIGNAL_WORSE_ABS)[]).some(key =>
@@ -869,5 +888,7 @@ export function compareRemovalDrafts(
   if (challenger.penalty - incumbent.penalty >= margin && !worseSomewhere(incumbent, challenger)) {
     return { challengerWins: false, decidedBy: 'penalty' };
   }
+  const clean = (a: RemovalDraftSignalVector) => a.penalty < CLEAN_PENALTY && a.residue < CLEAN_RESIDUE;
+  if (clean(incumbent) && clean(challenger)) return { challengerWins: false, decidedBy: 'clean' };
   return { challengerWins: false, decidedBy: 'tie' };
 }

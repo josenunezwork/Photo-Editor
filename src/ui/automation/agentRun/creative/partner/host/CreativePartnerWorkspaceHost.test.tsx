@@ -34,7 +34,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/aut
 import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
-import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
@@ -972,6 +972,49 @@ describe('Ask production workspace host', () => {
     // Ask continues from the restored photo, as Continue From This Photo would, and says what happened.
     await waitFor(() => expect(fixture.admitSource).toHaveBeenCalledTimes(1));
     expect(screen.getByText(ASK_COPY.replyUndone)).toBeTruthy();
+  });
+
+  it('arms the composer Brush from More Options → Mark Area instead of opening a second area review', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const fixture = sessionFixture();
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session, client: { ...fixture.session.client, getView: () => checked } };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const mark = await screen.findByRole('button', { name: ASK_COPY.markArea });
+    await act(async () => { fireEvent.click(mark); });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    expect(session.createRegionReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps a marked area after Keep, bound to the kept photo, so the next request still means this area', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const fixture = sessionFixture();
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      keep: vi.fn(async review => {
+        const historyCommand = commitAskTestLayer();
+        view = { ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+        for (const listener of [...listeners]) listener();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    const marked = useEditorStore.getState().document!;
+    const mask = new Float32Array(9 * 5);
+    mask.fill(1, 0, 18);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    act(() => setAskMarkedArea({ documentId: marked.id, revision: marked.revision, width: 9, height: 5 }, mask));
+    await act(async () => { fireEvent.click(keep); });
+    const kept = useEditorStore.getState().document!;
+    expect(kept.revision).not.toBe(marked.revision);
+    const area = resolveActiveAskArea(kept);
+    expect(area.hasArea).toBe(true);
+    expect(area.featheredMask).toBe(mask);
   });
 
   it('after Keep, "undo" / "undo that" is the one History Undo of the Keep, and the kept edit comes back as the draft to refine', async () => {

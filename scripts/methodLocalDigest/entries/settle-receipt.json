@@ -1,14 +1,14 @@
 {
-  "base": "06c02035d9f13f880327ea7f99eb06a25a01a4fc22c83566cf1576b6bb480c78",
-  "accepted": "e340a8442653107fc785fe4918a46293f86c4fee03fe96c82f1c83481e45d1aa",
+  "base": "e340a8442653107fc785fe4918a46293f86c4fee03fe96c82f1c83481e45d1aa",
+  "accepted": "6078666cddef60fa1e76160c900fe253a53e3898cdf2bb868ec9301adcf76f0c",
   "declarations": [
     {
-      "lane": "copyvoice",
+      "lane": "fx-recovery3",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/image/decodeWorkerClient.ts"
       ],
       "kind": "equivalent",
-      "reason": "One user-visible notice string changed spelling (colours to colors); no decode, colour conversion or pixel path changed, so no saved Look output or hold can differ."
+      "reason": "Only adds a stall watchdog, onmessageerror handling and worker replacement after a worker-level failure. A decode that answers returns the same message through the same unpack path, so no saved Look can decode to different pixels; the only new outcome is a rejection after 30 s + 1 s per source megapixel of silence (measured 100 MP decode under 1 s). decodeWorkerClient.test.ts covers the unchanged reply path."
     }
   ],
   "legacyIdentity": []

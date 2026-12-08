@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const revisionFormat = /^[a-f0-9]{40}$/;
 const families = ['text', 'logo', 'badge', 'sticker', 'caption', 'engraving', 'sham'] as const;
@@ -153,7 +154,7 @@ export async function qualifySealedFolder(folder: string, revision: string, base
   }
 }
 
-if (process.argv[1]?.endsWith('/qualifiedAggregateRunner.ts')) {
+if (isEntryModule(import.meta.url)) {
   try {
     const { values } = parseArgs({ args: process.argv.slice(2), options: {
       sealed: { type: 'string' }, revision: { type: 'string' }, main: { type: 'string' },

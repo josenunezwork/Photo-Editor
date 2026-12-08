@@ -1,6 +1,5 @@
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
@@ -44,6 +43,7 @@ import { loadCorpusOnlyReference, verifierConsensus, type BoundedVerifierPredict
 import { assertDevPath, digest } from './calibrationData';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL } from '@/lib/automation/generalImage/boundedVerification';
+import { isEntryModule } from '../lib/isEntryModule';
 
 export const DEFAULT_FORGED_CALIBRATION_CALL_CAP = 260;
 
@@ -1008,7 +1008,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

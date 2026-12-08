@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
-import { fitSurfaceArtwork, paintBrandMark } from '@/lib/automation/generalImage/logoPlacement';
+import { fitSurfaceArtwork, oldMarkSubQuad, paintBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import {
   computeResidualInkChromaP95,
@@ -460,9 +460,16 @@ describe('rehearseInsertionBlend v2 default-route production callers', () => {
         }
       }
     }
+    // The old mark is a small part of the panel, so production fits the new art to its footprint
+    // (a nameplate), not to the whole panel; the truth must paint it there.
+    const oldMark = kind === 'mark-replace' ? new Uint8Array(width * height) : null;
+    if (oldMark) {
+      for (let y = 104; y < 146; y++) for (let x = 96; x < 152; x++) oldMark[y * width + x] = 255;
+    }
+    const nameplate = oldMark ? oldMarkSubQuad(panelCorners, oldMark, width, height) : null;
     const fitted = kind === 'flat-control'
       ? [{ x: 20, y: 58 }, { x: 300, y: 58 }, { x: 300, y: 198 }, { x: 20, y: 198 }] as QuadCorners
-      : fitSurfaceArtwork(asset, panelCorners, 2)!;
+      : nameplate ? fitSurfaceArtwork(asset, nameplate, 0)! : fitSurfaceArtwork(asset, panelCorners, 2)!;
     const painted = paintBrandMark(clean, asset, { kind: 'surface-quad', corners: fitted }, {
       allowed,
       surface: {
@@ -481,15 +488,8 @@ describe('rehearseInsertionBlend v2 default-route production callers', () => {
       }
     }
     const sourceData = cleanData.slice();
-    const oldMark = kind === 'mark-replace' ? new Uint8Array(width * height) : null;
     if (oldMark) {
-      for (let y = 104; y < 146; y++) {
-        for (let x = 96; x < 152; x++) {
-          const i = y * width + x;
-          oldMark[i] = 255;
-          sourceData.set([208, 42, 38, 255], i * 4);
-        }
-      }
+      for (let i = 0; i < oldMark.length; i++) if (oldMark[i]) sourceData.set([208, 42, 38, 255], i * 4);
     }
     const inside = new Uint8Array(width * height);
     for (let i = 0; i < inside.length; i++) {

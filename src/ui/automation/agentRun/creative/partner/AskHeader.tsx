@@ -7,6 +7,8 @@ import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
+import { useEditorStore } from '@/state/editorStore';
+import { useActiveAskArea } from './area/askAreaState';
 
 /**
  * The involvement control renders its own prose, and that is the single biggest band
@@ -63,7 +65,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * words with it. Coarse pointers keep the 44 px floor on every icon.
  */
 export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus, options }: AskHeaderProps) {
-  const scopeLabel = projectScopeLabel ?? (selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
+  const markedArea = useActiveAskArea(useEditorStore(s => s.document)).hasArea;
+  const scopeLabel = projectScopeLabel ?? (markedArea || selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
   const escapes = <>
     {onRequestPeek ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_TEXT_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     {hideEditorPanels ? null : <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} compact={!taskWorkspaceActive} />}

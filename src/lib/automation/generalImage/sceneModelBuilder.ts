@@ -11,6 +11,7 @@ import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepai
 import { detectAttachedObjectShadow } from './objectShadowGrounding';
 import { MIN_RESIDUE_PIXELS } from './markResidue';
 import { isRemovalRequest } from './removalRequest';
+import { detectScatteredSpecks, fillSpeckSizedSurfaceHoles, protectedNounsFromGoal, scatteredDefectRoute, type ScatteredDefectRoute } from './scatteredSpecks';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
@@ -122,6 +123,9 @@ const PRINTED_PRODUCT_LABEL = /\b(?:printed\s+(?:product\s+)?(?:brand(?:ing)?|la
 const EXPLICIT_NEUTRAL_OVERLAY_NOUN = /\b(?:white|gr[ae]y|black|silver|neutral|achromatic|emboss\w*|engrav\w*|bevel\w*|translucent|semi-?transparent|faint)\b(?:\s+[\w'-]+){0,2}\s+\b(?:texts?|lettering|words?|watermarks?|overlays?|captions?|badges?|stickers?|seals?|logos?|emblems?|marks?|labels?|stamps?)\b/i;
 const WHOLE_PRODUCT_NOUN = /^(?:(?:whole|entire)\s+\S.*|[\p{L}\p{N} -]+\s(?:unit|assembly))$/iu;
 const PART_OR_GROUP_NOUN = /\bof\b|\b(?:badge|caption|decal|door|drawer|handle|label|logo|mark|pane|panel|sticker|text|watermark)s?$/i;
+// Parts a scattered-speck search never enters: anything that is an object, never the surface the specks lie on.
+const SCATTERED_PROTECTED_KINDS: ReadonlySet<ScenePartKind> = new Set(['product', 'product-subpart', 'hardware', 'text',
+  'mark', 'label', 'logo', 'glass-pane', 'person', 'occluder']);
 const CORNER_SPECK_MIN_DIFF = 4;
 const CORNER_SPECK_MAX_DIFF = 28;
 const CORNER_SPECK_MIN_PEAK = 10;
@@ -1855,6 +1859,9 @@ class SceneModelImpl implements SceneModel {
     const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
 
     const writeScope = this.combineWriteScopes(this.makeWriteScope(query.near, withinPart), withinPart?.writeScope);
+    // Crumbs, dust, specks: many tiny things no text detector outlines as one object (live w10-mug, 2026-12-07).
+    const scattered = scatteredDefectRoute(query.noun);
+    if (scattered) return await this.groundScatteredSpecks(id, query, scattered, withinPart, writeScope, activeSignal, context);
     const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
     const rawByNoun = new Map<string, Promise<readonly SceneRawSegmentMask[] | null>>();
     const askDetector = (noun: string) => {
@@ -1914,6 +1921,68 @@ class SceneModelImpl implements SceneModel {
     if (query.within || query.near || hasGroundingAttributes(attributes)
       || !isNeutralOverlayQuery(query.noun, context?.goal ?? context?.intent)) return ordinary;
     return await this.recoverNeutralOverlay(id, query.noun, context?.nativeMarkRead, activeSignal) ?? ordinary;
+  }
+
+  /**
+   * Grounds many tiny scattered defects as one union of small compact blobs on the named surface. Protected parts
+   * (objects the goal keeps, people, products, labels) and a margin around them are never searched or written.
+   */
+  private async groundScatteredSpecks(
+    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, route: ScatteredDefectRoute, withinPart: ScenePart | null,
+    writeScope: MatteWriteScope | undefined, signal: AbortSignal, context?: FindGroundingContext,
+  ): Promise<PartGroundingResult> {
+    const { width, height } = this.workingSize;
+    const n = width * height;
+    const ask = async (noun: string): Promise<Uint8Array | null> => {
+      const masks = await this.tools.segmentText?.(noun, signal).catch(() => null);
+      signal.throwIfAborted();
+      let union: Uint8Array | null = null;
+      for (const raw of masks ?? []) {
+        if (!isAdmittedTextMask(raw)) continue;
+        const alpha = raw.width === width && raw.height === height
+          ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);
+        union ??= new Uint8Array(n);
+        for (let i = 0; i < n; i++) if (alpha[i]! >= 128) union[i] = 1;
+      }
+      return union;
+    };
+    const allowed = new Uint8Array(n).fill(1);
+    const surface = route.surface ? await ask(route.surface) : null;
+    if (surface) allowed.set(fillSpeckSizedSurfaceHoles(surface, width, height));
+    const within = withinPart?.mask.resolveWorkingMask();
+    const scope = writeScope?.('working', { x: 0, y: 0, width, height }, this.workingSize);
+    const protect = new Uint8Array(n);
+    for (const noun of protectedNounsFromGoal(context?.goal ?? context?.intent ?? '')) {
+      const kept = await ask(noun);
+      if (kept) for (let i = 0; i < n; i++) protect[i] ||= kept[i]!;
+    }
+    for (const part of this.parts.values()) {
+      if (part.unreliable || !SCATTERED_PROTECTED_KINDS.has(part.kind) || (part.kind === 'product' && part.coverage > 0.5)) continue;
+      const alpha = part.mask.resolveWorkingMask();
+      for (let i = 0; i < n; i++) if (alpha[i]! >= 128) protect[i] = 1;
+    }
+    // Highlights along a protected edge look exactly like specks; keep a margin around every protected part.
+    const margin = dilate(protect, width, height, Math.max(2, Math.round(Math.max(width, height) * 0.008)));
+    for (let i = 0; i < n; i++) {
+      if (margin[i] || (within && within[i]! < 128) || (scope && scope[i]! < 128)) allowed[i] = 0;
+    }
+    const found = detectScatteredSpecks({ source: this.source, allowed, polarity: route.polarity, plural: route.plural });
+    const where = route.surface ? `on the ${route.surface}` : 'in the photo';
+    if (found.status === 'none') {
+      return Object.freeze({ status: 'missing', reason: found.why === 'texture'
+        ? `The ${route.surface ?? 'surface'}\u2019s own texture looks like ${route.head} here, so I left it alone.`
+        : `Couldn\u2019t see any ${route.head} ${where} to remove.` });
+    }
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: scopedFindKind(withinPart), label: query.noun, tier: 1, alpha: found.alpha, markCore: found.core,
+      confidence: found.confidence, scoreKind: 'classical', provenance: 'tier1-mark-stroke', alreadyGrown: true,
+      metadata: { scatteredSpecks: found.count },
+      ...(writeScope ? { writeScope } : {}),
+      ...(withinPart ? { parentName: withinPart.name } : {}),
+    });
+    if (!part) return Object.freeze({ status: 'missing', reason: `Couldn\u2019t see any ${route.head} ${where} to remove.` });
+    this.partDependencies.set(id, withinPart ? [withinPart.name] : []);
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), unconfirmed: true });
   }
 
   private async recoverNeutralOverlay(

@@ -149,7 +149,9 @@ export function AskAreaCanvasOverlay({
   }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
   const interactive = area.toolMode !== 'idle';
-  const showsArea = active && !suppressed && host !== null && openDocument !== null && (!draftPresent || interactive);
+  // While a draft shows, the area stays on the photo as a thin edge, so the wash never tints the draft itself.
+  const outline = draftPresent && !interactive;
+  const showsArea = active && !suppressed && host !== null && openDocument !== null;
   // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo.
   const selectionWash = useMemo<AskAreaWashMask | null>(() => {
     if (!showsArea || liveBrushMask || area.source !== 'selection' || !openDocument?.selection) return null;
@@ -164,7 +166,7 @@ export function AskAreaCanvasOverlay({
   );
   const displayedMask = selectionWash ?? fullWash;
   const visible = active && !suppressed && host !== null && openDocument !== null
-    && (interactive || (!draftPresent && displayedMask !== null));
+    && (interactive || displayedMask !== null);
 
   useEffect(() => {
     const element = canvasRef.current;
@@ -191,6 +193,7 @@ export function AskAreaCanvasOverlay({
     const docW = displayedMask.width;
     const docH = displayedMask.height;
     const maskData = displayedMask.data;
+    const weights = new Float32Array(washW * washH);
 
     for (let y = 0; y < washH; y += 1) {
       const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
@@ -198,17 +201,37 @@ export function AskAreaCanvasOverlay({
       const dstRow = y * washW;
       for (let x = 0; x < washW; x += 1) {
         const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
-        const w = maskData[srcRow + sx]!;
-        if (w <= 0.002) continue;
-        const idx = (dstRow + x) * 4;
+        weights[dstRow + x] = maskData[srcRow + sx]!;
+      }
+    }
+    // The outline is the area's half-weight edge, `edge` wash pixels wide so it stays visible at canvas scale.
+    const edge = Math.max(1, Math.round(Math.max(washW, washH) / 512));
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < washW && y < washH && weights[y * washW + x]! > 0.5;
+    for (let y = 0; y < washH; y += 1) {
+      for (let x = 0; x < washW; x += 1) {
+        const w = weights[y * washW + x]!;
+        let alpha: number;
+        if (!outline) {
+          if (w <= 0.002) continue;
+          alpha = Math.min(132, Math.max(1, Math.round(w * 112)));
+        } else {
+          if (w <= 0.5) continue;
+          let onEdge = false;
+          for (let d = 1; d <= edge && !onEdge; d += 1) {
+            onEdge = !inside(x - d, y) || !inside(x + d, y) || !inside(x, y - d) || !inside(x, y + d);
+          }
+          if (!onEdge) continue;
+          alpha = 200;
+        }
+        const idx = (y * washW + x) * 4;
         pixels[idx] = askR;
         pixels[idx + 1] = askG;
         pixels[idx + 2] = askB;
-        pixels[idx + 3] = Math.min(132, Math.max(1, Math.round(w * 112)));
+        pixels[idx + 3] = alpha;
       }
     }
     context.putImageData(image, 0, 0);
-  }, [displayedMask, openDocument, visible]);
+  }, [displayedMask, openDocument, outline, visible]);
 
   if (!visible || !host || !openDocument) return null;
 
@@ -430,7 +453,7 @@ export function AskAreaCanvasOverlay({
             ref={canvasRef}
             role="img"
             aria-label={ASK_AREA_COPY.canvasWashLabel}
-            data-ask-area-wash="true"
+            data-ask-area-wash={outline ? 'outline' : 'true'}
             className="pointer-events-none absolute inset-0 h-full w-full select-none"
           />
         ) : null}

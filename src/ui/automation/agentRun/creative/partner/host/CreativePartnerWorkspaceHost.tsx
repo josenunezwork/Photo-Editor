@@ -73,7 +73,8 @@ import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExpe
 import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay';
 import {
   cancelAskAreaPendingRequest,
-  clearAskMarkedArea,
+  rebindAskMarkedAreaAfterKeep,
+  setAskAreaToolMode,
   isAskMarkedArea,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
@@ -2036,6 +2037,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setRegionReview(review);
     markRegion(review);
   };
+  // Mark Area lands in the same area as the box's Brush (chip, wash, next request). Only a request the runtime
+  // refused for want of a target still opens the area review, which answers that decision.
+  const markArea = () => {
+    if (sessionRef.current?.client.getView().refusal === 'needs-target') startRegion();
+    else setAskAreaToolMode('brush');
+  };
   useEffect(() => {
     if (!regionReview) return;
     let phase = regionReview.controller.getView().phase;
@@ -2179,7 +2186,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;
       retireUnmetClauses(keepingView, true);
-      clearAskMarkedArea();
+      rebindAskMarkedAreaAfterKeep(beforeKeep, useEditorStore.getState().document);
       const keptRequests = conversation.pending;
       conversation.draftLook = null;
       conversation.pending = [];
@@ -2350,7 +2357,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
-        messages={messages} composerRef={composerRef} onMarkArea={startRegion}
+        messages={messages} composerRef={composerRef} onMarkArea={markArea}
         slots={{ conversationNote: currentDocumentId && !projectWorkspace?.thread && (messages.length > 0 || photoStorageFailed) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mb-3 text-[11px] text-secondary' : 'mb-2 text-center text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
