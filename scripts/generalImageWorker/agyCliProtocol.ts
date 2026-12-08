@@ -203,11 +203,34 @@ function soleBalancedObject(text: string): string | null {
     }
   }
   if (depth !== 0 || inString || found === null) return null;
-  // An object that is an element of a JSON array (or list) in the surrounding text is not a sole top-level object.
-  const before = text.slice(0, start).trimEnd();
-  const after = text.slice(start + found.length).trimStart();
-  if (/[[,]$/.test(before) || /^[\],]/.test(after)) return null;
+  // An object that is an element of a JSON array in the surrounding text is not a sole top-level object. A comma with
+  // no bracket in play ("Sure, {...}" or "{...}, hope that helps") is prose.
+  if (unclosedBrackets(text.slice(0, start)) > 0 || closingBrackets(text.slice(start + found.length)) > 0) return null;
   return found;
+}
+
+/** Counts `[` still open at the end of `text`, ignoring brackets inside balanced double-quoted spans. */
+function unclosedBrackets(text: string): number {
+  let open = 0;
+  for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
+    if (char === '[') open += 1;
+    else if (char === ']' && open > 0) open -= 1;
+  }
+  return open;
+}
+
+/** Counts `]` in `text` that close nothing opened within it, ignoring brackets inside balanced double-quoted spans. */
+function closingBrackets(text: string): number {
+  let open = 0;
+  let closing = 0;
+  for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
+    if (char === '[') open += 1;
+    else if (char === ']') {
+      if (open > 0) open -= 1;
+      else closing += 1;
+    }
+  }
+  return closing;
 }
 
 /**
