@@ -51,6 +51,9 @@ export interface CanvasInteractionState {
   readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
   readonly cropHoverTarget: RectDragKind | null;
   readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
+  /** Cursor class for the Free Transform handle under an idle pointer; null before the first move. */
+  readonly transformHoverCursor: string | null;
+  readonly setTransformHoverCursor: Dispatch<SetStateAction<string | null>>;
   readonly layerPicker: LayerPickerState | null;
   readonly setLayerPicker: Dispatch<SetStateAction<LayerPickerState | null>>;
   readonly interactionRef: MutableRefObject<CanvasInteraction>;
@@ -102,6 +105,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
   const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
+  const [transformHoverCursor, setTransformHoverCursor] = useState<string | null>(null);
   const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
   const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);
   interactionRef.current = interaction;
@@ -128,6 +132,8 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     quickMaskStrokeRef,
     selectedGuideId,
     setCropHoverTarget,
+    transformHoverCursor,
+    setTransformHoverCursor,
     setGuideDraft,
     setInteraction,
     setIsPanning,
