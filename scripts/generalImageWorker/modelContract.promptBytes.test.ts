@@ -69,6 +69,30 @@ const turns: Record<string, GeneralImageModelRequest> = {
   review: request({ mode: 'review', scene, refusedRungs: [], review: { instructions: 'Review the patch.', allowedLayerIds: ['fix'] } }),
 };
 
+// One repair turn per target family (tl3-repairscope); `repair` above is the removal family (an inpaint patch).
+const familyLayers = {
+  tone: { id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } },
+  mark: { id: 'logo', kind: 'patch', where: { pick: 3 }, source: { asset: 'logo', fit: 'contain' }, detail: 'none' },
+  background: { id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, source: { op: 'studio-shadow', params: { light: 'top-front', strength: 0.5 } }, detail: 'none' },
+  unscoped: { id: 'gen', kind: 'patch', where: { pick: 3 }, source: { generative: { prompt: 'Clean the corner.', refs: [] } }, detail: 'none' },
+} as const;
+function familyRepair(layer: LayerProgram['pre'][number] | null, sceneOverride: Partial<LayerProgramWireScene> = {}): GeneralImageModelRequest {
+  const targetLayerId = layer?.id ?? 'reframe';
+  const currentProgram: LayerProgram = layer
+    ? { ...program, pre: [...program.pre, layer] }
+    : { ...program, reframe: { kind: 'crop', box: { left: 1000, top: 500, right: 7000, bottom: 9500 }, width: 0, height: 0, margin: 0.05, padding: 'auto' } };
+  return request({ mode: 'repair', scene: { ...scene, ...sceneOverride }, refusedRungs: [], currentProgram,
+    repair: { ...repairBase, targetLayerId, doubt: { ...doubt, layerId: targetLayerId } } });
+}
+const familyTurns: Record<string, GeneralImageModelRequest> = {
+  removal: turns.repair!,
+  tone: familyRepair(familyLayers.tone),
+  mark: familyRepair(familyLayers.mark, { logoReference: true }),
+  background: familyRepair(familyLayers.background),
+  geometry: familyRepair(null),
+  unscoped: familyRepair(familyLayers.unscoped),
+};
+
 function measure(req: GeneralImageModelRequest) {
   const projected = projectAgyRequest(req);
   const texts = projected.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : []);
@@ -86,6 +110,13 @@ describe('LayerProgram agy prompt bytes', () => {
     const measured = Object.fromEntries(Object.entries(turns).map(([mode, req]) => [mode, measure(req)]));
     console.info(`[prompt-bytes] ${JSON.stringify(measured)}`);
     expect(measured).toEqual(PINNED);
+  });
+
+  it('pins each repair family below the whole-menu repair turn', () => {
+    const measured = Object.fromEntries(Object.entries(familyTurns).map(([family, req]) => [family, measure(req).total]));
+    console.info(`[repair-family-bytes] ${JSON.stringify(measured)}`);
+    expect(measured).toEqual(FAMILY_PINNED);
+    for (const family of ['removal', 'tone', 'mark', 'background', 'geometry']) expect(measured[family]).toBeLessThan(measured.unscoped!);
   });
 });
 
@@ -111,10 +142,14 @@ describe('LayerProgram operations offer', () => {
     expect(schemaOps(plain)).not.toContain('repair-compression');
     expect(schemaOps(glare)).toEqual(expect.arrayContaining(['repair-glare', 'repair-compression']));
     const glareLayer = { id: 'glare', kind: 'patch', where: { part: 'whole-photo' }, source: { op: 'repair-glare', params: {} }, detail: 'none' } as const;
+    // A repair of the glare layer keeps its op on offer; a repair of another family's layer does not (tl3-repairscope).
     const kept = request({ mode: 'repair', scene, refusedRungs: [], currentProgram: { ...program, pre: [...program.pre, glareLayer] },
-      repair: { ...repairBase, targetLayerId: 'fix', doubt } });
+      repair: { ...repairBase, targetLayerId: 'glare', doubt: { ...doubt, layerId: 'glare' } } });
     expect(schemaOps(kept)).toContain('repair-glare');
     expect(menuOps(kept)).toContain('repair-glare');
+    const other = request({ mode: 'repair', scene, refusedRungs: [], currentProgram: { ...program, pre: [...program.pre, glareLayer] },
+      repair: { ...repairBase, targetLayerId: 'fix', doubt } });
+    expect(schemaOps(other)).not.toContain('repair-glare');
   });
 
   it('offers harmonize-appearance only on composite or scene-light wording', () => {
@@ -141,7 +176,7 @@ describe('LayerProgram operations offer', () => {
     // A program that already runs the op keeps it on offer for its repair.
     const layer = { id: 'match', kind: 'patch', where: { pick: 1 }, source: { op: 'harmonize-appearance', params: { mode: 'wb-and-tone', strength: 0.75 } }, detail: 'none' } as const;
     const kept = request({ mode: 'repair', scene, refusedRungs: [], currentProgram: { ...program, pre: [...program.pre, layer] },
-      repair: { ...repairBase, targetLayerId: 'fix', doubt } });
+      repair: { ...repairBase, targetLayerId: 'match', doubt: { ...doubt, layerId: 'match' } } });
     expect(schemaOps(kept)).toContain('harmonize-appearance');
   });
 
@@ -179,9 +214,14 @@ describe('LayerProgram operations offer', () => {
 const PINNED = {
   plan: { total: 23664, schema: 15576, declarations: 2522, metadata: 2752 },
   'plan-narrow': { total: 21574, schema: 15445, declarations: 723, metadata: 2752 },
-  repair: { total: 22650, schema: 15065, declarations: 2522, metadata: 3400 },
-  'repair-findings': { total: 23294, schema: 15253, declarations: 2522, metadata: 3575 },
+  repair: { total: 14709, schema: 8624, declarations: 2522, metadata: 2013 },
+  'repair-findings': { total: 15376, schema: 8812, declarations: 2522, metadata: 2188 },
   diff: { total: 23693, schema: 15725, declarations: 2522, metadata: 3250 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
+
+// tl3-repairscope (main 2c82723ac: repair 22650, repair-findings 23294; plan and diff unchanged): a repair turn offers only
+// its target family's sources, queries and (for geometry only) reframe, in the schema and the operations menu. A target
+// with no family (a generative patch) keeps the whole menu: `unscoped` is that turn with one more layer in its program.
+const FAMILY_PINNED = { removal: 14709, tone: 13912, mark: 15853, background: 16076, geometry: 15309, unscoped: 22778 };
