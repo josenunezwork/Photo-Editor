@@ -14,6 +14,8 @@ import {
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
 } from './draftChoiceEval';
 import { developmentSplit } from './developmentSplit';
+import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
+import { physicalFeatures } from './oracleBudget';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const scratch: string[] = [];
@@ -115,6 +117,36 @@ describe('candidate dump', () => {
     const crop = join(directory, 'synthetic-01', 'candidate-0.rgba.gz');
     await writeFile(crop, gzipSync(new Uint8Array(24 * 24 * 4).fill(7)));
     await expect(loadDraftChoiceDump(directory)).rejects.toThrow(/recorded digest/);
+  });
+
+  it('records the physical ranking of every draft through the oracle hook and hands it back without truth', async () => {
+    const written = dumpCase('synthetic-01');
+    const before = written.before;
+    const candidates = written.candidates.map(candidate => ({
+      proposal: { id: candidate.id }, raster: candidate.raster,
+      score: scoreLayerCandidate({ kind: 'removal', before, after: candidate.raster, matte: written.matte }),
+    }));
+    // A draft compete.ts adds after ranking: identical to the clean one and listed first, so only the
+    // structural exclusion keeps it from leading.
+    const rail = { ...candidates[1]!, proposal: { id: 'remove-planted-mark:extrude-rail' } };
+    const all = physicalFeatures(before, written.matte, { fastPathTaken: false, candidates: [rail, ...candidates] });
+    expect(all.context.leader).toBe('remove-planted-mark:clean');
+    expect(all.drafts.map(draft => draft.baseline)).toEqual([false, false, true, false]);
+    const physical = { context: all.context, drafts: all.drafts.slice(1) };
+    const directory = await temporary();
+    await writeDraftChoiceCase(directory, {
+      ...written, physical: physical.context,
+      candidates: written.candidates.map((candidate, i) => ({ ...candidate, physical: physical.drafts[i] })),
+    });
+    await writeDraftChoiceManifest(directory, manifest([{ id: 'synthetic-01', candidates: 3 }]));
+    const view = (await loadDraftChoiceDump(directory)).cases[0]!.view!;
+    expect(view.physical).toEqual(physical.context);
+    view.candidates.forEach((candidate, i) => {
+      expect(candidate.physical?.compositeScore).toBe(physical.drafts[i]!.compositeScore);
+      expect(candidate.physical?.continuity).toEqual(physical.drafts[i]!.continuity);
+    });
+    expect(JSON.stringify([view.physical, view.candidates.map(candidate => candidate.physical)]))
+      .not.toMatch(/loss|truth|digest|mainChoice/);
   });
 
   it('writes only to an absolute directory outside the repository that reaches no held-out folder', async () => {
