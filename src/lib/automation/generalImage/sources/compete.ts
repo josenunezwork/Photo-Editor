@@ -1058,11 +1058,54 @@ function nearestLeftRegion(alpha: Uint8Array, left: Uint8Array, width: number, h
   return Uint8Array.from(owner, value => value === 1 ? 1 : 0);
 }
 
+/** Grounded-mark coverage as the fraction of admitted pixels changed; null when the score has none. */
+function markCoverage(score: RenderedLayerCandidate['score']): number | null {
+  const targets = score.targetCoverage;
+  if (!targets || targets.length === 0) return null;
+  let admitted = 0, changed = 0;
+  for (const target of targets) {
+    admitted += target.admittedPixels;
+    changed += Math.min(target.changedPixels, target.admittedPixels);
+  }
+  return admitted > 0 ? changed / admitted : null;
+}
+
+/** Every grounded mark target changed on all its admitted pixels. False when the score measured none. */
+function fullMarkCoverage(score: RenderedLayerCandidate['score']): boolean {
+  const targets = score.targetCoverage;
+  return !!targets && targets.length > 0 && targets.every(t => t.admittedPixels > 0 && t.changedPixels >= t.admittedPixels);
+}
+
+/**
+ * The passing other candidate a partial component-local fill hands its large components to: most `left` pixels
+ * changed from `frame`, then most grounded-mark coverage, then composite score. Undefined when none changes any.
+ */
+function pickLeftDonor(
+  frame: Raster, roi: PixelRect, left: Uint8Array, rendered: readonly RenderedLayerCandidate[],
+): RenderedLayerCandidate | undefined {
+  const ranked = rendered
+    .filter(c => c.score.passedHardChecks && !c.nativeRoi && c.crop.width === roi.width && c.crop.height === roi.height
+      && c.alpha.length === roi.width * roi.height && c.raster.width === frame.width && c.raster.height === frame.height)
+    .map(c => {
+      let changed = 0;
+      for (let i = 0; i < left.length; i++) {
+        if (!left[i]) continue;
+        const f = ((roi.y + Math.floor(i / roi.width)) * frame.width + roi.x + i % roi.width) * 4;
+        if (c.raster.data[f] !== frame.data[f] || c.raster.data[f + 1] !== frame.data[f + 1]
+          || c.raster.data[f + 2] !== frame.data[f + 2]) changed++;
+      }
+      return { c, changed, coverage: markCoverage(c.score) ?? -1 };
+    })
+    .filter(entry => entry.changed > 0)
+    .sort((a, b) => b.changed - a.changed || b.coverage - a.coverage || b.c.score.compositeScore - a.c.score.compositeScore);
+  return ranked[0]?.c;
+}
+
 /**
  * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more components with
  * at least one speck-sized gets this candidate; every other mask competes exactly as before. The speck limit follows
- * the speck detector's frame-relative size. Components larger than that keep the best passing other candidate's pixels
- * (its feather band included); with no such candidate this one declines.
+ * the speck detector's frame-relative size. Components larger than that keep the pixels of the passing other candidate
+ * that changes the most of them (its feather band included); with no such candidate this one declines.
  */
 async function competeComponentLocalFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, rendered: readonly RenderedLayerCandidate[],
@@ -1082,12 +1125,12 @@ async function competeComponentLocalFill(
   if (!excludedFrame) return;
   const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame, ...reach });
   if (!fill || signal?.aborted) return;
-  // Large components: the best passing other candidate's pixels, or no candidate.
-  const other = fill.left ? [...rendered]
-    .filter(c => c.score.passedHardChecks && !c.nativeRoi && c.crop.width === roi.width && c.crop.height === roi.height
-      && c.alpha.length === roi.width * roi.height)
-    .sort((a, b) => b.score.compositeScore - a.score.compositeScore)[0] : undefined;
+  // Large components: the passing other candidate that actually removes them (most left pixels changed, then most
+  // grounded-mark coverage, then composite score), or no candidate. One that leaves them untouched never answers.
+  const other = fill.left ? pickLeftDonor(baseRaster, roi, fill.left, rendered) : undefined;
   if (fill.left && !other) return;
+  // A mixed patch never competes with (and so never outranks) a candidate that already removes every grounded mark.
+  if (other && rendered.some(c => c.score.passedHardChecks && fullMarkCoverage(c.score))) return;
   const healMatte = fill.left ? { ...matte, alpha: matte.alpha.map((a, i) => fill.left![i] ? 0 : a) } : matte;
   const composited = await renderLayerSource(source, crop, healMatte, undefined, () => fill.crop, baseRaster, 'none');
   if (signal?.aborted) return;
