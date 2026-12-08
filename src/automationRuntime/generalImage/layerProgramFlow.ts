@@ -3472,6 +3472,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               });
               if (proposals.length >= 2) {
                 const rawMatte = shadowResolve(activeProgram, resolveMatte)(layer.where, layer.protect, sectionAtlas, stage.grid);
+                // Scopes, targets and native windows read the atlas execution reads, so a candidate is fenced (and
+                // cached) with the attached shadow its matte took in; without a shadow union this is `sectionAtlas`.
+                const scopeAtlas = shadowAtlas(activeProgram, sectionAtlas);
                 const matteMatchesBase =
                   rawMatte.roi.x + rawMatte.roi.width <= runningBase.width
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
@@ -3502,7 +3505,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     : limit;
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
-                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask);
+                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, scopeAtlas, writePermissionMask);
                     if (!scope) return applyStructuralConstraint(productLimit, effectiveMatte.roi, effectiveMatte.alpha);
                     let limit = limits.get(softEdges);
                     if (!limit) {
@@ -3514,10 +3517,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   };
                   const localRemovalScope = (source: typeof layer.source) => {
                     const candidate = { ...layer, source };
-                    const target = localRemovalTarget(activeProgram, candidate, sectionAtlas, input.goal);
+                    const target = localRemovalTarget(activeProgram, candidate, scopeAtlas, input.goal);
                     if (!target) return undefined;
                     const permitted = clampMatteToUserMask(rawMatte, runningBase, sectionPermissionMask);
-                    const scope = layerWriteScope(activeProgram, candidate, rawMatte, sectionAtlas, writePermissionMask, target);
+                    const scope = layerWriteScope(activeProgram, candidate, rawMatte, scopeAtlas, writePermissionMask, target);
                     const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
                     const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
                     const base = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;
@@ -3556,12 +3559,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     ...(idx === 0 && section === 'pre' && !product && !grounding && (nativeSource || readNativeRoi) ? {
                       renderNative: async (proposal, matte, competitionSource, limit) => {
                         const candidate = { ...layer, source: proposal.source, detail: proposal.detail };
-                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, sectionAtlas, shadowResolve(activeProgram, resolveMatte),
+                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, scopeAtlas, shadowResolve(activeProgram, resolveMatte),
                           writePermissionMask, sectionPermissionMask, input.goal);
                         if (!resolved) return null;
                         const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
                         if (!native || !isLive()) return null;
-                        return renderNativeLayerRoi(candidate, native, base, matte, sectionAtlas, competitionSource, limit, signal, structuralConstraint);
+                        return renderNativeLayerRoi(candidate, native, base, matte, scopeAtlas, competitionSource, limit, signal, structuralConstraint);
                       },
                     } satisfies Pick<Parameters<typeof runLayerCompetition>[0], 'renderNative'> : {}),
                     signal,
