@@ -4,6 +4,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
@@ -189,6 +190,20 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
   const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
   const undoChange = () => { if (canAdjust) chips.undo(); };
+  /**
+   * A typed change: read on this device into whole settings, then made through the chips' own path (one change, one
+   * try of the same samples, one Undo Change step). Null while the look cannot be changed; the reply says what happened.
+   */
+  const reviseByWords = (words: string): HandBuiltLookRevision | null => {
+    if (!canAdjust) return null;
+    const result = reviseHandBuiltLook({ words, settings: authoring.settings, photoSize: authoring.photoDefaults.size });
+    if (result.kind === 'undo') {
+      if (chips.canUndo) { chips.undo(); return result; }
+      return { kind: 'refusal', reply: COPY.nothingToUndo, suggestions: handBuiltLookSuggestions(authoring.settings) };
+    }
+    if (result.kind === 'change') chips.revise(result.settings, result.followsPhotos);
+    return result;
+  };
   // Settings changed in the dialog and left unsaved: only the four the chips show are taken, so the dialog's own
   // derived choices (logos, tone) never start a try on their own.
   const adoptSettings = (next: HandBuiltMethodSettings) => {
@@ -233,6 +248,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     canAdjust,
     adjust,
     undoChange,
+    reviseByWords,
     adoptSettings,
   };
 }

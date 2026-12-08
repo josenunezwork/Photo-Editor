@@ -16,6 +16,8 @@ export interface LookChipAuthoring {
   readonly photoDefaults: { readonly size?: Size };
   readonly updateSettings: (next: HandBuiltMethodSettings) => void;
   readonly usePhotoSize: () => void;
+  /** The dialog's "logos were chosen by hand" flag; without it the authoring hook keeps choosing logos on its own. */
+  readonly setLogosEdited?: (edited: boolean) => void;
   readonly tryOnSamples: () => Promise<void>;
   readonly sampleTrial: { readonly current: AbortController | null };
   readonly version: GeneralImageMethodVersion | null;
@@ -37,6 +39,11 @@ export interface CatalogueLookChips {
   readonly choose: (chip: LookChip) => boolean;
   /** Takes settings made elsewhere (the dialog) as one change of its own, and tries them; false when already shown. */
   readonly adopt: (next: HandBuiltMethodSettings) => boolean;
+  /**
+   * A typed change (`reviseHandBuiltLook`): its whole settings, then the photos' size when it asked for that, through the
+   * same form calls as the chips, as one change of its own. False when it changes nothing.
+   */
+  readonly revise: (next: HandBuiltMethodSettings, followsPhotos: boolean) => boolean;
   readonly undo: () => void;
 }
 
@@ -79,6 +86,14 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
     if (sameHandSettings(next, authoring.settings)) return false;
     const before = lookSnapshot(form());
     authoring.updateSettings(next);
+    changed(before);
+    return true;
+  };
+  const revise = (next: HandBuiltMethodSettings, followsPhotos: boolean) => {
+    const before = lookSnapshot(form());
+    if (sameHandSettings(next, authoring.settings) && (!followsPhotos || before.photoSize)) return false;
+    if ((next.logos?.policy ?? 'keep') !== (authoring.settings.logos?.policy ?? 'keep')) authoring.setLogosEdited?.(true);
+    restoreLookSnapshot(form(), { settings: next, photoSize: followsPhotos });
     changed(before);
     return true;
   };
@@ -133,6 +148,7 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
     lastShown,
     choose,
     adopt,
+    revise,
     undo,
   };
 }
