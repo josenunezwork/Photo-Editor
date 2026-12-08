@@ -3,8 +3,10 @@ import { applyLayerBlend } from './layerProgramRunner';
 import { replayNativeRoi, type NativeRoiPatch } from './nativeRoiExecution';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
+import { compressionRepairNativeWindow, repairCompressionNativeRegion } from './compressionRepair';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
@@ -236,6 +238,36 @@ export function applyRetainedMaskedPatch(
     }
     const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
     return blend(renderPhysicalRecolor(current, crop, alpha, replay.settings).raster, nativeRoi, alpha);
+  }
+  if (replay?.kind === 'compression-repair') {
+    if (mapping || (permission && permission.length !== current.width * current.height)) return current;
+    const alpha = step.mask ? project(step.mask).slice() : new Uint8Array(nativeRoi.width * nativeRoi.height).fill(255);
+    if (limit && limit.length !== alpha.length) return current;
+    const cover = step.nativeProtection?.(nativeRoi, current);
+    if (step.nativeProtection && (!cover || cover.length !== alpha.length)) return current;
+    for (let i = 0; i < alpha.length; i += 1) {
+      const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
+      alpha[i] = cover?.[i] ? 0 : Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
+    }
+    if (!alpha.some(Boolean)) return current;
+    // The same native window and repair as the preview, so Keep writes the repair the preview showed.
+    const window = compressionRepairNativeWindow(nativeRoi, current);
+    const repaired = repairCompressionNativeRegion(
+      { width: window.width, height: window.height, data: sliceDestinationRoi(current, window) }, window, nativeRoi);
+    if (!repaired) return current;
+    const data = current.data.slice();
+    for (let i = 0; i < alpha.length; i += 1) {
+      const a = alpha[i]!;
+      if (!a) continue;
+      const o = ((nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width) * 4;
+      if (current.data[o + 3] !== 255) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const after = repaired[i * 4 + c]!;
+        data[o + c] = a === 255 ? after
+          : encodeLinear(SRGB8_TO_LINEAR[after]! * a / 255 + SRGB8_TO_LINEAR[current.data[o + c]!]! * (1 - a / 255));
+      }
+    }
+    return { ...current, data };
   }
   const isAssetReplay = replay?.kind === 'surface-asset' || replay?.kind === 'flat-asset';
   const resolvedNative = (isAssetReplay || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')

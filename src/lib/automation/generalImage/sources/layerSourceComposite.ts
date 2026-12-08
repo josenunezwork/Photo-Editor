@@ -442,6 +442,9 @@ export async function renderLayerSource(
     if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
       nativeReplay = { kind: 'device-donor' };
     }
+    if ('op' in source && source.op === 'repair-compression' && patch.compressionRepairReplay) {
+      nativeReplay = { kind: 'compression-repair' };
+    }
     if ('op' in source && source.op === 'ground-composite') {
       // The working patch carries the shadow and light; native Keep reapplies them to native texture.
       nativeReplay = extractGroundRatio(crop, patch, alpha);

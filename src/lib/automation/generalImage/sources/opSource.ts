@@ -3,7 +3,7 @@ import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { repairGeneralImageCorner, replaceCornerInCrop, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
-import { repairCompressionArtefacts } from '@/lib/automation/generalImage/compressionRepair';
+import { repairCompressionArtefacts, repairCompressionOnNativeGrid } from '@/lib/automation/generalImage/compressionRepair';
 import { fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -235,6 +235,11 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
       case 'match-reference-look':
         throw new SourceUnavailableError('op:match-reference-look', 'Reference matching needs the editable adjustment runner.');
       case 'repair-compression': {
+        // A downscaled preview has lost the 8×8 grid: measure and repair the native pixels, then show that change.
+        if (ctx.readNativeRoi && ctx.nativeSize && ctx.fullPhoto) {
+          const native = await repairCompressionOnNativeGrid(rgbCrop, alpha, ctx.fullPhoto, ctx.nativeSize, ctx.readNativeRoi);
+          if (native) return native;
+        }
         // The block grid is measured in crop coordinates, so any crop offset keeps its own phase.
         const repaired = repairCompressionArtefacts({ width, height, data: rgbCrop.data });
         return { width, height, roi: { ...roi }, data: repaired.data };
