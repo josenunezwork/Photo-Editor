@@ -159,12 +159,14 @@ function fakeLiteRt(options: { webgpu?: boolean; accelerated?: boolean; logits?:
   return { module, encoder, decoder, live, deleted };
 }
 const modelFiles = async () => ({ encoder: new Uint8Array([1]), decoder: new Uint8Array([2]), promptConst: new Uint8Array(3072) });
-function fakeMath(result: 'mask' | 'none' = 'mask') {
-  const math: PromptMaskMath & { resolved: number[] } = {
+function fakeMath(result: 'mask' | 'none' = 'mask', followUp: { x: number; y: number } | null = null) {
+  const math: PromptMaskMath & { resolved: number[]; prompts: (readonly { x: number; y: number }[])[] } = {
     resolved: [],
+    prompts: [],
     parseConstants: bytes => bytes,
-    sparsePrompt: () => new Float32Array(512),
+    sparsePrompt: (_constants, points) => { math.prompts.push(points); return new Float32Array(512); },
     strokePoints: path => [...path],
+    clickFollowUp: () => followUp,
     resolve: (_mode, decodes, width, height) => { math.resolved.push(decodes.length); return result === 'mask' ? new Uint8Array(width * height).fill(255) : null; },
   };
   return math;
@@ -182,6 +184,20 @@ const photo = { width: 4, height: 2, rgba: new Uint8Array(32).fill(128) };
 const output = { width: 40, height: 20 };
 
 describe('the object selector runtime', () => {
+  it('decodes a click once more with the follow-up point beside it, and a stroke never', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath('mask', { x: 30, y: 15 });
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const click = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect(click.decodes).toBe(2);
+    expect(math.prompts).toEqual([[{ x: 10, y: 5 }], [{ x: 10, y: 5 }, { x: 30, y: 15 }]]);
+    math.prompts.length = 0;
+    const stroke = await runtime.decode('photo-a', [{ x: 1, y: 1 }, { x: 9, y: 9 }], 'stroke', output);
+    expect(stroke.decodes).toBe(2);
+    expect(math.prompts).toEqual([[{ x: 1, y: 1 }], [{ x: 9, y: 9 }]]);
+    expect(math.resolved).toEqual([2, 2]);
+  });
+
   it('encodes a photo once and decodes every later mark on its resident embeddings', async () => {
     const lite = fakeLiteRt(); const math = fakeMath();
     const loadModelFiles = vi.fn(modelFiles);

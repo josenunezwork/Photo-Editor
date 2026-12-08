@@ -707,6 +707,17 @@ export function historyTimelineStats(history: HistoryState): HistoryTimelineStat
   };
 }
 
+/** A command's full name where its label is a short form (a long Ask Keep), shown as the History row's tooltip. */
+const commandTitles = new WeakMap<Command, string>();
+
+export function setHistoryCommandTitle(command: Command, title: string): void {
+  commandTitles.set(command, title);
+}
+
+export function historyCommandTitle(command: Command): string | undefined {
+  return commandTitles.get(command);
+}
+
 export function historyIconForCommand(command: Command | null): HistoryIcon {
   if (!command) {
     return 'file';

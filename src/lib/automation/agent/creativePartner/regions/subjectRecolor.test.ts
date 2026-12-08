@@ -372,7 +372,130 @@ describe('marked recolour of a white or grey object', () => {
     expect(prepared.alpha8[0]).toBe(0);
   });
 
-  it('refuses a dark neutral finish rather than painting it muddy', () => {
-    expect(prepareSubjectRecolor(readSubjectRecolor('make this red')!, shoe(() => 50), mark, signal, true)).toBeNull();
+});
+
+// Synthetic patches only: a marked object is the whole square; `paint` gives each pixel's colour.
+describe('marked recolour reads as one deliberate colour on every finish', () => {
+  const signal = new AbortController().signal;
+  const size = 48;
+  const patch = (paint: (x: number, y: number) => Rgb) => {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) data.set([...paint(x, y), 255], (y * size + x) * 4);
+    return { width: size, height: size, data };
+  };
+  const whole = new Uint8Array(size * size).fill(255);
+  const paint = (words: string, sample: ReturnType<typeof patch>) => {
+    const prepared = prepareSubjectRecolor(readSubjectRecolor(words)!, sample, whole, signal, true);
+    if (!prepared) return null;
+    const node = mapCreativeAssignmentTreatmentV1(prepared.operation, 'recolour')!;
+    return { prepared, rendered: renderDraft(sample.data, prepared.alpha8, node) };
+  };
+  const hueOf = ([r, g, b]: Rgb) => {
+    const max = Math.max(r, g, b), c = max - Math.min(r, g, b);
+    if (!c) return 0;
+    return ((max === r ? (g - b) / c : max === g ? 2 + (b - r) / c : 4 + (r - g) / c) * 60 + 360) % 360;
+  };
+  const chromaOf = ([r, g, b]: Rgb) => Math.max(r, g, b) - Math.min(r, g, b);
+  // Matte black plastic: lit tone about 40, shading down to 12, a few specular glints.
+  const black = patch((x, y) => {
+    const v = 12 + Math.round(30 * (x / (size - 1))) + ((x + y) % 3);
+    return x % 11 === 5 && y % 13 === 6 ? [150, 150, 152] : [v, v, v + 1];
+  });
+
+  it('paints a black object asked to be red as dark red material, keeping its shading and glints', () => {
+    const { prepared, rendered } = paint('make this red', black)!;
+    expect(prepared.operation.kind).toBe('recolor');
+    const lit = pixel(rendered, 20 * size + 46), shade = pixel(rendered, 20 * size + 2);
+    expect(hueOf(lit) < 15 || hueOf(lit) > 345).toBe(true);
+    expect(chromaOf(lit)).toBeGreaterThan(40);
+    // Dark red, not a flat red fill: lifted, but far below the named red (luma ≈ 87), and still darker in shade.
+    expect(luma709(lit)).toBeGreaterThan(luma709(pixel(black.data, 20 * size + 46)));
+    expect(luma709(lit)).toBeLessThan(70);
+    expect(luma709(shade)).toBeLessThan(luma709(lit) * 0.6);
+    // A specular glint stays the light's colour.
+    const glint = pixel(rendered, 6 * size + 5);
+    expect(chromaOf(glint)).toBeLessThan(12);
+  });
+
+  it('keeps a black object black, and declines white on it rather than printing its grain as grey speckle', () => {
+    const blackAgain = paint('make this black', black)!;
+    const source = pixel(black.data, 20 * size + 46), lit = pixel(blackAgain.rendered, 20 * size + 46);
+    expect(Math.abs(luma709(lit) - luma709(source))).toBeLessThan(6);
+    expect(paint('make this white', black)).toBeNull();
+    // An unlit silhouette has no shading to carry any colour.
+    expect(paint('make this red', patch(() => [6, 6, 6]))).toBeNull();
+  });
+
+  it('paints a black request on a white object as a lit black that still shows its texture', () => {
+    const white = patch((x, y) => {
+      const v = 200 + ((x * 7 + y * 3) % 5) * 8;
+      return [v, v, v];
+    });
+    const { rendered } = paint('make this black', white)!;
+    const tones = Array.from({ length: size * size }, (_, i) => luma709(pixel(rendered, i)));
+    expect(quantile(tones, 0.85)).toBeGreaterThan(38);
+    expect(quantile(tones, 0.85)).toBeLessThan(70);
+    expect(quantile(tones, 0.95) - quantile(tones, 0.05)).toBeGreaterThan(6);
+  });
+
+  it('takes a pale tinted sole with the white upper in one hue, the sole still darker, and keeps a saturated logo', () => {
+    // White mesh upper, pale blue sole (chroma 35 to 45), and a saturated orange logo.
+    const shoe = patch((x, y) => {
+      if (y >= 34 && x >= 20 && x < 28) return [235, 120, 30];
+      if (y >= 34) return x % 2 ? [160, 180, 205] : [170, 186, 205];
+      const v = 196 + ((x + y) % 4) * 10;
+      return [v, v, v + 2];
+    });
+    const { prepared, rendered } = paint('make this red', shoe)!;
+    const upper = pixel(rendered, 10 * size + 10), sole = pixel(rendered, 40 * size + 5), soleAlt = pixel(rendered, 40 * size + 6);
+    for (const part of [upper, sole, soleAlt]) {
+      expect(hueOf(part) < 15 || hueOf(part) > 345).toBe(true);
+      expect(chromaOf(part)).toBeGreaterThan(60);
+    }
+    expect(luma709(sole)).toBeLessThan(luma709(upper) - 4);
+    expect(prepared.alpha8[40 * size + 24]).toBe(0);
+    expect(pixel(rendered, 40 * size + 24)).toEqual([235, 120, 30]);
+  });
+
+  it('paints white on a coloured finish with its shading, not as a flat white cut-out', () => {
+    const olive = patch((x, y) => {
+      const k = 0.55 + 0.6 * (x / (size - 1)) + ((x + y) % 3) * 0.02;
+      return [Math.round(120 * k), Math.round(112 * k), Math.round(48 * k)];
+    });
+    const { prepared, rendered } = paint('make this white', olive)!;
+    expect(prepared.operation.kind).toBe('recolor');
+    const tones = Array.from({ length: size * size }, (_, i) => luma709(pixel(rendered, i)));
+    expect(quantile(tones, 0.5)).toBeGreaterThan(170);
+    expect(tones.filter(t => t >= 254).length).toBeLessThan(tones.length * 0.05);
+    expect(quantile(tones, 0.9) - quantile(tones, 0.1)).toBeGreaterThan(25);
+  });
+
+  it('gives the pale and the saturated tones of one marked material the same colour', () => {
+    // A lamp: a brass arm (saturated, dark) and a warm white shade (pale, lit) of the same hue.
+    const lamp = patch(x => x < 16 ? [109, 68, 26] : [189, 152, 127]);
+    const { prepared, rendered } = paint('make this red', lamp)!;
+    // Mapped by luma, so every tone takes the named colour; a hue-range shift would keep the pale shade's low saturation.
+    expect(prepared.operation.kind).toBe('recolor');
+    const arm = pixel(rendered, 20 * size + 8), shade = pixel(rendered, 20 * size + 30);
+    expect(chromaOf(shade)).toBeGreaterThan(chromaOf(arm) * 0.6);
+    const turn = Math.abs(hueOf(shade) - hueOf(arm));
+    expect(Math.min(turn, 360 - turn)).toBeLessThan(12);
+  });
+
+  it('lets light on a marked surface fade out of the paint instead of leaving hard white islands', () => {
+    // A warm shade lit from inside: the glow rises smoothly to white over its last rows.
+    const shade = patch((_, y) => {
+      const v = y < 30 ? 180 : Math.min(255, 180 + (y - 30) * 5);
+      return [v, Math.round(v * 0.85), Math.round(v * 0.65)].map(c => Math.min(255, c)) as Rgb;
+    });
+    // Its brightest rows: warm glow pixels next to near-white ones, as a bulb lights the inside of a shade.
+    for (let x = 0; x < size; x++) {
+      for (let y = 44; y < size; y++) shade.data.set([...(x % 2 ? [255, 250, 215] : [252, 252, 250]), 255], (y * size + x) * 4);
+    }
+    const { prepared } = paint('make this blue', shade)!;
+    const alpha = (y: number) => prepared.alpha8[y * size + 10]!;
+    expect(alpha(10)).toBe(255);
+    for (let y = 31; y < size; y++) expect(alpha(y)).toBeLessThanOrEqual(alpha(y - 1));
+    for (let x = 0; x < size; x++) expect(prepared.alpha8[46 * size + x]).toBeLessThan(80);
   });
 });

@@ -297,7 +297,8 @@ export interface CreativePartnerCanvasSessionV1 {
   /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */
   refersToKeep?(text: string): boolean;
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
-  restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
+  /** A Keep with a marked area resolves later: its area is bound afresh to the restored photo first. */
+  restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean | Promise<boolean>;
   /** See the assignment controller's `rememberEarlierKeep`. */
   rememberEarlierKeep?(read: (() => import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentEarlierKeepV1 | null) | null): void;
   /** Consumes only the exact live review prepared by the private native host. */

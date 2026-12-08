@@ -8256,6 +8256,7 @@ export function CanvasView() {
     operationInput: DocumentGeometryOperation,
     afterTransform?: (after: EditorDocument) => EditorDocument,
     fitViewportOnAspectChange = false,
+    historyLabel?: string,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image';
@@ -8306,7 +8307,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -8410,7 +8411,7 @@ export function CanvasView() {
           // replay route: its History-owned replay deliberately does not reuse
           // this released strict isolation token.
           const witness = prepared.commitCompletedDocumentResourceCommand(
-            geometryEditHistoryLabel(operation),
+            historyLabel ?? geometryEditHistoryLabel(operation),
             beforeDocument,
             afterDocument,
             () => {},
@@ -8473,7 +8474,7 @@ export function CanvasView() {
           }
         };
         const witness = prepared.commitCompletedDocumentResourceCommand(
-          geometryEditHistoryLabel(operation),
+          historyLabel ?? geometryEditHistoryLabel(operation),
           beforeDocument,
           afterDocument,
           () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
