@@ -211,8 +211,12 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
 
 // ── 2. Looks dialog ────────────────────────────────────────
 
-/** Where focus lands after Apply Look returns to the page: the run status when the page has one, else the launcher. */
-const RUN_STATUS_TARGETS = '[data-project-method-run-status], [data-project-method-band], [data-project-methods-open]';
+/**
+ * Where focus lands after Apply Look returns to the page, in priority order: the run status when the page has one,
+ * else the launcher. Tried one by one, because one comma-joined selector returns the first in page order, and the
+ * header launcher sits above the band.
+ */
+const RUN_STATUS_TARGETS = ['[data-project-method-run-status]', '[data-project-method-band]', '[data-project-methods-open]'] as const;
 
 export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
@@ -1004,7 +1008,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       rememberClosedProjectMethodRun(project.id, start.jobId);
       onClose();
       window.setTimeout(() => {
-        document.querySelector<HTMLElement>(RUN_STATUS_TARGETS)?.focus();
+        for (const selector of RUN_STATUS_TARGETS) {
+          const target = document.querySelector<HTMLElement>(selector);
+          if (target) { target.focus(); break; }
+        }
       }, 100);
     } else if (start.state === 'submitted') {
       setMessage(start.unreadable.length ? COPY.runSkipped(start.unreadable.length) : null);

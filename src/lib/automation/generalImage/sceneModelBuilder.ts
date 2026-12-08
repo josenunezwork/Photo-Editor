@@ -6,7 +6,7 @@ import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
-import { limitWriteAlpha } from './matteWriteScope';
+import { containmentFenceOf, limitWriteAlpha, withContainmentFence } from './matteWriteScope';
 import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepair';
 import { detectAttachedObjectShadow } from './objectShadowGrounding';
 import { MIN_RESIDUE_PIXELS } from './markResidue';
@@ -833,6 +833,16 @@ class SceneModelImpl implements SceneModel {
     near?: SceneNormalizedBox, within?: ScenePart | null, permission?: Uint8Array | null,
   ): MatteWriteScope | undefined {
     if (!near && !within && !permission) return undefined;
+    // A `near` box is a hint (where to look); `within` and `permission` are a containment fence (stay inside). A paid
+    // removal zone may cross the hint but never the fence (paidZoneWriteScope).
+    const scope = this.makeBoundedWriteScope(near, within, permission);
+    return withContainmentFence(scope, near && (within || permission) ? this.makeBoundedWriteScope(undefined, within, permission)
+      : near ? null : scope);
+  }
+
+  private makeBoundedWriteScope(
+    near?: SceneNormalizedBox, within?: ScenePart | null, permission?: Uint8Array | null,
+  ): MatteWriteScope {
     const working = this.workingSize;
     const native = this.nativeSize;
     return (grid, roi, gridSize, softEdges) => {
@@ -913,7 +923,12 @@ class SceneModelImpl implements SceneModel {
 
   private combineWriteScopes(first?: MatteWriteScope, second?: MatteWriteScope): MatteWriteScope | undefined {
     if (!first || !second) return first ?? second;
-    return (grid, roi, size, softEdges) => limitWriteAlpha(first(grid, roi, size, softEdges), second(grid, roi, size, softEdges));
+    const combined: MatteWriteScope = (grid, roi, size, softEdges) =>
+      limitWriteAlpha(first(grid, roi, size, softEdges), second(grid, roi, size, softEdges));
+    const fences = [containmentFenceOf(first), containmentFenceOf(second)].filter((fence): fence is MatteWriteScope => fence !== null);
+    return withContainmentFence(combined, fences.length === 2
+      ? (grid, roi, size, softEdges) => limitWriteAlpha(fences[0]!(grid, roi, size, softEdges), fences[1]!(grid, roi, size, softEdges))
+      : fences[0] ?? null);
   }
 
   private queryKey(query: ScenePartQuery): string {

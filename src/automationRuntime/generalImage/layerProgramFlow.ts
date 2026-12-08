@@ -131,7 +131,7 @@ import {
   backdropComplementProductRef,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -969,7 +969,11 @@ function resolveVerificationMattes(
     }
     const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
     if (paidScope) {
-      const allowed = paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask])('working', paidScope.roi);
+      // A paid removal zone is checked as the runner writes it: the zone, minus every independent exclusion.
+      const scope = layer.kind === 'patch' && paidRemovalZone(layer.source)
+        ? paidZoneWriteScope(layer, atlas, [writePermissionMask, userPermissionMask])
+        : paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask]);
+      const allowed = scope('working', paidScope.roi);
       rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(paidScope.alpha, allowed), band: new Uint8Array(paidScope.alpha.length) };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
