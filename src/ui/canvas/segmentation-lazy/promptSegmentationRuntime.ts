@@ -323,9 +323,12 @@ export class PromptSegmentationRuntime {
       };
       for (const point of prompts) await run(point, [point]);
       // A click is decoded once more with the far end of its mask as a second point, which can reach a part attached
-      // beyond it (a lamp's base under its shade); sam2MaskSelection.ts decides whether that answer is used.
+      // beyond it (a bottle's cap above its body); sam2MaskSelection.ts decides whether that answer is used.
       const followUp = mode === 'click' && decodes[0] ? this.math.clickFollowUp(decodes[0], output.width, output.height) : null;
       if (followUp) await run(followUp, [decodes[0]!.point, followUp]);
+      // Then one decode just beyond each end of the mask so far: a part the model sees as a separate object but that
+      // shares a piece with this one (a lamp's base shares its stem) joins the mark; sam2MaskSelection.ts decides.
+      if (mode === 'click' && decodes[0]) for (const seed of this.math.clickSeeds(decodes, output.width, output.height)) await run(seed, [seed]);
       signal?.throwIfAborted();
       const alpha = this.math.resolve(mode, decodes, output.width, output.height);
       if (!alpha) throw new PromptSegmentationUnavailableError('no-object');

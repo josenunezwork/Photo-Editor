@@ -2,16 +2,21 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  clickContactSeeds,
   clickFollowUpPoint,
+  clickSeedPoints,
   fillSmallHoles,
   pickClickCandidate,
   promptCandidateStats,
   removeSmallIslands,
+  resolveClickMarkMask,
   resolveClickMask,
   resolveClickPairMask,
   resolveStrokeMask,
+  selectClickMarkPlane,
   selectClickPairPlane,
   selectClickPlane,
+  selectClickSeedPlane,
   selectStrokePlane,
   upsamplePromptLogits,
   type PromptCandidateStats,
@@ -242,6 +247,98 @@ describe('click follow-up (two positive points)', () => {
     expect(resolveClickPairMask(body, null, small, 64, 48)!.alpha).toEqual(resolveClickMask(body, small, 64, 48)!.alpha);
     const backdrop = decodeOf([[0, 0, 256, 256], [0, 0, 256, 256], [0, 0, 256, 256]], [0.9, 0.9, 0.9]);
     expect(selectClickPairPlane(backdrop, null, click, W, H)).toEqual({ choice: null, reason: 'no-object' });
+  });
+});
+
+describe('click contact seeds (a part the model sees as another object)', () => {
+  const W = 1536, H = 1024;
+  type Box = readonly [number, number, number, number];
+  const at = (cx: number, cy: number) => ({ x: ((cx + 0.5) * W) / M, y: ((cy + 0.5) * H) / M });
+  const cellOf = (p: { x: number; y: number }) => [Math.floor((p.x * M) / W), Math.floor((p.y * M) / H)];
+  /** Like decodeOf, but each candidate is a union of boxes. */
+  const partsOf = (candidates: readonly (readonly Box[])[], iou: readonly number[]) => {
+    const logits = new Float32Array(3 * M * M).fill(-8);
+    candidates.forEach((boxes, k) => {
+      for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) logits[k * M * M + y * M + x] = 8;
+    });
+    return { logits, iou };
+  };
+  const area = (plane: Float32Array) => plane.reduce((n, v) => n + (v > 0 ? 1 : 0), 0);
+  // The lamp as the model saw it (markbase, 2026-12-08): a click on the shade gives shade + neck + stem and stops at
+  // the base; a point on the base gives stem + base. The stem is the shared part.
+  const shade: Box = [100, 20, 180, 90], neck: Box = [40, 20, 100, 30], stem: Box = [40, 20, 50, 200], base: Box = [20, 200, 110, 240];
+  const click = at(140, 50);
+  const lampTop = partsOf([[shade, neck, stem], [shade], [shade, neck]], [0.6, 0.8, 0.9]);
+  const first = selectClickPlane(lampTop, click, W, H)!;
+  const seedOf = (boxes: readonly Box[], point = at(45, 206), iou = [0.7, 0.5, 0.9]) => ({ ...partsOf([boxes, [base], [base]], iou), point, points: [point] });
+  const lampSeed = seedOf([stem, base]);
+
+  it('seeds just beyond the outermost cells of the clicked part, ignoring specks and backdrop regions', () => {
+    const seeds = clickContactSeeds(first.plane, click, W, H).map(cellOf);
+    // Below the stem's foot (7 cells past row 199, at the stem's middle column), and left of the stem.
+    expect(seeds).toContainEqual([45, 206]);
+    expect(seeds).toContainEqual([33, 110]);
+    // Above row 20 is row 13; right of the shade is column 186.
+    expect(seeds.map(([x, y]) => (y === 13 || x === 186 ? 1 : 0)).reduce((a, b) => a + b, 0)).toBe(2);
+    const speck = first.plane.slice();
+    speck[250 * M + 250] = 8;
+    expect(clickContactSeeds(speck, click, W, H)).toEqual(clickContactSeeds(first.plane, click, W, H));
+    // A wall region touching two frame edges is a backdrop: it is never grown.
+    const wall = partsOf([[[0, 0, 120, 100]], [], []], [0.9, 0.1, 0.1]);
+    expect(clickContactSeeds(selectClickPlane(wall, at(10, 10), W, H)!.plane, at(10, 10), W, H)).toEqual([]);
+  });
+
+  it('adds the lamp base, whose own mask shares the stem with the clicked mask', () => {
+    const decision = selectClickSeedPlane(first, [lampSeed], W, H);
+    expect(decision.seeds).toEqual(['joined']);
+    const union = partsOf([[shade, neck, stem, base], [], []], [1, 0, 0]).logits.subarray(0, M * M);
+    expect(area(decision.choice.plane)).toBe(area(union));
+    expect(decision.choice.candidates).toEqual([0, 0]);
+  });
+
+  it('keeps exactly the clicked mask when a seed found something that is not a part of it', () => {
+    const cases: [string, ReturnType<typeof seedOf>][] = [
+      // A shadow or a neighbour touching the mask: shares nothing.
+      ['no-shared-part', seedOf([base])],
+      // A sliver along the outline: inside the mask but only a hair of it.
+      ['no-shared-part', seedOf([[40, 195, 50, 200], [20, 200, 110, 260 - 20]])],
+      // The wall behind it: object-sized by area but spanning three frame edges.
+      ['backdrop', seedOf([[0, 0, 256, 150]], at(45, 100), [0.9, 0.1, 0.1])],
+      // Shares the stem but reaches the frame's bottom edge, which the clicked mask did not touch.
+      ['more-frame-edges', seedOf([stem, [20, 200, 110, 256]])],
+      // Shares the stem but more than doubles the mask (the desk under the lamp).
+      ['grows-too-much', seedOf([shade, neck, stem, [5, 150, 200, 250]])],
+      // Only the stem again.
+      ['no-growth', seedOf([stem], at(45, 150))],
+      // The stem plus a second object elsewhere in the frame.
+      ['detached', seedOf([stem, [200, 150, 240, 200]], at(45, 150))],
+      // No object at the seed.
+      ['no-object', { ...seedOf([[0, 0, 256, 256]], at(45, 206), [0.9, 0.9, 0.9]), logits: partsOf([[[0, 0, 256, 256]], [[0, 0, 256, 256]], [[0, 0, 256, 256]]], [0.9, 0.9, 0.9]).logits }],
+    ];
+    for (const [reason, seed] of cases) {
+      const decision = selectClickSeedPlane(first, [seed], W, H);
+      expect(decision.seeds, reason).toEqual([reason]);
+      expect(decision.choice, reason).toBe(first);
+    }
+    // Two parts that each pass (+72 %, +71 %) but together more than double the mask: neither joins.
+    const below = seedOf([stem, [10, 200, 200, 230]]);
+    const beside = { ...seedOf([shade, [180, 20, 250, 100]]), point: at(186, 55) };
+    expect(selectClickSeedPlane(first, [below], W, H).seeds).toEqual(['joined']);
+    expect(selectClickSeedPlane(first, [beside], W, H).seeds).toEqual(['joined']);
+    const both = selectClickSeedPlane(first, [below, beside], W, H);
+    expect(both.seeds).toEqual(['grows-too-much', 'grows-too-much']);
+    expect(both.choice).toBe(first);
+  });
+
+  it('runs the pair rule first and leaves a click without seeds byte-identical to it', () => {
+    const decodes = [{ ...lampTop, point: click, points: [click] }];
+    expect(selectClickMarkPlane(decodes, W, H)!.plane).toEqual(first.plane);
+    expect(resolveClickMarkMask(decodes, W, H)!.alpha).toEqual(resolveClickPairMask(lampTop, null, click, W, H)!.alpha);
+    expect(clickSeedPoints(decodes, W, H)).toEqual(clickContactSeeds(first.plane, click, W, H));
+    expect(area(selectClickMarkPlane([...decodes, lampSeed], W, H)!.plane)).toBe(area(selectClickSeedPlane(first, [lampSeed], W, H).choice.plane));
+    const backdrop = { ...partsOf([[[0, 0, 256, 256]], [[0, 0, 256, 256]], [[0, 0, 256, 256]]], [0.9, 0.9, 0.9]), point: click, points: [click] };
+    expect(clickSeedPoints([backdrop], W, H)).toEqual([]);
+    expect(selectClickMarkPlane([backdrop, lampSeed], W, H)).toBeNull();
   });
 });
 
