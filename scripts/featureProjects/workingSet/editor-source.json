@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f7f1dacf15f91fd1149576aacb5943624d219356",
-  "editorRevision": "f7f1dacf15f91fd1149576aacb5943624d219356",
+  "qualifiedBase": "bb46c429712f17eed0f33a1fe6c20c101c4424d1",
+  "editorRevision": "bb46c429712f17eed0f33a1fe6c20c101c4424d1",
   "files": [
     {
       "path": "index.html",
@@ -10635,6 +10635,11 @@
       "bytes": 3563
     },
     {
+      "path": "src/state/canvasPointerStore.ts",
+      "sha256": "3c33a2fdb5e7becf23ce360420c52813bf9d1c4e09f3e57a4f53a72b39ee4d18",
+      "bytes": 1825
+    },
+    {
       "path": "src/state/documentCleanHistory.ts",
       "sha256": "8aba12f565dab0a71fa2c17cafb8293497d82d05bb630550e3f21500d4f9d592",
       "bytes": 2581
@@ -10656,13 +10661,13 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "8f7edd1ede8ba64a65a52e2963961dcc75c26c95215248b4fc4c110ad4f122b3",
-      "bytes": 7613
+      "sha256": "1f2d29ed64636b3a2317b65d9959af7708947da5af50fa2ed0ce61fabaa877fe",
+      "bytes": 7601
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "9cdc47359d9fe834b90354f214a5595d3278ed773e1ec87404bea131016ad87d",
-      "bytes": 336347
+      "sha256": "41525dc25457228fae3a2d5f41f83d6fb1a036baebe0d8995fd4e11a7a725b01",
+      "bytes": 336476
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -15246,8 +15251,8 @@
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
-      "sha256": "c7fc352e57951c60ced1195ce066d665111a53fab9d8707217bc4b8940752e7a",
-      "bytes": 42767
+      "sha256": "8713a251da6eb83f86f270652c6f76148c4b9b398bb68297bde14c0bfe0197ab",
+      "bytes": 43440
     },
     {
       "path": "src/ui/layout/ShapeSelectionHost.tsx",
@@ -15256,8 +15261,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "8ac6b9ff3fd564623c7d8b693c3efe77cc8abdafcc9a6f6ebbe037a6c06ef9c0",
-      "bytes": 21513
+      "sha256": "1ea9c867b886630a7fcff4b134aef910c76fd9d631d37d2a733c232ce0382746",
+      "bytes": 21555
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
