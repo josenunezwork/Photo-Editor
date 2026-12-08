@@ -257,6 +257,17 @@ function contractCarriesLamaCompetes(): boolean {
   return parseSource({ op: 'remove-mark', params: { left: 0, top: 0, right: 10_000, bottom: 10_000, lamaCompetes: true } }) !== null;
 }
 
+/**
+ * The measured removal carries `lamaCompetes` only while an `inpaint:lama` candidate competes beside it (the worker
+ * then skips its embedded LaMa). When pruning removes that candidate the flag is dropped, so the embedded LaMa runs.
+ */
+function withoutStaleLamaCompetes(candidate: ProposedLayerCandidate, lamaStays: boolean): ProposedLayerCandidate {
+  if (lamaStays || !('op' in candidate.source) || candidate.source.op !== 'remove-mark') return candidate;
+  const { lamaCompetes, ...params } = candidate.source.params as Record<string, unknown>;
+  if (lamaCompetes === undefined) return candidate;
+  return Object.freeze({ ...candidate, source: Object.freeze({ op: 'remove-mark' as const, params: Object.freeze(params) }) as Source });
+}
+
 export interface ProposeCandidatesOptions {
   readonly inpaintDonorAvailable?: boolean;
   readonly inpaintLamaAvailable?: boolean;
@@ -318,7 +329,10 @@ export function pruneCandidatesByPrior(
     kept = candidates.filter(c => !skipIds.has(c.id));
   }
   if (skipIds.size === 0) return Object.freeze({ proposals: candidates, skipped: Object.freeze([]), unpruned: candidates });
-  const relabelled = kept.map((candidate, i) => Object.freeze({ ...candidate, label: CANDIDATE_LABELS[i]! }));
+  const lamaStays = kept.some(candidate => candidate.sourceKind === 'inpaint:lama');
+  const relabelled = kept.map((candidate, i) => Object.freeze({
+    ...withoutStaleLamaCompetes(candidate, lamaStays), label: CANDIDATE_LABELS[i]!,
+  }));
   return Object.freeze({
     proposals: Object.freeze(relabelled),
     skipped: Object.freeze(candidates.filter(candidate => skipIds.has(candidate.id))),

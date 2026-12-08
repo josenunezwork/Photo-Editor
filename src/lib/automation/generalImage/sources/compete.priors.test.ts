@@ -9,6 +9,7 @@ import {
   PRIOR_PRUNE_MIN_CANDIDATES, proposeLayerCandidates, proposeLayerCandidatesPruned, runLayerCompetition,
   type RunLayerCompetitionInput,
 } from './compete';
+import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import { runSourceWithContext } from './index';
 import {
   addSourcePriorObservations, emptySourcePriorTable, type SourcePriorFeatures, type SourcePriorOutcome,
@@ -111,5 +112,33 @@ describe('competition on a saved synthetic input', () => {
     // Worker calls saved: one render per skipped candidate.
     expect(control.calls() - branch.calls()).toBe(control.input.proposals.length - branch.input.proposals.length);
     expect(control.calls() - branch.calls()).toBeGreaterThan(0);
+  });
+});
+
+describe('measured removal lamaCompetes follows the pruned list', () => {
+  const layer = markLayer({ fill: 'match-ring' }, 'preserve-hf');
+  const markOf = (list: readonly { id: string; source: Source }[]) => list.find(c => c.id === 'mark:remove-mark');
+  const flag = (c: { source: Source } | undefined) =>
+    (c!.source as { params: Record<string, unknown> }).params.lamaCompetes;
+
+  it('drops the flag when the prior prunes inpaint:lama, so the embedded LaMa runs', () => {
+    const main = proposeLayerCandidates(layer, workers);
+    expect(flag(markOf(main))).toBe(true);
+    const pruned = proposeLayerCandidatesPruned(layer, { ...workers, sourcePrior: priorOf(['inpaint:lama']) });
+    expect(kindsOf(pruned.proposals)).not.toContain('inpaint:lama');
+    const mark = markOf(pruned.proposals);
+    expect(mark).toBeDefined();
+    expect(flag(mark)).toBeUndefined();
+    expect(parseSource(mark!.source)).not.toBeNull();
+    expect(flag(markOf(pruned.unpruned))).toBe(true);
+  });
+
+  it('keeps proposals identical when nothing is pruned or no prior is given', () => {
+    const main = proposeLayerCandidates(layer, workers);
+    expect(JSON.stringify(proposeLayerCandidates(layer, { ...workers, sourcePrior: priorOf([]) }))).toBe(JSON.stringify(main));
+    expect(JSON.stringify(proposeLayerCandidatesPruned(layer, workers).proposals)).toBe(JSON.stringify(main));
+    const keepsLama = proposeLayerCandidatesPruned(layer, { ...workers, sourcePrior: priorOf(['inpaint:donor']) });
+    expect(kindsOf(keepsLama.proposals)).toContain('inpaint:lama');
+    expect(flag(markOf(keepsLama.proposals))).toBe(true);
   });
 });
