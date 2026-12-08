@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0e6a9ceebb76c14defd1203c056f957a87b475f7",
-  "editorRevision": "0e6a9ceebb76c14defd1203c056f957a87b475f7",
+  "qualifiedBase": "53269cd5df22e67af66bec73ec715f4198df5155",
+  "editorRevision": "53269cd5df22e67af66bec73ec715f4198df5155",
   "files": [
     {
       "path": "index.html",
@@ -4041,13 +4041,13 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectRecolor.ts",
-      "sha256": "b3f7b78af7075c1ef42f288939516a4b958ce3a27ef3c99086ad84687572a31d",
-      "bytes": 39347
+      "sha256": "e484a6d60e846fc55342ec78703e0d70f74bdc4d7a2c6d6ca378b0f31517360f",
+      "bytes": 41525
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "7f4a349fcfead094b13a66cd9365b676987a58a232fb6160bb531ab7d4eed5a3",
-      "bytes": 74790
+      "sha256": "1f84e820bd1cd4ceda97343b9a86c9f45ad6e3d973521dcce0290dc9ed84f280",
+      "bytes": 75224
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -13296,8 +13296,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "56ed2ff39bdfaa71bb80bda03a3bd6883bea009ae12e564d70c84f802ac3d237",
-      "bytes": 175944
+      "sha256": "70289f47e8a5173ccf0e34276b70d1c33d83d9dc12edd7e2cd5d451076ea412e",
+      "bytes": 176341
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
