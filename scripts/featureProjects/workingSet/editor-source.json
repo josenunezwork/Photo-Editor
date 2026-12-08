@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "840dfb2734a592eb7c3dc14783d809360f5ab71b",
-  "editorRevision": "840dfb2734a592eb7c3dc14783d809360f5ab71b",
+  "qualifiedBase": "518f63ec5005e11a5212509d60b79ae132d2fce0",
+  "editorRevision": "518f63ec5005e11a5212509d60b79ae132d2fce0",
   "files": [
     {
       "path": "index.html",
@@ -9336,8 +9336,8 @@
     },
     {
       "path": "src/lib/patchMatch.ts",
-      "sha256": "76e7d769dc2c6c2625c6e83945ecd3fefbda0ebdd69764a4be633c661c57ccad",
-      "bytes": 14938
+      "sha256": "50038055dd7b5ba036d13463ea627fc58a597645d0c2c4a881fe3fd33ff6b7d6",
+      "bytes": 16110
     },
     {
       "path": "src/lib/pixelOps/anisotropic.ts",
