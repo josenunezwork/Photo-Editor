@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7a9d02b195e967cf788c39461e49783d969f2704",
-  "editorRevision": "7a9d02b195e967cf788c39461e49783d969f2704",
+  "qualifiedBase": "2466db3f7456c85becf73c6b8cc2e5e217bc2a0c",
+  "editorRevision": "2466db3f7456c85becf73c6b8cc2e5e217bc2a0c",
   "files": [
     {
       "path": "index.html",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "5ec7c6fee64679c92389a6f6c788a71afac92444e4607b4108d57c003a71bdc0",
-      "bytes": 156795
+      "sha256": "e3032c7be180064d0a8bf7052962c06a2de9ee6b7e2960d6ebb5500fd41d248d",
+      "bytes": 160615
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -5346,8 +5346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/criticCoverageKernel.ts",
-      "sha256": "3b8f062a87b1b3140da79e12ddd16e26df952edac2829b51875d529112cd30e8",
-      "bytes": 73934
+      "sha256": "ec9480d1a6daaa6e176ccd5ae30a08a1697ea121a4d69ea1e7c87a158ed103a2",
+      "bytes": 74481
     },
     {
       "path": "src/lib/automation/generalImage/criticInspectionFeedback.ts",
