@@ -116,8 +116,11 @@ const EMPTY_ALPHA = new Uint8Array(0);
  * decode and `cleanSamMask` work on every repeat. SAM decodes the same
  * cached image embedding for the same prompt, so a remembered answer is the answer a repeat call would give.
  * Only completed searches are kept (an empty search included); failures, aborts and mismatched replies are not.
- * Bounded by entry count and retained packed bytes; least recently used answers go first. Callers get their own
- * copies of the mask bytes, so a caller that edits a mask cannot change a later answer.
+ * Bounded by retained packed bytes; least recently used answers go first. The entry cap is only a backstop for empty
+ * answers, which pack to 0 bytes: a 64-entry cap held about 0.5 MB of the 32 MB budget (64 full-size answers), so one
+ * photo with many part questions evicted answers the budget could keep. At about 8 KB a full-size answer, the budget
+ * holds about 4,000 before the 16,384-entry backstop. Callers get their own copies of the mask bytes, so a caller that
+ * edits a mask cannot change a later answer.
  *
  * Masks are held gzip'd at level 1, as `Sam31TextCache` holds them: a 1536x1024 blob mask packs to about 10 KB and
  * unpacks in about 0.3 ms, against 1.5 MB raw (about twenty masks fitted the old raw 32 MB budget) or 192 KB and
@@ -130,7 +133,7 @@ export class SceneSamMemo {
   misses = 0;
 
   constructor(
-    readonly maxEntries = 64,
+    readonly maxEntries = 16_384,
     readonly maxBytes = 32 * 1024 * 1024,
   ) {}
 

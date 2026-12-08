@@ -13,6 +13,7 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { SceneSamMemo } from './sceneModelWorkerAdapter';
 import { createGeneralImageWorkerService } from './service';
 
 // A remembered scene SAM answer is served before the single native slot is taken, so a repeat question does not queue
@@ -82,7 +83,7 @@ function answer(req: Sam31Request): Sam31Response {
 
 const isHold = (req: Sam31Request) => req.mode === 'interactive' && req.prompts.box?.[0]?.[0] === 0;
 
-async function startService() {
+async function startService(sceneSamMemo?: SceneSamMemo) {
   const rgba = new Uint8Array(W * H * 4);
   for (let i = 0; i < rgba.length; i += 4) { rgba[i] = (i >> 2) % 251; rgba[i + 1] = 90; rgba[i + 2] = 140; rgba[i + 3] = 255; }
   const source = encodeGeneralImagePixels(W, H, rgba)!;
@@ -110,6 +111,7 @@ async function startService() {
     backend: { status: async () => candidateFixtureStatus, propose: vi.fn(), imageEdit: vi.fn() },
     runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
     sam31: { snapshot: () => readyStatus, status: async () => readyStatus, segment, close: async () => {} },
+    ...(sceneSamMemo ? { sceneSamMemo } : {}),
   });
   await activeService.listen();
   const base = { version: GENERAL_IMAGE_PROTOCOL, source, sourceSha256 } as const;
@@ -213,5 +215,55 @@ describe('scene SAM memo hit while the native slot is held', () => {
     }
     expect(h.calls).toHaveLength(3);
     if (process.env.SAMMEMO_TIMING) process.stdout.write(`sammemo idle hit ms: ${JSON.stringify(timings)}\n`);
+  });
+});
+
+describe('a text question the SAM text cache already holds, but the memo does not', () => {
+  /**
+   * Asks `text` once (it lands in both the text cache and the memo), then pushes it out of the memo with 64 box
+   * questions, which only the memo keeps. 64 evicts it under main's 64-entry cap; the injected 4-entry memo evicts it
+   * after this change. The text cache still holds the detection.
+   */
+  async function evictedFromMemo() {
+    const h = await startService(new SceneSamMemo(4));
+    const first = await h.ask({ kind: 'segment-text', text: 'price tag' });
+    for (let i = 0; i < 64; i++) await h.ask({ kind: 'segment-box', box: { left: 100 + i * 10, top: 200, right: 3000, bottom: 4000 } });
+    return { h, first };
+  }
+
+  it('is answered without waiting for the held native slot, with the bytes the slot path gave', async () => {
+    const { h, first } = await evictedFromMemo();
+    const asked = h.calls.length;
+    const held = h.hold();
+    await h.holdSeen;
+    const repeat = await settlesWithin(h.ask({ kind: 'segment-text', text: 'price tag' }), WAIT_MS);
+    if (process.env.SAMMEMO_TIMING) process.stdout.write(`sammemo text-cache hit while held: ${repeat === 'waiting' ? 'waiting' : `${repeat.ms.toFixed(1)} ms`}\n`);
+    expect(repeat, 'a text-cache answer must not wait for the held native slot').not.toBe('waiting');
+    if (repeat !== 'waiting') expect(Buffer.from(repeat.value).equals(Buffer.from(first)), 'same reply bytes as the first answer').toBe(true);
+    expect(h.calls, 'the repeat reached no SAM').toHaveLength(asked + 1);
+    h.release();
+    await held;
+  });
+
+  it('the same question on an idle worker gives the same bytes through either path', async () => {
+    const { h, first } = await evictedFromMemo();
+    const asked = h.calls.length;
+    const started = performance.now();
+    const again = await h.ask({ kind: 'segment-text', text: 'price tag' });
+    if (process.env.SAMMEMO_TIMING) process.stdout.write(`sammemo text-cache hit idle: ${(performance.now() - started).toFixed(1)} ms\n`);
+    expect(Buffer.from(again).equals(Buffer.from(first))).toBe(true);
+    expect(h.calls).toHaveLength(asked);
+  });
+
+  it('an aborted text-cache question sends nothing and stores nothing; a failed search is still asked again', async () => {
+    const { h } = await evictedFromMemo();
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(h.ask({ kind: 'segment-text', text: 'price tag' }, aborted.signal)).rejects.toBeDefined();
+    h.failing.add('broken');
+    expect(JSON.parse(await h.ask({ kind: 'segment-text', text: 'broken' }))).toMatchObject({ unavailable: true, masks: [] });
+    h.failing.delete('broken');
+    expect(JSON.parse(await h.ask({ kind: 'segment-text', text: 'broken' })).masks).toHaveLength(1);
+    expect(h.calls.filter(req => req.mode === 'text' && req.text === 'broken')).toHaveLength(2);
   });
 });

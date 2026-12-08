@@ -138,6 +138,18 @@ describe('scene SAM memo: packed masks at full size', () => {
     expect(segment).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps 200 distinct full-size answers: the byte budget, not an entry count, is the limit that binds', () => {
+    const memo = new SceneSamMemo();
+    const key = (i: number) => SceneSamMemo.key('b'.repeat(64), W, H, 'text', `part ${i}`);
+    const answer = (i: number) => Object.freeze([Object.freeze({ alpha: blob(i), width: W, height: H, score: 0.9, scoreKind: 'detector-confidence' as const })]);
+    for (let i = 0; i < 200; i++) memo.set(key(i), answer(i));
+    if (process.env.SAMMEMO_TIMING) process.stdout.write(`sammemo after 200 full-size answers: ${memo.size} resident, ${memo.retainedBytes} packed bytes\n`);
+    expect(memo.size, 'every answer is still held').toBe(200);
+    const perAnswer = memo.retainedBytes / memo.size;
+    expect(memo.maxEntries * perAnswer, 'full-size answers reach the byte budget before the entry cap').toBeGreaterThanOrEqual(memo.maxBytes);
+    for (const i of [0, 1, 99, 199]) expect(Buffer.from(memo.get(key(i))![0]!.alpha).equals(blob(i)), `answer ${i}`).toBe(true);
+  });
+
   it('times a full-size hit (unpack and copy)', async () => {
     const memo = new SceneSamMemo();
     const masks = Object.freeze([Object.freeze({ alpha: blob(5), width: W, height: H, score: 0.9, scoreKind: 'predicted-iou' as const })]);
