@@ -13,7 +13,7 @@ import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } f
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { replayContainAssetCrop, replayLocalMarkReplaceCrop } from './sources/assetSource';
-import { renderNativeMatchRing } from './sources/layerSourceComposite';
+import { renderGroundRatioReplay, renderNativeMatchRing } from './sources/layerSourceComposite';
 import { SourceUnavailableError } from './sources/types';
 import { renderBackgroundLayerSource } from './sources/opSource';
 import { replayRailExtrusion } from './sources/railExtrusion';
@@ -419,9 +419,10 @@ export function applyRetainedMaskedPatch(
   }
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
   // Removal patches already carry the intended coverage. Softening it brings the removed pigment back.
+  // A ground ratio is already smooth; softening its coverage would leave a light rim along the contact shadow.
   const smoothInside = !sameGrid && !mapping && !step.preserveCoverage
     && current.width >= step.sourceSize.width && current.height >= step.sourceSize.height
-    && replay?.kind !== 'background' && !structural && !openEdge;
+    && replay?.kind !== 'background' && replay?.kind !== 'ground-ratio' && !structural && !openEdge;
   if ((replay?.kind === 'background' || openEdge || smoothInside) && workingAlpha && fitAlpha) {
     nativeAlpha = fitAlpha.slice();
     const { width, height } = workingRoi;
@@ -483,7 +484,11 @@ export function applyRetainedMaskedPatch(
     : null;
   const rail = replay?.kind === 'rail' && nativeAlpha
     ? replayRailExtrusion(nativeCrop(), nativeAlpha, project(replay.excluded), replay.extrusion, mapX, mapY, !mapping) : null;
-  const patch = rail ?? shadow?.patch ?? (replay?.kind === 'background' && nativeAlpha
+  // A ratio only maps through the plain photo scale; an expansion mapping keeps the upsampled patch.
+  const groundRatio = replay?.kind === 'ground-ratio' && nativeAlpha && !mapping
+    && replay.width === workingRoi.width && replay.height === workingRoi.height
+    ? renderGroundRatioReplay(nativeCrop(), replay, mapX, mapY) : null;
+  const patch = rail ?? shadow?.patch ?? groundRatio ?? (replay?.kind === 'background' && nativeAlpha
     ? renderBackgroundLayerSource(replay.source, nativeCrop(), nativeAlpha)
     : replay?.kind === 'seam' && nativeAlpha
       ? renderSeamContinuation(nativeCrop(), nativeAlpha, replay.continuation, mapX, mapY, mapX(1) - mapX(0), mapY(1) - mapY(0))
@@ -496,8 +501,9 @@ export function applyRetainedMaskedPatch(
     excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,
     workingSource: step.workingSource ?? null,
-    detail: studioShadow || recolor ? 'none' : step.detail,
-    physics: !studioShadow && !recolor && step.detail === 'match-grain' ? memoizedPhotoPhysicsProfile(current) : undefined,
+    // The ratio replay already carries native texture: transferring detail again would double it.
+    detail: studioShadow || recolor || groundRatio ? 'none' : step.detail,
+    physics: !studioShadow && !recolor && !groundRatio && step.detail === 'match-grain' ? memoizedPhotoPhysicsProfile(current) : undefined,
     ...(mapping && !structural ? { patchCoordinates: {
       x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
         mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
