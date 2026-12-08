@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5c5ce2b20b5a16cd3a5b3a861a308f075b8e07f7",
-  "editorRevision": "5c5ce2b20b5a16cd3a5b3a861a308f075b8e07f7",
+  "qualifiedBase": "954751ef976bffe5746c18520f478351942d1265",
+  "editorRevision": "954751ef976bffe5746c18520f478351942d1265",
   "files": [
     {
       "path": "index.html",
@@ -5576,8 +5576,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "80a644491e0a764c21eb0a0bdb2bae04cd65714ca7dec906fab0b743e7a58632",
-      "bytes": 27701
+      "sha256": "aebf92784cc89ef4388ae8cc979cb34853f0c5f0d9f5a12c592427b97434b6ba",
+      "bytes": 28100
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5671,8 +5671,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "903afacab35c62bd111f5449159eac4a591f1946927226e3261f21ef7e8bd1ec",
-      "bytes": 50676
+      "sha256": "d53c6ea80e272cc4f85e4d60efc9e86d3d1d8eeb211fdae327d3e989c964906f",
+      "bytes": 50765
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -5991,8 +5991,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "30e5dbb047050ec37c5c7ee1a96e5066370e791a12c2edaac4b7c49969182da4",
-      "bytes": 53596
+      "sha256": "d58aa77a558434fd8368a90a8bb3ce6b13b7756260436161bfabc42cf0463e58",
+      "bytes": 54248
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -6436,8 +6436,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "5b57b433fa56b1be45c4429f51c31c0b6f5e689a1865bdbb094aa5821449caaf",
-      "bytes": 24208
+      "sha256": "a1fda12cfd0fc9a1afcc629255088eaf62a95ba498af65a89c1ce675e1be4ea8",
+      "bytes": 28955
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
