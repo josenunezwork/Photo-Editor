@@ -2,13 +2,16 @@ import { expect, it } from 'vitest';
 import type { Layer, Raster, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
-import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
+import { createFixture, rect, size } from './layerProgramFlow.unionPaid.fixture';
 
 // The paid regional layer writes over its whole removal zone (core and any attached shadow, halo, relight band, minus
 // protected pixels), not only over the target matte's own write scope. Clipping it to the matte's scope left a straight
 // edge where the plug's shadow crossed the planner's box hint (live check 10, watch L4–L7).
 
+// The plug's cast shadow, rows 62–66: far past the box hint (rows 26–43); the scene model attaches it to the target.
+const shadow = rect(40, 62, 16, 5);
 const removal: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'lama' } };
 const plan = { kind: 'layer-program-plan' as const, reframe: null, post: [], pre: [removal],
   queries: [{ id: 's1', query: { kind: 'find' as const, noun: 'white charging cable', count: 'one' as const } }],
@@ -27,6 +30,7 @@ function setup(protectedPixel?: number) {
   const input: LayerProgramFlowInput = {
     ...f.flowInput,
     goal: 'Remove the white charging cable.',
+    sceneModel: { getAttachedShadow: (name: string) => name === 's1' ? shadow : null } as unknown as SceneModel,
     // A text find with a `near` box: its write scope is that box, a hint (sceneModelBuilder.makeWriteScope), here 4 px
     // around the cable. A paid zone may cross a hint; a containment fence is covered in layerProgramFlow.test ('query fence').
     atlas: { ...f.flowInput.atlas, getMarkCore: () => null,
@@ -71,7 +75,7 @@ const inZone = (source: Source, x: number, y: number) => {
   return zx >= 0 && zy >= 0 && zx < scope.roi.width && zy < scope.roi.height && scope.alpha[zy * scope.roi.width + zx]! > 0;
 };
 
-it('the paid layer writes the halo and relight band inside its removal zone', async () => {
+it('the paid layer writes the halo, relight band and attached shadow inside its removal zone, past the box hint', async () => {
   const { input, paid } = setup();
   const outcome = await runLayerProgramFlow(input);
   expect(paid).toHaveLength(1);
@@ -79,7 +83,7 @@ it('the paid layer writes the halo and relight band inside its removal zone', as
   expect(raster, outcome.status).not.toBeNull();
   // The paid patch won: the matte holds its surface, not the local flat silhouette.
   expect(pixel(raster!, 48, 35)).not.toEqual([92, 70, 50, 255]);
-  for (const [x, y] of [[48, 44], [48, 50], [48, 56]] as const) {
+  for (const [x, y] of [[48, 44], [48, 50], [48, 56], [48, 64]] as const) {
     expect(inZone(paid[0]!, x, y), `(${x},${y}) is in the registered zone`).toBe(true);
     const t = 120 + ((y * size.width + x) * 7) % 31 + RELIT;
     expect(pixel(raster!, x, y), `(${x},${y}) carries the paid pixels`).toEqual([t, t + 3, t - 5, 255]);
