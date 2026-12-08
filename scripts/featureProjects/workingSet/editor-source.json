@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1a1a8f328789d3ee3771f185aad3fab327ad9f58",
-  "editorRevision": "1a1a8f328789d3ee3771f185aad3fab327ad9f58",
+  "qualifiedBase": "d886c9cfd0a3bf8bb89b6fda7f2eb63e02fd2c89",
+  "editorRevision": "d886c9cfd0a3bf8bb89b6fda7f2eb63e02fd2c89",
   "files": [
     {
       "path": "index.html",
@@ -5561,8 +5561,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "3e6f7841e00b349ab61642bbd7ba9d17a30ddc88b3477368e4afe741b969785a",
-      "bytes": 86618
+      "sha256": "572e47513dbdb539247817196596cb9c6148ab44ab67d3e13ad639aa3ef86a21",
+      "bytes": 88176
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6466,8 +6466,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalDraftSignals.ts",
-      "sha256": "d39ccfb9cafb1f7223a3fe14bd7ebcda8d704d5225d259b4ae6760ad7fbe2a71",
-      "bytes": 33542
+      "sha256": "c1a09d8a50444ae3344ac684606cde3e8ee1686257a269f6574087a8d59aab59",
+      "bytes": 35128
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
