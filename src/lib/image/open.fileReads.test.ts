@@ -122,4 +122,16 @@ describe('file reads while opening a photo', () => {
     expect((opened.bitmap as unknown as NodeImageData).data.buffer).toBe(opened.pixels!.data.buffer);
     expect(Array.from(opened.pixels!.data)).toEqual(Array.from((await decodePngPixels(png)).data));
   });
+
+  it('still opens, with no fingerprint, when the hash falls back after the hand-over and the file is gone', async () => {
+    const { file, png } = photo(6, 5);
+    const read = file.arrayBuffer.bind(file);
+    vi.spyOn(file, 'arrayBuffer').mockImplementationOnce(read).mockRejectedValue(new Error('file moved'));
+    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('blocked'));
+
+    const opened = await openImageFile(file, { probe: { file, width: 6, height: 5, source: { width: 6, height: 5 } } });
+
+    expect(opened.sourceProvenance.original.fingerprint).toBeNull();
+    expect(Array.from(opened.pixels!.data)).toEqual(Array.from((await decodePngPixels(png)).data));
+  });
 });

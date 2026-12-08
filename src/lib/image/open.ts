@@ -196,6 +196,7 @@ async function openImageFileInternal(
   // A worker decode takes over the bytes read above (transferred, not copied) instead of reading the file
   // again; everything this thread needs from them was taken already, and the fallbacks below run only
   // when there is no worker, in which case nothing was handed over.
+  // Ordering: provenance (above) starts its digest before the bytes are handed to the worker here.
   const workerSurface = await (options.decodeSurface
     ? options.decodeSurface(request, sourceBytes)
     : (options.decodeWorker ?? decodeImageInWorker)({ ...request, bytes: sourceBytes }))

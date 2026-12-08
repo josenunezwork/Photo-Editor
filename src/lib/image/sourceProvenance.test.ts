@@ -68,6 +68,40 @@ describe('raster source provenance', () => {
     vi.restoreAllMocks();
   });
 
+  it('hashes the file, never an empty buffer, when its bytes are handed over right after the hash starts or before', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    const expected = { algorithm: 'sha-256', value: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81' };
+
+    // As the open does: the buffer goes to the decode worker in the same task, after the hash started.
+    const after = await file.arrayBuffer();
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const pendingAfter = createRasterSourceProvenance(file, 'open', after);
+    structuredClone(after, { transfer: [after] });
+    expect((await pendingAfter).original.fingerprint).toEqual(expected);
+    // The digest took its copy before the hand-over, so nothing was read again.
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+
+    // Handed over before the hash started: an empty buffer for a non-empty file is read again, not hashed.
+    const before = await file.arrayBuffer();
+    structuredClone(before, { transfer: [before] });
+    expect((await createRasterSourceProvenance(file, 'open', before)).original.fingerprint).toEqual(expected);
+  });
+
+  it('records no fingerprint, rather than failing or hashing nothing, when the file can no longer be read', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    const content = await file.arrayBuffer();
+    structuredClone(content, { transfer: [content] });
+    vi.spyOn(file, 'arrayBuffer').mockRejectedValue(new Error('file moved'));
+
+    const provenance = await createRasterSourceProvenance(file, 'open', content);
+
+    expect(provenance.original.fingerprint).toBeNull();
+    expect(parseRasterSourceProvenance(JSON.parse(JSON.stringify(provenance)))).toEqual(provenance);
+    expect(sourceFingerprintLabel(provenance)).toBe('Unavailable');
+    vi.restoreAllMocks();
+  });
+
   it('infers a useful media type when the browser did not provide one', async () => {
     const provenance = await createRasterSourceProvenance(new File(['x'], 'scan.JPEG'), 'open');
 
