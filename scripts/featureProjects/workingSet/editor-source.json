@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c2f78580f7977a5a2f43620671a88db56a1e74fc",
-  "editorRevision": "c2f78580f7977a5a2f43620671a88db56a1e74fc",
+  "qualifiedBase": "ed9bbbc68acc0ec465364276bc5d98d4f43e952e",
+  "editorRevision": "ed9bbbc68acc0ec465364276bc5d98d4f43e952e",
   "files": [
     {
       "path": "index.html",
@@ -10081,8 +10081,8 @@
     },
     {
       "path": "src/lib/shell/firstRunEmptyCopy.ts",
-      "sha256": "d9aa12f4d2c4950a57537dd3c98b50654463651588a89d60ab2c9dca3e206be6",
-      "bytes": 1239
+      "sha256": "6c82ea3ffe6b54bae63dbfc5512aa9f134bf12e3971a2932d4021be20c25d84e",
+      "bytes": 1057
     },
     {
       "path": "src/lib/shell/focusLayer.ts",
@@ -12721,8 +12721,8 @@
     },
     {
       "path": "src/ui/automation/jobs/automationJobsCopy.ts",
-      "sha256": "2982495e6e5ea69d1224bc613b05dd48584bd968af48df04c6ebaadb6c6e0766",
-      "bytes": 5964
+      "sha256": "ea8cf31a606ce29c6084cc07c36fab9111e56d46c27305bd090c6dfa8d28bd6a",
+      "bytes": 5951
     },
     {
       "path": "src/ui/automation/jobs/automationJobsHealth.ts",
@@ -16561,8 +16561,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "ee14888575e26a8a506ab13dc1fd718a65dbd11fcbddc8256216c89af01dc732",
-      "bytes": 217984
+      "sha256": "1b999ab05d23f414698d6af4d6e53bb34a775d1a19661e0c1f2a638b8605848d",
+      "bytes": 218072
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17301,8 +17301,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "386baa0f4c72ac203aaf5689b637c341a9103d6a93045b00ab13cd8e7856ece3",
-      "bytes": 123538
+      "sha256": "cddb202338e2d66b3678074a181c439df951cf9c3b403a96aa2e803eedde2cca",
+      "bytes": 123522
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -17596,8 +17596,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "d9f039cfb2fb97227d8d74eea84b329ab4ada7ad288d7f387bd0f1c5bb6a7d22",
-      "bytes": 67887
+      "sha256": "82feacbcb405ff33c796fe65d51dc19bc2329ae5321cd6e34d31a71c5b7ade99",
+      "bytes": 67751
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsRunScopeCopy.ts",
