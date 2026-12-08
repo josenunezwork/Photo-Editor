@@ -75,21 +75,22 @@ describe('serialized prior tables carry physical classes only', () => {
     expect(Object.keys(fitted.cells)).toEqual([sourcePriorClassKey(OPAQUE_SAM), sourcePriorClassKey(TRANSLUCENT_STROKE)].sort());
   });
 
-  const mutate = (edit: (value: Record<string, any>) => void) => {
-    const value = JSON.parse(serializeSourcePriorTable(fitted)) as Record<string, any>;
+  type TableJson = { cells: Record<string, Record<string, Record<string, unknown>>>; [field: string]: unknown };
+  const mutate = (edit: (value: TableJson) => void) => {
+    const value = JSON.parse(serializeSourcePriorTable(fitted)) as TableJson;
     edit(value);
     return JSON.stringify(value);
   };
   const hash = '9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23';
 
   it.each([
-    ['a photo hash as a class key', (v: Record<string, any>) => { v.cells[hash] = { 'op:remove-mark': { useful: 0, lost: 0, refused: 1 } }; }],
-    ['a file name inside a class key', (v: Record<string, any>) => { v.cells['remove-object|textured|tier1-sam|opaque|aperiodic|IMG_0042.jpg'] = {}; }],
-    ['a task id as a source kind', (v: Record<string, any>) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]['op:remove-mark/task-81'] = { useful: 0, lost: 0, refused: 1 }; }],
-    ['an extra top-level field', (v: Record<string, any>) => { v.photos = [hash]; }],
-    ['an extra counts field', (v: Record<string, any>) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]['op:remove-mark'].box = [1, 2, 3, 4]; }],
-    ['a fractional count', (v: Record<string, any>) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]['op:remove-mark'].refused = 2.5; }],
-    ['a revision with a path', (v: Record<string, any>) => { v.toolkitRevision = '/Users/someone/run'; }],
+    ['a photo hash as a class key', (v: TableJson) => { v.cells[hash] = { 'op:remove-mark': { useful: 0, lost: 0, refused: 1 } }; }],
+    ['a file name inside a class key', (v: TableJson) => { v.cells['remove-object|textured|tier1-sam|opaque|aperiodic|IMG_0042.jpg'] = {}; }],
+    ['a task id as a source kind', (v: TableJson) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]!['op:remove-mark/task-81'] = { useful: 0, lost: 0, refused: 1 }; }],
+    ['an extra top-level field', (v: TableJson) => { v.photos = [hash]; }],
+    ['an extra counts field', (v: TableJson) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]!['op:remove-mark']!.box = [1, 2, 3, 4]; }],
+    ['a fractional count', (v: TableJson) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]!['op:remove-mark']!.refused = 2.5; }],
+    ['a revision with a path', (v: TableJson) => { v.toolkitRevision = '/Users/someone/run'; }],
   ])('refuses %s', (_label, edit) => {
     expect(() => parseSourcePriorTable(mutate(edit))).toThrow(/Refused source prior table/);
   });
