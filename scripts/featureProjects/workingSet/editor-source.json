@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e7077ff65931e3a50b2dd9649688e0b78110cb74",
-  "editorRevision": "e7077ff65931e3a50b2dd9649688e0b78110cb74",
+  "qualifiedBase": "f59b51bbba6097dcbce7acede1593249936c0e4c",
+  "editorRevision": "f59b51bbba6097dcbce7acede1593249936c0e4c",
   "files": [
     {
       "path": "index.html",
@@ -5346,8 +5346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/criticCoverageKernel.ts",
-      "sha256": "e5b6ec1c4af93281bcf48209dbb014c7605a73b04b58a4efef4488d3fc74a178",
-      "bytes": 78562
+      "sha256": "87f856f0e53c27d5036d4f8e1ace58198461dd3fa841f175bee8171602fc8d94",
+      "bytes": 83856
     },
     {
       "path": "src/lib/automation/generalImage/criticInspectionFeedback.ts",
