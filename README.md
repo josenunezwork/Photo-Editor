@@ -26,7 +26,7 @@ real, unstaged recording: every result is the app's own output from that take. T
 Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
 
-[Full quality (2880×1800, 60 fps, about 50 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
+[Full quality (2880×1800, 60 fps, about 58 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
@@ -52,9 +52,9 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-live-slider.gif" alt="A candle photo in the Pro workspace: the pointer drags the Exposure slider in the Inspector's effect stack up and then down, and the photo brightens and darkens live as it moves" width="720" />
+<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green. Then one click on a pair of black headphones outlines them, “make these white” is typed, and they turn white" width="800" />
 
-*Exposure is one node in the layer's effect stack: drag it and the photo follows.*
+*Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. Dark objects take colour too.*
 
 The feature counts below come from the runtime registries:
 
@@ -66,6 +66,10 @@ The feature counts below come from the runtime registries:
 |---|---|
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
+
+<img src="./docs/readme/clip-live-slider.gif" alt="A candle photo in the Pro workspace: the pointer drags the Exposure slider in the Inspector's effect stack up and then down, and the photo brightens and darkens live as it moves" width="720" />
+
+*Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
 **File formats.** Open PNG, JPEG, WebP and HEIC/HEIF (phone photos, decoded on the device with
 their colour profile), plus any other image type your browser can decode.
@@ -102,9 +106,9 @@ See [The Project Hub](./docs/manual/project-hub.md).
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-<img src="./docs/readme/clip-catalogue-look.gif" alt="A project grid of eight supplier photos on mismatched backgrounds; a divider wipes across it to the results of one look, where six photos sit on the same white background and two are left as they were for a check" width="800" />
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look for a project of supplier photos: its Before and After sample pairs fill in on one white background, then a tap on the Soft Shadow chip updates the pairs in place" width="800" />
 
-*Eight photos before and after one look: six ready to keep, two flagged for a check.*
+*A look suggested from three sample photos: tap a change and the sample pairs update before anything runs.*
 
 - In a project, **Looks…** in the header lets you open saved looks or choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
@@ -132,10 +136,6 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 [Apply a saved look from the command line](./docs/manual/saved-look-cli.md).
 
 ### Ask and the image engine
-
-<img src="./docs/readme/clip-recolour.gif" alt="One rough brush stroke along a white sneaker: the outline snaps to the whole shoe, “make this blue” is typed in Ask, and the shoe turns blue. Then one click on a backpack outlines all of it, “make this red” is typed, and the backpack turns red" width="800" />
-
-*Point at an object, say the colour: Ask selects the whole object and recolours it on the device.*
 
 **Ask** opens beside a photo. Type a request such as "too dark" or "noir with a vignette", or
 pick a suggested starting point. Ask shows a draft on the photo. Adjust it with "more" or "less",
