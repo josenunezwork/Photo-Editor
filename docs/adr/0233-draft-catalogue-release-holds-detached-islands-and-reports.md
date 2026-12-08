@@ -1,4 +1,4 @@
-# Draft: catalogue release holds detached islands and reports what it did not read
+# ADR 0233 — Draft: catalogue release holds detached islands and reports what it did not read
 
 Decided by the batchrun lane (Claude Opus 5.5), 2026-12-08, under the delegated product-decision rule.
 
