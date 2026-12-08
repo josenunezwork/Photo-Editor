@@ -580,18 +580,30 @@ export function planRegionTileHistory(
     : { status: 'unavailable' };
 }
 
-/** Compare full-drawable fallbacks one tile pair at a time without retaining a full CPU copy. */
+/**
+ * Compare full-drawable fallbacks one tile pair at a time without retaining a full CPU copy.
+ * `within` is the caller's promise that no texel outside that rect was written, so only the
+ * grid tiles it touches are read; an edit under a small selection then costs a few readbacks
+ * instead of every unchanged tile above it.
+ */
 export function drawableMatchesBackup(
   ports: RegionTileCapturePorts | null | undefined,
   beforeSourceId: string,
   afterSourceId: string,
   width: number,
   height: number,
+  within?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
 ): boolean {
   if (!ports || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return false;
+  const step = RASTER_HISTORY_TILE_SIZE;
+  const x0 = within ? Math.max(0, Math.floor(within.x / step) * step) : 0;
+  const y0 = within ? Math.max(0, Math.floor(within.y / step) * step) : 0;
+  const x1 = within ? Math.min(width, Math.ceil(within.x + within.w)) : width;
+  const y1 = within ? Math.min(height, Math.ceil(within.y + within.h)) : height;
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return false;
   try {
-    for (let y = 0; y < height; y += RASTER_HISTORY_TILE_SIZE) {
-      for (let x = 0; x < width; x += RASTER_HISTORY_TILE_SIZE) {
+    for (let y = y0; y < y1; y += RASTER_HISTORY_TILE_SIZE) {
+      for (let x = x0; x < x1; x += RASTER_HISTORY_TILE_SIZE) {
         const rect = { x, y, width: Math.min(RASTER_HISTORY_TILE_SIZE, width - x), height: Math.min(RASTER_HISTORY_TILE_SIZE, height - y) };
         const pair = ports.captureTilePair?.(beforeSourceId, afterSourceId, [rect]) ?? {
           before: ports.captureTiles(beforeSourceId, [rect]), after: ports.captureTiles(afterSourceId, [rect]),

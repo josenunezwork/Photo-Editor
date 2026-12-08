@@ -126,7 +126,9 @@ import {
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
+import { gradientFillSpec } from '@/tools/paint/gradientRamp';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
@@ -1046,7 +1048,11 @@ interface LayerSessionMachineDefinition<
   ) => LayerSessionFinishPlan;
 }
 
-function discardUnchangedFullDrawable(target: DrawableTarget, backupId: string): boolean {
+function discardUnchangedFullDrawable(
+  target: DrawableTarget,
+  backupId: string,
+  within?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
+): boolean {
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge?.captureDrawableTiles) return false;
   const options = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
@@ -1055,7 +1061,7 @@ function discardUnchangedFullDrawable(target: DrawableTarget, backupId: string):
     captureTilePair: bridge.captureDrawableTilePair
       ? (beforeId, afterId, rects) => bridge.captureDrawableTilePair!(target.layer.id, target.kind, beforeId, afterId, rects, options)
       : undefined,
-  }, backupId, target.layer.id, target.width, target.height);
+  }, backupId, target.layer.id, target.width, target.height, within);
   if (unchanged) bridge.disposeBackup(backupId);
   return unchanged;
 }
@@ -3490,7 +3496,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const { plan, searchRect, searchTarget } = geometry;
       const searchPixels = sampleMerged
         ? compositor.readCompositeRegionPixelsSrgb(currentDocument, searchRect)
-        : compositor.readLayerRegionPixelsSrgb(target.layer, searchRect);
+        : session.pixels.read(searchRect);
       const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius: plan.maxSearchRadius }) : null;
       if (!found || !searchPixels) {
         queueHealRefusal(toolOptionsBarCopy.healBoundedSourceRefusal);
@@ -3519,11 +3525,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
     };
     const original = (!sampleMerged ? sliceCachedSearch(targetRect) : null)
-      ?? compositor.readLayerRegionPixelsSrgb(target.layer, targetRect);
+      ?? session.pixels.read(targetRect);
     const source = sliceCachedSearch(sourceRect)
       ?? (sampleMerged
         ? compositor.readCompositeRegionPixelsSrgb(currentDocument, sourceRect)
-        : compositor.readLayerRegionPixelsSrgb(target.layer, sourceRect));
+        : session.pixels.read(sourceRect));
     if (!original || !source) {
       showToast('Could not read the bounded Healing source and target.', 'error');
       return false;
@@ -3544,7 +3550,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const holes = new Uint8Array(coverage.length);
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
-    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { linearLight: true });
+    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
@@ -3566,11 +3572,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     try {
+      const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
+        bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true });
+      // The transaction's first capture is the before grid; every later one must read the live layer.
+      let beforeCaptured = false;
       commitBoundedRegionPixelOpTransaction({
         expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision,
         original, expected: { width: original.width, height: original.height, data: expectedData },
         rects: healStrokeTileRects(targetRect, target.width, target.height),
-        captureTiles: (rects) => bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true }),
+        captureTiles: (rects) => {
+          if (beforeCaptured) return captureLive(rects);
+          beforeCaptured = true;
+          return session.tiles.before(rects, captureLive);
+        },
         uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, targetRect, expectedData, 1, true),
         readbackRegion: () => compositor.readLayerRegionPixelsSrgb(target.layer, targetRect),
         restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(target.layer.id, 'layer', desired, current),
@@ -3579,6 +3593,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return { documentId: currentDocument.id, revision: currentDocument.revision };
         },
       });
+      session.pixels.write(targetRect, expectedData);
       dirtyRef.current = true;
       return true;
     } catch (error) {
@@ -3601,6 +3616,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), origin: docPoint, source,
+          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(target.layer, rect) ?? null),
           options: { ...toolOptions },
         };
         if (toolOptions.healAutomatic === false && !source) {
@@ -3816,6 +3832,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [selectionSourceCacheRef],
   );
 
+  const runBucketFill = useCallback(
+    function fill(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => fill(docPoint))) return;
+      enqueueBucketFillRef.current(docPoint);
+    },
+    [deferSelectionMath],
+  );
+  // Assigned below, once the fill itself is declared; a click can only arrive
+  // after this render has finished.
+  const enqueueBucketFillRef = useRef<(docPoint: LocalPoint) => void>(() => {});
+
   const commitBucketFill = useCallback(
     (target: DrawableTarget, region: Selection, documentSelection: Selection | null, regionIsDocumentSized: boolean) => {
       if (toolOptions.fillOpacity <= 0) return;
@@ -3957,28 +3984,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
     [commitBucketFill, compositorRef, getDrawableTarget, getSelectionSourceCache, resolveWandWorkerHost, toolOptions.bucketAntialias, toolOptions.bucketContiguous, toolOptions.bucketCriterion, toolOptions.bucketDiagonal, toolOptions.bucketSampleMerged, toolOptions.bucketThreshold],
   );
+  enqueueBucketFillRef.current = (docPoint) => {
+    const queue = bucketFillQueueRef.current;
+    // A failed fill is reported like any uncaught error and must not block
+    // the clicks queued behind it.
+    const settle = (work: Promise<void>) => {
+      queue.pending += 1;
+      queue.chain = work.catch((error: unknown) => { globalThis.reportError?.(error); }).finally(() => { queue.pending -= 1; });
+    };
+    if (queue.pending > 0) {
+      settle(queue.chain.then(() => (bucketFillMountedRef.current ? latestStartBucketFillRef.current(docPoint) : undefined)));
+      return;
+    }
+    const work = startBucketFill(docPoint);
+    if (work) settle(work);
+  };
   const latestStartBucketFillRef = useRef(startBucketFill);
   latestStartBucketFillRef.current = startBucketFill;
-
-  const runBucketFill = useCallback(
-    function fill(docPoint: LocalPoint) {
-      if (deferSelectionMath(() => fill(docPoint))) return;
-      const queue = bucketFillQueueRef.current;
-      // A failed fill is reported like any uncaught error and must not block
-      // the clicks queued behind it.
-      const settle = (work: Promise<void>) => {
-        queue.pending += 1;
-        queue.chain = work.catch((error: unknown) => { globalThis.reportError?.(error); }).finally(() => { queue.pending -= 1; });
-      };
-      if (queue.pending > 0) {
-        settle(queue.chain.then(() => (bucketFillMountedRef.current ? latestStartBucketFillRef.current(docPoint) : undefined)));
-        return;
-      }
-      const work = startBucketFill(docPoint);
-      if (work) settle(work);
-    },
-    [deferSelectionMath, startBucketFill],
-  );
 
   /**
    * GPU-witnessed selection source readback + worker coordination for Magic Wand.
@@ -5343,34 +5365,44 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         end: documentToSourcePoint(target.layer, line.end),
       };
       if (layerLine.start.x === layerLine.end.x && layerLine.start.y === layerLine.end.y) return;
-      const pixels = createGradientPixels(
-        target.width,
-        target.height,
-        target.offset,
-        layerLine,
-        foregroundColor,
-        backgroundColor,
-        {
-          shape: toolOptions.gradientShape,
-          colorMode: toolOptions.gradientColorMode,
-          blendSpace: toolOptions.gradientBlendSpace,
-          reverse: toolOptions.gradientReverse,
-          dither: toolOptions.gradientDither,
-          stops: toolOptions.gradientStops,
-        },
-        currentDocument.selection,
-        target.layer,
-      );
-
-      if (!hasVisibleAlpha(pixels)) {
-        return;
+      const gradientOptions = {
+        shape: toolOptions.gradientShape,
+        colorMode: toolOptions.gradientColorMode,
+        blendSpace: toolOptions.gradientBlendSpace,
+        reverse: toolOptions.gradientReverse,
+        dither: toolOptions.gradientDither,
+        stops: toolOptions.gradientStops,
+      };
+      const cpuPixels = () => createGradientPixels(target.width, target.height, target.offset, layerLine, foregroundColor, backgroundColor,
+        gradientOptions, currentDocument.selection, target.layer);
+      // The shader draws the ramp in about a frame; the CPU fill blocks for most of a second at 12 MP.
+      // It keeps the fill a shader cannot take: a selection under rotation, scale or a quad, or a ramp past the stop limit.
+      const bridge = useEditorStore.getState().resourceBridge;
+      const selection = currentDocument.selection;
+      const clipShift = selection ? selectionClipTexelShift(target.layer, target.width, target.height) : null;
+      const spec = bridge?.applyGradient && (!selection || clipShift)
+        ? gradientFillSpec(layerLine, foregroundColor, backgroundColor, gradientOptions)
+        : null;
+      let pixels = null as Uint8Array | null;
+      if (!spec) {
+        pixels = cpuPixels();
+        if (!hasVisibleAlpha(pixels)) return;
       }
 
       const backupId = createId('gradient-backup');
       const finalId = createId('gradient-final');
       copyTarget(target, backupId);
-      applyImage(target, pixels, toolOptions.fillOpacity / 100);
-      if (discardUnchangedFullDrawable(target, backupId)) return;
+      if (spec && bridge?.applyGradient?.(target.layer.id, target.kind, target.width, target.height, spec, toolOptions.fillOpacity / 100,
+        selection && clipShift ? { selection, ...clipShift } : null)) {
+        dirtyRef.current = true;
+      } else {
+        applyImage(target, pixels ?? cpuPixels(), toolOptions.fillOpacity / 100);
+      }
+      // Under a translated selection both fills leave every texel outside its bounds as it was.
+      const written = selection?.bounds && clipShift
+        ? { x: selection.bounds.x - clipShift.shiftX, y: selection.bounds.y - clipShift.shiftY, w: selection.bounds.w, h: selection.bounds.h }
+        : null;
+      if (discardUnchangedFullDrawable(target, backupId, written)) return;
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
         'Gradient fill',
@@ -5386,6 +5418,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       backgroundColor,
       commitCompletedResourceCommand,
       copyTarget,
+      dirtyRef,
       foregroundColor,
       getDrawableTarget,
       restoreTarget,

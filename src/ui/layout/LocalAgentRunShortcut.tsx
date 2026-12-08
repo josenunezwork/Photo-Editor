@@ -20,12 +20,13 @@ export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: ()
       <button
         aria-label={disabled ? ASK_ENTRY_COPY.open + '. ' + ASK_ENTRY_COPY.legacyBusy : ASK_ENTRY_COPY.open}
         disabled={disabled}
-        className="focus-ring ask-focus-ring relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-ask-muted bg-ask-muted px-1.5 text-primary transition-colors duration-150 ease-pro hover:border-ask hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
+        className="focus-ring ask-focus-ring relative mx-2 flex h-7 w-7 shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full border border-transparent bg-hover px-1.5 text-primary transition-[border-color,box-shadow] duration-150 ease-pro hover:border-ask hover:text-primary before:absolute before:-inset-2 before:content-[''] min-[360px]:max-[479px]:w-auto min-[1180px]:w-auto"
         data-agent-run-topbar-shortcut
         onClick={onOpen}
         type="button"
       >
-        <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        {/* Grey at rest with the Ask hue on the glyph only; `src/theme/energy.css` lights the edge while Ask works or a draft waits. */}
+        <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ask" />
         <span className="hidden whitespace-nowrap text-[11px] font-medium min-[360px]:max-[479px]:inline min-[1180px]:inline">{ASK_ENTRY_COPY.label}</span>
       </button>
     </Tooltip>

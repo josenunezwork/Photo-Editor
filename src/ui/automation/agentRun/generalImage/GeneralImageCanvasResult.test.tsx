@@ -339,8 +339,8 @@ it('blocks Keep with the browser integrity reason', () => {
   expect(props.onKeep).not.toHaveBeenCalled();
 });
 
-describe('on-photo wait sheen, emerging partial preview, reduced motion, and reveal wipe', () => {
-  it('draws the Ask working sheen across the whole photo or chosen mask, sharpens partials, and offers no Keep on partials', () => {
+describe('on-photo energy, emerging partial preview, reduced motion, and the draft reveal', () => {
+  it('lights the edge of the photo for the reported step, lays no colour over it, sharpens partials, and offers no Keep on partials', () => {
     const doc = createBlankDocument(200, 100, 'Portrait');
     act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
     const maskPixels = { width: 2, height: 1, rgbaBase64: btoa(String.fromCharCode(0, 0, 0, 255, 0, 0, 0, 0)) };
@@ -358,7 +358,13 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain('Painting');
     expect(pill.textContent).toContain('0:12 · usually about a minute');
-    expect(workspace.querySelector('[data-general-image-photo-sheen="full"]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-sheen]')).toBeNull();
+    const edge = workspace.querySelector<HTMLElement>('[data-general-image-photo-energy="photo"] [data-energy-live]')!;
+    expect(edge.dataset.energy).toBe('working');
+    expect(edge.dataset.energyProgress).toBe('unknown');
+    expect(edge.dataset.energyOn).toBe('photo');
+    expect(workspace.querySelector('[data-general-image-photo-pill-dot="static"]')).not.toBeNull();
+    expect(workspace.querySelector('.animate-pulse')).toBeNull();
     const partial0 = screen.getByAltText(COPY.partialAlt);
     expect(partial0.style.filter).toBe('');
     expect(partial0.style.transform).toBe('');
@@ -381,7 +387,7 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
     expect(workspace.querySelector('[data-general-image-partial-support]')).not.toBeNull();
   });
 
-  it('respects prefers-reduced-motion with a static pill, no sheen, and an instant result reveal', () => {
+  it('respects prefers-reduced-motion with a static pill, a still lit edge, and an instant result reveal', () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)' || query === '(min-width: 1024px)',
       addEventListener: vi.fn(),
@@ -398,7 +404,8 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
         documentId={doc.id}
       />,
     );
-    expect(workspace.querySelector('[data-general-image-photo-sheen]')).toBeNull();
+    // The state stays visible; `src/theme/energy.css` stops its travel under the same media query.
+    expect(workspace.querySelector<HTMLElement>('[data-energy-live]')!.dataset.energy).toBe('reading');
     expect(workspace.querySelector('[data-general-image-photo-pill="reading"]')).not.toBeNull();
     expect(workspace.querySelector('[data-general-image-photo-pill-dot="static"]')).not.toBeNull();
     progress.unmount();
@@ -406,10 +413,10 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
     show();
     const revealFrame = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
     expect(revealFrame.dataset.generalImageReveal).toBe('settled');
-    expect(revealFrame.className).not.toContain('engine-result-reveal');
+    expect(revealFrame.className).not.toContain('energy-reveal');
   });
 
-  it('wipes the arrived result in once, and holds the reveal while away until the person returns', () => {
+  it('opens the arrived result from its centre once, and holds the reveal while away until the person returns', () => {
     vi.useFakeTimers();
     try {
       const { props, view } = show({ holdReveal: true });
@@ -419,7 +426,8 @@ describe('on-photo wait sheen, emerging partial preview, reduced motion, and rev
 
       view.rerender(<GeneralImageCanvasResult {...props} holdReveal={false} />);
       expect(revealFrame.dataset.generalImageReveal).toBe('wiping');
-      expect(revealFrame.className).toContain('engine-result-reveal');
+      expect(revealFrame.className).toContain('energy-reveal');
+      expect(revealFrame.style.getPropertyValue('--energy-origin')).toBe('50% 50%');
 
       act(() => { vi.advanceTimersByTime(500); });
       expect(revealFrame.dataset.generalImageReveal).toBe('settled');
@@ -484,7 +492,7 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
   try {
     const { props, view } = show({ busy: true, keeping: true });
     expect(workspace.querySelector('[data-general-image-keep-progress]')).toBeNull();
-    expect(workspace.querySelector('[data-general-image-keep-sheen]')).toBeNull();
+    expect(workspace.querySelector('[data-energy-live]')).toBeNull();
 
     act(() => { vi.advanceTimersByTime(299); });
     expect(workspace.querySelector('[data-general-image-keep-progress]')).toBeNull();
@@ -494,17 +502,21 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain(COPY.keepingOnPhoto);
     expect(pill.textContent).toContain(COPY.keepingPercent(12));
-    expect(workspace.querySelector('[data-general-image-keep-sheen="true"]')).not.toBeNull();
+    // Keep reports a measured fraction, so its light is the known kind: filled to that fraction, not travelling.
+    const keepEdge = workspace.querySelector<HTMLElement>('[data-energy="keeping"]')!;
+    expect(keepEdge.dataset.energyProgress).toBe('known');
+    expect(keepEdge.style.getPropertyValue('--energy-arc')).toBe('0.12');
 
     act(() => {
       currentFraction = 0.68;
       for (const listener of listeners) listener(currentFraction);
     });
     expect(pill.textContent).toContain(COPY.keepingPercent(68));
+    expect(keepEdge.style.getPropertyValue('--energy-arc')).toBe('0.68');
 
     view.rerender(<GeneralImageCanvasResult {...props} busy={false} keeping={false} />);
     expect(workspace.querySelector('[data-general-image-keep-progress]')).toBeNull();
-    expect(workspace.querySelector('[data-general-image-keep-sheen]')).toBeNull();
+    expect(workspace.querySelector('[data-energy-live]')).toBeNull();
   } finally {
     getSpy.mockRestore();
     subSpy.mockRestore();

@@ -161,6 +161,20 @@ export interface LayerResourceBridge {
   ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
   /**
+   * The Gradient tool's fill drawn by a shader. `selection` is passed only when the
+   * drawable maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the `applyImage` fill.
+   */
+  applyGradient?: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: import('@/engine/gl/gradientFill').GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
+  ) => boolean;
+  /**
    * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
    * sampling the pre-gesture `sourceId` snapshot, so texels outside the rect are
    * never rewritten from an 8-bit buffer. `pixels` holds only the rect

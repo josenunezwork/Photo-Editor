@@ -27,6 +27,7 @@
  */
 import { solveLaplaceFill, type PoissonImage } from '@/lib/poisson';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { solveHealMembraneMultigrid } from './healMembraneMultigrid';
 
 export interface HealOptions {
   /** Solve signed tone corrections and feather in linear light without byte clipping. */
@@ -37,6 +38,13 @@ export interface HealOptions {
    * upsampled. Default 0 = solve at full resolution.
    */
   cap?: number;
+  /**
+   * Linear-light only: solve the membrane with {@link solveHealMembraneMultigrid}.
+   * Same membrane to within the solver tolerance (at most one 8-bit level apart
+   * in practice), several times faster on a wide patch, but not the same bytes.
+   * Leave it off wherever the output is pinned or replayed.
+   */
+  multigrid?: boolean;
 }
 
 /** Solve the harmonic correction membrane (dest − source) over the hole. */
@@ -155,7 +163,7 @@ export function healRegion(
   height: number,
   options: HealOptions = {},
 ): Uint8ClampedArray {
-  if (options.linearLight) return healRegionLinear(source, destination, holeMask, width, height);
+  if (options.linearLight) return healRegionLinear(source, destination, holeMask, width, height, options.multigrid === true);
   const total = width * height;
   const out = new Uint8ClampedArray(total * 4);
   for (let i = 0; i < total * 4; i += 1) {
@@ -221,7 +229,7 @@ export function blendHealChannel(before: number, healed: number, weight: number)
  * red-black SOR solve keeps source texture while the unpainted boundary fixes
  * the destination tone. The regional caller supplies an unpainted border.
  */
-function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number): Uint8ClampedArray {
+function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number, multigrid: boolean): Uint8ClampedArray {
   const total = width * height;
   const output = Uint8ClampedArray.from(source);
   const membrane = new Float32Array(total * 3);
@@ -239,6 +247,10 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
   if (!boundaryCount) return output;
   for (let c = 0; c < 3; c++) mean[c] = (mean[c] ?? 0) / boundaryCount;
   for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) membrane[i * 3 + c] = mean[c] ?? 0;
+  if (multigrid) {
+    solveHealMembraneMultigrid(membrane, mask, width, height);
+    return healedFromMembrane(output, source, membrane, mask, total);
+  }
   const row = width * 3;
   // Reuse the same stencil throughout the solve. Store both colours in the
   // original red-black order so each sweep reads the same updated neighbours.
@@ -266,6 +278,10 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
     }
     if (change < 0.000015) break;
   }
+  return healedFromMembrane(output, source, membrane, mask, total);
+}
+
+function healedFromMembrane(output: Uint8ClampedArray, source: ArrayLike<number>, membrane: Float32Array, mask: Uint8Array, total: number): Uint8ClampedArray {
   for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) {
     const value = Math.max(0, Math.min(1, (HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0) + membrane[i * 3 + c]!));
     output[i * 4 + c] = Math.round(linearToSrgbChannel(value) * 255);
