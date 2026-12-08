@@ -200,11 +200,12 @@ describe('layerProgramContract', () => {
   });
 
   it('checks a replacement shadow against the retained frame in single and grouped repairs', () => {
-    const tone: Layer = { id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } };
+    // The target is a background layer, so the replacement shadow stays in the family its repair turn offers.
+    const tone: Layer = { ...studioShadow, id: 'tone', source: { op: 'studio-shadow', params: { light: 'front-left', strength: 0.3 } } };
     const currentProgram: LayerProgram = {
       programId: 'studio', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
       pre: [], reframe: studioFrame, post: [tone],
-      intent: [{ id: 'tone', layerId: tone.id, say: 'Brighten the product.' }],
+      intent: [{ id: 'tone', layerId: tone.id, say: 'Ground the product.' }],
     };
     const doubt: Doubt = { layerId: tone.id, primitive: 'surface', about: 'what', box: null,
       from: 'review', gating: false, note: 'The product needs grounding.' };
