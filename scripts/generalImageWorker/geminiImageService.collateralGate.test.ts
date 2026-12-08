@@ -32,7 +32,7 @@ function reply(mask: Uint8Array, windowed: boolean): Buffer {
 async function run(options: { collateralGate?: 'off' | 'report'; focusWindow?: 'off' | 'auto'; taskRegions?: GeminiTaskRegions }, mask: Uint8Array, targetRects: readonly GeneralImageInspectionRect[] | undefined, replyBytes: Buffer, prompt = base.prompt) {
   const sent: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => { if (init?.method !== 'POST') return catalog(); sent.push(String(init.body)); return output(replyBytes); });
-  const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, ...options });
+  const adapter = createExperimentalGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, ...options });
   const identity = await adapter.status(signal());
   const result = await adapter.imageEdit({ ...base, prompt, mask: asset('mask', mask), ...(targetRects ? { targetRects } : {}), imageService: identity }, signal());
   return { identity, result, pixels: decodeGeneralImagePixels(result.pixels)!, raw: sent[0]! };
@@ -61,8 +61,8 @@ function tintReply(): Buffer {
 
 describe('Gemini task regions (research-only full-region gate)', () => {
   it('admits taskRegions only on the full-frame factory', () => {
-    expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, taskRegions: regionsOf() })).toThrow('task regions are not admitted');
-    expect(() => createExperimentalGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, taskRegions: regionsOf() })).not.toThrow();
+    expect(() => createGeminiImageService({ model, apiKey: 'k', maxCostMicrosPerCall: cap, taskRegions: regionsOf() })).toThrow('task regions are not admitted');
+    expect(() => createExperimentalGeminiFullFrameImageService({ model, apiKey: 'k', maxCostMicrosPerCall: cap, taskRegions: regionsOf() })).not.toThrow();
   });
   it('ignores and measures task regions whose size does not match the frame', async () => {
     const replyBytes = tintReply();

@@ -7,9 +7,26 @@ export const REGIONAL_2K_RESERVATION_MICROS = 200_000;
 
 type ImageServiceDescriptor = NonNullable<GeneralImageWorkerStatus['imageService']>;
 
+/**
+ * A Gemini execution revision without its model suffix (Nano Banana 3 adds '-nb3-vN'), so the size patterns below read the
+ * transport. Lite ('-lite-v1') and lite-first routing ('-route-lite-first-v1') keep their suffixes: neither steps up to 2K.
+ */
+export function geminiTransportRevision(executionRevision: string): string {
+  // String() keeps RegExp.test's coercion for a descriptor without a revision (it matches no size pattern, as before).
+  return String(executionRevision).replace(/-nb3-v\d+$/u, '');
+}
+/** An automatic-size Gemini recipient (may step a large regional crop up to the 2K carrier). */
+export function isGeminiAutoSizeRevision(executionRevision: string): boolean {
+  return /-auto-v\d+$/u.test(geminiTransportRevision(executionRevision));
+}
+/** A fixed-2K Gemini recipient. */
+export function isGemini2KRevision(executionRevision: string): boolean {
+  return /-2k-/u.test(geminiTransportRevision(executionRevision));
+}
+
 /** The per-call ceiling of one regional image call for this recipient. */
 export function regionalImageCallCeilingMicros(service: ImageServiceDescriptor): number {
-  const regional2K = service.provider === 'gemini' && /-2k-/u.test(service.executionRevision);
+  const regional2K = service.provider === 'gemini' && isGemini2KRevision(service.executionRevision);
   return Math.min(service.maxCostMicrosPerCall, regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS);
 }
 
