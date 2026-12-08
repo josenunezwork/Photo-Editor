@@ -93,8 +93,89 @@ function evaluateLevelsChannel(ch: LevelsChannelState | undefined, v: number): n
   return clamp01(out);
 }
 
+/** Largest sigma on the raster grid that runs the direct kernel; wider sigmas run `wideGaussianLine`. */
+const DIRECT_GAUSSIAN_SIGMA_MAX = 24;
+
 function gaussianSupport(sigma: number): number {
-  return Math.ceil(Math.max(0, Math.min(24, sigma)) * 3);
+  return Math.ceil(Math.max(0, Math.min(DIRECT_GAUSSIAN_SIGMA_MAX, sigma)) * 3);
+}
+
+/** Block size for the wide path: the blur on the block grid has sigma near 8. */
+function wideGaussianFactor(sigma: number): number {
+  return Math.max(2, Math.floor(sigma / 8));
+}
+
+function wideGaussianSmallSigma(sigma: number, factor: number): number {
+  // The block average adds factor^2 / 12 of variance on the pixel grid.
+  return Math.sqrt(Math.max(0, sigma * sigma - (factor * factor) / 12)) / factor;
+}
+
+/** Pixels a wide blur reads on each side: the block-grid kernel plus one block for the interpolation. */
+function wideGaussianSupport(sigma: number): number {
+  const factor = wideGaussianFactor(sigma);
+  return (Math.ceil(wideGaussianSmallSigma(sigma, factor) * 3) + 2) * factor;
+}
+
+/**
+ * Gaussian of `sigma` (above the direct cap) along one line: average blocks of `factor` pixels aligned to the
+ * document grid, blur the block means with a direct kernel, and interpolate back linearly. Against a direct
+ * Gaussian of the same sigma it stays within 0.001 linear (2 sRGB levels on a black-to-white step) for any
+ * sigma above 24, at about 65 / factor taps per pixel. `line[i]` is the sample at document coordinate
+ * `origin + i`; samples past the line's ends repeat the end sample, as the direct path does.
+ */
+function wideGaussianLine(
+  line: Float32Array,
+  origin: number,
+  sigma: number,
+  outStart: number,
+  outCount: number,
+  out: Float32Array,
+  outOffset: number,
+  outStride: number,
+): void {
+  const factor = wideGaussianFactor(sigma);
+  const smallSigma = wideGaussianSmallSigma(sigma, factor);
+  const radius = Math.ceil(smallSigma * 3);
+  const last = line.length - 1;
+  // Blocks run a kernel radius past both ends so the repeated end sample, not a block mean, fills the margin.
+  const margin = (radius + 1) * factor;
+  const firstBlock = Math.floor((origin - margin) / factor);
+  const blockCount = Math.floor((origin + last + margin) / factor) - firstBlock + 1;
+  const means = new Float32Array(blockCount);
+  for (let b = 0; b < blockCount; b += 1) {
+    const start = (firstBlock + b) * factor - origin;
+    let sum = 0;
+    for (let j = 0; j < factor; j += 1) {
+      const i = start + j;
+      sum += line[i < 0 ? 0 : i > last ? last : i]!;
+    }
+    means[b] = sum / factor;
+  }
+  const kernel = new Float32Array(radius * 2 + 1);
+  let kernelSum = 0;
+  for (let k = -radius; k <= radius; k += 1) {
+    const weight = Math.exp(-(k * k) / (2 * smallSigma * smallSigma));
+    kernel[k + radius] = weight;
+    kernelSum += weight;
+  }
+  const blurred = new Float32Array(blockCount);
+  for (let b = 0; b < blockCount; b += 1) {
+    let acc = 0;
+    for (let k = -radius; k <= radius; k += 1) {
+      const i = b + k;
+      acc += means[i < 0 ? 0 : i >= blockCount ? blockCount - 1 : i]! * kernel[k + radius]!;
+    }
+    blurred[b] = acc / kernelSum;
+  }
+  for (let n = 0; n < outCount; n += 1) {
+    const position = (origin + outStart + n + 0.5) / factor - 0.5 - firstBlock;
+    const lower = Math.floor(position);
+    const t = position - lower;
+    const a = blurred[lower < 0 ? 0 : lower >= blockCount ? blockCount - 1 : lower]!;
+    const upper = lower + 1;
+    const c = blurred[upper < 0 ? 0 : upper >= blockCount ? blockCount - 1 : upper]!;
+    out[outOffset + n * outStride] = a + (c - a) * t;
+  }
 }
 
 function gaussianBlurRoi(
@@ -119,10 +200,13 @@ function gaussianBlurRoi(
     return kernel;
   };
 
-  const kx = makeKernel(stdDevX);
-  const ky = makeKernel(stdDevY);
-  const radX = (kx.length - 1) >> 1;
-  const radY = (ky.length - 1) >> 1;
+  // Sigmas at or below the cap keep the direct kernel; wider ones run `wideGaussianLine` per line.
+  const wideX = stdDevX > DIRECT_GAUSSIAN_SIGMA_MAX;
+  const wideY = stdDevY > DIRECT_GAUSSIAN_SIGMA_MAX;
+  const kx = makeKernel(wideX ? 0 : stdDevX);
+  const ky = makeKernel(wideY ? 0 : stdDevY);
+  const radX = wideX ? wideGaussianSupport(stdDevX) : (kx.length - 1) >> 1;
+  const radY = wideY ? wideGaussianSupport(stdDevY) : (ky.length - 1) >> 1;
   const { width: w, height: h } = roi;
   // The write rectangle can split a continuous surface. Only the document edge extends samples.
   const { x: readX, y: readY, width: readWidth, height: readHeight } = padPixelRect(roi, source, radX, radY);
@@ -146,6 +230,12 @@ function gaussianBlurRoi(
 
     // The vertical pass uses the extra rows but only needs the original output columns.
     const row = y * w;
+    if (wideX) {
+      wideGaussianLine(srcR, readX, stdDevX, offsetX, w, tmpR, row, 1);
+      wideGaussianLine(srcG, readX, stdDevX, offsetX, w, tmpG, row, 1);
+      wideGaussianLine(srcB, readX, stdDevX, offsetX, w, tmpB, row, 1);
+      continue;
+    }
     for (let x = 0; x < w; x += 1) {
       const centerX = x + offsetX;
       let r = 0;
@@ -166,6 +256,18 @@ function gaussianBlurRoi(
   }
 
   const out = new Float32Array(w * h * 3);
+  if (wideY) {
+    const column = new Float32Array(readHeight);
+    const channels = [tmpR, tmpG, tmpB] as const;
+    for (let x = 0; x < w; x += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        const tmp = channels[c]!;
+        for (let y = 0; y < readHeight; y += 1) column[y] = tmp[y * w + x]!;
+        wideGaussianLine(column, readY, stdDevY, offsetY, h, out, x * 3 + c, w * 3);
+      }
+    }
+    return out;
+  }
   for (let y = 0; y < h; y += 1) {
     const centerY = y + offsetY;
     for (let x = 0; x < w; x += 1) {
@@ -232,15 +334,15 @@ export function applyAdjustmentNodeToRaster(
     const stdDevX = node.type === 'gaussian-blur'
       ? numParam(node, 'stdDevX', 1.5)
       : node.type === 'clarity'
-        ? Math.max(1, numParam(node, 'radius', 40) * 0.25)
+        // WebGL applyClarity blurs with sigma = max(1, radius).
+        ? Math.max(1, numParam(node, 'radius', 40))
         : numParam(node, 'stdDev', node.type === 'sharpen' ? 0.75 : 3);
     const stdDevY = node.type === 'gaussian-blur' ? numParam(node, 'stdDevY', 1.5) : stdDevX;
-    // The 24 px kernel cap applies on this raster's grid, after scaling.
+    // Sigmas past 24 px on this raster's grid, after scaling, run the block-grid blur.
     const gridScale = Number.isFinite(spatialScale) && spatialScale > 0 ? spatialScale : 1;
     const blurred = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
-    const scale = node.type === 'clarity'
-      ? numParam(node, 'amount', 0.3) * 0.65
-      : numParam(node, 'scale', node.type === 'sharpen' ? 0.6 : 0.5);
+    const scale = numParam(node, 'scale', node.type === 'sharpen' ? 0.6 : 0.5);
+    const clarityAmount = numParam(node, 'amount', 0.3);
     const threshold = numParam(node, 'threshold', 0);
 
     for (let ry = 0; ry < roi.height; ry += 1) {
@@ -259,7 +361,14 @@ export function applyAdjustmentNodeToRaster(
         let tR = blurred[bOff]!;
         let tG = blurred[bOff + 1]!;
         let tB = blurred[bOff + 2]!;
-        if (node.type !== 'gaussian-blur') {
+        if (node.type === 'clarity') {
+          // clarityFragmentShader: mid-tones (by sRGB luma) take the full gain, black and white half of it.
+          const luma = linearToSrgb01(oR) * 0.2126 + linearToSrgb01(oG) * 0.7152 + linearToSrgb01(oB) * 0.0722;
+          const gain = clarityAmount * (0.5 + 0.5 * (1 - Math.abs(luma * 2 - 1))) * 2;
+          tR = Math.max(0, oR + (oR - tR) * gain);
+          tG = Math.max(0, oG + (oG - tG) * gain);
+          tB = Math.max(0, oB + (oB - tB) * gain);
+        } else if (node.type !== 'gaussian-blur') {
           const dR = oR - tR;
           const dG = oG - tG;
           const dB = oB - tB;

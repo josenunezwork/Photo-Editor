@@ -31,15 +31,24 @@ describe('measured image operations', () => {
       { type: 'sharpen', params: { stdDev: 2, scale: 1 } },
       { type: 'clarity', params: { radius: 32, amount: 0.8 } },
     ] as const;
-    const hash = createHash('sha256');
+    const digests: Record<string, string> = {};
     for (const [index, node] of nodes.entries()) {
+      const hash = createHash('sha256');
       for (const roi of [undefined, { x: 6, y: 4, width: 24, height: 20 }]) {
         const step = { id: `s${index}`, name: node.type, node, maskSize, mask, ...(roi ? { roi } : {}) };
         hash.update(applyNativeRetainedAdjustment(native, step, nativeRetainedAdjustmentMask(step, native)).data);
       }
+      digests[node.type] = hash.digest('hex');
     }
-    // Digest recorded on main at 8f6c0e69b1: Keep stays on the node's native-pixel radii.
-    expect(hash.digest('hex')).toBe('32e9d07c4e9f8888308a43a23cf0711586c95586df151a30e09cbb9a9b495e16');
+    // Keep stays on the node's native-pixel radii. unsharp-mask and sharpen: recorded on main at 869f02fbc2.
+    // gaussian-blur (stdDevY 30 passes the old 24 px cap) and clarity (now the WebGL clarity) moved on purpose
+    // in tl10-clarityparity and were recorded there; layerProgramAdjustments.clarityParity.test.ts proves them.
+    expect(digests).toStrictEqual({
+      'gaussian-blur': 'cd1f91aa67b0aabb1d684c9ead54dd5760b76928355644bd0c2e602ce7bd56d1',
+      'unsharp-mask': '1994e90fc1d190d9d8e5149d1ffcb26198d405a9294e0b1e70b9d0be1504bd1a',
+      sharpen: '05179a97072dd44d4e5c0a9435529c225d82b7171391504ebe7687baead2abb5',
+      clarity: 'df6f35150f7c0800db8650ef4db26866da4a801db36461d6e51e0bb898db2387',
+    });
   });
 
   it('preserves same-grid adjustment bytes and clamps guided growth to both native write scopes', () => {
