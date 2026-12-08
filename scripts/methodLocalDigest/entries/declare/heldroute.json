@@ -1,0 +1,8 @@
+{
+  "lane": "heldroute",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSam.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "When every outline route has refused a photo (no classical outline, and the promptable and object models did not answer or were refused for an outline reason), Method now tries one more on-device outline, route smooth-backdrop: edges that rise above the backdrop's own slope, flooded from the frame border (smoothBackdropCutout.ts, methodLocalSmoothBackdrop.ts). It runs only at those two final refusal sites, so a photo that already had an admitted matte keeps it byte for byte. A photo that used to be held can now pass with the new matte, and a photo on a quiet backdrop that is still held is recorded under route smooth-backdrop with reason not-separated (it used to carry the busy-scene reader's route); every such receipt gains one smooth-backdrop attempt entry. Photos whose backdrop is not quiet keep their old route and reason."
+}
