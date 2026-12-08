@@ -6,13 +6,20 @@
  *   uses) and the real provider-side admission (`validateGeneralImageModelProposal`), so prompt, schema and crop
  *   encoding breaks surface here; the service then runs its own admission over the same reply;
  * - a `sam31` that answers from the scene's truth masks (optionally eroded), resized to the asked source grid;
- * - an `imageEdit` that throws and counts: paid calls stay off.
+ * - an `imageEdit` that throws and counts while paid calls are off; on a scene with a `paid` block it is the real Gemini
+ *   full-frame service (`createGeminiFullFrameImageService`) with a stub fetcher that checks the POST (the brief names
+ *   the target, the mask image obeys the gate) and answers with a carrier rendered from the scene's reply truth, as
+ *   `paidPipelineDryRun.ts` does. No request leaves the process: the fetcher is a closure, never `globalThis.fetch`.
  */
+import jpeg from 'jpeg-js';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
-import type { GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type {
+  GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal, GeneralImageServiceRequest, GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
 import {
   SAM31_CHECKPOINT_SHA256,
   SAM31_MODEL_ID,
@@ -21,9 +28,18 @@ import {
   type Sam31Response,
   type Sam31Status,
 } from '@/lib/segmentation/sam31Protocol';
+import { geminiRegionalMaskImageNeeded } from '../generalImageWorker/geminiEditInput';
+import {
+  cropGeminiFocusWindow, GEMINI_AVOID_BISECT_MIN_PIXELS, geminiPlaneComponentBoxes, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
+  type GeminiFocusWindow,
+} from '../generalImageWorker/geminiFrameMapping';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
+import { detectPaidPatchKind } from '../generalImageWorker/paidPatchPrompt';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { REPAIR_FINDING_STRIP_ID } from '@/automationRuntime/generalImage/generalImageProgramTask';
 import type { GeneralImageWorkerBackend, Sam31WorkerRunner } from '../generalImageWorker/service';
-import { erodeMask, type SynthScene } from './synthEngineScenes';
+import { erodeMask, type SynthPaidReply, type SynthRaster, type SynthScene } from './synthEngineScenes';
 
 export const SYNTH_MODEL_MODES = ['plan', 'diff', 'review', 'rank', 'repair', 'other'] as const;
 export type SynthModelMode = typeof SYNTH_MODEL_MODES[number];
@@ -44,6 +60,21 @@ export interface SynthModelTurnRecord {
   /** `accepted`, or the contract's refusal reason for the scripted reply. */
   readonly admission: string;
   readonly replyKind: string;
+  /** Repair turns: whether the request carried the failure brief and the finding's BEFORE | AFTER | DIFF strip. */
+  readonly failureBrief: boolean;
+  readonly findingStrip: boolean;
+}
+
+/** One paid `imageEdit` call: what the stub fetcher checked on the POST and how the service answered. */
+export interface SynthPaidCallRecord {
+  readonly scene: string;
+  /** POSTs that reached the stub fetcher (the provider is never reached). */
+  readonly posts: number;
+  /** Names of the stub's request checks that failed (`brief-names-target`, `mask-gate`, `carrier`); empty when clean. */
+  readonly failedChecks: readonly string[];
+  readonly reply: SynthPaidReply;
+  /** `accepted`, or the service's refusal message (alignment, compose, request checks). */
+  readonly outcome: string;
 }
 
 export interface SynthAdapterLog {
@@ -51,6 +82,7 @@ export interface SynthAdapterLog {
   imageEditCalls: number;
   samCalls: number;
   readonly samNouns: string[];
+  readonly paid: SynthPaidCallRecord[];
 }
 
 export function modelTurnMode(request: GeneralImageModelRequest): SynthModelMode {
@@ -74,7 +106,7 @@ function promptText(request: GeneralImageModelRequest): { bytes: number; text: s
 
 /** The scripted planner: one honest plan per scene, built only from the scene's hints. */
 function planReply(scene: SynthScene): GeneralImageLayerProgramPlanReply {
-  const { remove, protect, exposure, crop } = scene.plan;
+  const { remove, protect, exposure, crop, spatial, postSpatial } = scene.plan;
   const queries: GeneralImageLayerProgramPlanReply['queries'][number][] = [];
   const pre: GeneralImageLayerProgramPlanReply['pre'][number][] = [];
   const intent: GeneralImageLayerProgramPlanReply['intent'][number][] = [];
@@ -92,6 +124,15 @@ function planReply(scene: SynthScene): GeneralImageLayerProgramPlanReply {
     intent.push({ id: 'i-tone', layerId: 'l-tone', say: 'Brighten the whole photo by one stop.' });
     pre.push({ id: 'l-tone', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure } } });
   }
+  if (spatial) {
+    intent.push({ id: 'i-spatial', layerId: 'l-spatial', say: 'Apply the asked blur or sharpening to the whole photo.' });
+    pre.push({ id: 'l-spatial', kind: 'adjust', where: { part: 'whole-photo' }, node: spatial });
+  }
+  const post: GeneralImageLayerProgramPlanReply['post'][number][] = [];
+  if (postSpatial) {
+    intent.push({ id: 'i-post', layerId: 'l-post', say: 'Soften the cropped photo with a gentle blur.' });
+    post.push({ id: 'l-post', kind: 'adjust', where: { part: 'whole-photo' }, node: postSpatial });
+  }
   if (crop) intent.push({ id: 'i-crop', layerId: 'reframe', say: 'Crop to the left part of the table.' });
   return {
     kind: 'layer-program-plan',
@@ -99,7 +140,7 @@ function planReply(scene: SynthScene): GeneralImageLayerProgramPlanReply {
     queries,
     pre,
     reframe: crop ? { kind: 'crop', box: crop.box, width: crop.width, height: crop.height, margin: 0, padding: 'refuse' } : null,
-    post: [],
+    post,
     summary: 'Scripted synthetic plan.',
   };
 }
@@ -140,7 +181,7 @@ export function scriptedReply(scene: SynthScene, request: GeneralImageModelReque
     return {
       kind: 'layer-program-review',
       findings: flag ? [{
-        layerId, primitive: 'seam', about: 'what', result: 'fail', box: null,
+        layerId, primitive: 'seam', about: 'what', result: 'fail', box: scene.plan.reviewBox ?? null,
         preExisting: false, matchesControl: false, note: 'A faint seam remains around the removed mark.',
       }] : [],
       summary: flag ? 'One seam to fix.' : 'Clean.',
@@ -180,13 +221,156 @@ function turnResult(request: GeneralImageModelRequest, proposal: GeneralImagePro
   };
 }
 
+// ── Paid image service ($0: the real Gemini adapter over a stub fetcher) ──
+
+const SYNTH_GEMINI_MODEL = 'gemini-nano-banana-2.1';
+/** The per-call ceiling the synthetic Gemini service reports; the person's task allowance is set from it. */
+export const SYNTH_PAID_CALL_CEILING_MICROS = GEMINI_IMAGE_MIN_RESERVATION_MICROS;
+type WirePart = { type: string; text?: string; data?: string };
+
+/** Nearest-neighbour resample of an RGBA raster (the reply truth onto the request's working grid). */
+function resampleRgba(raster: SynthRaster, toWidth: number, toHeight: number): Uint8Array {
+  if (raster.width === toWidth && raster.height === toHeight) return raster.rgba;
+  const out = new Uint8Array(toWidth * toHeight * 4);
+  for (let y = 0; y < toHeight; y += 1) {
+    const sy = Math.min(raster.height - 1, Math.floor(((y + 0.5) * raster.height) / toHeight));
+    for (let x = 0; x < toWidth; x += 1) {
+      const sx = Math.min(raster.width - 1, Math.floor(((x + 0.5) * raster.width) / toWidth));
+      out.set(raster.rgba.subarray((sy * raster.width + sx) * 4, (sy * raster.width + sx) * 4 + 4), (y * toWidth + x) * 4);
+    }
+  }
+  return out;
+}
+
+function zoomAboutCentre(rgba: Uint8Array, width: number, height: number, scale: number): Uint8Array {
+  const out = new Uint8Array(rgba.length);
+  const cx = (width - 1) / 2, cy = (height - 1) / 2;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const sx = Math.max(0, Math.min(width - 1, Math.round(cx + (x - cx) / scale)));
+    const sy = Math.max(0, Math.min(height - 1, Math.round(cy + (y - cy) / scale)));
+    out.set(rgba.subarray((sy * width + sx) * 4, (sy * width + sx) * 4 + 4), (y * width + x) * 4);
+  }
+  return out;
+}
+
+/** The scripted provider reply: the scene's reply truth on the planned carrier, departed from as the scene chose. */
+function renderPaidReply(shape: SynthPaidReply, truth: Uint8Array, focus: GeminiFocusWindow): Buffer {
+  const { carrierWidth: cw, carrierHeight: ch } = focus.mapping;
+  let carrier = prepareGeminiFullFrame(cropGeminiFocusWindow(truth, focus), focus.mapping);
+  if (shape === 'dark-lift') {
+    for (let i = 0; i < carrier.length; i += 4) {
+      const lift = 8 * Math.max(0, Math.min(1, (120 - carrier[i]!) / 60));
+      for (let c = 0; c < 3; c += 1) carrier[i + c] = Math.min(255, Math.round(carrier[i + c]! + lift));
+    }
+  } else if (shape === 'reframed') {
+    carrier = zoomAboutCentre(carrier, cw, ch, 1.12);
+  }
+  return Buffer.from(jpeg.encode({ width: cw, height: ch, data: carrier }, 90).data);
+}
+
+/** The carrier plan the service will choose for this request (same inputs, same function). */
+function plannedFocus(request: GeneralImageServiceRequest): GeminiFocusWindow | null {
+  const { width, height } = request.source;
+  const source = decodeGeneralImagePixels(request.source);
+  const mask = request.mask ? decodeGeneralImagePixels(request.mask) : null;
+  const soft = request.softZone ? decodeGeneralImagePixels(request.softZone) : null;
+  const avoid = soft ? geminiPlaneComponentBoxes(soft, width, height, 1, GEMINI_AVOID_BISECT_MIN_PIXELS) : undefined;
+  const cropOnly = request.cropOnly === true;
+  const plan = selectGeminiFullFramePlan(width, height, mask, request.prompt, cropOnly && request.quality === 'low' ? '1K' : 'auto',
+    'auto', false, source, cropOnly, request.patchKind ?? detectPaidPatchKind(request.prompt), avoid);
+  return plan?.focus ?? null;
+}
+
+/** The stub's checks on the serialized POST; returns the names of the checks that failed. */
+async function checkPaidPost(body: string, request: GeneralImageServiceRequest, focus: GeminiFocusWindow, target: string): Promise<string[]> {
+  const failed: string[] = [];
+  const parsed = JSON.parse(body) as { input?: WirePart[] };
+  const parts = parsed.input ?? [];
+  const images = parts.filter(part => part.type === 'image');
+  const instruction = parts.find(part => part.type === 'text' && /Edit Image 1 in place/u.test(part.text ?? ''))?.text ?? '';
+  const mentions = (instruction.match(new RegExp(`\\b${target}\\b`, 'giu')) ?? []).length;
+  if (mentions !== 1) failed.push('brief-names-target');
+  const { carrierWidth: cw, carrierHeight: ch } = focus.mapping;
+  const sent = images[0]?.data ? jpeg.decode(Buffer.from(images[0].data, 'base64'), { useTArray: true }) : null;
+  if (!sent || sent.width !== cw || sent.height !== ch || images.length > 2) failed.push('carrier');
+  const mask = request.mask ? decodeGeneralImagePixels(request.mask) : null;
+  if (mask) {
+    const guide = prepareGeminiFullFrameMask(cropGeminiFocusWindow(mask, focus), focus.mapping);
+    const needed = geminiRegionalMaskImageNeeded(request.patchKind, guide, cw, ch, 0);
+    if (images.length === 2) {
+      const sentMask = await decodeRgba8Png(Buffer.from(images[1]!.data ?? '', 'base64')).catch(() => null);
+      let mismatched = sentMask && sentMask.width === cw && sentMask.height === ch ? 0 : 1;
+      if (sentMask && mismatched === 0) for (let i = 0; i < guide.length; i += 4) if ((guide[i]! > 0) !== (sentMask.data[i]! > 0)) mismatched += 1;
+      if (!needed || mismatched > 0 || !/Image 2/u.test(instruction)) failed.push('mask-gate');
+    } else if (needed || /Image 2|\bmask\b|\bmarked\b/u.test(instruction)) {
+      failed.push('mask-gate');
+    }
+  }
+  return failed;
+}
+
+/**
+ * The real Gemini full-frame service behind a stub fetcher. The catalog GET is answered with the model; the POST is
+ * checked and answered with the scene's reply (a failed check answers 400, so the service refuses the call).
+ */
+export function createSynthPaidImageService(current: () => SynthScene, log: SynthAdapterLog) {
+  let pending = null as { reply: Buffer | null; posts: number; failed: string[]; request: GeneralImageServiceRequest; focus: GeminiFocusWindow | null } | null;
+  const fetcher = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${SYNTH_GEMINI_MODEL}` }] }), { status: 200 });
+    const call = pending;
+    if (!call) return new Response('{}', { status: 500 });
+    call.posts += 1;
+    const paid = current().paid;
+    if (!paid || !call.focus || !call.reply) { call.failed.push('carrier'); return new Response('{}', { status: 400 }); }
+    call.failed.push(...await checkPaidPost(String(init.body), call.request, call.focus, paid.targetNoun));
+    if (call.failed.length) return new Response(JSON.stringify({ error: { message: `stub refused: ${call.failed.join(',')}` } }), { status: 400 });
+    return new Response(JSON.stringify({
+      status: 'completed', model: SYNTH_GEMINI_MODEL,
+      usage: { total_input_tokens: 1200, total_output_tokens: 1290, total_thought_tokens: 0 },
+      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: call.reply.toString('base64') }] }],
+    }), { status: 200 });
+  }) as typeof fetch;
+  const adapter = createGeminiFullFrameImageService({
+    apiKey: 'synthetic-suite-no-key', maxCostMicrosPerCall: SYNTH_PAID_CALL_CEILING_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto',
+  });
+  return {
+    status: (signal: AbortSignal) => adapter.status(signal),
+    async imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal) {
+      const scene = current();
+      const paid = scene.paid!;
+      const focus = plannedFocus(request);
+      const truth = resampleRgba(paid.replyTruth, request.source.width, request.source.height);
+      pending = { reply: focus ? renderPaidReply(paid.reply, truth, focus) : null, posts: 0, failed: [], request, focus };
+      const call = pending;
+      try {
+        const result = await adapter.imageEdit(request, signal);
+        log.paid.push({ scene: scene.id, posts: call.posts, failedChecks: [...call.failed], reply: paid.reply, outcome: 'accepted' });
+        return result;
+      } catch (error) {
+        const outcome = error instanceof Error ? error.message || error.name : String(error);
+        log.paid.push({ scene: scene.id, posts: call.posts, failedChecks: [...call.failed], reply: paid.reply, outcome });
+        throw error;
+      } finally {
+        pending = null;
+      }
+    },
+  };
+}
+
 /** The scripted backend. `scene` is read at call time so one service can run every scene in turn. */
 export function createSynthBackend(current: () => SynthScene, log: SynthAdapterLog, options: SynthScriptOptions = {}): GeneralImageWorkerBackend {
   let task = '';
   let reviews = 0;
   let repairs = 0;
+  const paidService = createSynthPaidImageService(current, log);
+  let paidStatus = null as NonNullable<GeneralImageWorkerStatus['imageService']> | null;
   return {
-    status: async () => candidateFixtureStatus,
+    // A scene without a paid block keeps the fixture status byte for byte (the five base scenes score as before).
+    status: async signal => {
+      if (!current().paid) return candidateFixtureStatus;
+      paidStatus ??= await paidService.status(signal);
+      return { ...candidateFixtureStatus, imageService: paidStatus };
+    },
     propose: async request => {
       const mode = modelTurnMode(request);
       if (task !== request.taskId) { task = request.taskId; reviews = 0; repairs = 0; }
@@ -204,15 +388,18 @@ export function createSynthBackend(current: () => SynthScene, log: SynthAdapterL
       log.turns.push({
         mode, role: request.role, promptTextBytes: prompt.bytes, previewCount: prompt.previews,
         dossierPresent: prompt.text.includes(DOSSIER_HEADER), admission, replyKind: reply.kind,
+        failureBrief: (request.layerProgram?.repair?.failureBrief?.length ?? 0) > 0,
+        findingStrip: request.previews.some(preview => preview.assetId === REPAIR_FINDING_STRIP_ID),
       });
       if (!admitted) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt, admission);
       if (mode === 'review') reviews += 1;
       if (mode === 'repair') repairs += 1;
       return { ...result, proposal: admitted };
     },
-    imageEdit: async () => {
+    imageEdit: async (request, signal) => {
       log.imageEditCalls += 1;
-      throw new Error('Paid image edits are off in the synthetic suite.');
+      if (!current().paid) throw new Error('Paid image edits are off in the synthetic suite.');
+      return paidService.imageEdit(request, signal);
     },
   };
 }
