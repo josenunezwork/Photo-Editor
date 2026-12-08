@@ -1320,6 +1320,8 @@ const PASS1_WITNESS_ROUTE_REASON: Readonly<Record<Pass1WitnessRoute, string>> = 
   sham: 'The local draft left its matte unedited; it goes to review.',
   runner: 'A checked local alternative shows no removal defect; it goes to review.',
 };
+/** The measured unmix sources: the clean-plate fallback leaves a draft they produced to the mark-rescue policy. */
+const isMarkUnmixSource = (source: Source): boolean => 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
 const BRIEF_NEIGHBOUR_KINDS = new Set(['product', 'hardware', 'label', 'logo', 'product-subpart']);
 
 function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): void {
@@ -3993,7 +3995,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const blocking = pass1BlockingReason();
           for (let index = pendingRankings.length - 1; !blocking && index >= 0; index -= 1) {
             const { layer } = pendingRankings[index]!;
-            if (pass1WitnessRoute(layer, blocking)?.route === 'witness' && regionalRepairRefusal(activeProgram, layer.id, execution) === null) {
+            const read = pass1WitnessRoute(layer, blocking);
+            // A layer the clean-plate pass is expected to leave (the fallback below then takes the same call) is doomed too,
+            // unless the winning draft is the measured unmix: the fallback skips that, so ranking may still swap it out.
+            const activeLayer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layer.id);
+            const callFollows = read?.route === 'witness'
+              || (read?.route === 'clean-plate' && read.uncovered === 'witness' && activeLayer?.kind === 'patch'
+                && !isMarkUnmixSource(activeLayer.source));
+            if (callFollows && regionalRepairRefusal(activeProgram, layer.id, execution) === null) {
               pendingRankings.splice(index, 1);
             }
           }
@@ -4423,7 +4432,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || areaCappedRemovalLayers.has(layerId) || cleanPlateVetoedLayers.has(layerId)) continue;
             const layer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layerId);
             if (!layer || layer.kind !== 'patch'
-              || ('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))) continue;
+              || isMarkUnmixSource(layer.source)) continue;
             cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
               regionalRemovalBrief(activeProgram, layerId, scene), execution);
             const halted = checkLive(program);
