@@ -7,7 +7,10 @@ import type { GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/aut
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { buildVerificationDossier } from '@/lib/automation/generalImage/verificationDossier';
+import type { RemovalDraftDefectScores } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { buildRepairFindingEvidence, REPAIR_FINDING_PANEL_EDGE, REPAIR_FINDING_STRIP_ID } from './generalImageProgramTask';
+import { layerEffectMeasurementLine } from './layerProgramFlow';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 // A 256 px photo with a unique colour at every pixel, so a crop at the wrong place or scale cannot match by accident.
@@ -175,4 +178,37 @@ it('outlines the resolved matte on BEFORE when one is passed, and falls back to 
   const wrongGrid = buildRepairFindingEvidence({ doubt, before: sourceRaster, after, matteAlpha: new Uint8Array(16) });
   expect(wrongGrid!.preview.dataUrl).toBe(without!.preview.dataUrl);
   expect(wrongGrid!.note).toBe(without!.note);
+});
+
+it('keeps the dossier witness or hotspot in the 400-char note when a long witness line does not fit (skips, never stops)', () => {
+  const after: Raster = { ...size, data: photo.slice() };
+  for (let y = badge.y0; y < badge.y1; y++) for (let x = badge.x0; x < badge.x1; x++) after.data.set([240, 240, 240, 255], (y * size.width + x) * 4);
+  // The measurement lines exactly as the flow builds them: the per-layer effect line, then the dossier's lines.
+  const scores: RemovalDraftDefectScores = {
+    maskPixels: 1024, maxInscribedRadius: 16, thinRegion: false, retainedContour: 0.12, haloFraction: 0.31, haloPixels: 96,
+    seamStep: 14.62, surroundStep: 2.18, interiorHighPassStd: 0.9, surroundHighPassStd: 3.4, textureRatio: 0.265, invertedContour: null,
+    chromaHaloFraction: 0.27, chromaHaloPixels: 40, labSeamStep: 6, labSeamFloor: 1, chromaSeamStep: 3, chromaSeamFloor: 1,
+    coherentSeamStep: 5, interiorDeparture: -18.44, interiorBlotchShare: 0.2, surroundPlaneSpread: 1, castShadowFraction: 0.14,
+    tonalRingFraction: 0.33, tonalRingNullFraction: 0, tonalRingDepth: 4,
+  };
+  const dossier = buildVerificationDossier({ ...size, witnesses: [{ layerId: 'remove', witness: {
+    defect: true, kinds: ['seam', 'halo', 'chroma-halo', 'texture-collapse', 'tonal-ring'], scores,
+    localHotspots: [{ kind: 'contour-segment', box: { x: 164, y: 186, width: 24, height: 6 }, score: 0.52, threshold: 0.3, advisory: false }],
+  } }] });
+  const effect = layerEffectMeasurementLine('remove', { mattePixels: 1024, changedPixels: 1019, changedFraction: 0.995, meanDelta: 141.27, unchangedBox: null });
+  const witnessLine = dossier.lines.find(line => line.startsWith('[remove] Removal witness'))!;
+  const hotspotLine = dossier.lines.find(line => line.startsWith('[remove] Witness hotspot'))!;
+  expect(witnessLine.length).toBeGreaterThan(200);
+  const measurements = ['Outside the edit matte: 0 changed pixels (max channel delta 0/255).', effect, ...dossier.lines];
+  const note = buildRepairFindingEvidence({
+    doubt: { layerId: 'remove', box: badgeBox, note: 'A pale rim remains along the lower edge of the removed badge, with a grey smear.' },
+    before: sourceRaster, after, measurements,
+  })!.note;
+  console.info(`dossier note: ${note.length} ${note}`);
+  expect(note.length).toBeLessThanOrEqual(400);
+  expect(note).toContain(`Strip ${REPAIR_FINDING_STRIP_ID}: BEFORE | AFTER | 4x DIFF`);
+  expect(note.includes(witnessLine) || note.includes(hotspotLine)).toBe(true);
+  expect(note).toContain(hotspotLine);
+  // The critic note's floor still holds.
+  expect(note.startsWith('A pale rim remains along the lower edge of the removed badge')).toBe(true);
 });

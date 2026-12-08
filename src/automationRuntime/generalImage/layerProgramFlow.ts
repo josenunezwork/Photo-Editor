@@ -196,6 +196,7 @@ import {
   pixelRectToNormRect,
   resolveGroundedMarkTargets,
   type GroundedMarkCoverage,
+  type LayerEffectMeasurement,
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
@@ -382,6 +383,9 @@ export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 100;
 export const UNION_MAX_PRODUCT_PIXEL_FRACTION = 0.50;
 export const UNION_MAX_PRODUCT_BBOX_FRACTION = 0.70;
 export const UNION_MIN_BBOX_CAP_PIXEL_FRACTION = 0.15;
+/** The review measurement line for one layer's measured effect (the repair note quotes it by its `[layerId] ` prefix). */
+export const layerEffectMeasurementLine = (layerId: string, effect: LayerEffectMeasurement) =>
+  `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`;
 
 /** A `before` pixel belongs to the removed object when a channel sits this many robust sigmas from the surround... */
 const PAID_DETAIL_MARK_SIGMAS = 4;
@@ -2728,9 +2732,29 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ...(options ? [options] as const : [])) };
   };
   /** Another raster (a paid draft) read on the footprint of an earlier read: the same core and matte. */
-  const removalDraftDefectsUnder = (read: RemovalWitnessRead, raster: Raster) =>
+  const removalDraftDefectsUnder = (read: RemovalWitnessRead, raster: Raster, options?: RemovalDraftDefectOptions) =>
     raster.width !== workingSource.width || raster.height !== workingSource.height ? null
-      : measureRemovalDraftDefects({ before: workingSource, draft: raster, matte: read.matte, ...(read.core ? { core: read.core } : {}) });
+      : measureRemovalDraftDefects({ before: workingSource, draft: raster, matte: read.matte, ...(read.core ? { core: read.core } : {}) },
+        ...(options ? [options] as const : []));
+  /**
+   * Paid removals that won their paid comparison, by layer id: the paid Source that replaced the local removal and the
+   * witness footprint (core and matte) the comparison read both drafts on. For the verification dossier only: a
+   * generative Source is no removal to removalDraftDefects, so without this a paid removal draft reaches the critic
+   * with no witness line, hotspot crop or difference view. It triggers and decides no paid call.
+   */
+  const paidRemovalComparisonReads = new Map<string, Readonly<{ source: Source; read: () => RemovalWitnessRead | null }>>();
+  /**
+   * The advisory dossier witness on a paid removal layer: the draft read on its comparison footprint. Null unless the
+   * layer still carries the exact paid Source that won the comparison and kept a retained patch.
+   */
+  const paidRemovalDossierWitness = (layer: Layer, draft: LayerProgramExecutionResult) => {
+    const entry = paidRemovalComparisonReads.get(layer.id);
+    if (!entry || layer.kind !== 'patch' || layer.source !== entry.source) return null;
+    const patch = draft.retainedPatches.find(item => item.layerId === layer.id);
+    const read = patch ? entry.read() : null;
+    if (!patch || !read) return null;
+    return removalDraftDefectsUnder(read, patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster, { advisory: true });
+  };
   /** A witness read as receipt numbers: core and matte extent on the 0..10000 working grid, kinds and scores. */
   const witnessReadNumbers = (draft: 'local' | 'paid', read: RemovalWitnessRead, defects: RemovalDraftDefectWitness): RegionalRepairWitnessRead => {
     const extent = (alpha: Uint8Array): RegionalRepairMaskExtent => {
@@ -4090,6 +4114,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const afterComposite = checkLive(program);
           if (afterComposite) return afterComposite;
           paidCache.accept(evidence.source);
+          // The footprint this comparison read both drafts on, for the dossier's read of the paid draft (lazy: only a
+          // review of this paid layer reads it, and readLocal keeps the comparison's own read when it made one).
+          paidRemovalComparisonReads.set(evidence.layer.id, Object.freeze({ source: evidence.source, read: readLocal }));
           if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
           paidWonComparison = true;
@@ -4932,9 +4959,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             // on this draft, as review measurement lines and crop seeds. Evidence only: it adds no doubt and decides no
             // call. Empty when nothing is flagged, and then the measurements and crops are main's.
             const dossierWitnesses: DossierRemovalWitness[] = [];
+            // A paid removal (a generative Source that won its comparison) is read on the footprint of that comparison, and
+            // joins only when that read flags it or names a hotspot, so a clean paid draft's review stays main's.
             for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
               const witness = removalDraftDefects(activeProgram, layer.id, execution, undefined, { advisory: true });
+              const paidWitness = witness ? null : paidRemovalDossierWitness(layer, execution);
               if (witness) dossierWitnesses.push({ layerId: layer.id, witness });
+              else if (paidWitness && (paidWitness.defect || (paidWitness.localHotspots?.length ?? 0) > 0)) {
+                dossierWitnesses.push({ layerId: layer.id, witness: paidWitness });
+              }
             }
             const dossier = buildVerificationDossier({ width: workingSource.width, height: workingSource.height,
               witnesses: dossierWitnesses, productFacts: measured.productFacts });
@@ -4961,16 +4994,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const preBudget = postRaster && postMattes.length > 0
               ? (mattes.length > 0 ? Math.max(1, 2 - Math.min(1, reserveReframeSlots)) : 0)
               : Math.max(0, 4 - reserveReframeSlots);
-            const preCrops = preBudget > 0 && (!execution.reframeFrame || mattes.length > 0)
+            // A delta review sends no crops, so it ranks none (the dossier lines above still go with it).
+            const preCrops = !deltaReview && preBudget > 0 && (!execution.reframeFrame || mattes.length > 0)
               ? rankReviewCrops(workingSource, preRaster, mattes, preBudget)
               : [];
             const postBudget = Math.max(0, 4 - preCrops.length - reserveReframeSlots);
-            const postCrops = postRaster && postMattes.length > 0 && postBudget > 0
+            const postCrops = !deltaReview && postRaster && postMattes.length > 0 && postBudget > 0
               ? rankReviewCrops(postRaster, execution.raster, postMattes, postBudget)
                   .map(crop => Object.freeze({ ...crop, id: `post-${crop.id}` }))
               : [];
             const remainingSlots = Math.max(0, 4 - preCrops.length - postCrops.length);
-            const reframeCrops = needsReframeCrops && remainingSlots > 0
+            const reframeCrops = !deltaReview && needsReframeCrops && remainingSlots > 0
               ? rankCropsFn(workingSource, execution.raster, [], remainingSlots)
                   .map(crop => Object.freeze({ ...crop, id: `reframe-${crop.id}`, layerId: REFRAME_LAYER_ID }))
               : [];
@@ -4989,7 +5023,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 ...(outputSizeMatch === null ? [] : [`Requested output size ${outputSizeMatch ? 'matched' : 'unmatched'}.`]),
                 ...(margins?.observedMargins ? [`Subject margins in the review raster (left, top, right, bottom): ${Object.values(margins.observedMargins).join(', ')} px.`] : []),
                 ...(tiltDegrees === null ? [] : [`Residual vertical tilt: ${tiltDegrees.toFixed(2)} degrees.`]),
-                ...effectEntries.map(([layerId, effect]) => `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`),
+                ...effectEntries.map(([layerId, effect]) => layerEffectMeasurementLine(layerId, effect)),
                 ...(surgery?.markResidue ? [`[${surgery.layerId}] Measured leftover mark ink: ${surgery.markResidue.before} px before a local touch-up, ${surgery.markResidue.after} px after.`] : []),
                 ...dossier.lines,
               ];
