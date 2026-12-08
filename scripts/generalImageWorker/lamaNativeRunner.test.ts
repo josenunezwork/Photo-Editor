@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LAMA_NATIVE_MODEL_ID, LAMA_NATIVE_VERSION, LAMA_NATIVE_WEIGHTS_SHA256, LamaNativeRunner, lamaNativeConfiguration } from './lamaNativeRunner';
 
 /** A stand-in child speaking the lamaNative.py line protocol: every tile comes back with RGB set to 77. */
@@ -61,7 +63,7 @@ describe('LamaNativeRunner', () => {
       const controller = new AbortController();
       const cancelled = runner.inpaintTile(rgba, mask, 4, 4, controller.signal);
       setTimeout(() => controller.abort(), 50);
-      await expect(cancelled).rejects.toThrow();
+      expect((await cancelled).kind).toBe('unavailable');
       const next = await runner.inpaintTile(rgba, mask, 4, 4, new AbortController().signal);
       expect(next.kind).toBe('pixels');
       expect(runner.stats()).toMatchObject({ state: 'ready', nativeTiles: 1, failures: 0 });
@@ -75,6 +77,125 @@ describe('LamaNativeRunner', () => {
     const { rgba, mask } = tile();
     expect((await runner.inpaintTile(rgba, mask, 4, 4, new AbortController().signal)).kind).toBe('unavailable');
     expect(spawned).toBe(0);
+  });
+});
+
+/** A scripted child: announces ready at once, answers every tile with its own pixels, and can be made to close. */
+function scriptedChild(readyLine = true, replies = true) {
+  const child = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  const stdout = new PassThrough(), stdin = new PassThrough();
+  Object.assign(child, { stdout, stdin, stderr: new PassThrough(), pid: 1000, exitCode: null, killed: false, kill: vi.fn(() => { child.killed = true; return true; }) });
+  if (readyLine) stdout.write(JSON.stringify({ kind: 'ready', version: LAMA_NATIVE_VERSION, modelId: LAMA_NATIVE_MODEL_ID, weightsSha256: LAMA_NATIVE_WEIGHTS_SHA256, backend: 'mps' }) + '\n');
+  if (replies) stdin.on('data', (data: Buffer) => {
+    const request = JSON.parse(data.toString()) as { id: string; rgbaBase64: string };
+    stdout.write(JSON.stringify({ kind: 'pixels', id: request.id, rgbaBase64: request.rgbaBase64, measurements: {}, elapsedMs: 1 }) + '\n');
+  });
+  return child;
+}
+
+describe('LamaNativeRunner restart', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const make = (spawnChild: () => unknown) => {
+    let spawns = 0;
+    const runner = new LamaNativeRunner({ python: '/usr/bin/python3', weights: '/w', verifyRuntime: async () => {}, spawn: (() => { spawns++; return spawnChild(); }) as never });
+    return { runner, spawns: () => spawns };
+  };
+  const run = (runner: LamaNativeRunner, signal = new AbortController().signal) => { const { rgba, mask } = tile(); return runner.inpaintTile(rgba, mask, 4, 4, signal); };
+
+  it('answers unavailable during the back-off and serves from a new child after it', async () => {
+    vi.useFakeTimers();
+    const children: ReturnType<typeof scriptedChild>[] = [];
+    const { runner, spawns } = make(() => { const c = scriptedChild(); children.push(c); return c; });
+    expect((await run(runner)).kind).toBe('pixels');
+    children[0]!.emit('close');
+    expect(runner.stats().state).toBe('backoff');
+    expect((await run(runner)).kind).toBe('unavailable');
+    expect(spawns()).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect((await run(runner)).kind).toBe('unavailable');
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await run(runner)).kind).toBe('pixels');
+    expect(spawns()).toBe(2);
+    expect(runner.stats()).toMatchObject({ state: 'ready', failures: 1 });
+    // A late close of the replaced child does not fail the new one.
+    children[0]!.emit('close');
+    expect(runner.stats().state).toBe('ready');
+  });
+
+  it('resolves the tile pending when the child died as unavailable', async () => {
+    vi.useFakeTimers();
+    const children: ReturnType<typeof scriptedChild>[] = [];
+    const { runner } = make(() => { const c = scriptedChild(true, false); children.push(c); return c; });
+    const pending = run(runner);
+    await vi.advanceTimersByTimeAsync(0);
+    children[0]!.emit('close');
+    expect(await pending).toEqual({ kind: 'unavailable', reason: 'Native LaMa child-closed.' });
+  });
+
+  it('spends the SAM delays 1 s, 3 s, 8 s, then is unavailable for good with no further spawn', async () => {
+    vi.useFakeTimers();
+    const children: ReturnType<typeof scriptedChild>[] = [];
+    const { runner, spawns } = make(() => { const c = scriptedChild(); children.push(c); return c; });
+    for (const [index, delayMs] of [1000, 3000, 8000].entries()) {
+      expect((await run(runner)).kind).toBe('pixels');
+      expect(spawns()).toBe(index + 1);
+      children[index]!.emit('close');
+      await vi.advanceTimersByTimeAsync(delayMs - 1);
+      expect((await run(runner)).kind).toBe('unavailable');
+      expect(spawns()).toBe(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect((await run(runner)).kind).toBe('pixels');
+    expect(spawns()).toBe(4);
+    children[3]!.emit('close');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runner.stats()).toMatchObject({ state: 'unavailable', failures: 4 });
+    expect((await run(runner)).kind).toBe('unavailable');
+    expect(spawns()).toBe(4);
+  });
+
+  it('clears the failure count after five healthy minutes', async () => {
+    vi.useFakeTimers();
+    const children: ReturnType<typeof scriptedChild>[] = [];
+    const { runner, spawns } = make(() => { const c = scriptedChild(); children.push(c); return c; });
+    for (let index = 0; index < 6; index++) {
+      expect((await run(runner)).kind).toBe('pixels');
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      children[index]!.emit('close');
+      expect(runner.stats().state).toBe('backoff');
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(spawns()).toBe(6);
+    expect((await run(runner)).kind).toBe('pixels');
+  });
+
+  it('resolves an abort while queued behind a slow tile at once', async () => {
+    const { runner } = fakeChild({ delayFirstMs: 400 });
+    try {
+      await runner.warmup();
+      const { rgba, mask } = tile();
+      const slow = runner.inpaintTile(rgba, mask, 4, 4, new AbortController().signal);
+      const controller = new AbortController();
+      const queued = runner.inpaintTile(rgba, mask, 4, 4, controller.signal);
+      const started = Date.now();
+      controller.abort();
+      expect(await queued).toEqual({ kind: 'unavailable', reason: 'Native LaMa tile cancelled.' });
+      expect(Date.now() - started).toBeLessThan(200);
+      expect((await slow).kind).toBe('pixels');
+      expect(runner.stats().nativeTiles).toBe(1);
+    } finally { await runner.close(); }
+  });
+
+  it('resolves an abort during the model load at once', async () => {
+    const child = scriptedChild(false);
+    const { runner } = make(() => child);
+    const controller = new AbortController();
+    const result = run(runner, controller.signal);
+    await new Promise(resolveTick => setTimeout(resolveTick, 20));
+    controller.abort();
+    expect(await result).toMatchObject({ kind: 'unavailable', reason: 'Native LaMa tile cancelled.' });
+    child.exitCode = 0;
+    await runner.close();
   });
 });
 
