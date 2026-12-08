@@ -112,34 +112,20 @@ const program: LayerProgram = {
   reframe: null, post: [], attempts: [],
 };
 const doubt = { layerId: 'fix', primitive: 'seam', about: 'where', box: null, from: 'review', gating: true, note: 'Missed.' } as const;
-const contexts: Record<'plan' | 'repair' | 'diff', GeneralImageLayerProgramContext> = {
-  plan: { mode: 'plan', scene, refusedRungs: [] },
-  repair: { mode: 'repair', scene, refusedRungs: [], currentProgram: program,
-    repair: { targetLayerId: 'fix', doubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] } },
-  diff: { mode: 'diff', scene, refusedRungs: [], currentProgram: program, steer: { direction: 'Also the spot.', steerEpoch: 1 } },
+const repairContext: GeneralImageLayerProgramContext = {
+  mode: 'repair', scene, refusedRungs: [], currentProgram: program,
+  repair: { targetLayerId: 'fix', doubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] },
 };
-const NEW_QUERIES = {
-  'sam-points': { kind: 'sam-points', foreground: [[2000, 3000]], background: [[2600, 3000]] },
-  'scattered-defects': { kind: 'scattered-defects', surface: { pick: 1 }, polarity: 'light' },
-  'attached-shadow': { kind: 'attached-shadow', of: { pick: 1 } },
-  'color-region': { kind: 'color-region', seed: [2000, 3000], near: box },
-} as const;
 
-function reply(mode: 'plan' | 'repair' | 'diff', id: string, query: unknown) {
-  const where = { part: id };
-  const layer = { id: 'fix2', kind: 'patch', where, source: { inpaint: 'lama' }, detail: 'none' };
-  if (mode === 'plan') {
-    return { kind: 'layer-program-plan', intent: [{ id: 'i', say: 'Fix it.', layerId: 'fix2' }], queries: [{ id, query }], pre: [layer], reframe: null, post: [], summary: 'Fix.' };
-  }
-  if (mode === 'repair') {
-    return { kind: 'layer-program-repair', targetLayerId: 'fix', queries: [{ id, query }], replacementLayers: [{ ...layer, id: 'fix' }], reframe: null, summary: 'Fix.' };
-  }
-  return { kind: 'layer-program-diff', intent: [], queries: [{ id, query }], removeLayerIds: [], upsertPre: [layer], reframe: null, keepReframe: true, upsertPost: [], summary: 'Fix.' };
+/** A repair reply that grounds one query and patches it. */
+function reply(id: string, query: unknown) {
+  return { kind: 'layer-program-repair', targetLayerId: 'fix', queries: [{ id, query }],
+    replacementLayers: [{ id: 'fix', kind: 'patch', where: { part: id }, source: { inpaint: 'lama' }, detail: 'none' }], reframe: null, summary: 'Fix.' };
 }
 
-describe('which turns may use the new queries', () => {
+describe('repair-turn query scopes', () => {
   it('refuses a query whose scope names an unknown part', () => {
-    expect(generalImageLayerProgramReplyAllowed(reply('repair', 'shadow', { kind: 'attached-shadow', of: { part: 'nope' } }), contexts.repair, false)).toBe(false);
-    expect(generalImageLayerProgramReplyAllowed(reply('repair', 'pts', { ...NEW_QUERIES['sam-points'], within: { pick: 9 } }), contexts.repair, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(reply('shadow', { kind: 'attached-shadow', of: { part: 'nope' } }), repairContext, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(reply('pts', { kind: 'sam-points', foreground: [[2000, 3000]], background: [], within: { pick: 9 } }), repairContext, false)).toBe(false);
   });
 });
