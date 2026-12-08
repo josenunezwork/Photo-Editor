@@ -493,6 +493,8 @@ function extractRgbCrop(raster: Raster, roi: PixelRect): RgbCrop {
 /**
  * Retains ranked detail when it covers the changes. Otherwise crop every occupied
  * tile, including changes outside the requested mattes and small isolated defects.
+ * Every coverage crop is at most 512 px a side, so its review pair is shown at native 1:1: a tile whose changes
+ * span more than that is cut to its densest 512 px window (the overviews still show the rest).
  */
 export function coverReviewChanges(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
@@ -501,7 +503,7 @@ export function coverReviewChanges(
   const preferred = ranked.slice(0, limit);
   const occupied = occupiedChangeTiles(before, after, preferred, limit);
   if (occupied.length === 0) return preferred;
-  if (preferred.length + occupied.length <= limit) return [...preferred, ...coverageCrops(before, after, occupied, layerId)];
+  if (preferred.length + occupied.length <= limit) return [...preferred, ...coverageCrops(before, after, occupied, layerId, preferred)];
 
   // Ranked crops leave no room for complete coverage: re-tile the whole change instead of dropping overflow or
   // sending only the strongest changes, but keep the top-priority crop (its 1:1 detail) and the unchanged control
@@ -512,7 +514,7 @@ export function coverReviewChanges(
   const control = ranked.find(crop => crop.reason === 'control');
   if (control && limit - reserved.length > 1) reserved.push(control);
   const tiles = occupiedChangeTiles(before, after, reserved, limit - reserved.length);
-  return [...reserved, ...coverageCrops(before, after, tiles, layerId)];
+  return [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)];
 }
 
 interface ChangeTile { left: number; top: number; right: number; bottom: number }
@@ -554,13 +556,75 @@ function occupiedChangeTiles(before: Raster, after: Raster, kept: readonly CropP
   return tiles.filter(tile => tile.right > tile.left);
 }
 
-function coverageCrops(before: Raster, after: Raster, tiles: readonly ChangeTile[], layerId: string): CropPair[] {
+/**
+ * Changed pixels outside the non-control `kept` crops as a summed-area table, for choosing the densest native window
+ * inside a coverage box that would not fit a review panel at 1:1.
+ */
+function uncoveredChangeIntegral(before: Raster, after: Raster, kept: readonly CropPair[]): Int32Array {
   const { width, height } = after;
+  const covered = rasterize(kept.filter(crop => crop.reason !== 'control').map(crop => crop.roi), width, height);
+  const stride = width + 1;
+  const integral = new Int32Array((width + 1) * (height + 1));
+  for (let y = 0, i = 0; y < height; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < width; x++, i++) {
+      const o = i * 4;
+      if (!covered[i] && (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
+        || before.data[o + 2] !== after.data[o + 2] || before.data[o + 3] !== after.data[o + 3])) rowSum++;
+      integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1]! + rowSum;
+    }
+  }
+  return integral;
+}
+
+/**
+ * Caps a coverage box at `MAX_TILE` a side so its review pair stays native 1:1: the `MAX_TILE` window inside `box`
+ * holding the most uncovered changed pixels (first in row-major order on ties), tightened to those pixels plus margin.
+ */
+function capCoverageBox(box: PixelRect, integral: Int32Array, width: number): PixelRect {
+  const stride = width + 1;
+  const sum = (x0: number, y0: number, x1: number, y1: number) =>
+    integral[y1 * stride + x1]! - integral[y0 * stride + x1]! - integral[y1 * stride + x0]! + integral[y0 * stride + x0]!;
+  const winW = Math.min(MAX_TILE, box.width), winH = Math.min(MAX_TILE, box.height);
+  const starts = (origin: number, extent: number, size: number) => {
+    const out: number[] = [];
+    for (let v = origin; v < origin + extent - size; v += 8) out.push(v);
+    out.push(origin + extent - size);
+    return out;
+  };
+  let best = -1, bx = box.x, by = box.y;
+  for (const y of starts(box.y, box.height, winH)) {
+    for (const x of starts(box.x, box.width, winW)) {
+      const count = sum(x, y, x + winW, y + winH);
+      if (count > best) { best = count; bx = x; by = y; }
+    }
+  }
+  // Tighten to the changed support inside the window, then pad by the usual margin without leaving the window.
+  let left = bx, right = bx + winW, top = by, bottom = by + winH;
+  if (best > 0) {
+    while (sum(left, top, left + 1, bottom) === 0) left++;
+    while (sum(right - 1, top, right, bottom) === 0) right--;
+    while (sum(left, top, right, top + 1) === 0) top++;
+    while (sum(left, bottom - 1, right, bottom) === 0) bottom--;
+    left = Math.max(bx, left - MIN_MARGIN); top = Math.max(by, top - MIN_MARGIN);
+    right = Math.min(bx + winW, right + MIN_MARGIN); bottom = Math.min(by + winH, bottom + MIN_MARGIN);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function coverageCrops(before: Raster, after: Raster, tiles: readonly ChangeTile[], layerId: string, kept: readonly CropPair[]): CropPair[] {
+  const { width, height } = after;
+  let integral = null as Int32Array | null;
   return tiles.map((tile, index): CropPair => {
     const x = Math.max(0, tile.left - MIN_MARGIN), y = Math.max(0, tile.top - MIN_MARGIN);
-    const roi = {
+    let roi: PixelRect = {
       x, y, width: Math.min(width, tile.right + MIN_MARGIN) - x, height: Math.min(height, tile.bottom + MIN_MARGIN) - y,
     };
+    // A wider or taller box is downscaled in its review pair, below 1:1, where scattered specks vanish.
+    if (roi.width > MAX_TILE || roi.height > MAX_TILE) {
+      integral ??= uncoveredChangeIntegral(before, after, kept);
+      roi = capCoverageBox(roi, integral, width);
+    }
     return {
       id: `coverage-${index + 1}`, layerId, roi, reason: 'peak-change', score: 0,
       normRect: pixelRectToNormRect(roi, width, height),
@@ -796,9 +860,76 @@ function findControlCrop(
   return bestRect;
 }
 
+/** An externally measured defect location (for example a removal-witness seam or residue box) that must get a 1:1 crop. */
+export interface RankCropsHotspot {
+  /** Native pixel box on the shared `before`/`after` grid; clipped to the frame, padded and capped at 512 px a side. */
+  readonly box: PixelRect;
+  /** Defaults to the layer whose matte covers most of the crop. */
+  readonly layerId?: string;
+  /** Defaults to `'peak-change'`. */
+  readonly reason?: Exclude<CropPair['reason'], 'control'>;
+  /** Higher first; ties keep the supplied order. Default 0. */
+  readonly score?: number;
+}
+
 export interface RankCropsOptions {
   /** Include one unchanged `'control'` crop pair for D5 pre-existing flaw subtraction when `k >= 2`. Default `true`. */
   readonly includeControl?: boolean;
+  /**
+   * Hotspot boxes ranked above every measured tier. They take at most all but one anomaly slot when the ranker has
+   * its own candidates, so one of those always survives. Ignored for cross-grid drafts. Absent or empty: unchanged.
+   */
+  readonly hotspots?: readonly RankCropsHotspot[];
+  /** Attach a 4x amplified `difference` view to the first non-control crop (same grid only). Default `false`. */
+  readonly amplifiedDifference?: boolean;
+}
+
+/** A ranked crop pair, optionally with the amplified before/after difference of the same native region. */
+export type ReviewCropPair = CropPair & Readonly<{ difference?: RgbCrop }>;
+
+/** Gain of the review difference view; the candidate contact sheet's DIFF tile uses the same amplification. */
+export const GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN = 4;
+
+/**
+ * Renders `|after - before|` per channel times `gain` (opaque, black = identical), the contact sheet's DIFF formula:
+ * an alpha change counts in full and a colour change is weighted by the shared opacity. Inputs must be the same size.
+ */
+export function renderAmplifiedDifference(before: RgbCrop, after: RgbCrop, gain = GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN): RgbCrop {
+  const { width, height } = after;
+  const data = new Uint8Array(width * height * 4);
+  if (before.width !== width || before.height !== height) return Object.freeze({ width, height, data, roi: after.roi });
+  for (let o = 0; o < data.length; o += 4) {
+    const sharedOpacity = Math.min(before.data[o + 3]!, after.data[o + 3]!) / 255;
+    const alphaDifference = Math.abs(before.data[o + 3]! - after.data[o + 3]!);
+    for (let c = 0; c < 3; c++) {
+      data[o + c] = Math.min(255, Math.round(gain * Math.max(alphaDifference, sharedOpacity * Math.abs(before.data[o + c]! - after.data[o + c]!))));
+    }
+    data[o + 3] = 255;
+  }
+  return Object.freeze({ width, height, data, roi: after.roi });
+}
+
+/** Valid hotspots as tier-5 candidates, strongest first (stable), each a padded native crop inside the frame. */
+function hotspotCandidates(
+  hotspots: readonly RankCropsHotspot[] | undefined,
+  width: number,
+  height: number,
+  layerForRoi: (roi: PixelRect) => string,
+): RankedCropCandidate[] {
+  if (!hotspots?.length) return [];
+  const out: (RankedCropCandidate & { order: number })[] = [];
+  hotspots.forEach((hotspot, order) => {
+    const { x, y, width: w, height: h } = hotspot.box;
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return;
+    const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(width, Math.ceil(x + w)), y1 = Math.min(height, Math.ceil(y + h));
+    if (x1 <= x0 || y1 <= y0) return;
+    const roi = clampCropToTile({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, width, height);
+    const score = Number.isFinite(hotspot.score) ? hotspot.score! : 0;
+    out.push({ layerId: hotspot.layerId ?? layerForRoi(roi), roi, reason: hotspot.reason ?? 'peak-change', tier: 5, score, order });
+  });
+  out.sort((a, b) => (b.score - a.score) || (a.order - b.order));
+  return out.map(({ order: _order, ...candidate }) => candidate);
 }
 
 /**
@@ -812,7 +943,7 @@ export function rankCropsWithOptions(
   mattes: readonly Readonly<{ layerId: string; matte: ResolvedMatte }>[],
   k: number,
   options: RankCropsOptions = {},
-): readonly CropPair[] {
+): readonly ReviewCropPair[] {
   const limit = Math.max(0, Math.min(GENERAL_IMAGE_VERIFICATION_MAX_REGIONS, Math.floor(k)));
   if (limit === 0 || before.width < 1 || before.height < 1 || after.width < 1 || after.height < 1) {
     return Object.freeze([]);
@@ -932,8 +1063,9 @@ export function rankCropsWithOptions(
     }
   }
 
-  // Untouched photo with no target mattes and no coherent pixel signal: emit zero crops (0% false-flag rate).
-  if (mattes.length === 0 && strongCount < RANK_MIN_SIGNAL_PIXELS && !hasCoherentFaintChange) {
+  // Untouched photo with no target mattes and no coherent pixel signal: emit zero crops (0% false-flag rate),
+  // unless the caller measured a hotspot there.
+  if (mattes.length === 0 && strongCount < RANK_MIN_SIGNAL_PIXELS && !hasCoherentFaintChange && !options.hotspots?.length) {
     return Object.freeze([]);
   }
 
@@ -1225,6 +1357,14 @@ export function rankCropsWithOptions(
       return iou >= 0.55 || bContained >= 0.8;
     });
 
+  // Hotspot tier: externally measured defect boxes first, leaving one anomaly slot for the ranker's own best crop.
+  const hotspots = hotspotCandidates(options.hotspots, width, height, layerForRoi);
+  const hotspotSlots = candidates.length > 0 ? Math.max(1, anomalySlots - 1) : anomalySlots;
+  for (const cand of hotspots) {
+    if (chosen.length >= Math.min(anomalySlots, hotspotSlots)) break;
+    if (canAdd(cand)) chosen.push(cand);
+  }
+
   // First pass: guarantee representation of distinct high-severity reasons (spill/unchanged/peak/seam) before duplicates.
   const seenReasons = new Set<CropPair['reason']>();
   for (const cand of candidates) {
@@ -1268,7 +1408,7 @@ export function rankCropsWithOptions(
     }
   }
 
-  return Object.freeze(chosen.map((entry, index) => Object.freeze({
+  const pairs: ReviewCropPair[] = chosen.map((entry, index) => Object.freeze({
     id: `crop-${index + 1}`,
     layerId: entry.layerId,
     roi: entry.roi,
@@ -1277,7 +1417,15 @@ export function rankCropsWithOptions(
     score: Math.round(entry.score * 100) / 100,
     before: extractRgbCrop(before, entry.roi),
     after: extractRgbCrop(after, entry.roi),
-  })));
+  }));
+  if (options.amplifiedDifference) {
+    const top = pairs.findIndex(pair => pair.reason !== 'control');
+    if (top >= 0) {
+      const pair = pairs[top]!;
+      pairs[top] = Object.freeze({ ...pair, difference: renderAmplifiedDifference(pair.before, pair.after) });
+    }
+  }
+  return Object.freeze(pairs);
 }
 
 /** Unified §3 `rankCrops(before, after, mattes, k)` implementation. */
