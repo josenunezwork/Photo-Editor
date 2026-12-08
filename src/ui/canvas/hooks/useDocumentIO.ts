@@ -281,7 +281,7 @@ export interface DocumentIOPorts {
   readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
   readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
   readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
     liveDocument: EditorDocument | null,
