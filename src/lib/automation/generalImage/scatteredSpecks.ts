@@ -1,5 +1,7 @@
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { dilate } from '@/lib/marketplace/morphology';
 import type { RgbaImage } from '@/lib/marketplace/types';
+import { labPlanes } from './sources/removalWitnessKernel';
 
 /**
  * Many tiny scattered things (crumbs, dust, specks, lint) are not one object a text detector can outline. They are
@@ -66,14 +68,15 @@ export function speckLimits(width: number, height: number): Readonly<{ maxDiamet
 
 /**
  * A text detector's surface mask leaves larger crumbs out as objects of their own. A hole in the surface no bigger
- * than a speck, enclosed by it, is surface for the speck search (0/1 in, 0/1 out); protected parts are cut later.
+ * than a speck, enclosed by it (or by it and the photo's edge, for a crumb the frame cuts), is surface for the speck
+ * search (0/1 in, 0/1 out); protected parts are cut later.
  */
 export function fillSpeckSizedSurfaceHoles(surface: Uint8Array, width: number, height: number): Uint8Array {
   const outside = new Uint8Array(surface.length);
   for (let i = 0; i < surface.length; i++) outside[i] = surface[i] ? 0 : 1;
   const { labels, components } = labelComponents(outside, width, height, 4);
   const { maxArea } = speckLimits(width, height);
-  const small = new Set(components.filter(c => !c.touchesFrame && c.pixels <= maxArea).map(c => c.id));
+  const small = new Set(components.filter(c => c.pixels <= maxArea).map(c => c.id));
   const filled = surface.slice();
   if (small.size) for (let i = 0; i < filled.length; i++) if (small.has(labels[i]!)) filled[i] = 1;
   return filled;
@@ -226,13 +229,14 @@ function surfaceLevels(hat: Uint8Array, allowed: Uint8Array): Readonly<{ low: nu
 function admitSpecks(input: {
   readonly hat: Uint8Array; readonly luma: Uint8Array; readonly allowed: Uint8Array; readonly light: boolean;
   readonly width: number; readonly height: number; readonly levels: Readonly<{ low: number; high: number }>;
-  readonly skip?: Uint8Array; readonly neighbourhood?: boolean;
+  readonly skip?: Uint8Array; readonly neighbourhood?: boolean; readonly chroma?: boolean;
 }): SpeckPass {
-  const { hat, luma, allowed, light, width, height, skip, neighbourhood } = input;
+  const { hat, luma, allowed, light, width, height, skip, neighbourhood, chroma } = input;
   const { low, high } = input.levels;
   const maxElongation = neighbourhood ? 4 : 3;
-  // The main pass compares luma with its ring; the neighbourhood pass compares the line-suppressed response.
-  const value = neighbourhood ? hat : luma;
+  // The main pass compares luma with its ring; the neighbourhood and chroma passes compare their own response.
+  const onResponse = neighbourhood || chroma;
+  const value = onResponse ? hat : luma;
   const n = width * height;
   const candidate = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (allowed[i] && hat[i]! >= low) candidate[i] = 1;
@@ -263,9 +267,10 @@ function admitSpecks(input: {
       peak = Math.max(peak, hat[i]!);
       sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sum += value[i]!;
       if (skip?.[i]) taken = true;
-      // A blob cut by a protected part or the surface edge may be the edge of something else.
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1
-        || !allowed[i - 1] || !allowed[i + 1] || !allowed[i - width] || !allowed[i + width]) touches = true;
+      // A blob cut by a protected part or the surface edge may be the edge of something else. The photo's own edge
+      // is not such a cut: a crumb there is judged on the sides the frame keeps.
+      if ((x > 0 && !allowed[i - 1]) || (x < width - 1 && !allowed[i + 1])
+        || (y > 0 && !allowed[i - width]) || (y < height - 1 && !allowed[i + width])) touches = true;
     }
     if (peak < high || touches || taken) continue;
     // Shape: a grain streak is long and thin, a crumb is roughly round.
@@ -289,7 +294,7 @@ function admitSpecks(input: {
     if (ring.length < 8) continue;
     const ringMean = ring.reduce((acc, v) => acc + v, 0) / ring.length;
     const ringStd = Math.sqrt(ring.reduce((acc, v) => acc + (v - ringMean) ** 2, 0) / ring.length);
-    const contrast = light || neighbourhood ? sum / a - ringMean : ringMean - sum / a;
+    const contrast = light || onResponse ? sum / a - ringMean : ringMean - sum / a;
     if (contrast < Math.max(high * 0.6, 3 * ringStd)) continue;
     mark(core, id, x0, y0, x1, y1);
     count++;
@@ -298,6 +303,79 @@ function admitSpecks(input: {
   }
   return { core, count, coreArea, contrastSum, merged };
 }
+
+/** Response levels per Lab unit of chroma distance. */
+const CHROMA_SCALE = 2;
+
+/**
+ * The surface's own colour, block by block: the median a* and b* of the allowed pixels in blocks of `block` pixels
+ * (larger than any speck, so specks never move it), read back bilinearly between block centres.
+ */
+function surroundChroma(
+  a: Float32Array, b: Float32Array, allowed: Uint8Array, width: number, height: number, block: number,
+): Readonly<{ a: Float32Array; b: Float32Array }> {
+  const cols = Math.max(1, Math.ceil(width / block)), rows = Math.max(1, Math.ceil(height / block));
+  const ga = new Float32Array(cols * rows), gb = new Float32Array(cols * rows), known = new Uint8Array(cols * rows);
+  const allA: number[] = [], allB: number[] = [];
+  for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
+    const va: number[] = [], vb: number[] = [];
+    for (let y = gy * block; y < Math.min(height, (gy + 1) * block); y += 2) {
+      for (let x = gx * block; x < Math.min(width, (gx + 1) * block); x += 2) {
+        const i = y * width + x;
+        if (allowed[i]) { va.push(a[i]!); vb.push(b[i]!); }
+      }
+    }
+    if (va.length < 16) continue;
+    ga[gy * cols + gx] = median(va);
+    gb[gy * cols + gx] = median(vb);
+    known[gy * cols + gx] = 1;
+    allA.push(ga[gy * cols + gx]!); allB.push(gb[gy * cols + gx]!);
+  }
+  const fallbackA = median(allA), fallbackB = median(allB);
+  for (let g = 0; g < known.length; g++) if (!known[g]) { ga[g] = fallbackA; gb[g] = fallbackB; }
+  const outA = new Float32Array(width * height), outB = new Float32Array(width * height);
+  const x0s = new Int32Array(width), x1s = new Int32Array(width), txs = new Float32Array(width);
+  for (let x = 0; x < width; x++) {
+    const fx = Math.max(0, Math.min(cols - 1, (x + 0.5) / block - 0.5));
+    x0s[x] = Math.floor(fx); x1s[x] = Math.min(cols - 1, x0s[x]! + 1); txs[x] = fx - x0s[x]!;
+  }
+  for (let y = 0; y < height; y++) {
+    const fy = Math.max(0, Math.min(rows - 1, (y + 0.5) / block - 0.5));
+    const r0 = Math.floor(fy) * cols, r1 = Math.min(rows - 1, Math.floor(fy) + 1) * cols, ty = fy - Math.floor(fy);
+    for (let x = 0; x < width; x++) {
+      const x0 = x0s[x]!, x1 = x1s[x]!, tx = txs[x]!, o = y * width + x;
+      const topA = ga[r0 + x0]! + (ga[r0 + x1]! - ga[r0 + x0]!) * tx, botA = ga[r1 + x0]! + (ga[r1 + x1]! - ga[r1 + x0]!) * tx;
+      const topB = gb[r0 + x0]! + (gb[r0 + x1]! - gb[r0 + x0]!) * tx, botB = gb[r1 + x0]! + (gb[r1 + x1]! - gb[r1 + x0]!) * tx;
+      outA[o] = topA + (botA - topA) * ty;
+      outB[o] = topB + (botB - topB) * ty;
+    }
+  }
+  return { a: outA, b: outB };
+}
+
+/**
+ * Chroma top-hat: each pixel's Lab (a*, b*) distance from its surface's own colour, less what a square larger than
+ * any speck fits under that distance, in CHROMA_SCALE levels per Lab unit. A crumb as bright as its table but browner
+ * answers here; a broad colour drift does not, and neither does the gap between two crumbs.
+ */
+function chromaTopHat(source: RgbaImage, allowed: Uint8Array, r: number): Uint8Array {
+  const { width, height } = source;
+  const { a, b } = labPlanes(source);
+  const surround = surroundChroma(a, b, allowed, width, height, Math.max(16, 4 * r));
+  const n = width * height;
+  const distance = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const da = a[i]! - surround.a[i]!, db = b[i]! - surround.b[i]!;
+    distance[i] = Math.min(255, Math.round(Math.sqrt(da * da + db * db) * CHROMA_SCALE));
+  }
+  const opened = squareFilter(squareFilter(distance, width, height, r, false), width, height, r, true);
+  const hat = new Uint8Array(n);
+  for (let i = 0; i < n; i++) hat[i] = distance[i]! - opened[i]!;
+  return hat;
+}
+
+/** The chroma pass's floor: 12 Lab units admit, 6 make a candidate (JPEG chroma noise stays well under). */
+const CHROMA_FLOOR = { low: 6 * CHROMA_SCALE, high: 12 * CHROMA_SCALE } as const;
 
 /** A surface whose own texture answers everywhere is not crumbs. */
 function isTexture(pass: SpeckPass, allowedArea: number): boolean {
@@ -315,6 +393,10 @@ function isTexture(pass: SpeckPass, allowedArea: number): boolean {
  * there read darker or lighter than the patch from one crumb to the next. So, only inside those merged regions, a
  * neighbourhood pass looks again for both signs (or the named one) with a line-suppressed top-hat: streaks of sheen
  * and lines of grain do not answer it, specks do. It only adds blobs the main pass did not take.
+ *
+ * When the person named no polarity, a chroma pass then looks for blobs whose Lab colour stands out from their
+ * surround (a light-brown crumb as bright as a grey table). It too only adds blobs earlier passes did not take, with
+ * levels from its own spread over the surface, and is dropped whole when the surface's colour texture answers.
  */
 export function detectScatteredSpecks(input: {
   readonly source: RgbaImage;
@@ -376,10 +458,52 @@ export function detectScatteredSpecks(input: {
       contrastSum += pass.contrastSum;
     }
   }
+  if (!input.polarity) {
+    const hue = chromaTopHat(source, allowed, r);
+    const spread = surfaceLevels(hue, allowed);
+    const levels = { low: Math.max(CHROMA_FLOOR.low, spread.low), high: Math.max(CHROMA_FLOOR.high, spread.high) };
+    const pass = admitSpecks({ hat: hue, luma, allowed, light, width, height, levels, skip: core, chroma: true });
+    if (pass.count && !isTexture(pass, allowedArea)) {
+      if (core === main.core) core = main.core.slice();
+      for (let i = 0; i < n; i++) if (pass.core[i]) core[i] = 255;
+      count += pass.count;
+      contrastSum += pass.contrastSum;
+    }
+  }
   if (count < (input.plural ? 2 : 1)) return { status: 'none', why: 'nothing' };
   const halo = Math.max(1, Math.round(longEdge * 0.003));
   const alpha = squareFilter(core, width, height, halo, true);
   for (let i = 0; i < n; i++) if (!allowed[i]) alpha[i] = 0;
   const confidence = Math.min(0.95, Math.max(0.55, 0.5 + contrastSum / count / 40));
   return Object.freeze({ status: 'found', core, alpha, count, confidence });
+}
+
+/**
+ * Small scattered defects from masks alone, with no noun to route on: the engine's way to ask for crumbs, dust or a
+ * missed speck however they were named. `surface` (0/non-0, whole frame when absent) is where to look; speck-sized
+ * gaps in it count as surface. `protect` (0/non-0) and a margin around it are never searched or written; `within`
+ * (alpha, written where >= 128) bounds the search and every write.
+ */
+export function findSmallDefects(input: {
+  readonly source: RgbaImage;
+  readonly surface?: Uint8Array | null;
+  readonly protect?: Uint8Array | null;
+  readonly within?: Uint8Array | null;
+  readonly polarity?: 'light' | 'dark' | null;
+  readonly plural?: boolean;
+}): ScatteredSpeckResult {
+  const { source } = input;
+  const { width, height } = source;
+  const n = width * height;
+  const allowed = input.surface
+    ? fillSpeckSizedSurfaceHoles(Uint8Array.from(input.surface, v => (v ? 1 : 0)), width, height)
+    : new Uint8Array(n).fill(1);
+  if (input.protect) {
+    // Highlights along a protected edge look exactly like specks; keep a margin around every protected part.
+    const sites = Uint8Array.from(input.protect, v => (v ? 1 : 0));
+    const margin = dilate(sites, width, height, Math.max(2, Math.round(Math.max(width, height) * 0.008)));
+    for (let i = 0; i < n; i++) if (margin[i]) allowed[i] = 0;
+  }
+  if (input.within) for (let i = 0; i < n; i++) if (input.within[i]! < 128) allowed[i] = 0;
+  return detectScatteredSpecks({ source, allowed, polarity: input.polarity ?? null, plural: input.plural ?? true });
 }
