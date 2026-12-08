@@ -274,8 +274,9 @@ export function ProjectCard({
           {cover.length > 0 ? (
             <ProjectCardMosaic cover={cover} projectId={project.id} showWholePhoto={documentCount === 1 && summary.allPhotos} />
           ) : (
-            <div className="grid h-full w-full place-items-center text-muted">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />
+              {documentCount === 0 ? <span className="text-[12px] text-secondary" data-project-card-empty-drop>{PROJECT_CARD_COPY.dropHere}</span> : null}
             </div>
           )}
         </div>
@@ -374,12 +375,15 @@ export function ProjectCard({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      {/* Dashed-accent drop affordance while a file drag hovers the card. */}
+      {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent-veil"
-        />
+          className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded border-2 border-dashed border-accent bg-accent-veil p-2"
+          data-project-card-drop-ring
+        >
+          <span className="max-w-full truncate rounded bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary shadow-lg">{PROJECT_CARD_COPY.dropToAdd(project.name)}</span>
+        </div>
       ) : null}
 
       {/* Before the total is known, preparation is a status. Once adding starts,

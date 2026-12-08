@@ -27,7 +27,7 @@ import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY as FOOTER_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
-import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
+import { PROJECT_LOOKS_LAUNCH } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 import { describe, expect, it, vi } from 'vitest';
@@ -617,7 +617,7 @@ describe('Project Detail fallback picker intent', () => {
 });
 
 describe('Project Detail title row and Options', () => {
-  it('draws the grid toolbar as ghost controls with no box at rest and the count beside the title', () => {
+  it('draws the grid toolbar as ghost controls with no box at rest and the count beside the title', async () => {
     const refs = Array.from({ length: 3 }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
     const { container } = renderDetail(project('ghost-toolbar', refs));
     const toolbar = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
@@ -629,7 +629,8 @@ describe('Project Detail title row and Options', () => {
       const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && (control.classList.contains('!bg-transparent') || control.hasAttribute('data-project-photo-title'))));
       expect(classes.filter(name => ['bg-input', 'bg-action', 'border-border', 'bg-panel-raised'].includes(name)), control.outerHTML.slice(0, 80)).toEqual([]);
     }
-    expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
+    // One filled button on the page once the suggested look has said whether it applies.
+    await waitFor(() => expect(container.querySelectorAll('.bg-action')).toHaveLength(1));
     expect(container.querySelector('[data-project-detail-count]')?.textContent).toBe('3 photos');
   });
 
@@ -646,7 +647,20 @@ describe('Project Detail title row and Options', () => {
     expect(screen.queryByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolder })).toBeNull();
   });
 
-  it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', (count) => {
+  it('makes an empty project an obvious drop target, and says where a hovering drag will go', () => {
+    const { container } = renderDetail(project('empty-drop', []));
+    const empty = container.querySelector<HTMLElement>('[data-project-documents-empty]')!;
+    expect(empty.textContent).toContain(PROJECT_DETAIL_COPY.emptyDropTitle);
+    expect(empty.textContent).toContain(PROJECT_DETAIL_COPY.emptyDropBody);
+    expect(empty.getAttribute('data-project-documents-empty-drop')).toBeNull();
+    fireEvent.dragOver(container.querySelector('[data-project-detail="empty-drop"]')!, { dataTransfer: { types: ['Files'] } });
+    // The empty box itself lights up and names the project; the pane's floating label would repeat it.
+    expect(empty.getAttribute('data-project-documents-empty-drop')).toBe('true');
+    expect(empty.textContent).toContain(PROJECT_DETAIL_COPY.dropToAdd('Portrait project'));
+    expect(container.querySelector('[data-project-ingest-affordance]')?.textContent).toBe('');
+  });
+
+  it.each([0, 1, 2, 3])('offers the right title-row actions for %i photos', async (count) => {
     const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
     const { container } = renderDetail(project(`title-row-${count}`, refs));
     const title = screen.getByRole('textbox', { name: 'Project title' });
@@ -665,16 +679,19 @@ describe('Project Detail title row and Options', () => {
     expect(row).toEqual(count ? [back, title, add, exportPhotos, methods, options] : [back, title, add, options]);
     expect(resume).toBeNull();
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
-    expect(row.filter(element => element.classList.contains('bg-action'))).toEqual([count ? methods : add]);
+    // Three photos and no look: the suggested look takes the filled button, and the header never flashes filled
+    // while the suggestion finds out whether it applies. Fewer photos: the header keeps it.
+    expect(row.filter(element => element.classList.contains('bg-action'))).toEqual(count === 3 ? [] : [count ? methods : add]);
+    if (count === 3) await waitFor(() => expect(container.querySelectorAll('.bg-action')).toHaveLength(1));
     if (count > 0 && count < 3) {
-      expect(methods?.getAttribute('aria-label')).toBe(refusedProjectControlName(PROJECT_METHODS_LAUNCH, PROJECT_DETAIL_COPY.methodsNeedsPhotos));
+      expect(methods?.getAttribute('aria-label')).toBe(refusedProjectControlName(PROJECT_LOOKS_LAUNCH, PROJECT_DETAIL_COPY.methodsNeedsPhotos));
       expect(methods?.getAttribute('aria-disabled')).toBe('true');
       expect(methods?.disabled).toBe(false);
       fireEvent.keyDown(methods!, { key: 'Enter' });
       fireEvent.click(methods!);
       expect(screen.queryByRole('dialog')).toBeNull();
     }
-    if (count === 3) expect(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }).getAttribute('aria-disabled')).toBeNull();
+    if (count === 3) expect(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('opens recipes from the menu with only the selected photos', async () => {

@@ -295,7 +295,7 @@
     {
       "file": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
       "row": "1cff5fe53717df2a8789ff53fbe109ad2a7702e13b86a392e72b491c43783202",
-      "accepted": "1cff5fe53717df2a8789ff53fbe109ad2a7702e13b86a392e72b491c43783202"
+      "accepted": "92062062555a99795d4c4cd4406e5190719613c61a9c09fc7be1f7bd0befd401"
     },
     {
       "file": "src/lib/automation/agent/creativePartner/colorTreatments.ts",
@@ -305,7 +305,7 @@
     {
       "file": "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
       "row": "4b7aacf11ea0ba1b1b31f946b662b18d7e1fc012a3ecfe15117e44cc2b92993a",
-      "accepted": "4b7aacf11ea0ba1b1b31f946b662b18d7e1fc012a3ecfe15117e44cc2b92993a"
+      "accepted": "f35df801cc4793dc9175dcac428c0567ef2a13c3e9d9bc551bbb657181a5d7b0"
     },
     {
       "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",

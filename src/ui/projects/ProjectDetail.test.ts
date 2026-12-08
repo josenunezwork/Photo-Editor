@@ -1,4 +1,3 @@
-import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -88,11 +87,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps Add Photos and the drop target available throughout the project', () => {
-    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyTitle);
+    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropTitle);
     expect(PROJECT_DETAIL_SOURCE).toContain('void handleAddFiles();');
     expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
     expect(PROJECT_DETAIL_SOURCE).toContain('data-project-add-photos="true"');
-    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyBody);
+    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropBody);
   });
 
   it('carries no accessible name on a host ARIA forbids one on', () => {
@@ -190,7 +189,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // keeps a 44px target on a tablet at any viewport width. One button serves both states (a
     // refused launch is `aria-disabled`, not a twin element), so the clause covers the refusal too.
     expect(PROJECT_HEADER_PRIMARY).toContain('[@media(pointer:coarse)]:min-h-11');
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{bandFillsPrimary \? HEADER_SECONDARY : HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
+    // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<button\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
+    expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });

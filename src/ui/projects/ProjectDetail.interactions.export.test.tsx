@@ -25,7 +25,7 @@ import { recordFix } from './projectMethodFixes';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, requestProjectMethodReview, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
+import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, requestProjectMethodReview, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
@@ -158,7 +158,7 @@ describe('Project Detail export naming snapshot', () => {
         if (route !== 'look') selectCataloguePhotos();
         if (route === 'look') {
           exportKeptFixture = { projectId: shown.id, ids: selectedIds };
-          await user.click(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }));
+          await user.click(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }));
           await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }, { timeout: 30_000 }));
         } else {
           await user.click(screen.getByRole('button', {
@@ -237,7 +237,7 @@ describe('Project Detail export naming snapshot', () => {
       await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
       await screen.findByRole('dialog', { name: copy.lookTitle });
       await user.keyboard('{Escape}');
-      const launch = await screen.findByRole('button', { name: PROJECT_METHODS_LAUNCH });
+      const launch = await screen.findByRole('button', { name: PROJECT_LOOKS_LAUNCH });
       await waitFor(() => expect(document.activeElement).toBe(launch));
       expect(document.getElementById(launch.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(/^Review open: \d+ ready, \d+ kept$/);
       await user.keyboard('{Enter}');
@@ -257,7 +257,7 @@ describe('Project Detail export naming snapshot', () => {
     const user = userEvent.setup();
     try {
       renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
-      await user.click(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }));
+      await user.click(screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH }));
       await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
       const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
       await user.click(dialog.getByRole('combobox', { name: copy.namingLabel }));
@@ -362,7 +362,7 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   await user.keyboard('{Escape}');
 
   // Hovering Make These Consistent opens its tooltip, and clicking immediately closes the tooltip when the modal opens.
-  const methodsButton = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+  const methodsButton = screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH });
   await user.hover(methodsButton);
   expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
   await user.click(methodsButton);
@@ -374,7 +374,7 @@ it('does not leave the Make These Consistent hint open over the grid after its d
   const shown = project('methods-hint-close', ['h1', 'h2', 'h3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
   renderDetail(shown);
-  const methodsButton = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+  const methodsButton = screen.getByRole('button', { name: PROJECT_LOOKS_LAUNCH });
   await user.click(methodsButton);
   await screen.findByRole('dialog');
   await user.keyboard('{Escape}');
