@@ -599,6 +599,8 @@ const REPAIR_FINDING_NOTE_CHARS = 400;
 const REPAIR_FINDING_OUTLINE = [255, 0, 255, 255] as const;
 /** Characters of the critic's own note always kept; past this, witness lines win and the critic note is shortened. */
 const REPAIR_FINDING_MIN_DOUBT_CHARS = 60;
+/** A verification-dossier removal-witness or witness-hotspot line (verificationDossier.ts), tried first in a repair note. */
+const REPAIR_FINDING_DOSSIER_LINE = /^\[[^\]]+\] (?:Removal witness |Witness hotspot )/u;
 
 /**
  * Evidence for a repair turn whose finding has a box: one BEFORE | AFTER | 4x DIFF strip of the padded box on the draft
@@ -677,18 +679,26 @@ export function buildRepairFindingEvidence(input: Readonly<{
 }
 
 /**
- * `critic note + strip line + witness lines` within REPAIR_FINDING_NOTE_CHARS. Witness lines are taken in order while
- * they fit beside the strip line and the first REPAIR_FINDING_MIN_DOUBT_CHARS of the critic note (for a note that
- * short, exactly the lines that fit beside the whole note); a critic note too long for what remains is cut at a word
- * boundary and ends in "...". The strip line and the chosen witness lines are never cut.
+ * `critic note + strip line + witness lines` within REPAIR_FINDING_NOTE_CHARS. Witness lines are chosen while they fit
+ * beside the strip line and the first REPAIR_FINDING_MIN_DOUBT_CHARS of the critic note (for a note that short, exactly
+ * the lines that fit beside the whole note): the dossier's removal-witness and hotspot lines first, then the rest, each
+ * in order, and a line that does not fit is skipped, not an end. The chosen lines keep their given order. A critic note
+ * too long for what remains is cut at a word boundary and ends in "...". The strip line and the chosen witness lines
+ * are never cut.
  */
 export function repairFindingNote(doubtNote: string, stripLine: string, witness: readonly string[]): string {
   const budget = REPAIR_FINDING_NOTE_CHARS - 1 - Math.min(doubtNote.length, REPAIR_FINDING_MIN_DOUBT_CHARS);
-  let tail = stripLine;
-  for (const line of witness) {
-    if (tail.length + 1 + line.length > budget) break;
-    tail = `${tail} ${line}`;
+  const dossier = witness.map((_, index) => index).filter(index => REPAIR_FINDING_DOSSIER_LINE.test(witness[index]!));
+  const others = witness.map((_, index) => index).filter(index => !REPAIR_FINDING_DOSSIER_LINE.test(witness[index]!));
+  const chosen = new Set<number>();
+  let used = stripLine.length;
+  for (const index of [...dossier, ...others]) {
+    const length = witness[index]!.length;
+    if (used + 1 + length > budget) continue;
+    chosen.add(index);
+    used += 1 + length;
   }
+  const tail = [stripLine, ...witness.filter((_, index) => chosen.has(index))].join(' ');
   const room = REPAIR_FINDING_NOTE_CHARS - 1 - tail.length;
   if (doubtNote.length <= room) return `${doubtNote} ${tail}`;
   const cut = doubtNote.slice(0, room - 3);
