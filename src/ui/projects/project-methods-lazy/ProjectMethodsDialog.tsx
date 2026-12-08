@@ -22,7 +22,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
+import { isTransparentLookBackground } from '@/lib/library/transparentLookBackground';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';

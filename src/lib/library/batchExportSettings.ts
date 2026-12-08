@@ -195,12 +195,7 @@ export function batchExportFormatSupportsQuality(format: BatchExportFormat): boo
   return format === 'jpeg' || format === 'webp';
 }
 
-export function isTransparentLookBackground(background: string | null | undefined): boolean {
-  if (!background) return false;
-  const normalized = background.trim().toLowerCase();
-  if (normalized === 'transparent') return true;
-  return /^#[0-9a-f]{8}$/.test(normalized) && Number.parseInt(normalized.slice(7, 9), 16) < 255;
-}
+export { isTransparentLookBackground } from './transparentLookBackground';
 
 export const LOOK_EXPORT_CARRY_FIELDS = Object.freeze([
   'namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv', 'includeExportAuditCsv',
