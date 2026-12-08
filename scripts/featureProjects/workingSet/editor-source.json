@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c1fcca851c7f0de505c885d76720acc0ba0c0dd9",
-  "editorRevision": "c1fcca851c7f0de505c885d76720acc0ba0c0dd9",
+  "qualifiedBase": "c04984be904a197790539e8ba9547ab3bfa105f4",
+  "editorRevision": "c04984be904a197790539e8ba9547ab3bfa105f4",
   "files": [
     {
       "path": "index.html",
@@ -5513,6 +5513,16 @@
       "path": "src/lib/automation/generalImage/glassContentsIntent.ts",
       "sha256": "bdd1609547f81dc4538f8e1b60b2f49af0903eb40c0dc135a7d75d7b17d69815",
       "bytes": 1940
+    },
+    {
+      "path": "src/lib/automation/generalImage/graphicFidelity.ts",
+      "sha256": "6b66c5f62ca3501b7db46c748bd5dce3f21742de26d8f2573ee0dd17f913376a",
+      "bytes": 33509
+    },
+    {
+      "path": "src/lib/automation/generalImage/graphicSubstrate.ts",
+      "sha256": "9f88616db6cfefd522dea791e208920660a3873c6c3850dce39b1adf24557d97",
+      "bytes": 8967
     },
     {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
