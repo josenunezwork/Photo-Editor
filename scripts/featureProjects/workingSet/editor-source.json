@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "63740bcb1de9b2047a885437beaff4c4b9691a1d",
-  "editorRevision": "63740bcb1de9b2047a885437beaff4c4b9691a1d",
+  "qualifiedBase": "0be225193d5d5cc5bae2dc816440f9ab6034c108",
+  "editorRevision": "0be225193d5d5cc5bae2dc816440f9ab6034c108",
   "files": [
     {
       "path": "index.html",
@@ -6336,8 +6336,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/scatteredSpecks.ts",
-      "sha256": "5d6633f28f1a872d555833b0bd6b716c9ed61149ba41e54aa882e3f31c4cbc31",
-      "bytes": 11803
+      "sha256": "2f892c2f662864dbc2ab0566c88b152066de99f9cdc79af9c53f06a176dc0e77",
+      "bytes": 20266
     },
     {
       "path": "src/lib/automation/generalImage/sceneModel.ts",
