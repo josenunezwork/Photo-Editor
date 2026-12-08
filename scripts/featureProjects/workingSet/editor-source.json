@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4fd337018e09414b5399b8d69a3ae8b1c80a9b5f",
-  "editorRevision": "4fd337018e09414b5399b8d69a3ae8b1c80a9b5f",
+  "qualifiedBase": "59126cd34fd9273a26e5aaf1b130fb660d14397a",
+  "editorRevision": "59126cd34fd9273a26e5aaf1b130fb660d14397a",
   "files": [
     {
       "path": "index.html",
@@ -4261,8 +4261,8 @@
     },
     {
       "path": "src/lib/automation/agent/execution/agentExactStoreCommand.ts",
-      "sha256": "ec0416d8ddb6a1c64e99a1b450746aaca840b10d5c5f4dfeec9077574efc84bd",
-      "bytes": 24763
+      "sha256": "d274e356b7ddd9574a0de4d3d9e4c65feac2d680105998f2e2fb5c0d4169d736",
+      "bytes": 26729
     },
     {
       "path": "src/lib/automation/agent/ghost/agentSpeculativeRenderLimits.ts",
