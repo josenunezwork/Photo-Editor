@@ -171,16 +171,59 @@ export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outpu
 }
 
 /**
- * Extracts a single raw JSON object string: accepts a bare `{...}` object or one unambiguous ` ```json ` fenced block
- * (even with brief surrounding prose) while rejecting multiple fenced blocks, unclosed fences, or competing objects.
+ * Returns the text of the only balanced top-level `{...}` in `text`, or null when there is none, more than one, a stray
+ * brace outside it, or an unclosed one. Quotes are tracked only inside an object, so prose apostrophes never open a string.
+ */
+function soleBalancedObject(text: string): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let start = -1;
+  let found: string | null = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"' && depth > 0) {
+      inString = true;
+    } else if (char === '{') {
+      if (depth === 0) {
+        if (found !== null) return null;
+        start = index;
+      }
+      depth += 1;
+    } else if (char === '}') {
+      if (depth === 0) return null;
+      depth -= 1;
+      if (depth === 0) found = text.slice(start, index + 1);
+    }
+  }
+  if (depth !== 0 || inString || found === null) return null;
+  // An object that is an element of a JSON array (or list) in the surrounding text is not a sole top-level object.
+  const before = text.slice(0, start).trimEnd();
+  const after = text.slice(start + found.length).trimStart();
+  if (/[[,]$/.test(before) || /^[\],]/.test(after)) return null;
+  return found;
+}
+
+/**
+ * Extracts a single raw JSON object string: accepts a bare `{...}` object, one unambiguous ` ```json ` fenced block
+ * (multi-line or written on one line, even with brief surrounding prose), or exactly one balanced top-level object with
+ * prose around it; rejects multiple fenced blocks, unclosed fences, an object outside the fence, or competing objects.
  */
 export function extractAgyJsonText(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) return trimmed;
   const fenceMarkers = trimmed.match(/```/g);
-  if (!fenceMarkers || fenceMarkers.length !== 2) return null;
-  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed);
+  if (!fenceMarkers) return soleBalancedObject(trimmed);
+  if (fenceMarkers.length !== 2) return null;
+  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed)
+    ?? /```(?:json)?[ \t]*(\{[^\r\n]*\})[ \t]*```/i.exec(trimmed);
   if (!fenced || fenced.index === undefined) return null;
   const candidate = fenced[1]!.trim();
   if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null;
@@ -209,6 +252,11 @@ export interface AgyCliStreamDiagnostic {
   readonly thoughtChunks: number;
   readonly thoughtTokens: number | null;
   readonly stopReason: string | null;
+  /**
+   * Set only when the reply parsed as JSON without a record `proposal` at its root: `host-wrapped` when the bare object,
+   * wrapped as `{"proposal": ...}`, passed the unchanged contract admission; `missing` when it did not.
+   */
+  readonly proposalEnvelope?: 'host-wrapped' | 'missing';
 }
 
 export type AgyCliAdmission = Readonly<{
@@ -252,7 +300,10 @@ export function admitAgyStream(
   let stopReason: string | null = null;
   let usage: GeneralImageModelUsage | null = null;
 
-  const buildDiagnostic = (admission: AgyCliStreamDiagnostic['admission']): AgyCliStreamDiagnostic => Object.freeze({
+  const buildDiagnostic = (
+    admission: AgyCliStreamDiagnostic['admission'],
+    proposalEnvelope?: AgyCliStreamDiagnostic['proposalEnvelope'],
+  ): AgyCliStreamDiagnostic => Object.freeze({
     version: 1,
     admission,
     events,
@@ -263,6 +314,7 @@ export function admitAgyStream(
     thoughtChunks,
     thoughtTokens,
     stopReason,
+    ...(proposalEnvelope ? { proposalEnvelope } : {}),
   });
 
   const refuse = (
@@ -417,6 +469,18 @@ export function admitAgyStream(
     return Object.freeze({ proposal, error: null, diagnostic: buildDiagnostic('accepted'), usage });
   } catch (error) {
     if (!(error instanceof GeneralImageModelTurnError)) throw error;
-    return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
+    const missingEnvelope = error.reason === 'invalid-json' && (!isRecord(parsed) || !isRecord(parsed.proposal));
+    if (!missingEnvelope) return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
+    // A reply that is exactly the proposal object without its `{"proposal": ...}` envelope is admitted only when the
+    // wrapped value passes the unchanged contract; otherwise the original refusal stands and the provider may retry it.
+    if (isRecord(parsed) && !Object.hasOwn(parsed, 'proposal') && typeof parsed.kind === 'string') {
+      try {
+        const proposal = validateGeneralImageModelProposal({ proposal: parsed }, request);
+        return Object.freeze({ proposal, error: null, diagnostic: buildDiagnostic('accepted', 'host-wrapped'), usage });
+      } catch (wrappedError) {
+        if (!(wrappedError instanceof GeneralImageModelTurnError)) throw wrappedError;
+      }
+    }
+    return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused', 'missing'), usage });
   }
 }
