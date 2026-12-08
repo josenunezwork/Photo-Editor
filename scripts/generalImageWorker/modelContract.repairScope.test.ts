@@ -15,8 +15,8 @@ import { matchesJsonSchema } from '../engine-eval/replayLayerProgramAdmission';
 import { prepareGeneralImageModelContract } from './modelContract';
 
 // tl3-repairscope: a repair turn's schema offers only its target family's sources, queries and reframe. This replays repair
-// replies the (unchanged) admission check accepts and asserts the scoped schema still fits every reply that stays in its
-// target's family; replies that switch family are counted and must now fall outside the schema.
+// replies and asserts the scoped schema still fits every reply that stays in its target's family; replies that switch
+// family are counted, fall outside the schema, and admission refuses them too (tl8-admitoffered).
 
 const scene: LayerProgramWireScene = {
   native: { width: 1000, height: 800 }, working: { width: 1000, height: 800 }, backdrop: 'plain',
@@ -127,7 +127,7 @@ describe('repair family scope replay', () => {
       const services = entry.services === true;
       const parsed = parseGeneralImageLayerProgramReply(entry.reply);
       expect(parsed, entry.name).not.toBeNull();
-      expect(generalImageLayerProgramReplyAllowed(parsed!, ctx, services), entry.name).toBe(true);
+      expect(generalImageLayerProgramReplyAllowed(parsed!, ctx, services), entry.name).toBe(entry.sameFamily);
       const family = layerProgramRepairFamilies(ctx)?.join('+') ?? 'unscoped';
       const schema = prepareGeneralImageModelContract(request(ctx, services), true).schema;
       const fits = matchesJsonSchema({ proposal: entry.reply }, schema);

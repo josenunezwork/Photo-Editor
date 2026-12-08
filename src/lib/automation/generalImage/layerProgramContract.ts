@@ -1990,7 +1990,12 @@ function sourceRejectionKind(source: Source): string {
   return `op:${source.op}`;
 }
 
-function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): boolean {
+function sourceAdmitted(
+  source: Source,
+  context: GeneralImageLayerProgramContext,
+  imageServicesAllowed: boolean,
+  offeredOps: readonly OperationKind[],
+): boolean {
   const { scene, refusedRungs } = context;
   if ('fill' in source) return !refusedRungs.includes('source:fill');
   if ('inpaint' in source) {
@@ -2001,24 +2006,55 @@ function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext
   if ('generative' in source) {
     return imageServicesAllowed && scene.generativeEditAvailable === true && !refusedRungs.includes('source:generative');
   }
-  // `{ op, params }` — check scene availability and refusal table.
-  // In a multi-layer LayerProgram, an attached logo reference never blocks unrelated ops like recolor or mark removal.
-  if (refusedRungs.includes(`source:op:${source.op}`)) return false;
-  const opScene = {
-    native: scene.native,
-    working: scene.working,
-    backdrop: scene.backdrop,
-    subject: scene.subject,
-    tilt: scene.tilt,
-    corners: scene.corners,
-    logoReference: source.op === 'replace-logo' ? scene.logoReference : false,
-    toneReference: scene.toneReference,
-    upscale: scene.upscale,
-    ...(scene.markRemoval ? { markRemoval: true as const } : {}),
-    ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
-    ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
+  // `{ op, params }`: the ops the turn's schema offers (availability, refusals, scope), read from the same function.
+  return offeredOps.includes(source.op);
+}
+
+/** What a turn's schema offers its layers, so admission refuses what the schema never offered. */
+interface LayerOffer {
+  readonly ops: readonly OperationKind[];
+  readonly scope: RepairFamilyScope | null;
+  /** Repair and diff wires offer the inner ring (negative px); plan turns offer outward rings only. */
+  readonly innerRings: boolean;
+}
+
+function layerOffer(context: GeneralImageLayerProgramContext): LayerOffer {
+  // The wording gates (compression, glare, harmonize) live with the request, not this context: they stay admitted.
+  return {
+    ops: layerProgramOfferedOperations(context, OFFER_EVERY_OPERATION),
+    scope: repairScope(context),
+    innerRings: context.mode === 'repair' || context.mode === 'diff',
   };
-  return GENERAL_IMAGE_LAYER_OPERATIONS[source.op].available(opScene);
+}
+
+function hasInnerRing(matte: MatteExpr): boolean {
+  if ('ring' in matte) return matte.px < 0 || hasInnerRing(matte.ring);
+  if ('union' in matte) return matte.union.some(hasInnerRing);
+  if ('intersect' in matte) return matte.intersect.some(hasInnerRing);
+  if ('minus' in matte) return matte.minus.some(hasInnerRing);
+  if ('holesOf' in matte) return hasInnerRing(matte.holesOf);
+  if ('not' in matte) return hasInnerRing(matte.not);
+  return false;
+}
+
+/** Refuses a layer that uses a source or ring the turn's schema did not offer; availability stays in layersAdmitted. */
+function layersOffered(layers: readonly Layer[], offer: LayerOffer, onRejection?: (reason: string) => void): boolean {
+  const reject = (reason: string): false => { onRejection?.(reason); return false; };
+  for (const layer of layers) {
+    if (!offer.innerRings && (hasInnerRing(layer.where) || (layer.protect !== undefined && hasInnerRing(layer.protect)))) {
+      return reject('inner ring (negative px) is not offered on a plan turn');
+    }
+    if (layer.kind !== 'patch') continue;
+    const source = layer.source;
+    if ('op' in source) {
+      if (GEOMETRY_ONLY_OPERATIONS.includes(source.op)) return reject(`source op:${source.op} is not offered as a patch source`);
+      if (offer.scope && !offer.scope.ops.includes(source.op)) return reject(`source op:${source.op} is not offered for this repair target`);
+    } else if (offer.scope && !('generative' in source)) {
+      const kind: RepairSourceKind = 'fill' in source ? 'fill' : 'inpaint' in source ? 'inpaint' : 'asset';
+      if (!offer.scope.sources.includes(kind)) return reject(`source ${kind} is not offered for this repair target`);
+    }
+  }
+  return true;
 }
 
 function layersAdmitted(
@@ -2028,6 +2064,7 @@ function layersAdmitted(
   knownParts: ReadonlySet<PartId>,
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
+  offeredOps: readonly OperationKind[],
   onRejection?: (reason: string) => void,
 ): boolean {
   const reject = (reason: string): false => { onRejection?.(reason); return false; };
@@ -2061,7 +2098,7 @@ function layersAdmitted(
         && 'part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')) {
         return reject('harmonize-appearance needs where on the object, not whole-photo or full-frame');
       }
-      if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) {
+      if (!sourceAdmitted(layer.source, context, imageServicesAllowed, offeredOps)) {
         return reject(`source ${sourceRejectionKind(layer.source)} refused or unavailable for this layer`);
       }
     }
@@ -2245,8 +2282,8 @@ export function generalImageLayerProgramReplyAllowed(
   context: GeneralImageLayerProgramContext | undefined,
   imageServicesAllowed: boolean,
   onRejection?: (reason: string) => void,
-  /** Grouped findings pass the whole turn's kinds down, so each decision admits what the turn's schema offered. */
-  offeredQueryKinds?: readonly OfferedQueryKind[],
+  /** Grouped findings pass the whole turn's context down, so each decision admits what the turn's schema offered. */
+  turnContext?: GeneralImageLayerProgramContext,
 ): boolean {
   const isLayerProgramReply = proposal.kind.startsWith('layer-program-');
   if (!context) return !isLayerProgramReply;
@@ -2280,7 +2317,7 @@ export function generalImageLayerProgramReplyAllowed(
         kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: reply.summary,
       };
       return generalImageLayerProgramReplyAllowed(repair, layerProgramFindingRepairContext(context, program, finding), imageServicesAllowed, onRejection,
-        layerProgramOfferedQueryKinds(context));
+        context);
     });
   }
 
@@ -2297,7 +2334,7 @@ export function generalImageLayerProgramReplyAllowed(
     for (const q of context.startingProgram.queries) knownParts.add(q.id);
   }
 
-  const queryKinds = offeredQueryKinds ?? layerProgramOfferedQueryKinds(context);
+  const queryKinds = layerProgramOfferedQueryKinds(turnContext ?? context);
   const validateQueries = (queries: readonly NamedPartQuery[], onQueryRejection?: (reason: string) => void): boolean => {
     for (const q of queries) {
       if (!queryKinds.includes(offeredKindOf(q.query.kind))) {
@@ -2354,6 +2391,8 @@ export function generalImageLayerProgramReplyAllowed(
     return true;
   }
 
+  const offer = layerOffer(turnContext ?? context);
+
   if (reply.kind === 'layer-program-plan') {
     if (context.mode !== 'plan') return false;
     if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) return false;
@@ -2361,10 +2400,11 @@ export function generalImageLayerProgramReplyAllowed(
     if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
     if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
-    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (!layersOffered([...reply.pre, ...reply.post], offer, onRejection)) return false;
+    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer.ops)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
-    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed)) return false;
+    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer.ops)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
     if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
     return true;
@@ -2415,7 +2455,8 @@ export function generalImageLayerProgramReplyAllowed(
     if (post.length > LIMIT.maxPostLayers) return reject(`post layers exceed limit of ${LIMIT.maxPostLayers}`);
     if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
-    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, onRejection)) return false;
+    if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
+    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     return true;
   }
@@ -2433,7 +2474,8 @@ export function generalImageLayerProgramReplyAllowed(
     const upsertPreIds = new Set(reply.upsertPre.map(l => l.id));
     const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
     const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
-    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (!layersOffered([...reply.upsertPre, ...reply.upsertPost], offer, onRejection)) return false;
+    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer.ops)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
@@ -2450,7 +2492,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
-    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed)) return false;
+    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed, offer.ops)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.
