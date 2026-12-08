@@ -94,10 +94,6 @@ describe('layerProgramContract', () => {
     const exceptions = [
       ['crop width 0 with height > 0', plan({ ...crop, height: 500 })],
       ['NormRect left ≥ right', plan({ ...crop, box: { ...box, left: box.right } })],
-      ['corner-inset with a box', plan(null, [{
-        id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
-        source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none', blend: null,
-      }])],
       ['all-zero expansion', plan({ ...expansion, expand: { left: 0, top: 0, right: 0, bottom: 0 } })],
       ['non-ID named subject in the shared matte schema', plan({ ...frame, subject: { part: '' } })],
     ] as const;
@@ -105,6 +101,13 @@ describe('layerProgramContract', () => {
       expect(validate({ proposal }), name).toBe(true);
       expect(parseGeneralImageLayerProgramReply(proposal), name).toBeNull();
     }
+    // corner-inset is its own source variant without finish or box, so the schema now refuses what the parser refuses.
+    const cornerInset = plan(null, [{
+      id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
+      source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none', blend: null,
+    }]);
+    expect(validate({ proposal: cornerInset })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(cornerInset)).toBeNull();
   });
 
   it('admits an optional print or decal finish on a logo source and still admits one without it', () => {
