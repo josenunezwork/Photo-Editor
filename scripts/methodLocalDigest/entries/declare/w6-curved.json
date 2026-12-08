@@ -1,6 +1,0 @@
-{
-  "lane": "w6-curved",
-  "files": ["src/lib/automation/generalImage/logoPlacement.ts"],
-  "kind": "equivalent",
-  "reason": "paintBrandMark gains a 'surface-cylinder' placement that only the asset source chooses per photo; BrandMarkPlacementKind (what saved methods and recipes may name) excludes it. The homography inverse moved into a closure with the same float operations in the same order, so surface-quad and canvas-anchor output is unchanged: a randomized old-vs-new comparison of paintBrandMark over 3,000 quad/anchor cases (plain, allowed, printed, ink layer, surface print/decal light) was byte-identical, and logoPlacement.test.ts plus assetSource.test.ts pass unmodified."
-}
