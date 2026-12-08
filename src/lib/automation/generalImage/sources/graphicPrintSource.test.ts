@@ -99,7 +99,10 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(calls).toBe(0);
     expect(result.data).toEqual(local.data);
     const outcomes: GraphicPrintOutcome[] = [];
-    await printGraphicOverLocal({ assetId: 'logo', asset, rgbCrop: base, alpha: full(), ring: ring(), local, renderInk: () => null, ctx: off, onOutcome: o => { outcomes.push(o); } });
+    // The hook refuses on its own too, with real ink in hand (the Source's gate is not the only one).
+    const ink = new Uint8Array(W * H * 4);
+    for (let y = 200; y < 260; y++) for (let x = 250; x < 450; x++) ink.set([NAVY[0], NAVY[1], NAVY[2], 255], (y * W + x) * 4);
+    await printGraphicOverLocal({ assetId: 'logo', asset, rgbCrop: base, alpha: full(), ring: ring(), local, renderInk: () => ({ width: W, height: H, data: ink }), ctx: off, onOutcome: o => { outcomes.push(o); } });
     expect(outcomes.map(o => o.kind)).toEqual(['not-offered']);
     expect(calls).toBe(0);
   });
