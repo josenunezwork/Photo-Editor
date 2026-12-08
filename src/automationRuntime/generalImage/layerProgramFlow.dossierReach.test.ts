@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import type { ReviewCropPair } from '@/lib/automation/generalImage/criticCoverageKernel';
-import type { CropPair, Doubt, Layer, ReviewOverview } from '@/lib/automation/generalImage/layerProgramTypes';
-import { buildRepairFindingEvidence } from './generalImageProgramTask';
+import type { CropPair, DeltaReviewRequest, Doubt, Layer, ReviewOverview, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { buildRepairFindingEvidence, runDeltaReview } from './generalImageProgramTask';
 import { runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
 
@@ -24,9 +24,9 @@ const inGhost = (at: number) => {
 };
 afterEach(() => { vi.restoreAllMocks(); });
 
-type Review = Readonly<{ overview: ReviewOverview; crops: readonly CropPair[]; paid: boolean }>;
+type Review = Readonly<{ overview: ReviewOverview; crops: readonly CropPair[]; paid: boolean; delta?: DeltaReviewRequest; instructions?: string }>;
 
-async function runPaid(paidDraft: 'ghost' | 'clean') {
+async function runPaid(paidDraft: 'ghost' | 'clean', feasibility: 'off' | 'production' = 'off') {
   const f = createFixture('single');
   const mask = f.masks.s1!;
   for (let i = 0; i < mask.length; i++) {
@@ -44,13 +44,24 @@ async function runPaid(paidDraft: 'ghost' | 'clean') {
     scene: { ...f.flowInput.scene, markRemoval: undefined, parts: [{ id: 's1', kind: 'mark', label: 'cable', reliable: true, box: { left: 3300, top: 3000, right: 6700, bottom: 4200 } }] },
     hasImageServiceCapacity: () => true,
     hasPaidComparisonCapacity: () => true,
-    // A full review of the paid draft (a delta review of a tracked finding sends no crops).
-    repairFindingFeasibility: false,
+    // Off: a full review of the paid draft (a delta review of a tracked finding sends no crops). Production: left unset,
+    // so the repair review is the delta review the task's default review function sends to the critic.
+    ...(feasibility === 'off' ? { repairFindingFeasibility: false } : {}),
     propose: async context => context.mode === 'plan' ? plan
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
-    // The critic flags the local draft (so the regional paid call runs) and calls the paid draft clean.
-    review: async (overview, crops) => {
+    // The critic flags the local draft (so the regional paid call runs) and calls the paid draft clean. A delta review
+    // goes through the task's runDeltaReview, as the default review function does, to capture what the critic is sent.
+    review: async (overview, crops, _intent, _grounding, _unconfirmed, delta) => {
       const paid = dispatches.length > 0;
+      if (delta) {
+        let instructions = '';
+        const verdict: Verdict = await runDeltaReview({ overview, delta, paired: true, layerKinds: {}, proposeReview: async context => {
+          instructions = context.instructions;
+          return { kind: 'layer-program-review', findings: [], resolutions: delta.affected.map(({ findingId }) => ({ findingId, status: 'resolved' as const })) } as never;
+        } });
+        reviews.push({ overview, crops, paid, delta, instructions });
+        return verdict;
+      }
       reviews.push({ overview, crops, paid });
       return paid ? { state: 'clean', doubts: [] } : { state: 'partial', doubts: [finding] };
     },
@@ -152,4 +163,20 @@ it('the repair note on a ghosted paid draft keeps the dossier witness within 400
   console.log(`[paid-repair-note] ${evidence!.note.length} ${evidence!.note}`);
   expect(evidence!.note.length).toBeLessThanOrEqual(400);
   expect(evidence!.note).toMatch(/\[s1\] (?:Removal witness|Witness hotspot) /u);
+});
+
+it('the repair review of a ghosted paid draft at the production feasibility setting sends the critic the dossier witness', async () => {
+  const { reviews, dispatches } = await runPaid('ghost', 'production');
+  expect(dispatches).toHaveLength(1);
+  const review = paidReview(reviews);
+  expect(review.delta, 'the repair review is a delta review').toBeDefined();
+  const lines = dossierLines(review.overview);
+  const witness = lines.find(line => /^\[s1\] Removal witness flagged \(/u.test(line));
+  expect(witness).toBeDefined();
+  const instructions = review.instructions!;
+  const sent = lines.filter(line => instructions.includes(line));
+  console.log(`[delta-dossier-reach] sent ${sent.length}/${lines.length} lines, +${sent.reduce((total, line) => total + 1 + line.length, 0)} chars`);
+  expect(instructions).toContain(lines[0]!);
+  expect(instructions).toContain(witness!);
+  expect(lines.some(line => line.startsWith('[local-removal] ')), lines.join(' | ')).toBe(false);
 });
