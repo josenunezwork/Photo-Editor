@@ -69,6 +69,17 @@ import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSig
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Calibration and contracts — Declare the competition kinds, calibration and result shapes.
+//   2. Candidate classification — Classify a source and decide whether its kind competes.
+//   3. Proposing candidates — Propose and prune the candidate sources by prior.
+//   4. Rendering competing sources — Render each proposed candidate into a scored layer.
+//   5. Source-specific competitions — Run the structural, guided-patch and component-local competitions.
+//   6. Physical ranking and finalists — Label, rank and review the rendered candidates.
+//   7. Run competition — Run the whole competition and choose between generated and local drafts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Calibration and contracts ─────────────────────────────────────────
 export interface CompetitionKindCalibrationEntry {
   readonly enabled: boolean;
   readonly forgedCases: number;
@@ -189,6 +200,7 @@ export interface LayerCompetitionResult {
   readonly finalists?: LayerCompetitionFinalists;
 }
 
+// ── 2. Candidate classification ──────────────────────────────────────────
 /** True strictly for on-device Sources (never paid generative image-service Sources). */
 export function isOnDeviceSource(source: Source): boolean {
   return !('generative' in source);
@@ -268,6 +280,7 @@ function withoutStaleLamaCompetes(candidate: ProposedLayerCandidate, lamaStays: 
   return Object.freeze({ ...candidate, source: Object.freeze({ op: 'remove-mark' as const, params: Object.freeze(params) }) as Source });
 }
 
+// ── 3. Proposing candidates ──────────────────────────────────────────────
 export interface ProposeCandidatesOptions {
   readonly inpaintDonorAvailable?: boolean;
   readonly inpaintLamaAvailable?: boolean;
@@ -562,6 +575,7 @@ function proposeAllCandidates(
   return Object.freeze(out);
 }
 
+// ── 4. Rendering competing sources ───────────────────────────────────────
 function sliceCrop(raster: Raster, roi: PixelRect): RgbCrop {
   const data = new Uint8Array(roi.width * roi.height * 4);
   const rowBytes = roi.width * 4;
@@ -837,6 +851,7 @@ function acceptsCornerBaseline(
   return changed;
 }
 
+// ── 5. Source-specific competitions ──────────────────────────────────────
 async function competeStructuralFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, winner: RenderedLayerCandidate | undefined,
   fill: 'continue-seam' | 'extrude-rail',
@@ -1207,6 +1222,7 @@ async function competeComponentLocalFill(
   });
 }
 
+// ── 6. Physical ranking and finalists ────────────────────────────────────
 /**
  * Candidates competed in beside the proposals (component-local, guided patch, structural and smooth recoveries) each
  * take the first label no proposal holds (rendered or refused) and no earlier extra took. With all four taken, the
@@ -1437,6 +1453,7 @@ async function reviewFinalists(
     decision: { ...confirmed, ...(rejected?.includes('A') && swapped.decision.rejected?.includes('B') ? { rejected: ['A' as const] } : {}) } };
 }
 
+// ── 7. Run competition ───────────────────────────────────────────────────
 /**
  * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
  * finalists can be compared in both orders; removal finalists reach that comparison only on a signal tie
