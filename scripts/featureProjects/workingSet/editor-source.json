@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "63b314e2bd6c72620b5db44b6fce594ac0915610",
-  "editorRevision": "63b314e2bd6c72620b5db44b6fce594ac0915610",
+  "qualifiedBase": "7a9d02b195e967cf788c39461e49783d969f2704",
+  "editorRevision": "7a9d02b195e967cf788c39461e49783d969f2704",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "902022049e56122f583abf355f7a655844ef54fe13d3843ec41117502f935f62",
-      "bytes": 14716
+      "sha256": "2b6b3800278e7fd9866a99f037dbe8608214c822d1c2eaa5088a406f6d7ea6ec",
+      "bytes": 15029
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -4806,8 +4806,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/areaEdit.ts",
-      "sha256": "6e7368d6146da216da98a37f69203efba92ef2ca76fabebb7ddb57bb1a37889d",
-      "bytes": 30260
+      "sha256": "292b35e0465258d6110499381ca8bf6c81060a4dd8cde1db8f26a49d8762f75e",
+      "bytes": 27171
     },
     {
       "path": "src/lib/automation/generalImage/assetPlacement.ts",
@@ -9845,6 +9845,11 @@
       "bytes": 9545
     },
     {
+      "path": "src/lib/selection/areaMaskFeather.ts",
+      "sha256": "6ef90192024522b055fb55babef5d990fa22131663a9c0589b9ac4745ee967ea",
+      "bytes": 3521
+    },
+    {
       "path": "src/lib/selection/backgroundReplacementCopy.ts",
       "sha256": "0f244e2821c9b38fe67599bee9ec79b3b5d9227adde0aca08104725c2da2beed",
       "bytes": 727
@@ -11171,8 +11176,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "4ab83e2151651eba0eab5236572ebe0f749540e2e29ea0ce80e22411a2645db0",
-      "bytes": 32252
+      "sha256": "72c1e7185a2b10ca884f51b536195204176bbf9b56726927ec72e822bafd7759",
+      "bytes": 35870
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
@@ -11181,8 +11186,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushObject.ts",
-      "sha256": "dbf9f1206b739d108259771e947fbe9eb4a307d4d693027f404cd301ab0bca87",
-      "bytes": 5934
+      "sha256": "d3fed26f1df4bffc61283fe957ae6107be6427949c9369c5b3a3861e3fcbb166",
+      "bytes": 6608
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts",
+      "sha256": "f918580ca27675398a9c0ff896c48d009d5f9e52aefee7d80d20f4163ad922fe",
+      "bytes": 5687
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
@@ -11201,8 +11211,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSegmentation.ts",
-      "sha256": "a7b3aa98bc29dba6b3e8f5acee518627ed3e3a6139c91d13eb53c79dcec81244",
-      "bytes": 7612
+      "sha256": "913bd989bac515beced102fdba3c87422e19bd9ebb5c955858f6eada50c9956c",
+      "bytes": 5858
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaState.ts",
@@ -14090,6 +14100,11 @@
       "bytes": 8848
     },
     {
+      "path": "src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts",
+      "sha256": "fd506aa220811940542d95bff99ff5633176f29b236676e4f45535476355abcd",
+      "bytes": 3491
+    },
+    {
       "path": "src/ui/canvas/segmentation-lazy/projectPhotoPrepObject.worker.ts",
       "sha256": "f0a89744b381a57339b3d7cf04cff56dad43ef0e38cb93b996438bf22189932d",
       "bytes": 2451
@@ -14111,8 +14126,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts",
-      "sha256": "6ceef324052bb4b17246e9e72cc9548dc11666b452b28b5e42559fd0fd5e3e0b",
-      "bytes": 2724
+      "sha256": "f7034f7d04dc48057f98f395971f41df9150f8609b6dd8e11e260f26afb36721",
+      "bytes": 4412
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/subjectCutoutIdle.ts",
@@ -14121,8 +14136,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient.ts",
-      "sha256": "5caffaeb596053c9d885eaac8a6f674c77224c56495a6056cdac5d02dd9e00e6",
-      "bytes": 4639
+      "sha256": "6619af98755deda46ba0036dc61daeb41049499495e00e038f43686e4b2a8801",
+      "bytes": 8102
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts",
@@ -17136,8 +17151,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts",
-      "sha256": "e1a3938f52cfa4aa160d94a66e38760fa163bd75c71bbf05271467781dd12977",
-      "bytes": 25445
+      "sha256": "ee1c664ca1856417669aebb24b098254a1453f55d2a804c51b85e090a4ac5dd7",
+      "bytes": 25692
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/projectSource.ts",
@@ -18306,8 +18321,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "bf3e629cb5e2247b2b4642f58747e7e9cd3f565078a590facea5ba4e48b4c085",
-      "bytes": 149173
+      "sha256": "907b2c63ef9ea142e6d2bfcff4255e436907582583f3fd6043450ea98bb2c06f",
+      "bytes": 149786
     }
   ]
 }
