@@ -90,8 +90,6 @@ describe('LayerProgram agy prompt bytes', () => {
 });
 
 // Before this lane (main 4aedd7ccf): plan 26448, plan-narrow 26307, repair 25594, repair-findings 26238, diff 26637, point 5332, review 2670.
-// tl2-partqueries (main 1cdd7599f: plan 23777, repair 22923, repair-findings 23567, diff 23966): negative ring px adds 2 B to
-// every schema; repair and diff add the sam-points, scattered-defects, attached-shadow and color-region queries (+~4 KB).
 /** Every `{ op }` the schema's patch source admits, in order. */
 function schemaOps(req: GeneralImageModelRequest): string[] {
   const schema = JSON.stringify(prepareGeneralImageModelContract(req, true).schema);
@@ -175,15 +173,15 @@ describe('LayerProgram operations offer', () => {
   });
 });
 
-// tl2-harmonizewire (main 63867a86e: plan 23779, plan-narrow 22336, repair 26973, repair-findings 27617, diff 28016): levels,
+// tl2-harmonizewire (main 8b14e4dd7: plan 23777, plan-narrow 22334, repair 22923, repair-findings 23567, diff 23966): levels,
 // hue-saturation and color-balance declarations (+497 B) and their one-line guidance, minus sepia, posterize, threshold,
 // invert-perceptual and the adjust-tone-colour patch op (schema -582 B, menu -188 B): net -113 to -760 B per turn.
 const PINNED = {
-  plan: { total: 23666, schema: 15578, declarations: 2522, metadata: 2752 },
-  'plan-narrow': { total: 21576, schema: 15447, declarations: 723, metadata: 2752 },
-  repair: { total: 26700, schema: 18464, declarations: 2522, metadata: 3400 },
-  'repair-findings': { total: 27344, schema: 18652, declarations: 2522, metadata: 3575 },
-  diff: { total: 27743, schema: 19124, declarations: 2522, metadata: 3250 },
+  plan: { total: 23664, schema: 15576, declarations: 2522, metadata: 2752 },
+  'plan-narrow': { total: 21574, schema: 15445, declarations: 723, metadata: 2752 },
+  repair: { total: 22650, schema: 15065, declarations: 2522, metadata: 3400 },
+  'repair-findings': { total: 23294, schema: 15253, declarations: 2522, metadata: 3575 },
+  diff: { total: 23693, schema: 15725, declarations: 2522, metadata: 3250 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };

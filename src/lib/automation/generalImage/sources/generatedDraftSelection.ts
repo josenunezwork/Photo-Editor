@@ -244,6 +244,95 @@ export function measureMarkContourAgreement(
   return { signed: Math.max(0, ratio), unsigned: Math.abs(ratio), inverted: ratio < 0 };
 }
 
+export interface SegmentedMarkContour {
+  /** Energy-weighted share of the source outline step that survives with the same sign, over the coherent cells. */
+  readonly retained: number;
+  /** Cells whose own pairs pass the pigment-boundary gates (coherent inward step, reduced by the solver). */
+  readonly cells: number;
+  /** Bounding box (on the raster) of the coherent cells that each retain more than `limit`; null when none do. */
+  readonly box: PixelRect | null;
+}
+
+const CONTOUR_SEGMENT_MIN_PAIRS = 16;
+
+/**
+ * The edit-gated outline agreement of `measureMarkContourAgreement`, read per `cellPx` square cell of the outline
+ * instead of over the whole outline. A mark that crosses a light and a dark backdrop (a dark plug on pale wood, the
+ * same cable over a dark mat) has opposite inward steps on the two backdrops: summed over the whole outline they cancel
+ * and the whole-outline read returns nothing, though each stretch on its own is a coherent pigment boundary. Each cell
+ * passes the same two gates on its own pairs; the retained share is pooled over the cells that pass.
+ */
+export function measureSegmentedMarkContour(
+  before: Raster, after: Raster, core: Uint8Array, cellPx = 32, limit = MARK_CONTOUR_LIMIT,
+): SegmentedMarkContour | null {
+  const { width, height } = before;
+  if (after.width !== width || after.height !== height || core.length !== width * height) return null;
+  const cw = Math.ceil(width / cellPx);
+  const cells = cw * Math.ceil(height / cellPx);
+  // Per cell: energy, agreement, signed R/G/B, total contrast, removed energy, pairs.
+  const acc = new Float64Array(cells * 8);
+  const testPair = (i: number, j: number) => {
+    if (Boolean(core[i]) === Boolean(core[j])) return;
+    const p = i * 4;
+    const q = j * 4;
+    const inside = core[i] ? p : q;
+    const change = Math.max(
+      Math.abs(before.data[inside]! - after.data[inside]!),
+      Math.abs(before.data[inside + 1]! - after.data[inside + 1]!),
+      Math.abs(before.data[inside + 2]! - after.data[inside + 2]!),
+    );
+    if (change < CONTOUR_EDGE_MINIMUM) return;
+    const dr = before.data[p]! - before.data[q]!;
+    const dg = before.data[p + 1]! - before.data[q + 1]!;
+    const db = before.data[p + 2]! - before.data[q + 2]!;
+    if (Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db)) < CONTOUR_EDGE_MINIMUM) return;
+    const afterRed = after.data[p]! - after.data[q]!;
+    const afterGreen = after.data[p + 1]! - after.data[q + 1]!;
+    const afterBlue = after.data[p + 2]! - after.data[q + 2]!;
+    const strength = dr * dr + dg * dg + db * db;
+    const x = i % width;
+    const o = (Math.floor((i - x) / width / cellPx) * cw + Math.floor(x / cellPx)) * 8;
+    const inward = core[i] ? 1 : -1;
+    acc[o] = acc[o]! + strength;
+    acc[o + 1] = acc[o + 1]! + dr * afterRed + dg * afterGreen + db * afterBlue;
+    acc[o + 2] = acc[o + 2]! + inward * dr;
+    acc[o + 3] = acc[o + 3]! + inward * dg;
+    acc[o + 4] = acc[o + 4]! + inward * db;
+    acc[o + 5] = acc[o + 5]! + Math.sqrt(strength);
+    acc[o + 6] = acc[o + 6]! + (dr - afterRed) ** 2 + (dg - afterGreen) ** 2 + (db - afterBlue) ** 2;
+    acc[o + 7] = acc[o + 7]! + 1;
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      if (x + 1 < width) testPair(index, index + 1);
+      if (y + 1 < height) testPair(index, index + width);
+    }
+  }
+  let energy = 0, agreement = 0, valid = 0;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let c = 0; c < cells; c += 1) {
+    const o = c * 8;
+    const e = acc[o]!, a = acc[o + 1]!;
+    if (acc[o + 7]! < CONTOUR_SEGMENT_MIN_PAIRS || e <= 0) continue;
+    if (Math.hypot(acc[o + 2]!, acc[o + 3]!, acc[o + 4]!) < acc[o + 5]! / 2 || e - a < Math.sqrt(e * acc[o + 6]!) / 2) continue;
+    valid += 1;
+    energy += e;
+    agreement += a;
+    if (a / e > limit) {
+      const cx = c % cw, cy = (c - cx) / cw;
+      x0 = Math.min(x0, cx * cellPx); y0 = Math.min(y0, cy * cellPx);
+      x1 = Math.max(x1, Math.min(width, (cx + 1) * cellPx)); y1 = Math.max(y1, Math.min(height, (cy + 1) * cellPx));
+    }
+  }
+  if (!valid || energy <= 0) return null;
+  return {
+    retained: Math.max(0, agreement / energy),
+    cells: valid,
+    box: x1 > x0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null,
+  };
+}
+
 function rastersEqualInRect(a: Raster, b: Raster, roi: PixelRect): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
   const x0 = Math.max(0, roi.x);

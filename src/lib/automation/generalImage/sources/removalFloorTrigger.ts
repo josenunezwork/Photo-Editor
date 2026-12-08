@@ -15,10 +15,17 @@ import {
   MARK_CONTOUR_LIMIT,
   measureMarkContourAgreement,
   measureRetainedMarkContour,
+  measureSegmentedMarkContour,
   measureSymmetricBoundarySeam,
 } from './generatedDraftSelection';
 import { measureOuterMarkInk, traceOuterMarkInk } from './outerMarkInk';
-import { fitSurroundPlane, labPlanes, measureBoundarySeam, measureOutlineTonalRing } from './removalWitnessKernel';
+import {
+  fitSurroundPlane,
+  labPlanes,
+  measureBoundarySeam,
+  measureOutlineTonalRing,
+  measureWorstLocalSeam,
+} from './removalWitnessKernel';
 
 const OUTER_RING_MIN_PAD = 2;
 const OUTER_RING_MAX_PAD = 20;
@@ -710,6 +717,31 @@ const WITNESS_SHADOW_MIN_RATIO = 0.45;
 const WITNESS_SHADOW_MAX_RATIO = 0.95;
 const WITNESS_SHADOW_MIN_FRACTION = 0.12;
 const WITNESS_SHADOW_MIN_PIXELS = 24;
+/** Local-hotspot reads (the worst window, not the whole-matte mean); each runs only where its global kind is silent. */
+const WITNESS_CONTOUR_CELL_PX = 32;
+const WITNESS_CONTOUR_MIN_CELLS = 2;
+const WITNESS_LOCAL_SEAM_CELL_PX = 24;
+const WITNESS_LOCAL_SEAM_MIN_PAIRS = 16;
+const WITNESS_LOCAL_SEAM_MIN = 6;
+const WITNESS_LOCAL_SEAM_RATIO = 2.5;
+const WITNESS_LOCAL_SEAM_FLOOR = 2.5;
+const WITNESS_BLUR_MIN_BLOCK_SAMPLES = 96;
+const WITNESS_BLUR_MIN_REF_SAMPLES = 32;
+const WITNESS_BLUR_REF_REACH = 2;
+const WITNESS_BLUR_RATIO = 0.35;
+const WITNESS_SMALL_MAX_RADIUS = 8;
+const WITNESS_SMALL_MIN_PIXELS = 6;
+const WITNESS_SMALL_REACH = 24;
+const WITNESS_SMALL_ANNULUS_PX = 8;
+const WITNESS_SMALL_MIN_ANNULUS = 24;
+const WITNESS_SMALL_MIN_CONTRAST = 10;
+const WITNESS_SMALL_RETENTION = 0.4;
+const WITNESS_SMALL_MIN_RESIDUAL = 4;
+/** A mark pixel the draft changed by less than this (any channel) was not edited (protected, or left as it was). */
+const WITNESS_SMALL_MIN_EDIT = 3;
+const WITNESS_FAR_SHADOW_BAND_PX = 32;
+const WITNESS_FAR_SHADOW_RING_START = 40;
+const WITNESS_FAR_SHADOW_RING_END = 64;
 /** A 3x3 box high-pass keeps sqrt(8/9) of white pixel noise. */
 const WITNESS_HIGH_PASS_TO_PIXEL_STD = 1 / Math.sqrt(8 / 9);
 const CHAMFER_INF = 1 << 28;
@@ -722,7 +754,32 @@ export type RemovalDraftDefectKind =
   | 'chroma-halo'
   | 'interior-smear'
   | 'cast-shadow'
-  | 'tonal-ring';
+  | 'tonal-ring'
+  | 'contour-segment'
+  | 'seam-local'
+  | 'blur-local'
+  | 'small-object'
+  | 'cast-shadow-far';
+
+/**
+ * A defect the whole-matte measures dilute or cannot see, read on its worst local window instead of the mean: one
+ * stretch of the outline, one cluster of interior blocks, one small mark component, or a long shadow.
+ */
+export interface RemovalDraftHotspot {
+  readonly kind: Extract<RemovalDraftDefectKind,
+    'contour-segment' | 'seam-local' | 'blur-local' | 'small-object' | 'cast-shadow-far'>;
+  /** Box on the input raster grid (matte roi offset applied). */
+  readonly box: PixelRect;
+  readonly score: number;
+  readonly threshold: number;
+  /**
+   * An advisory hotspot is reported for the critic and repair crops but does not make the draft a defect: on the dev
+   * draft-choice bank or in review its read also fires on truth-clean drafts (a smooth truth beside textured surround, a
+   * real step at the matte edge, a neighbour's shadow, a speck on a narrow dark strap whose true fill is not the annulus),
+   * so it cannot decide a paid call on its own; contour-segment is the only local read that decides.
+   */
+  readonly advisory: boolean;
+}
 
 export interface RemovalDraftDefectInput {
   readonly before: Raster;
@@ -731,6 +788,15 @@ export interface RemovalDraftDefectInput {
   readonly matte: ResolvedMatte;
   /** Optional mark core on `matte.roi`; the matte alpha is used when absent. */
   readonly core?: Uint8Array;
+}
+
+export interface RemovalDraftDefectOptions {
+  /**
+   * Also run the advisory local reads (seam-local, blur-local, small-object, cast-shadow-far) and report their boxes in
+   * `localHotspots`. They never add a kind, so the escalation decision does not need them; off by default to keep the
+   * witness cost where it was for callers that only decide.
+   */
+  readonly advisory?: boolean;
 }
 
 export interface RemovalDraftDefectScores {
@@ -784,6 +850,8 @@ export interface RemovalDraftDefectWitness {
   readonly defect: boolean;
   readonly kinds: readonly RemovalDraftDefectKind[];
   readonly scores: RemovalDraftDefectScores;
+  /** Present only when a local-hotspot read fires (so a witness without one is unchanged); advisory ones add no kind. */
+  readonly localHotspots?: readonly RemovalDraftHotspot[];
 }
 
 /** Two-pass 3-4 chamfer distance (in pixels) from every pixel with `source[i] === 0` to the nearest source pixel. */
@@ -904,7 +972,9 @@ function measureInteriorBlotchShare(
  * (a flat fill where the surround is textured; a long thin region uses a looser bar so a flat
  * cable silhouette on wood is caught). Runs in milliseconds; no model, no truth image.
  */
-export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): RemovalDraftDefectWitness {
+export function measureRemovalDraftDefects(
+  input: RemovalDraftDefectInput, options: RemovalDraftDefectOptions = {},
+): RemovalDraftDefectWitness {
   const { roi } = input.matte;
   const width = roi.width;
   const height = roi.height;
@@ -965,8 +1035,10 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     const y = (i - x) / width;
     return dOut[i]! >= 3 && dOut[i]! <= surroundRadius && x > 0 && y > 0 && x < width - 1 && y < height - 1;
   };
-  const interiorHighPassStd = blockMedianRobustStd(highPass(lumaDraft), interior, width, height);
-  const surroundHighPassStd = blockMedianRobustStd(highPass(lumaBefore), ring, width, height);
+  const draftHighPass = highPass(lumaDraft);
+  const beforeHighPass = highPass(lumaBefore);
+  const interiorHighPassStd = blockMedianRobustStd(draftHighPass, interior, width, height);
+  const surroundHighPassStd = blockMedianRobustStd(beforeHighPass, ring, width, height);
   const textureRatio = interiorHighPassStd !== null && surroundHighPassStd !== null && surroundHighPassStd > 0
     ? interiorHighPassStd / surroundHighPassStd : null;
   const textureCollapse = textureRatio !== null
@@ -1204,17 +1276,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     for (let t = 0; t < band.length; t += 1) if (shadowRing(band[t]!)) { ringA.push(labBefore.a[band[t]!]!); ringB.push(labBefore.b[band[t]!]!); }
     const planeA = medianInPlace(ringA.slice()), planeB = medianInPlace(ringB.slice());
     const chromaSpread = Math.max(robustStd(ringA), robustStd(ringB));
-    const drop = Math.max(WITNESS_SHADOW_MIN_DROP, 2.5 * shadowPlane.spread);
-    const shaded = (i: number) => {
-      const x = i % width;
-      const expected = shadowPlane.at(x, (i - x) / width);
-      const l = labDraft.l[i]!;
-      if (expected <= 0 || l > expected - drop) return false;
-      const ratio = l / expected;
-      if (ratio < WITNESS_SHADOW_MIN_RATIO || ratio > WITNESS_SHADOW_MAX_RATIO) return false;
-      // A shadow keeps the hue: chroma shrinks with lightness instead of turning.
-      return Math.hypot(labDraft.a[i]! - ratio * planeA, labDraft.b[i]! - ratio * planeB) <= Math.max(6, 3 * chromaSpread);
-    };
+    const shaded = shadowTest(shadowPlane, labDraft, planeA, planeB, chromaSpread, width);
     let bandPixels = 0, bandShaded = 0, ring = 0, ringShaded = 0;
     for (let t = 0; t < band.length; t += 1) {
       const i = band[t]!;
@@ -1240,6 +1302,13 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     noiseStd: surroundHighPassStd === null ? 0 : surroundHighPassStd * WITNESS_HIGH_PASS_TO_PIXEL_STD });
   const tonalTrough = tonal.troughFraction >= tonal.ridgeFraction;
 
+  const localHotspots = measureLocalHotspots({
+    before, draft, mask, core, coreMask, coreIn, dOut, width, height, labBefore, labDraft, band,
+    exteriorIsSurround, draftHighPass, beforeHighPass, interior, ring,
+    silent: { contour: contour || agreement !== null, seam: seam || labSeamDefect, blur: textureCollapse, shadow: castShadow },
+    advisory: options.advisory === true,
+  }).map(spot => Object.freeze({ ...spot, box: Object.freeze({ ...spot.box, x: spot.box.x + roi.x, y: spot.box.y + roi.y }) }));
+
   const kinds: RemovalDraftDefectKind[] = [];
   if (contour) kinds.push('contour');
   if (halo) kinds.push('halo');
@@ -1249,6 +1318,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
   if (interiorSmear) kinds.push('interior-smear');
   if (castShadow) kinds.push('cast-shadow');
   if (tonal.ring) kinds.push('tonal-ring');
+  for (const spot of localHotspots) if (!spot.advisory) kinds.push(spot.kind);
   const scores: RemovalDraftDefectScores = {
     maskPixels,
     maxInscribedRadius: round4(maxInscribedRadius),
@@ -1277,7 +1347,261 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     tonalRingNullFraction: round4(tonalTrough ? tonal.nullTroughFraction : tonal.nullRidgeFraction),
     tonalRingDepth: round4(tonal.depth),
   };
-  return Object.freeze({ defect: kinds.length > 0, kinds: Object.freeze(kinds), scores: Object.freeze(scores) });
+  return Object.freeze({ defect: kinds.length > 0, kinds: Object.freeze(kinds), scores: Object.freeze(scores),
+    ...(localHotspots.length ? { localHotspots: Object.freeze(localHotspots) } : {}) });
+}
+
+type LabRaster = ReturnType<typeof labPlanes>;
+
+/** A partial, chroma-preserving darkening of a fitted surround plane (the cast-shadow pixel test). */
+function shadowTest(
+  plane: NonNullable<ReturnType<typeof fitSurroundPlane>>, lab: LabRaster, planeA: number, planeB: number,
+  chromaSpread: number, width: number,
+): (i: number) => boolean {
+  const drop = Math.max(WITNESS_SHADOW_MIN_DROP, 2.5 * plane.spread);
+  return (i: number) => {
+    const x = i % width;
+    const expected = plane.at(x, (i - x) / width);
+    const l = lab.l[i]!;
+    if (expected <= 0 || l > expected - drop) return false;
+    const ratio = l / expected;
+    if (ratio < WITNESS_SHADOW_MIN_RATIO || ratio > WITNESS_SHADOW_MAX_RATIO) return false;
+    // A shadow keeps the hue: chroma shrinks with lightness instead of turning.
+    return Math.hypot(lab.a[i]! - ratio * planeA, lab.b[i]! - ratio * planeB) <= Math.max(6, 3 * chromaSpread);
+  };
+}
+
+interface LocalHotspotInput {
+  readonly before: Raster;
+  readonly draft: Raster;
+  readonly mask: Uint8Array;
+  readonly core: Uint8Array;
+  readonly coreMask: Uint8Array;
+  readonly coreIn: Float32Array;
+  readonly dOut: Float32Array;
+  readonly width: number;
+  readonly height: number;
+  readonly labBefore: LabRaster;
+  readonly labDraft: LabRaster;
+  readonly band: Int32Array;
+  readonly exteriorIsSurround: (i: number) => boolean;
+  readonly draftHighPass: Float32Array;
+  readonly beforeHighPass: Float32Array;
+  readonly interior: (i: number) => boolean;
+  readonly ring: (i: number) => boolean;
+  /** Which global kinds already fired (or, for contour, already read the outline): their local read is skipped. */
+  readonly silent: Readonly<{ contour: boolean; seam: boolean; blur: boolean; shadow: boolean }>;
+  /** Also run the advisory reads (seam-local, blur-local, small-object, cast-shadow-far). */
+  readonly advisory: boolean;
+}
+
+class BoxAccumulator {
+  x0 = Infinity; y0 = Infinity; x1 = -Infinity; y1 = -Infinity;
+  add(x: number, y: number, w = 1, h = 1): void {
+    this.x0 = Math.min(this.x0, x); this.y0 = Math.min(this.y0, y);
+    this.x1 = Math.max(this.x1, x + w); this.y1 = Math.max(this.y1, y + h);
+  }
+  get box(): PixelRect | null {
+    return this.x1 > this.x0 ? { x: this.x0, y: this.y0, width: this.x1 - this.x0, height: this.y1 - this.y0 } : null;
+  }
+}
+
+/**
+ * Local-hotspot reads on a removal draft (roi grid): each looks for the worst window where the whole-matte measure
+ * pools a small defect with a clean majority, and runs only where its global counterpart did not fire, so a draft the
+ * global kinds already flag or pass is read exactly as before except for the added local kinds.
+ */
+function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
+  const { mask, dOut, width, height, labBefore, labDraft } = input;
+  const n = width * height;
+  const spots: RemovalDraftHotspot[] = [];
+
+  // 1. Outline retained on one stretch while the whole-outline sum cancelled (light and dark backdrops).
+  if (!input.silent.contour) {
+    const segmented = measureSegmentedMarkContour(input.before, input.draft, input.core, WITNESS_CONTOUR_CELL_PX);
+    if (segmented && segmented.box && segmented.cells >= WITNESS_CONTOUR_MIN_CELLS
+      && segmented.retained > MARK_CONTOUR_LIMIT && segmented.retained <= 1) {
+      spots.push({ kind: 'contour-segment', box: segmented.box, score: round4(segmented.retained), threshold: MARK_CONTOUR_LIMIT,
+        advisory: false });
+    }
+  }
+
+  // 2. A sharp seam step along one stretch of the edge that the whole-edge mean averages away.
+  if (input.advisory && !input.silent.seam) {
+    const cell = measureWorstLocalSeam({
+      draft: labDraft, source: labBefore, mask, width, height, exteriorIsSurround: input.exteriorIsSurround,
+      surround: () => false, candidates: input.band,
+    }, WITNESS_LOCAL_SEAM_CELL_PX, WITNESS_LOCAL_SEAM_MIN_PAIRS, WITNESS_LOCAL_SEAM_RATIO);
+    if (cell) {
+      const threshold = Math.max(WITNESS_LOCAL_SEAM_MIN, WITNESS_LOCAL_SEAM_RATIO * cell.floor + WITNESS_LOCAL_SEAM_FLOOR);
+      if (cell.coherent >= threshold) {
+        spots.push({ kind: 'seam-local', box: { x: cell.x, y: cell.y, width: cell.width, height: cell.height },
+          score: round4(cell.coherent), threshold: round4(threshold), advisory: true });
+      }
+    }
+  }
+
+  // 3. Texture collapse on a cluster of interior blocks, each against the surround blocks near it.
+  if (input.advisory && !input.silent.blur) {
+    const bw = Math.ceil(width / WITNESS_BLOCK_PX);
+    const bh = Math.ceil(height / WITNESS_BLOCK_PX);
+    const blockStd = (values: Float32Array, select: (i: number) => boolean, minSamples: number) => {
+      const buckets: number[][] = Array.from({ length: bw * bh }, () => []);
+      // Interior and ring pixels all lie in the Lab band (the matte and its surround).
+      for (let t = 0; t < input.band.length; t += 1) {
+        const i = input.band[t]!;
+        if (!select(i)) continue;
+        const x = i % width;
+        buckets[Math.floor((i - x) / width / WITNESS_BLOCK_PX) * bw + Math.floor(x / WITNESS_BLOCK_PX)]!.push(values[i]!);
+      }
+      return buckets.map(b => (b.length >= minSamples ? robustStd(b) : NaN));
+    };
+    const inner = blockStd(input.draftHighPass, input.interior, WITNESS_BLUR_MIN_BLOCK_SAMPLES);
+    const outer = blockStd(input.beforeHighPass, input.ring, WITNESS_BLUR_MIN_REF_SAMPLES);
+    const ratio = new Float64Array(bw * bh).fill(NaN);
+    for (let b = 0; b < bw * bh; b += 1) {
+      if (Number.isNaN(inner[b]!)) continue;
+      const bx = b % bw, by = (b - bx) / bw;
+      const near: number[] = [];
+      for (let ny = Math.max(0, by - WITNESS_BLUR_REF_REACH); ny <= Math.min(bh - 1, by + WITNESS_BLUR_REF_REACH); ny += 1) {
+        for (let nx = Math.max(0, bx - WITNESS_BLUR_REF_REACH); nx <= Math.min(bw - 1, bx + WITNESS_BLUR_REF_REACH); nx += 1) {
+          const v = outer[ny * bw + nx]!;
+          if (!Number.isNaN(v)) near.push(v);
+        }
+      }
+      if (!near.length) continue;
+      const reference = medianInPlace(near);
+      if (reference >= WITNESS_TEXTURED_SURROUND_STD) ratio[b] = inner[b]! / reference;
+    }
+    const collapsed = (b: number) => ratio[b]! < WITNESS_BLUR_RATIO;
+    const box = new BoxAccumulator();
+    let worst = Infinity;
+    for (let b = 0; b < bw * bh; b += 1) {
+      if (!collapsed(b)) continue;
+      const bx = b % bw;
+      const paired = (bx + 1 < bw && collapsed(b + 1)) || (b + bw < bw * bh && collapsed(b + bw))
+        || (bx > 0 && collapsed(b - 1)) || (b - bw >= 0 && collapsed(b - bw));
+      if (!paired) continue;
+      worst = Math.min(worst, ratio[b]!);
+      box.add(bx * WITNESS_BLOCK_PX, ((b - bx) / bw) * WITNESS_BLOCK_PX, WITNESS_BLOCK_PX, WITNESS_BLOCK_PX);
+    }
+    const found = box.box;
+    if (found) {
+      spots.push({ kind: 'blur-local', box: {
+        x: found.x, y: found.y, width: Math.min(width, found.x + found.width) - found.x, height: Math.min(height, found.y + found.height) - found.y,
+      }, score: round4(worst), threshold: WITNESS_BLUR_RATIO, advisory: true });
+    }
+  }
+
+  // 4. Small mark components (narrower than the outline ring's inner side) still standing out from their own annulus.
+  // Advisory: the annulus outside the matte is not always the ground under the mark (a speck on a dark strap over pale
+  // ground, a speck on a steep ramp or by a two-tone edge), so a truth-identical fill can read as retained (review 1).
+  // Only mark pixels inside the matte (where the Lab planes are read and the draft may write) that the draft edited count.
+  const member = (i: number) => input.coreMask[i] === 1 && mask[i] === 1
+    && Math.max(Math.abs(input.before.data[i * 4]! - input.draft.data[i * 4]!),
+      Math.abs(input.before.data[i * 4 + 1]! - input.draft.data[i * 4 + 1]!),
+      Math.abs(input.before.data[i * 4 + 2]! - input.draft.data[i * 4 + 2]!)) >= WITNESS_SMALL_MIN_EDIT;
+  if (input.advisory) {
+    const label = new Int32Array(n).fill(-1);
+    const stack: number[] = [];
+    const box = new BoxAccumulator();
+    let best = 0;
+    for (let seed = 0; seed < n; seed += 1) {
+      if (label[seed]! >= 0 || !member(seed)) continue;
+      const members: number[] = [];
+      label[seed] = seed;
+      stack.push(seed);
+      let radius = 0, x0 = width, y0 = height, x1 = 0, y1 = 0;
+      while (stack.length) {
+        const i = stack.pop()!;
+        members.push(i);
+        const x = i % width, y = (i - x) / width;
+        radius = Math.max(radius, input.coreIn[i]!);
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+          const j = yy * width + xx;
+          if (label[j]! < 0 && member(j)) { label[j] = seed; stack.push(j); }
+        }
+      }
+      if (radius > WITNESS_SMALL_MAX_RADIUS || members.length < WITNESS_SMALL_MIN_PIXELS) continue;
+      const mean = (lab: LabRaster, pixels: readonly number[]) => {
+        let l = 0, a = 0, b = 0;
+        for (const i of pixels) { l += lab.l[i]!; a += lab.a[i]!; b += lab.b[i]!; }
+        return [l / pixels.length, a / pixels.length, b / pixels.length] as const;
+      };
+      const annulus: number[] = [];
+      for (let y = Math.max(0, y0 - WITNESS_SMALL_REACH); y <= Math.min(height - 1, y1 + WITNESS_SMALL_REACH); y += 1) {
+        for (let x = Math.max(0, x0 - WITNESS_SMALL_REACH); x <= Math.min(width - 1, x1 + WITNESS_SMALL_REACH); x += 1) {
+          const i = y * width + x;
+          if (!mask[i] && dOut[i]! >= 1 && dOut[i]! <= WITNESS_SMALL_ANNULUS_PX && input.exteriorIsSurround(i)) annulus.push(i);
+        }
+      }
+      if (annulus.length < WITNESS_SMALL_MIN_ANNULUS) continue;
+      const bin = mean(labBefore, members), bout = mean(labBefore, annulus);
+      const din = mean(labDraft, members), dout = mean(labDraft, annulus);
+      const c = [bin[0] - bout[0], bin[1] - bout[1], bin[2] - bout[2]];
+      const contrast = Math.hypot(c[0]!, c[1]!, c[2]!);
+      if (contrast < WITNESS_SMALL_MIN_CONTRAST) continue;
+      const along = ((din[0] - dout[0]) * c[0]! + (din[1] - dout[1]) * c[1]! + (din[2] - dout[2]) * c[2]!) / contrast;
+      const step = Math.max(1, Math.floor(annulus.length / 2000));
+      const noise = robustStd(annulus.filter((_, k) => k % step === 0).map(i => labDraft.l[i]!));
+      if (along / contrast < WITNESS_SMALL_RETENTION
+        || along < Math.max(WITNESS_SMALL_MIN_RESIDUAL, 3 * noise / Math.sqrt(members.length))) continue;
+      best = Math.max(best, along / contrast);
+      box.add(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    }
+    const found = box.box;
+    if (found) {
+      spots.push({ kind: 'small-object', box: found, score: round4(best), threshold: WITNESS_SMALL_RETENTION, advisory: true });
+    }
+  }
+
+  // 5. A cast shadow longer than the near band: the 1-32 px band against an unshadowed 40-64 px reference ring.
+  if (input.advisory && !input.silent.shadow) {
+    // Shares over a wide band: every other pixel on both axes reads the same fractions at a quarter of the cost.
+    const sampled: number[] = [];
+    for (let y = 0; y < height; y += 2) {
+      for (let x = 0, i = y * width; x < width; x += 2, i += 2) if (!mask[i] && dOut[i]! <= WITNESS_FAR_SHADOW_RING_END) sampled.push(i);
+    }
+    const far = Int32Array.from(sampled);
+    const farRing = (i: number) => dOut[i]! >= WITNESS_FAR_SHADOW_RING_START && dOut[i]! <= WITNESS_FAR_SHADOW_RING_END;
+    const farBefore = labPlanes(input.before, far);
+    const plane = fitSurroundPlane(farBefore.l, farRing, width, height, far, 12);
+    if (plane) {
+      const farDraft = labPlanes(input.draft, far);
+      const ringA: number[] = [], ringB: number[] = [];
+      for (let t = 0; t < far.length; t += 1) if (farRing(far[t]!)) { ringA.push(farBefore.a[far[t]!]!); ringB.push(farBefore.b[far[t]!]!); }
+      const planeA = medianInPlace(ringA.slice()), planeB = medianInPlace(ringB.slice());
+      const shaded = shadowTest(plane, farDraft, planeA, planeB, Math.max(robustStd(ringA), robustStd(ringB)), width);
+      let bandPixels = 0, bandShaded = 0, nearPixels = 0, nearShaded = 0, ringPixels = 0, ringShaded = 0;
+      const box = new BoxAccumulator();
+      for (let t = 0; t < far.length; t += 1) {
+        const i = far[t]!;
+        const d = dOut[i]!;
+        if (d >= 1 && d <= WITNESS_FAR_SHADOW_BAND_PX) {
+          bandPixels += 1;
+          if (d <= WITNESS_SHADOW_BAND_PX) nearPixels += 1;
+          if (!shaded(i)) continue;
+          bandShaded += 1;
+          if (d <= WITNESS_SHADOW_BAND_PX) nearShaded += 1;
+          const x = i % width;
+          box.add(x, (i - x) / width);
+        } else if (farRing(i)) { ringPixels += 1; if (shaded(i)) ringShaded += 1; }
+      }
+      const fraction = bandPixels ? bandShaded / bandPixels : 0;
+      const ringFraction = ringPixels ? ringShaded / ringPixels : 0;
+      const found = box.box;
+      // Each sampled pixel stands for four.
+      if (found && 4 * bandShaded >= WITNESS_SHADOW_MIN_PIXELS && fraction >= WITNESS_SHADOW_MIN_FRACTION
+        && fraction >= 3 * ringFraction && nearPixels && nearShaded / nearPixels >= WITNESS_SHADOW_MIN_FRACTION) {
+        spots.push({ kind: 'cast-shadow-far', box: found, score: round4(fraction), threshold: WITNESS_SHADOW_MIN_FRACTION,
+          advisory: true });
+      }
+    }
+  }
+  return spots;
 }
 
 /**
@@ -1313,6 +1637,14 @@ export function shouldEscalateRemoval(
         + ` (null ${Math.round(s.tonalRingNullFraction * 100)}%, depth ${s.tonalRingDepth})`;
       case 'texture-collapse':
         return `texture-collapse ${s.interiorHighPassStd} vs surround ${s.surroundHighPassStd}${s.thinRegion ? ' (thin region)' : ''}`;
+      case 'contour-segment':
+      case 'seam-local':
+      case 'blur-local':
+      case 'small-object':
+      case 'cast-shadow-far': {
+        const spot = draftSignals.localHotspots?.find(item => item.kind === kind);
+        return spot ? `${kind} ${spot.score} vs ${spot.threshold} at ${spot.box.x},${spot.box.y} ${spot.box.width}x${spot.box.height}` : kind;
+      }
     }
   });
   return Object.freeze({ escalate: true, reason: detail.join('; ') });
