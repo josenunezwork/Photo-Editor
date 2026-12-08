@@ -428,7 +428,7 @@ const SOFT_ZONE_OFFSET_MIN_SHARE = 0.05;
 
 /**
  * Local carrier offset (signed, per channel, 3 values per pixel) read on the surface where the generated pixels and the
- * kept source agree within noise: kept soft-zone pixels and the clean ring outside the zone. A global drift fitted on
+ * kept source agree within noise: kept soft-zone pixels and the agreeing part of the ring outside the zone. A global drift fitted on
  * the outer ring can lift a dark part of the crop by several levels; the kept source there is not lifted, so the
  * written path (a removed cable) read as a lighter band (live check 10). Fades out where too few samples are near.
  */
@@ -502,7 +502,10 @@ export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Arr
     const t = Math.min(1, Math.max(0, (departure[i]! - low) / (high - low)));
     weights[i] = trusted ? Math.max(t * t * (3 - 2 * t), rimWeight[i]!) : 0;
   }
-  const offset = meetingBandOffset(source, generated, weights, inZone, ring, width, height, Math.max(SOFT_ZONE_OFFSET_MIN_PX, Math.round(SOFT_ZONE_OFFSET_PER_1024 * Math.max(width, height) / 1024)));
+  // Only ring pixels where the carrier agrees with the source within the ramp's low end: a shadow running out of the
+  // zone differs there by design and would drag the offset dark.
+  const agreeingRing = Uint8Array.from(ring, (value, i) => value && ringResidual[i]! <= low ? 1 : 0);
+  const offset = meetingBandOffset(source, generated, weights, inZone, agreeingRing, width, height, Math.max(SOFT_ZONE_OFFSET_MIN_PX, Math.round(SOFT_ZONE_OFFSET_PER_1024 * Math.max(width, height) / 1024)));
   let kept = 0, takenCount = 0, coreCount = 0, offsetSum = 0;
   for (let i = 0; i < pixels; i++) {
     if (!inZone[i]) continue;

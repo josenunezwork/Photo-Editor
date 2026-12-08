@@ -179,3 +179,20 @@ it('reads ring-grain statistics outside the whole soft zone and grains only wher
   expect(Array.from(soft.generatedWeight!).map(v => Math.round(v * 100) / 100)).toEqual(Array.from({ length: n }, (_, i) => i >= 4 && i < 8 ? 0.95 : 0));
   expect(Array.from(ringGrainScope(lock, zoneRgba, undefined).generatedWeight!)).toEqual(Array.from({ length: n }, (_, i) => i >= 4 && i < 8 ? 1 : 0));
 });
+
+it('reads the local carrier offset only where carrier and source agree: a shadow leaving the zone does not darken the fill', () => {
+  // Live check 10 (cable photo): the plug's shadow ran out of the zone; the source shadow on the ring differs from the
+  // carrier by design, and averaging it in stamped a dark block on the zone corner.
+  const zoneBox = (x: number, y: number) => inBox(x, y, 40, 152);
+  const coreBox = (x: number, y: number) => x >= 70 && x < 110 && y >= 132 && y < 146;
+  const shadowOut = (x: number, y: number) => x >= 60 && x < 100 && y >= 140 && y < 170; // crosses the zone's bottom side
+  const surface = (x: number, y: number) => tone(x, y) + noise(x, y, 1);
+  const src = raster((x, y) => coreBox(x, y) ? [30, 25, 20, 255] : grey(surface(x, y) - (shadowOut(x, y) ? 50 : 0)));
+  const carrier = raster((x, y) => grey(tone(x, y) + noise(x, y, 2)));
+  const zonePlane = plane(zoneBox);
+  const result = weightGenerativeSoftZone(src, carrier, zonePlane, { core: plane(coreBox), protectedPixels: null }, width, height);
+  // Written core pixels nearest the shadow keep the carrier's level (no dark pull).
+  let pull = 0, n = 0;
+  for (let y = 138; y < 146; y++) for (let x = 70; x < 100; x++) { pull += result.generated[(y * width + x) * 4]! - carrier[(y * width + x) * 4]!; n++; }
+  expect(Math.abs(pull / n)).toBeLessThan(1.5);
+});
