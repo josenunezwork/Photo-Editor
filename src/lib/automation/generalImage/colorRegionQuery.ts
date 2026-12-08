@@ -105,23 +105,23 @@ export function colorRegionQuery(o: ColorRegionQueryOptions): ColorRegionResult 
   if (data.length < total * 4) throw new Error('colorRegionQuery image data too short');
   if (o.within && o.within.length !== total) throw new Error('colorRegionQuery within size mismatch');
   const ref = referenceLab(o), tol = o.toleranceDe;
-  // 0 unknown, 1 in tolerance, 2 out; keyed by 24-bit colour so repeated colours cost one DeltaE00.
-  const memo = new Uint8Array(1 << 24), deMemo = new Map<number, number>(), tmp = new Float64Array(3), lab = { l: 0, a: 0, b: 0 };
+  // DeltaE00 per 24-bit colour, so repeated colours cost one conversion. A map holds only the colours seen: a dense
+  // 2^24 table cost 16 MiB per call, even on a small box.
+  const memo = new Map<number, number>(), tmp = new Float64Array(3), lab = { l: 0, a: 0, b: 0 };
   const mask = new Uint8Array(total), de = new Float32Array(total);
   let candidatePixels = 0;
   for (let i = 0; i < total; i += 1) {
     const p = i * 4;
     if (data[p + 3]! < 128 || (o.within && !o.within[i])) continue;
     const key = (data[p]! << 16) | (data[p + 1]! << 8) | data[p + 2]!;
-    let m = memo[key]!;
-    if (!m) {
+    let d = memo.get(key);
+    if (d === undefined) {
       srgb8ToLabInto(data[p]!, data[p + 1]!, data[p + 2]!, tmp);
       lab.l = tmp[0]!; lab.a = tmp[1]!; lab.b = tmp[2]!;
-      const d = deltaE2000Lab(ref, lab);
-      m = d <= tol ? 1 : 2; memo[key] = m;
-      if (m === 1) deMemo.set(key, d);
+      d = deltaE2000Lab(ref, lab);
+      memo.set(key, d);
     }
-    if (m === 1) { mask[i] = 1; de[i] = deMemo.get(key)!; candidatePixels += 1; }
+    if (d <= tol) { mask[i] = 1; de[i] = d; candidatePixels += 1; }
   }
   const thick = Math.max(1, Math.floor(o.minThicknessPx ?? 3));
   if (thick > 1) suppressThin(mask, width, height, thick);

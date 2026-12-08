@@ -67,3 +67,32 @@ describe('colorRegionQuery', () => {
     expect(performance.now() - t).toBeLessThan(4000);
   });
 });
+
+describe('colorRegionQuery memory', () => {
+  // A dense 2^24 colour table cost 16 MiB per call, even on a 64x64 box: count the typed-array bytes one call allocates.
+  it('allocates in proportion to the box on a 64x64 box, never a 16 MiB colour table', () => {
+    const size = 64;
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i += 1) data.set([(i * 7) & 255, (i * 13) & 255, (i * 29) & 255, 255], i * 4);
+    for (let y = 24; y < 44; y += 1) for (let x = 24; x < 44; x += 1) data.set([...RED, 255], (y * size + x) * 4);
+    const allocations: number[] = [];
+    const Original = globalThis.Uint8Array;
+    globalThis.Uint8Array = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        const array = Reflect.construct(target, args, newTarget) as Uint8Array;
+        allocations.push(array.byteLength);
+        return array;
+      },
+    });
+    let result: ReturnType<typeof colorRegionQuery>;
+    try {
+      result = colorRegionQuery({ image: { data, width: size, height: size }, sampleBox: { x: 30, y: 30, width: 3, height: 3 }, toleranceDe: 10, near: { x: 31, y: 31 } });
+    } finally {
+      globalThis.Uint8Array = Original;
+    }
+    console.info(`[colorRegionQuery alloc] calls=${allocations.length} largest=${Math.max(...allocations)} total=${allocations.reduce((a, b) => a + b, 0)}`);
+    expect(result.selectedPixels).toBeGreaterThan(0);
+    expect(allocations.length).toBeGreaterThan(0);
+    expect(Math.max(...allocations)).toBeLessThanOrEqual(size * size);
+  });
+});

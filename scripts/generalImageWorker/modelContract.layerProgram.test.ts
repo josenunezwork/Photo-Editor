@@ -138,7 +138,11 @@ describe('modelContract LayerProgram integration', () => {
     const repair = projectAgyRequest(makeRequest({ mode: 'repair', scene, refusedRungs: [] }, { previews: [] }));
     expect(repair.systemAppend).toBe(plan.systemAppend);
     expect(repair.promptBlocks[0]).toEqual(plan.promptBlocks[0]);
-    expect(JSON.parse(repair.schemaText).$defs).toEqual(JSON.parse(plan.schemaText).$defs);
+    // A repair keeps the plan's layer definition; its matte names part refs from $defs and offers the inner ring.
+    const repairDefs = JSON.parse(repair.schemaText).$defs, planDefs = JSON.parse(plan.schemaText).$defs;
+    expect(repairDefs.layer).toEqual(planDefs.layer);
+    expect(repairDefs.ref).toEqual({ anyOf: planDefs.matte.anyOf.slice(0, 2) });
+    expect(JSON.stringify(repairDefs.matte)).toContain('"px":{"anyOf":[{"type":"integer","minimum":-64,"maximum":-1}');
     expect(repair.promptBlocks[2]).toMatchObject({ text: repair.stableMetadata });
     expect(repair.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('Copy targetLayerId from repair.targetLayerId.') });
   });
