@@ -126,6 +126,7 @@ import {
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
+import { gradientFillSpec } from '@/tools/paint/gradientRamp';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
@@ -1047,7 +1048,11 @@ interface LayerSessionMachineDefinition<
   ) => LayerSessionFinishPlan;
 }
 
-function discardUnchangedFullDrawable(target: DrawableTarget, backupId: string): boolean {
+function discardUnchangedFullDrawable(
+  target: DrawableTarget,
+  backupId: string,
+  within?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
+): boolean {
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge?.captureDrawableTiles) return false;
   const options = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
@@ -1056,7 +1061,7 @@ function discardUnchangedFullDrawable(target: DrawableTarget, backupId: string):
     captureTilePair: bridge.captureDrawableTilePair
       ? (beforeId, afterId, rects) => bridge.captureDrawableTilePair!(target.layer.id, target.kind, beforeId, afterId, rects, options)
       : undefined,
-  }, backupId, target.layer.id, target.width, target.height);
+  }, backupId, target.layer.id, target.width, target.height, within);
   if (unchanged) bridge.disposeBackup(backupId);
   return unchanged;
 }
@@ -5354,34 +5359,44 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         end: documentToSourcePoint(target.layer, line.end),
       };
       if (layerLine.start.x === layerLine.end.x && layerLine.start.y === layerLine.end.y) return;
-      const pixels = createGradientPixels(
-        target.width,
-        target.height,
-        target.offset,
-        layerLine,
-        foregroundColor,
-        backgroundColor,
-        {
-          shape: toolOptions.gradientShape,
-          colorMode: toolOptions.gradientColorMode,
-          blendSpace: toolOptions.gradientBlendSpace,
-          reverse: toolOptions.gradientReverse,
-          dither: toolOptions.gradientDither,
-          stops: toolOptions.gradientStops,
-        },
-        currentDocument.selection,
-        target.layer,
-      );
-
-      if (!hasVisibleAlpha(pixels)) {
-        return;
+      const gradientOptions = {
+        shape: toolOptions.gradientShape,
+        colorMode: toolOptions.gradientColorMode,
+        blendSpace: toolOptions.gradientBlendSpace,
+        reverse: toolOptions.gradientReverse,
+        dither: toolOptions.gradientDither,
+        stops: toolOptions.gradientStops,
+      };
+      const cpuPixels = () => createGradientPixels(target.width, target.height, target.offset, layerLine, foregroundColor, backgroundColor,
+        gradientOptions, currentDocument.selection, target.layer);
+      // The shader draws the ramp in about a frame; the CPU fill blocks for most of a second at 12 MP.
+      // It keeps the fill a shader cannot take: a selection under rotation, scale or a quad, or a ramp past the stop limit.
+      const bridge = useEditorStore.getState().resourceBridge;
+      const selection = currentDocument.selection;
+      const clipShift = selection ? selectionClipTexelShift(target.layer, target.width, target.height) : null;
+      const spec = bridge?.applyGradient && (!selection || clipShift)
+        ? gradientFillSpec(layerLine, foregroundColor, backgroundColor, gradientOptions)
+        : null;
+      let pixels = null as Uint8Array | null;
+      if (!spec) {
+        pixels = cpuPixels();
+        if (!hasVisibleAlpha(pixels)) return;
       }
 
       const backupId = createId('gradient-backup');
       const finalId = createId('gradient-final');
       copyTarget(target, backupId);
-      applyImage(target, pixels, toolOptions.fillOpacity / 100);
-      if (discardUnchangedFullDrawable(target, backupId)) return;
+      if (spec && bridge?.applyGradient?.(target.layer.id, target.kind, target.width, target.height, spec, toolOptions.fillOpacity / 100,
+        selection && clipShift ? { selection, ...clipShift } : null)) {
+        dirtyRef.current = true;
+      } else {
+        applyImage(target, pixels ?? cpuPixels(), toolOptions.fillOpacity / 100);
+      }
+      // Under a translated selection both fills leave every texel outside its bounds as it was.
+      const written = selection?.bounds && clipShift
+        ? { x: selection.bounds.x - clipShift.shiftX, y: selection.bounds.y - clipShift.shiftY, w: selection.bounds.w, h: selection.bounds.h }
+        : null;
+      if (discardUnchangedFullDrawable(target, backupId, written)) return;
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
         'Gradient fill',
@@ -5397,6 +5412,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       backgroundColor,
       commitCompletedResourceCommand,
       copyTarget,
+      dirtyRef,
       foregroundColor,
       getDrawableTarget,
       restoreTarget,
