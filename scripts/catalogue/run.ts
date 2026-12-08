@@ -29,7 +29,7 @@ import { consistency, imageSummary, manifestCsv, prepareHoldGroups, summary, typ
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
+import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
 import { writeBatchTriage, type TriageDetail, type TriageOcclusionCrop, type TriageVariant } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
@@ -1009,7 +1009,11 @@ export async function runCatalogue(
   let primaryFailure = false;
   let cleanupFailure: AggregateError | null = null;
   let outcome: Manifest | undefined;
-  const markGuard = createPrepareMarkGuard(planned.length);
+  // The guard's resume answers live beside the stage journals and are keyed by content, so a changed file is a miss.
+  const markGuard = createPrepareMarkGuard(planned.length, {
+    read: async name => (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
+    write: async (name, text) => { await directory(join(root, 'mark-guard')); await batchWrite(join(root, 'mark-guard'), name, text); },
+  });
   try {
     if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
     await clearPendingBatchWrites(root);
@@ -1086,13 +1090,19 @@ export async function runCatalogue(
     // Learn the set's corner marks before tone planning, so tone samples and analyses read the cleaned sources.
     const markGuardStart = performance.now();
     const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
+    const markSources: string[] = [];
+    for (const item of planned) {
+      if (!supportsMarkGuard(item.image.path)) continue;
+      const { sourceSha256 } = await sourceFor(assets, item);
+      if (sourceSha256) markSources.push(sourceSha256);
+    }
     await markGuard.learn((async function* () {
       for (const item of planned) {
         if (!supportsMarkGuard(item.image.path)) continue;
         const { source } = await sourceFor(assets, item);
         if (source) yield source;
       }
-    })());
+    })(), markSources);
     let markGuardMs = performance.now() - markGuardStart;
     let markGuardChecks = 0;
     const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
