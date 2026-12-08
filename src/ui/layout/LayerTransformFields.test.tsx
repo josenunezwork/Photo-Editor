@@ -1,7 +1,7 @@
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, updateLayer } from '@/model/Document';
 import { activeLayerOf, createTextContent } from '@/model/Layer';
@@ -160,4 +160,32 @@ it('resizes editable text without baking its source or text content', () => {
   expect(resized.size.h).toBeCloseTo(100.54312);
   expect(resized.text).toBe(text);
   expect(resized.sourceSize).toBe(source);
+});
+it('scrubs a dimension by its label into one History step, and Escape leaves none', () => {
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+  });
+  try {
+    const layer = fields();
+    const depth = useEditorStore.getState().history.undoStack.length;
+    const grip = [...document.querySelectorAll<HTMLElement>('[data-scrub-label]')].find((node) => node.textContent === 'W')!;
+    expect(grip).toBeTruthy();
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    for (let x = 104; x <= 180; x += 4) fireEvent.pointerMove(grip, { clientX: x, pointerId: 1 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+    fireEvent.pointerUp(grip, { clientX: 180, pointerId: 1 });
+    expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(layer.size.w + 20);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+
+    const sized = useEditorStore.getState().document;
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 2 });
+    fireEvent.pointerMove(grip, { clientX: 160, pointerId: 2 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(grip, { clientX: 160, pointerId: 2 });
+    expect(useEditorStore.getState().document).toBe(sized);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

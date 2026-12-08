@@ -126,6 +126,7 @@ export function DraftNumberInput({ onCommit, onEnterCommit, value, ...rest }: Dr
 
   return (
     <NumberInput
+      scrub
       {...rest}
       data-draft-active={draft === null ? undefined : 'true'}
       onBlur={handleBlur}

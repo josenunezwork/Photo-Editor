@@ -7,4 +7,5 @@ export const toolPressBlockCopy = {
   shape: 'Shape layers can’t be painted on',
   locked: 'The selected layer is locked',
   'not-pixels': 'Select a pixel layer to use this tool',
+  mask: 'This tool works on pixels, not masks',
 } as const;
