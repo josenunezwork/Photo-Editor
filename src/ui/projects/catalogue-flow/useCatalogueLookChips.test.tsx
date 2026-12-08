@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { reviseHandBuiltLook } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { useCatalogueLookChips } from './useCatalogueLookChips';
 
 // A version here carries the settings it was built from, so the hook can tell a result made with the shown settings.
@@ -173,4 +174,38 @@ it('adopts settings changed elsewhere as one undoable change and tries them', as
   act(() => { result.current.chips.adopt(result.current.settings); });
   expect(result.current.chips.busy).toBe(false);
   expect(tries).toHaveLength(1);
+});
+
+it('a typed change goes the chips\' way: coalesced with a click, one undo step, and Original size follows the photos', async () => {
+  const { result, tries } = renderChips();
+  const typed = (words: string) => act(() => {
+    const revision = reviseHandBuiltLook({ words, settings: result.current.settings, photoSize });
+    if (revision.kind !== 'change') throw new Error(revision.reply);
+    expect(result.current.chips.revise(revision.settings, revision.followsPhotos)).toBe(true);
+  });
+  act(() => { result.current.chips.choose({ kind: 'shadow', on: true }); });
+  typed('light grey and a bit more room, square 2000');
+  // The selected chips read the typed settings at once.
+  expect(result.current.chips.view).toMatchObject({ background: '#f2f2f2', size: 'square-2000', shadow: true });
+  await waitFor(() => expect(tries).toHaveLength(1));
+  expect(tries[0]!.settings).toMatchObject({ background: '#f2f2f2', margin: 0.15, size: { width: 2000, height: 2000 }, shadow: 'add' });
+  act(() => tries[0]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+
+  typed('original size');
+  expect(result.current.chips.view.size).toBe('photos');
+  await waitFor(() => expect(tries).toHaveLength(2));
+  act(() => tries[1]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+  // Settings already shown change nothing and start no try.
+  act(() => { expect(result.current.chips.revise(result.current.settings, true)).toBe(false); });
+
+  act(() => result.current.chips.undo());
+  expect(result.current.settings).toMatchObject({ size: { width: 2000, height: 2000 }, background: '#f2f2f2' });
+  act(() => result.current.chips.undo());
+  expect(result.current.settings).toMatchObject({ background: '#ffffff', margin: 0.1, shadow: 'keep', size: photoSize });
+  expect(result.current.chips.canUndo).toBe(false);
+  await waitFor(() => expect(tries).toHaveLength(3));
+  act(() => tries[2]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
 });

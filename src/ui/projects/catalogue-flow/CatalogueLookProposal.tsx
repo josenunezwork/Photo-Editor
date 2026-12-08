@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -11,6 +11,7 @@ import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/proj
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
+import type { HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
@@ -112,6 +113,8 @@ function LargePair({ candidate, title, onClose }: {
 }
 
 const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
+// A refusal's suggestions: small, rounded and quiet, so the reply line stays one line high.
+const SUGGESTION = 'focus-ring -my-0.5 inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40';
 const TRACK = 'control-track inline-flex overflow-hidden rounded border border-control bg-input';
 
 function sizeChipLabel(choice: LookSizeChoice): string {
@@ -154,6 +157,27 @@ function LookChips({ chips, disabled, onChip }: {
 }
 
 /**
+ * One quiet field under the panel's buttons (beside the chips there is no room at 1280 px, and a row of its own would
+ * push the first tile row off a 720 px window). Enter reads the words on this device and makes the change through the
+ * chips' own path. The field is never disabled, so focus stays in it while the samples are tried again.
+ */
+function LookWords({ inputRef, words, onWords, onSubmit }: {
+  readonly inputRef: RefObject<HTMLInputElement>;
+  readonly words: string;
+  readonly onWords: (words: string) => void;
+  readonly onSubmit: (words: string) => void;
+}) {
+  return <input aria-label={COPY.wordsLabel} autoComplete="off" className="focus-ring h-7 w-full min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-secondary"
+    data-catalogue-look-words enterKeyHint="done" onChange={event => onWords(event.target.value)}
+    onKeyDown={event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || !words.trim()) return;
+      event.preventDefault();
+      onSubmit(words);
+    }}
+    placeholder={COPY.wordsPlaceholder} ref={inputRef} spellCheck={false} type="text" value={words} />;
+}
+
+/**
  * The look the project page proposes on its own: three samples before and after, the look in one line, and one
  * button that uses it on every photo. It sits under the status band on the page's own surface, not over the grid.
  */
@@ -175,6 +199,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
+  // The reply to the last typed change; any other change (a chip, Undo Change) makes it stale, so it goes.
+  const [reply, setReply] = useState<HandBuiltLookRevision | null>(null);
+  const [words, setWords] = useState('');
+  const wordsRef = useRef<HTMLInputElement>(null);
+  // The words clear once a change is made (typed or a suggestion) and stay for an edit after a refusal.
+  const submitWords = (text: string) => {
+    const result = proposal.reviseByWords(text);
+    if (!result) return;
+    setReply(result);
+    if (result.kind !== 'refusal') setWords('');
+  };
   if (availability !== 'available') return null;
   const { samples, trials, previousTrials, trialProgress, version, documentById } = authoring;
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
@@ -224,14 +259,21 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
         {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{lookSummary(tried, ownSize)}</p> : null}
         {/* Beside the look line it steps back: one quiet button, so the chips' row keeps its one line at 1280 px. */}
         {chips.canUndo ? <button className={`${GHOST} -my-1 self-center`} data-catalogue-look-undo disabled={!proposal.canAdjust}
-          onClick={proposal.undoChange} type="button">{COPY.undoChange}</button> : null}
+          onClick={() => { setReply(null); proposal.undoChange(); }} type="button">{COPY.undoChange}</button> : null}
         {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
         <div className="flex min-h-4 basis-full flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
+          {/* A typed change's reply leads the line; a refusal offers up to three changes that are understood as written. */}
+          <p aria-live="polite" className="empty:-mr-3 text-primary" data-catalogue-look-words-reply={reply?.kind ?? ''}>{reply?.reply}</p>
+          {reply?.kind === 'refusal' ? <span aria-label={COPY.wordsSuggestionsLabel} className="flex flex-wrap gap-1" role="group">
+            {reply.suggestions.slice(0, 3).map(words => <button className={SUGGESTION} data-catalogue-look-words-suggestion
+              disabled={!proposal.canAdjust} key={words} onClick={() => { submitWords(words); wordsRef.current?.focus(); }} type="button">{words}</button>)}
+          </span> : null}
           <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
           {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-1">
+      <div className="grid shrink-0 gap-1">
+        <div className="flex flex-wrap items-center gap-1">
         {nothingToShow ? null : <button className={PRIMARY} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
           {COPY.applyToAll(proposal.runCount)}
         </button>}
@@ -239,10 +281,12 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
           {COPY.change}
         </button>
         <button className={GHOST} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
+        </div>
+        {nothingToShow || !tried ? null : <LookWords inputRef={wordsRef} onSubmit={submitWords} onWords={setWords} words={words} />}
       </div>
     </div>
     {nothingToShow || !tried ? null : <LookChips chips={chips} disabled={!proposal.canAdjust}
-      onChip={chip => { proposal.adjust(chip); }} />}
+      onChip={chip => { setReply(null); proposal.adjust(chip); }} />}
   </section>;
 }
 

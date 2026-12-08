@@ -415,6 +415,8 @@ export interface RgbCrop extends RgbaImage {
   readonly placedAssetBox?: NormRect;
   readonly matchRingReplay?: true;
   readonly deviceDonorReplay?: true;
+  /** `op:repair-compression` measured and repaired the native pixels under this crop; Keep repeats it on the native grid. */
+  readonly compressionRepairReplay?: true;
   /**
    * Coverage a worker removal grew beyond the requested matte before solving (a thin structure's rim, its attached cast
    * shadow), on this crop's grid. `alpha` is 255 only outside the requested matte; `data` is the worker's RGBA for the
@@ -483,7 +485,16 @@ export type StandardLayerEdgeReplay =
    * crop grid (`width` x `height`, RGB interleaved). Keep multiplies native pixels by the upsampled ratio so native
    * floor texture survives under the working-grid shadow.
    */
-  | Readonly<{ kind: 'ground-ratio'; ratio: Float32Array; width: number; height: number }>;
+  | Readonly<{
+      kind: 'ground-ratio'; ratio: Float32Array; width: number; height: number;
+      /**
+       * `op:repair-glare` adds a linear offset per pixel and channel (same layout as `ratio`), so Keep computes
+       * `(native + eps)·ratio − eps + offset`: the solved veil subtracted from native pixels, not a blurred patch.
+       */
+      offset?: Float32Array;
+    }>
+  /** `op:repair-compression` ran on native pixels for the preview; Keep reruns the same repair on the native grid. */
+  | Readonly<{ kind: 'compression-repair' }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';

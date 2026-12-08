@@ -4,6 +4,8 @@ import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 export interface ExportEncodeWorkerLike {
   onmessage: ((event: MessageEvent<EncoderResponse>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
+  /** A reply the page cannot read; optional so older fakes keep working. */
+  onmessageerror?: ((event: MessageEvent) => void) | null;
   postMessage(message: EncoderRequest, transfer: Transferable[]): void;
   terminate(): void;
 }
@@ -16,6 +18,34 @@ export interface ExportEncodeJob {
   readonly signal?: AbortSignal;
   /** Rejection text when the worker dies on the retry as well (or cannot be retried). */
   readonly crashMessage: string;
+  /** Output size, for the silence allowed before the encode counts as stalled. Defaults from `bytes`. */
+  readonly megapixels?: number;
+}
+
+/**
+ * An encode worker that died without an error event (out of memory, killed by the browser)
+ * never answers. This error settles that wait so the export's busy state clears; the next
+ * encode starts a fresh worker, so trying again can succeed.
+ */
+export class ExportEncodeStalledError extends Error {
+  readonly retryable = true;
+  constructor(readonly waitedMs: number) {
+    super('The export stopped responding.');
+    this.name = 'ExportEncodeStalledError';
+  }
+}
+
+/**
+ * Silence allowed before an encode counts as stalled. Measured 2026-12-07 on an Apple-silicon
+ * Mac: a 100 MP PNG and a 100 MP 16-bit TIFF each encode in about 3.5 s, so 60 s + 3 s per
+ * megapixel (360 s at 100 MP) leaves about 100x for a slow machine; a 12 MP photo gets 96 s.
+ */
+export const ENCODE_STALL_BASE_MS = 60_000;
+export const ENCODE_STALL_PER_MEGAPIXEL_MS = 3_000;
+const ENCODE_STALL_MAX_MS = 15 * 60_000;
+
+export function encodeStallTimeoutMs(megapixels: number): number {
+  return Math.min(ENCODE_STALL_MAX_MS, ENCODE_STALL_BASE_MS + Math.ceil(Math.max(0, megapixels)) * ENCODE_STALL_PER_MEGAPIXEL_MS);
 }
 
 export interface ExportEncodePool {
@@ -106,6 +136,7 @@ interface QueuedJob {
   attempts: number;
   id: number;
   slot: Slot | null;
+  watchdog: ReturnType<typeof setTimeout> | null;
 }
 
 interface Slot {
@@ -136,6 +167,7 @@ export function createExportEncodePool(options: ExportEncodePoolOptions): Export
     clearIdle(slot);
     slot.worker.onmessage = null;
     slot.worker.onerror = null;
+    slot.worker.onmessageerror = null;
     slot.worker.terminate();
     const index = slots.indexOf(slot);
     if (index >= 0) slots.splice(index, 1);
@@ -143,6 +175,8 @@ export function createExportEncodePool(options: ExportEncodePoolOptions): Export
   const release = (entry: QueuedJob) => {
     const slot = entry.slot;
     entry.slot = null;
+    if (entry.watchdog !== null) clearTimeout(entry.watchdog);
+    entry.watchdog = null;
     if (slot) {
       bytesInFlight -= entry.job.bytes;
       slot.job = null;
@@ -167,7 +201,7 @@ export function createExportEncodePool(options: ExportEncodePoolOptions): Export
       park(slot);
       pump();
     };
-    slot.worker.onerror = () => {
+    const crashed = () => {
       const entry = slot.job;
       retire(slot);
       if (entry) {
@@ -179,6 +213,8 @@ export function createExportEncodePool(options: ExportEncodePoolOptions): Export
       }
       pump();
     };
+    slot.worker.onerror = crashed;
+    slot.worker.onmessageerror = crashed;
     slots.push(slot);
     return slot;
   };
@@ -190,6 +226,16 @@ export function createExportEncodePool(options: ExportEncodePoolOptions): Export
     entry.slot = slot;
     slot.job = entry;
     bytesInFlight += entry.job.bytes;
+    const stallMs = encodeStallTimeoutMs(entry.job.megapixels ?? entry.job.bytes / (4 * WORKER_COPIES_PER_JOB) / 1e6);
+    entry.watchdog = setTimeout(() => {
+      entry.watchdog = null;
+      // Terminated, not reused: a silent worker may still be holding this photo.
+      release(entry);
+      retire(slot);
+      entry.detach();
+      entry.reject(new ExportEncodeStalledError(stallMs));
+      pump();
+    }, stallMs);
     try {
       slot.worker.postMessage({ ...entry.job.request, id: entry.id }, entry.job.transfer ?? []);
     } catch (error) {
@@ -233,7 +279,7 @@ export function createExportEncodePool(options: ExportEncodePoolOptions): Export
           pump();
         };
         const entry: QueuedJob = {
-          job, attempts: 0, id: 0, slot: null,
+          job, attempts: 0, id: 0, slot: null, watchdog: null,
           resolve, reject,
           detach: () => signal?.removeEventListener('abort', abort),
         };

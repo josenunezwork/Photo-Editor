@@ -13,6 +13,7 @@ import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
+import { quoteCreativeAssignmentWorkingExamplesV1 } from './workingExamples';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
 } from './geometryAndNoise';
@@ -73,7 +74,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,
-  notUnderstood: 'I can’t make that change here yet; try “Make it warmer” or “More contrast”.',
+  notUnderstood: `I can’t make that change here yet; try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo', 2)}.`,
+  /** The same refusal inside a marked area names what works in an area, from the list the area chips can share. */
+  notUnderstoodInArea: `I can’t make that change in this area yet; here I can do ${quoteCreativeAssignmentWorkingExamplesV1('area', 3)}.`,
   nearestCrop: 'Ask adjusts light and colour here; use Crop or Rotate in the toolbar to reframe.',
   nearestRetouch: 'Ask can’t erase or retouch objects here; use Heal or Clone in the toolbar, or connect the image engine.',
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
@@ -597,11 +600,12 @@ function nearestCapabilityCopy(wording: string): string | null {
 }
 
 export function describeCreativeAssignmentHintV1(input: Readonly<{
-  unserved: readonly Readonly<{ wording: string; support: CreativeAssignmentSupportV1; operation?: CreativeAssignmentOperationValueV1 | null }>[];
+  unserved: readonly Readonly<{ wording: string; support: CreativeAssignmentSupportV1; operation?: CreativeAssignmentOperationValueV1 | null; scope?: CreativeAssignmentScopeV1 }>[];
   conversation: CreativeAssignmentConversationV1 | null;
   requestText?: string;
 }>): CreativeAssignmentReplyV1 | null {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  const notUnderstood = notUnderstoodFor(input.unserved);
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
   const engineFallback = input.requestText && describeImageEngineFallback(input.requestText);
   if (engineFallback && input.unserved.some(clause => clause.support === 'unsupported' || clause.support === 'guided')) return hint('not-understood', engineFallback);
@@ -638,10 +642,16 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
     const named = creativeAssignmentNamedTreatmentV1(clause.wording);
     if (named?.kind === 'look' && !named.look.operations) return hint('look-elsewhere', copy.lookElsewhere(named.look.label));
     if (clause.support === 'unsupported' || clause.support === 'guided') {
-      return hint('not-understood', nearestCapabilityCopy(clause.wording) ?? copy.notUnderstood);
+      return hint('not-understood', nearestCapabilityCopy(clause.wording) ?? notUnderstood);
     }
   }
   return null;
+}
+
+/** The plain refusal, naming examples that work where the request was asked: a marked area or the whole photo. */
+function notUnderstoodFor(unserved: readonly Readonly<{ scope?: CreativeAssignmentScopeV1 }>[]): string {
+  return unserved.some(clause => clause.scope?.kind === 'region')
+    ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood;
 }
 
 type HintReason = Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'];
@@ -652,7 +662,7 @@ const hintOf = (reason: HintReason, text: string): CreativeAssignmentReplyV1 => 
  * answers above have nothing to say. Never null: a request Ask cannot do always gets an answer, and
  * the draft already on the photo stays as it is.
  */
-export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string }>[]): CreativeAssignmentReplyV1 {
+export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Readonly<{ support: CreativeAssignmentSupportV1; wording?: string; scope?: CreativeAssignmentScopeV1 }>[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const targetClause = unserved.find(clause => clause.support === 'needs-target');
   if (targetClause?.wording && autoCorrectionKind(targetClause.wording) === 'colour') {
@@ -683,7 +693,7 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   }
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);
   const nearest = unserved.map(clause => clause.wording ? nearestCapabilityCopy(clause.wording) : null).find(Boolean);
-  return hintOf('not-understood', nearest ?? copy.notUnderstood);
+  return hintOf('not-understood', nearest ?? notUnderstoodFor(unserved));
 }
 
 /** Summarizes what the active draft has changed relative to `baseline` in one plain sentence without altering the draft. */

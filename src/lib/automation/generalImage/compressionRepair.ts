@@ -1,4 +1,6 @@
-import type { Raster } from './layerProgramTypes';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import type { Size } from '@/lib/marketplace/types';
+import type { PixelRect, Raster, RgbCrop } from './layerProgramTypes';
 
 /**
  * Phase-locked JPEG artefact measurement and $0 repair. Nothing here invents detail: every pass only
@@ -359,4 +361,132 @@ export function repairCompressionArtefacts(image: Raster): Raster {
     data[i * 4 + 2] = clampByte(yv + 1.772 * cbv);
   }
   return { width: image.width, height: image.height, data };
+}
+
+/** Larger rasters are repaired in tiles so a 12 MP photo never holds whole-photo float planes twice. */
+const REPAIR_TILE = 2048;
+const REPAIR_TILE_LIMIT = REPAIR_TILE * REPAIR_TILE;
+/** Context read around a native region or tile: two blocks, covering the deblock span and the dering band. */
+const REPAIR_CONTEXT_PX = 16;
+
+function sliceRaster(image: Raster, x0: number, y0: number, width: number, height: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const from = ((y0 + y) * image.width + x0) * 4;
+    data.set(image.data.subarray(from, from + width * 4), y * width * 4);
+  }
+  return { width, height, data };
+}
+
+/**
+ * The same repair for photos of any size. Up to 2048×2048 it is `repairCompressionArtefacts` itself; above that each
+ * 2048 px tile is measured and repaired with a 16 px read collar and only its own interior is written. Returns the
+ * input itself when no tile measured an artefact.
+ */
+export function repairCompressionArtefactsTiled(image: Raster): Raster {
+  if (image.width * image.height <= REPAIR_TILE_LIMIT) return repairCompressionArtefacts(image);
+  let data: Uint8Array | null = null;
+  for (let ty = 0; ty < image.height; ty += REPAIR_TILE) {
+    for (let tx = 0; tx < image.width; tx += REPAIR_TILE) {
+      const x0 = Math.max(0, tx - REPAIR_CONTEXT_PX), y0 = Math.max(0, ty - REPAIR_CONTEXT_PX);
+      const x1 = Math.min(image.width, tx + REPAIR_TILE + REPAIR_CONTEXT_PX);
+      const y1 = Math.min(image.height, ty + REPAIR_TILE + REPAIR_CONTEXT_PX);
+      const tile = sliceRaster(image, x0, y0, x1 - x0, y1 - y0);
+      const repaired = repairCompressionArtefacts(tile);
+      if (repaired === tile) continue;
+      data ??= new Uint8Array(image.data);
+      const w = Math.min(image.width, tx + REPAIR_TILE) - tx;
+      for (let y = ty; y < Math.min(image.height, ty + REPAIR_TILE); y += 1) {
+        const from = ((y - y0) * tile.width + tx - x0) * 4;
+        data.set(repaired.data.subarray(from, from + w * 4), (y * image.width + tx) * 4);
+      }
+    }
+  }
+  return data ? { width: image.width, height: image.height, data } : image;
+}
+
+/** Native pixels a working-grid region covers, by the same rounding Keep uses to place a retained patch. */
+export function compressionRepairNativeRoi(workingRoi: PixelRect, working: Size, native: Size): PixelRect {
+  const x0 = Math.max(0, Math.floor((workingRoi.x * native.width) / working.width));
+  const y0 = Math.max(0, Math.floor((workingRoi.y * native.height) / working.height));
+  const x1 = Math.min(native.width, Math.ceil(((workingRoi.x + workingRoi.width) * native.width) / working.width));
+  const y1 = Math.min(native.height, Math.ceil(((workingRoi.y + workingRoi.height) * native.height) / working.height));
+  return { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+}
+
+/** The native window read for a region: the region plus a 16 px collar, clamped to the photo. */
+export function compressionRepairNativeWindow(roi: PixelRect, native: Size): PixelRect {
+  const x = Math.max(0, roi.x - REPAIR_CONTEXT_PX), y = Math.max(0, roi.y - REPAIR_CONTEXT_PX);
+  return {
+    x, y,
+    width: Math.min(native.width, roi.x + roi.width + REPAIR_CONTEXT_PX) - x,
+    height: Math.min(native.height, roi.y + roi.height + REPAIR_CONTEXT_PX) - y,
+  };
+}
+
+/**
+ * Repairs `roi` of a native-grid window (`windowRoi` is where `window` sits on the photo). Returns the repaired RGBA
+ * of `roi` alone, or null when nothing was measured. Preview and Keep both call this, so on the same native pixels
+ * they make the same repair.
+ */
+export function repairCompressionNativeRegion(window: Raster, windowRoi: PixelRect, roi: PixelRect): Uint8Array | null {
+  const repaired = repairCompressionArtefactsTiled(window);
+  if (repaired === window) return null;
+  const region = sliceRaster(repaired, roi.x - windowRoi.x, roi.y - windowRoi.y, roi.width, roi.height);
+  const before = sliceRaster(window, roi.x - windowRoi.x, roi.y - windowRoi.y, roi.width, roi.height);
+  return region.data.some((value, i) => value !== before.data[i]) ? region.data : null;
+}
+
+/**
+ * Downscaled previews lose the 8×8 grid, so the repair is measured and made on the native pixels under the working
+ * crop and shown as its mean linear-light change per working pixel, added to the working crop. Returns null when the
+ * native photo is not larger than the working grid or cannot be read; returns the crop unchanged when the native
+ * photo measured clean.
+ */
+export async function repairCompressionOnNativeGrid(
+  crop: RgbCrop, alpha: Uint8Array, working: Size, native: Size,
+  readNativeRoi: (roi: PixelRect) => Promise<Uint8Array | null>,
+): Promise<RgbCrop | null> {
+  if (native.width < working.width || native.height < working.height
+    || (native.width === working.width && native.height === working.height)) return null;
+  const roi = compressionRepairNativeRoi(crop.roi, working, native);
+  const windowRoi = compressionRepairNativeWindow(roi, native);
+  const pixels = await readNativeRoi(windowRoi);
+  if (!pixels || pixels.length !== windowRoi.width * windowRoi.height * 4) return null;
+  const window: Raster = { width: windowRoi.width, height: windowRoi.height, data: pixels };
+  const repaired = repairCompressionNativeRegion(window, windowRoi, roi);
+  const result: RgbCrop = { width: crop.width, height: crop.height, roi: { ...crop.roi }, data: crop.data.slice(),
+    compressionRepairReplay: true };
+  if (!repaired) return result;
+  const n = crop.width * crop.height;
+  const sums = new Float32Array(n * 3), counts = new Uint32Array(n);
+  const columns = new Int32Array(roi.width);
+  for (let x = 0; x < roi.width; x += 1) {
+    columns[x] = Math.floor((roi.x + x + 0.5) * working.width / native.width) - crop.roi.x;
+  }
+  for (let y = 0; y < roi.height; y += 1) {
+    const wy = Math.floor((roi.y + y + 0.5) * working.height / native.height) - crop.roi.y;
+    if (wy < 0 || wy >= crop.height) continue;
+    const row = (roi.y + y - windowRoi.y) * windowRoi.width + roi.x - windowRoi.x;
+    for (let x = 0; x < roi.width; x += 1) {
+      const wx = columns[x]!;
+      if (wx < 0 || wx >= crop.width) continue;
+      const cell = wy * crop.width + wx;
+      counts[cell] += 1;
+      const o = (y * roi.width + x) * 4, s = (row + x) * 4;
+      if (repaired[o] === pixels[s] && repaired[o + 1] === pixels[s + 1] && repaired[o + 2] === pixels[s + 2]) continue;
+      for (let c = 0; c < 3; c += 1) {
+        sums[cell * 3 + c] += SRGB8_TO_LINEAR[repaired[o + c]!]! - SRGB8_TO_LINEAR[pixels[s + c]!]!;
+      }
+    }
+  }
+  const data = result.data;
+  for (let cell = 0; cell < n; cell += 1) {
+    if (!alpha[cell] || !counts[cell] || data[cell * 4 + 3] !== 255) continue;
+    for (let c = 0; c < 3; c += 1) {
+      const delta = sums[cell * 3 + c]! / counts[cell]!;
+      if (delta) data[cell * 4 + c] = encodeLinear(SRGB8_TO_LINEAR[data[cell * 4 + c]!]! + delta);
+    }
+  }
+  return result;
 }

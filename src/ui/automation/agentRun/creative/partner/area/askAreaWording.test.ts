@@ -44,8 +44,9 @@ describe('readAskAreaWordingV1', () => {
     ['brighter in this area and warmer', 'exposure'],
   ];
 
-  it.each(pointed)('“%s” is refused as written and drafts %s once the pointing words are read', (words, operation) => {
-    expect(plannedOperations(words)).toBeNull();
+  // The on-device interpreter now reads pointing words itself in a marked area (regions/areaPointingWords.ts).
+  it.each(pointed)('“%s” drafts %s as written and once the pointing words are read', (words, operation) => {
+    expect(plannedOperations(words)).toContain(operation);
     expect(plannedOperations(readAskAreaWordingV1(words))).toContain(operation);
   });
 
