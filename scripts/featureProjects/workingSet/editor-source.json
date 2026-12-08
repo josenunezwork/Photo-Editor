@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0207f8782776e1dae3404ba4a203e95a5ebac400",
-  "editorRevision": "0207f8782776e1dae3404ba4a203e95a5ebac400",
+  "qualifiedBase": "756a05fb8ae9b7ccc0a5ee3de3030a54a36b3d09",
+  "editorRevision": "756a05fb8ae9b7ccc0a5ee3de3030a54a36b3d09",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "6ee1b850e93403ded8f2da834b7c422756bb24f34fdfc19e8ec726bf42a3d667",
-      "bytes": 59412
+      "sha256": "ae8d369663aa220660f372b267ff3f0825536632aa8fba91c221782a12080ed0",
+      "bytes": 59435
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "ace38de588faca996f85f0bb6078b4a0970a1e3f94c827782c18b6d06e62c51c",
-      "bytes": 350436
+      "sha256": "cab5238526d763319f64f4c82b77ecd7abb1cd09be16489d9037c242cbd296d3",
+      "bytes": 350653
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6500,6 +6500,16 @@
       "bytes": 35731
     },
     {
+      "path": "src/lib/automation/generalImage/sources/missedSiblingHotspots.ts",
+      "sha256": "328f75af9ec841e2ab727fbd06bf4acb287318014068c152350603e441eb62b0",
+      "bytes": 6839
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/missedSiblingProtection.ts",
+      "sha256": "400e93f42e6c995ab7849a1ffab81c35507cc5d0a43a21c68800ce720ed951d2",
+      "bytes": 2369
+    },
+    {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
       "sha256": "14b315f89c2c52bdb868e1aa601a6224571088254f402df5f43d49777f0dcd4b",
       "bytes": 20875
@@ -6531,8 +6541,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
-      "sha256": "2bb860cb8be8600bbad36fdfe219fb7cba07040b131f5f06b034c450b28e3c12",
-      "bytes": 81591
+      "sha256": "7c417ef8dabb1502d78b7b85114b873a562051bf4ea09fb8b521e21a2eeb065b",
+      "bytes": 82832
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalWitnessKernel.ts",
@@ -6566,8 +6576,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/unmaskedSiblings.ts",
-      "sha256": "ce2e40b298182aac1f6d513bb226bc6c92e0ade1d2b4e74acdd1375140552f74",
-      "bytes": 34071
+      "sha256": "125b996c3000874c2c509f575e1ac17f89257bc209b4cea9baf5ddc6d28e0755",
+      "bytes": 34351
     },
     {
       "path": "src/lib/automation/generalImage/sources/workerRefusalReasons.ts",
@@ -11636,8 +11646,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "f8918d02ec32ca5c69df2020e4fb400bf5bfacc05ef7c27cb1d4ec0ab060abfb",
-      "bytes": 159494
+      "sha256": "e455ffb0f93bad36d6385984b09ff1a88372eb1e197bb990ed165760afda7232",
+      "bytes": 159962
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -18441,8 +18451,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "57c7f0e8c7fbc3d30816632f405493298a59a80d06d9aa589cc2c1f46fe57bf8",
-      "bytes": 151376
+      "sha256": "4bb9253355a7d9ba9ea5c278f83b750190b71f3f1479551dcdb3c3d0a92de614",
+      "bytes": 154265
     }
   ]
 }
