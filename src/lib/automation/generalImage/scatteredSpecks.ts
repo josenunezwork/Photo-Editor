@@ -114,10 +114,207 @@ function median(values: number[]): number {
 }
 
 /**
- * Finds small compact blobs of one polarity inside `allowed` (the surface minus protected parts). A blob is admitted
- * when it is small for the frame, roughly round (grain streaks are long), clearly brighter (or darker) than its own
- * ring, and does not touch anything outside `allowed`. Too many blobs, or blobs covering a large share of the
- * surface, mean the surface texture itself answered, and nothing is returned.
+ * Sliding min (or max) along straight lines of direction (dx, dy), covering about `r` pixels either side. Every
+ * pixel lies on exactly one line: lines start where the previous step would leave the frame.
+ */
+function lineFilter(
+  src: Uint8Array, width: number, height: number, r: number, dx: number, dy: number, max: boolean,
+): Uint8Array {
+  if (dy === 0) return filter1d(src, width, height, r, true, max);
+  if (dx === 0) return filter1d(src, width, height, r, false, max);
+  const out = new Uint8Array(src.length);
+  const k = Math.max(1, Math.round(r / Math.hypot(dx, dy)));
+  const span = 2 * k + 1;
+  const longest = Math.max(width, height) + 2 * k + span;
+  const index = new Int32Array(longest), g = new Uint8Array(longest), h = new Uint8Array(longest);
+  const pad = max ? 0 : 255;
+  for (let y0 = 0; y0 < height; y0++) for (let x0 = 0; x0 < width; x0++) {
+    const px = x0 - dx, py = y0 - dy;
+    if (px >= 0 && px < width && py >= 0 && py < height) continue;
+    let length = 0;
+    for (let x = x0, y = y0; x >= 0 && x < width && y >= 0 && y < height; x += dx, y += dy) index[length++] = y * width + x;
+    const total = length + 2 * k;
+    const at = (q: number) => {
+      const p = q - k;
+      return p < 0 || p >= length ? pad : src[index[p]!]!;
+    };
+    for (let q = 0; q < total; q++) {
+      const v = at(q);
+      g[q] = q % span === 0 ? v : max ? Math.max(g[q - 1]!, v) : Math.min(g[q - 1]!, v);
+    }
+    for (let q = total - 1; q >= 0; q--) {
+      const v = at(q);
+      h[q] = q % span === span - 1 || q === total - 1 ? v : max ? Math.max(h[q + 1]!, v) : Math.min(h[q + 1]!, v);
+    }
+    for (let p = 0; p < length; p++) {
+      const a = h[p]!, b = g[p + span - 1]!;
+      out[index[p]!] = max ? Math.max(a, b) : Math.min(a, b);
+    }
+  }
+  return out;
+}
+
+const LINE_DIRECTIONS: readonly (readonly [number, number])[] = [
+  [1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [-1, 2], [-1, 1], [-2, 1],
+];
+
+/**
+ * Line-suppressed top-hat: the least contrast a blob keeps under a linear closing (dark) or opening (light) in each
+ * of eight directions. A speck is filled in from every direction; a grain line or sheen streak longer than the window
+ * survives the pass along its own length, so its response is near zero.
+ */
+function directionalTopHat(luma: Uint8Array, width: number, height: number, r: number, light: boolean): Uint8Array {
+  const least = new Uint8Array(luma.length).fill(255);
+  for (const [dx, dy] of LINE_DIRECTIONS) {
+    const background = light
+      ? lineFilter(lineFilter(luma, width, height, r, dx, dy, false), width, height, r, dx, dy, true)
+      : lineFilter(lineFilter(luma, width, height, r, dx, dy, true), width, height, r, dx, dy, false);
+    for (let i = 0; i < least.length; i++) {
+      const value = light ? luma[i]! - background[i]! : background[i]! - luma[i]!;
+      if (value < least[i]!) least[i] = value;
+    }
+  }
+  return least;
+}
+
+/** The neighbourhood pass's levels, as a share of the main pass's. */
+const NEIGHBOURHOOD_EASE = 0.85;
+
+/** The line-suppressed top-hat over one box of the frame (plus a margin for the windows); zero elsewhere. */
+function directionalTopHatWithin(
+  luma: Uint8Array, width: number, height: number, r: number, light: boolean,
+  box: Readonly<{ bx0: number; by0: number; bx1: number; by1: number }>,
+): Uint8Array {
+  const margin = 2 * r + 2;
+  const x0 = Math.max(0, box.bx0 - margin), y0 = Math.max(0, box.by0 - margin);
+  const x1 = Math.min(width - 1, box.bx1 + margin), y1 = Math.min(height - 1, box.by1 + margin);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  if (w === width && h === height) return directionalTopHat(luma, width, height, r, light);
+  const crop = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) crop.set(luma.subarray((y + y0) * width + x0, (y + y0) * width + x0 + w), y * w);
+  const part = directionalTopHat(crop, w, h, r, light);
+  const least = new Uint8Array(luma.length);
+  for (let y = 0; y < h; y++) least.set(part.subarray(y * w, (y + 1) * w), (y + y0) * width + x0);
+  return least;
+}
+
+interface SpeckPass {
+  readonly core: Uint8Array;
+  readonly count: number;
+  readonly coreArea: number;
+  readonly contrastSum: number;
+  /** Candidate blobs refused as too big or too long: specks merged with a sheen streak or grain land here. */
+  readonly merged: Uint8Array;
+}
+
+/** The candidate (low) and admission (high) levels of a top-hat response, from its own spread over the surface. */
+function surfaceLevels(hat: Uint8Array, allowed: Uint8Array): Readonly<{ low: number; high: number }> {
+  const samples: number[] = [];
+  for (let i = 0; i < hat.length; i += 3) if (allowed[i]) samples.push(hat[i]!);
+  const mid = median(samples.slice());
+  const mad = median(samples.map(value => Math.abs(value - mid)));
+  const sigma = Math.max(1, 1.4826 * mad);
+  return { high: Math.max(20, mid + 4 * sigma), low: Math.max(10, mid + 2.5 * sigma) };
+}
+
+/**
+ * Admits the small, roughly round, clearly contrasting blobs of one top-hat response inside `allowed`. `skip` marks
+ * pixels an earlier pass already took. A `neighbourhood` read (of a line-suppressed response) admits blobs as flat as
+ * foreshortened crumbs on a receding table, and judges each against the suppressed response of its ring, so a sheen
+ * streak beside a crumb does not count as a busy ring.
+ */
+function admitSpecks(input: {
+  readonly hat: Uint8Array; readonly luma: Uint8Array; readonly allowed: Uint8Array; readonly light: boolean;
+  readonly width: number; readonly height: number; readonly levels: Readonly<{ low: number; high: number }>;
+  readonly skip?: Uint8Array; readonly neighbourhood?: boolean;
+}): SpeckPass {
+  const { hat, luma, allowed, light, width, height, skip, neighbourhood } = input;
+  const { low, high } = input.levels;
+  const maxElongation = neighbourhood ? 4 : 3;
+  // The main pass compares luma with its ring; the neighbourhood pass compares the line-suppressed response.
+  const value = neighbourhood ? hat : luma;
+  const n = width * height;
+  const candidate = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (allowed[i] && hat[i]! >= low) candidate[i] = 1;
+  const { labels, components } = labelComponents(candidate, width, height, 8);
+  const { maxArea, maxDiameter } = speckLimits(width, height);
+  const core = new Uint8Array(n), merged = new Uint8Array(n);
+  const mark = (target: Uint8Array, id: number, x0: number, y0: number, x1: number, y1: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (labels[i] === id) target[i] = 255;
+    }
+  };
+  let count = 0, coreArea = 0, contrastSum = 0;
+  for (const component of components) {
+    const a = component.pixels;
+    const { x: x0, y: y0 } = component.box;
+    const x1 = x0 + component.box.width - 1, y1 = y0 + component.box.height - 1;
+    const id = component.id;
+    if (a < 2) continue;
+    if (a > maxArea || component.box.width > maxDiameter * 1.4 || component.box.height > maxDiameter * 1.4) {
+      mark(merged, id, x0, y0, x1, y1);
+      continue;
+    }
+    let peak = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sum = 0, touches = false, taken = false;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (labels[i] !== id) continue;
+      peak = Math.max(peak, hat[i]!);
+      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sum += value[i]!;
+      if (skip?.[i]) taken = true;
+      // A blob cut by a protected part or the surface edge may be the edge of something else.
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1
+        || !allowed[i - 1] || !allowed[i + 1] || !allowed[i - width] || !allowed[i + width]) touches = true;
+    }
+    if (peak < high || touches || taken) continue;
+    // Shape: a grain streak is long and thin, a crumb is roughly round.
+    const mx = sx / a, my = sy / a;
+    const cxx = sxx / a - mx * mx + 1 / 12, cyy = syy / a - my * my + 1 / 12, cxy = sxy / a - mx * my;
+    const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+    const elongation = Math.sqrt((tr / 2 + disc) / Math.max(1e-6, tr / 2 - disc));
+    if (elongation > maxElongation) {
+      mark(merged, id, x0, y0, x1, y1);
+      continue;
+    }
+    // Ring: the allowed surface right around the blob must be calm next to the blob's own contrast.
+    const ring: number[] = [];
+    const pad = 3;
+    for (let y = Math.max(0, y0 - pad); y <= Math.min(height - 1, y1 + pad); y++) {
+      for (let x = Math.max(0, x0 - pad); x <= Math.min(width - 1, x1 + pad); x++) {
+        const i = y * width + x;
+        if (labels[i] !== id && allowed[i] && !candidate[i]) ring.push(value[i]!);
+      }
+    }
+    if (ring.length < 8) continue;
+    const ringMean = ring.reduce((acc, v) => acc + v, 0) / ring.length;
+    const ringStd = Math.sqrt(ring.reduce((acc, v) => acc + (v - ringMean) ** 2, 0) / ring.length);
+    const contrast = light || neighbourhood ? sum / a - ringMean : ringMean - sum / a;
+    if (contrast < Math.max(high * 0.6, 3 * ringStd)) continue;
+    mark(core, id, x0, y0, x1, y1);
+    count++;
+    coreArea += a;
+    contrastSum += contrast / Math.max(1, ringStd);
+  }
+  return { core, count, coreArea, contrastSum, merged };
+}
+
+/** A surface whose own texture answers everywhere is not crumbs. */
+function isTexture(pass: SpeckPass, allowedArea: number): boolean {
+  return pass.count > 1500 || pass.coreArea > allowedArea * 0.04;
+}
+
+/**
+ * Finds small compact blobs inside `allowed` (the surface minus protected parts). A blob is admitted when it is
+ * small for the frame, roughly round (grain streaks are long), clearly brighter (or darker) than its own ring, and
+ * does not touch anything outside `allowed`. Too many blobs, or blobs covering a large share of the surface, mean the
+ * surface texture itself answered, and nothing is returned.
+ *
+ * The main pass looks for the polarity the person named, or the one the surface's overall brightness suggests. On a
+ * glare patch its candidates run together with the bright sheen streaks into blobs too big to be specks, and crumbs
+ * there read darker or lighter than the patch from one crumb to the next. So, only inside those merged regions, a
+ * neighbourhood pass looks again for both signs (or the named one) with a line-suppressed top-hat: streaks of sheen
+ * and lines of grain do not answer it, specks do. It only adds blobs the main pass did not take.
  */
 export function detectScatteredSpecks(input: {
   readonly source: RgbaImage;
@@ -145,72 +342,41 @@ export function detectScatteredSpecks(input: {
     ? squareFilter(squareFilter(luma, width, height, r, false), width, height, r, true)
     : squareFilter(squareFilter(luma, width, height, r, true), width, height, r, false);
   const hat = new Uint8Array(n);
-  const samples: number[] = [];
+  for (let i = 0; i < n; i++) hat[i] = light ? luma[i]! - background[i]! : background[i]! - luma[i]!;
+  const mainLevels = surfaceLevels(hat, allowed);
+  const main = admitSpecks({ hat, luma, allowed, light, width, height, levels: mainLevels });
+  if (isTexture(main, allowedArea)) return { status: 'none', why: main.count < (input.plural ? 2 : 1) ? 'nothing' : 'texture' };
+  let core = main.core, count = main.count, contrastSum = main.contrastSum;
+  const lineRadius = Math.max(3, Math.ceil(maxDiameter / 4));
+  const zone = squareFilter(main.merged, width, height, lineRadius, true);
+  const within = new Uint8Array(n);
+  let zoneArea = 0, bx0 = width, by0 = height, bx1 = -1, by1 = -1;
   for (let i = 0; i < n; i++) {
-    hat[i] = light ? luma[i]! - background[i]! : background[i]! - luma[i]!;
-    if (allowed[i] && (i % 3) === 0) samples.push(hat[i]!);
+    if (!allowed[i] || !zone[i]) continue;
+    within[i] = 1; zoneArea++;
+    const x = i % width, y = (i - x) / width;
+    if (x < bx0) bx0 = x;
+    if (x > bx1) bx1 = x;
+    if (y < by0) by0 = y;
+    if (y > by1) by1 = y;
   }
-  const mid = median(samples.slice());
-  const mad = median(samples.map(value => Math.abs(value - mid)));
-  const sigma = Math.max(1, 1.4826 * mad);
-  const high = Math.max(20, mid + 4 * sigma);
-  const low = Math.max(10, mid + 2.5 * sigma);
-  const candidate = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (allowed[i] && hat[i]! >= low) candidate[i] = 1;
-  const { labels, components } = labelComponents(candidate, width, height, 8);
-  const { maxArea } = speckLimits(width, height);
-  const core = new Uint8Array(n);
-  let count = 0, coreArea = 0, contrastSum = 0;
-  for (const component of components) {
-    const a = component.pixels;
-    const { x: x0, y: y0 } = component.box;
-    const x1 = x0 + component.box.width - 1, y1 = y0 + component.box.height - 1;
-    const id = component.id;
-    if (a < 2 || a > maxArea || component.box.width > maxDiameter * 1.4 || component.box.height > maxDiameter * 1.4) continue;
-    let peak = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sum = 0, touches = false;
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = y * width + x;
-      if (labels[i] !== id) continue;
-      peak = Math.max(peak, hat[i]!);
-      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sum += luma[i]!;
-      // A blob cut by a protected part or the surface edge may be the edge of something else.
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1
-        || !allowed[i - 1] || !allowed[i + 1] || !allowed[i - width] || !allowed[i + width]) touches = true;
+  if (zoneArea >= 64) {
+    // Both signs share the main pass's levels, eased a little because a line-suppressed response is never above the
+    // square one. (A square closing's levels are useless here: on a glare patch it answers everywhere.)
+    const levels = { low: mainLevels.low * NEIGHBOURHOOD_EASE, high: mainLevels.high * NEIGHBOURHOOD_EASE };
+    for (const sign of input.polarity ? [light] : [light, !light]) {
+      const least = directionalTopHatWithin(luma, width, height, lineRadius, sign, { bx0, by0, bx1, by1 });
+      const pass = admitSpecks({
+        hat: least, luma, allowed: within, light: sign, width, height, levels, skip: core, neighbourhood: true,
+      });
+      if (!pass.count || isTexture(pass, zoneArea)) continue;
+      if (core === main.core) core = main.core.slice();
+      for (let i = 0; i < n; i++) if (pass.core[i]) core[i] = 255;
+      count += pass.count;
+      contrastSum += pass.contrastSum;
     }
-    if (peak < high || touches) continue;
-    // Shape: a grain streak is long and thin, a crumb is roughly round.
-    const mx = sx / a, my = sy / a;
-    const cxx = sxx / a - mx * mx + 1 / 12, cyy = syy / a - my * my + 1 / 12, cxy = sxy / a - mx * my;
-    const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
-    const elongation = Math.sqrt((tr / 2 + disc) / Math.max(1e-6, tr / 2 - disc));
-    if (elongation > 3) continue;
-    // Ring: the allowed surface right around the blob must be calm next to the blob's own contrast.
-    const ring: number[] = [];
-    const pad = 3;
-    for (let y = Math.max(0, y0 - pad); y <= Math.min(height - 1, y1 + pad); y++) {
-      for (let x = Math.max(0, x0 - pad); x <= Math.min(width - 1, x1 + pad); x++) {
-        const i = y * width + x;
-        if (labels[i] !== id && allowed[i] && !candidate[i]) ring.push(luma[i]!);
-      }
-    }
-    if (ring.length < 8) continue;
-    const ringMean = ring.reduce((acc, value) => acc + value, 0) / ring.length;
-    const ringStd = Math.sqrt(ring.reduce((acc, value) => acc + (value - ringMean) ** 2, 0) / ring.length);
-    const contrast = light ? sum / a - ringMean : ringMean - sum / a;
-    if (contrast < Math.max(high * 0.6, 3 * ringStd)) continue;
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = y * width + x;
-      if (labels[i] === id) core[i] = 255;
-    }
-    count++;
-    coreArea += a;
-    contrastSum += contrast / Math.max(1, ringStd);
   }
   if (count < (input.plural ? 2 : 1)) return { status: 'none', why: 'nothing' };
-  // A surface whose own texture answers everywhere is not crumbs.
-  if (count > 1500 || coreArea > allowedArea * 0.04) {
-    return { status: 'none', why: 'texture' };
-  }
   const halo = Math.max(1, Math.round(longEdge * 0.003));
   const alpha = squareFilter(core, width, height, halo, true);
   for (let i = 0; i < n; i++) if (!allowed[i]) alpha[i] = 0;
