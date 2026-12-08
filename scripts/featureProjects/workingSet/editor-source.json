@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8a86866871d81b79ad71538390beb057cbb427f3",
-  "editorRevision": "8a86866871d81b79ad71538390beb057cbb427f3",
+  "qualifiedBase": "cd83da9601765897131cb8a1755fb1c240e2e3c5",
+  "editorRevision": "cd83da9601765897131cb8a1755fb1c240e2e3c5",
   "files": [
     {
       "path": "index.html",
@@ -5726,8 +5726,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "05913df477d915916a799e884d437b1860f7659d1c1e1937f61cd6845091e6a6",
-      "bytes": 92743
+      "sha256": "da36c84f4d6e531d0d9c590801c3566ddc2f9dd37c92c1bed99bbc43523fb70a",
+      "bytes": 95459
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
