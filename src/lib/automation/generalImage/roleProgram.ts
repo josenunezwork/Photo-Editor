@@ -1701,8 +1701,9 @@ export function compileRoleProgramToLayerProgram(
     }
   }
 
-  // `absentIsClean` is set only for the `where` of an optional layer: a role with no candidate part on this photo
-  // is then a clean absence rather than an incompatible parameter, even in strict project mode.
+  // `absentIsClean` is set for the `where` of an optional layer and for every subtrahend of a `minus`: a role with
+  // no candidate part on this photo is then a clean absence rather than an incompatible parameter, even in strict
+  // project mode.
   const compileExpr = (
     expr: RoleMatteExpr,
     optional: boolean,
@@ -1776,7 +1777,9 @@ export function compileRoleProgramToLayerProgram(
     if ('minus' in expr) {
       const left = compileExpr(expr.minus[0], optional, absentIsClean);
       if (!left.matte) return left;
-      const right = compileExpr(expr.minus[1], true, absentIsClean);
+      // Subtracting an absent region is a no-op (the minuend's matte is returned unchanged), so an absent role
+      // anywhere in subtrahend position is a clean absence for every layer, not only optional ones.
+      const right = compileExpr(expr.minus[1], true, true);
       if (!right.matte) return { matte: left.matte, missing: [] };
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
