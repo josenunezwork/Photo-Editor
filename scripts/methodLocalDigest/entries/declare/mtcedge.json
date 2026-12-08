@@ -1,6 +1,0 @@
-{
-  "lane": "mtcedge",
-  "files": ["src/lib/marketplace/plainBackgroundCutout.ts", "src/lib/selection/subjectBackgroundFill.ts"],
-  "kind": "identity-change",
-  "reason": "Saved Looks with shadow keep render differently. On sweeps darker than off-white, studioSweepCutout peels floor shade a coloured product's mask swallowed (it rendered as a torn, backdrop-coloured band), so the product box can shrink and need more enlargement than the Look allows. The look runner (filterStudioShadowStrokes) keeps shade tinted by a tinted floor or by product bounce light with a soft weight instead of a hard neutral cut, and carries it under the matte's soft edge (no light torn line where product meets shadow, also on white sweeps). The rim pass gives a sharpening halo brighter than a visibly darker backdrop no coverage. Ask and other callers stay bit-identical (subjectBackgroundFill merge-base guard passes)."
-}
