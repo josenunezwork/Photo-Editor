@@ -29,7 +29,7 @@ import {
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpRetainedFrameMaskOnto } from './framingRaster';
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
-import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
+import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { describeSourceKind, SourceUnavailableError } from './sources/types';
@@ -2195,6 +2195,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         retainedAdjustments: Object.freeze(retainedAdjustments),
         aborted: true,
       });
+    }
+  }
+
+  if (previewInterior) {
+    // The draft gets the same rim unmixing over the new ground that Keep applies.
+    const finished = restoreCompositeProduct(source, current, { size: { width: source.width, height: source.height }, alpha: previewInterior });
+    if (finished.data !== current.data) {
+      current = finished;
+      parentDigest = await computeRasterDigest(current);
     }
   }
 
