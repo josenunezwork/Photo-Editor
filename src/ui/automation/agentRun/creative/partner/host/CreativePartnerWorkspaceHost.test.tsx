@@ -634,7 +634,7 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
+        .toEqual([ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
