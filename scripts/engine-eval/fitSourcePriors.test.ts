@@ -133,7 +133,7 @@ describe('receipt adapter and fit', () => {
     await writeFile(join(root, 'manifest.json'), JSON.stringify({ receipts: entries }));
     const competitions = await competitionsFromReceipts(join(root, 'manifest.json'));
     const report = fitAndScore('toolkit-live', competitions);
-    expect(report.skipCells.sort()).toEqual([
+    expect([...report.skipCells].sort()).toEqual([
       'remove-object|textured|tier1-sam|opaque|aperiodic|medium inpaint:donor',
       'remove-object|textured|tier1-sam|opaque|aperiodic|medium op:remove-mark',
     ]);
