@@ -1,0 +1,6 @@
+{
+  "lane": "tl4-sweepreach",
+  "files": ["src/lib/marketplace/plainBackgroundCutout.ts"],
+  "kind": "equivalent",
+  "reason": "estimateStudioSweepField gains an optional second argument { profile: 'mid-tone' } that only measureGeneralImageOperationScene (the studio-shadow offer) passes; with no argument the border gate (min channel < 150 or spread > 34 refuses) and every later step run exactly as before, and no saved-Look, catalogue or Make These Consistent caller passes the argument (git grep). sweepLinearLuminance is a new pure export. Every existing plainBackgroundCutout test passes unchanged, and the light-sweep studio-shadow digests in studioShadowRaster.tint.test.ts stay identical."
+}

@@ -11,7 +11,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
     const suffix = instruction + (instruction.length + queries.length < limit ? queries : '');
     return `${note.slice(0, Math.max(0, limit - suffix.length - 1))} ${suffix}`.trim();
   },
-  studioShadowBaseUnavailable: 'I couldn’t find a clear product base and a light backdrop for the shadow.',
+  studioShadowBaseUnavailable: 'I couldn’t find a clear product base on a plain backdrop bright enough to show the shadow.',
   planTitle: 'What Ask is doing',
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',
