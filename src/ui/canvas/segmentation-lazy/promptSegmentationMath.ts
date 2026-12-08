@@ -1,5 +1,5 @@
 import { encodeSparsePrompt, parseSam2PromptConstants, sampleStrokePrompts, type Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
-import { resolveClickMask, resolveStrokeMask, type PromptPointDecode } from '@/lib/segmentation/sam2MaskSelection';
+import { clickFollowUpPoint, resolveClickPairMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
 import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
 
 /**
@@ -8,19 +8,25 @@ import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
  */
 export interface PromptMaskMath {
   parseConstants(bytes: Uint8Array): unknown;
-  /** The [1, 2, 256] sparse prompt for one point given in `width` x `height` pixels. */
-  sparsePrompt(constants: unknown, point: PromptPoint, width: number, height: number): Float32Array;
+  /** The [1, 2, 256] sparse prompt for one or two points given in `width` x `height` pixels. */
+  sparsePrompt(constants: unknown, points: readonly PromptPoint[], width: number, height: number): Float32Array;
   /** The points one stroke decodes (one decode each). */
   strokePoints(path: readonly PromptPoint[], width: number, height: number): PromptPoint[];
-  /** One 0/255 mask at `width` x `height`, or null when no decode found an object. */
-  resolve(mode: PromptMode, decodes: readonly PromptPointDecode[], width: number, height: number): Uint8Array | null;
+  /** For a click: the second point of a follow-up two-point decode, or null for none. */
+  clickFollowUp(decode: PromptPointDecode, width: number, height: number): PromptPoint | null;
+  /**
+   * One 0/255 mask at `width` x `height`, or null when no decode found an object. A click's decodes are the click
+   * alone, then (when {@link clickFollowUp} gave a point) the click and that point together.
+   */
+  resolve(mode: PromptMode, decodes: readonly PromptPointsDecode[], width: number, height: number): Uint8Array | null;
 }
 
 export const PROMPT_MASK_MATH: PromptMaskMath = {
   parseConstants: bytes => parseSam2PromptConstants(bytes),
-  sparsePrompt: (constants, point, width, height) => encodeSparsePrompt(constants as Sam2PromptConstants, [point], width, height),
+  sparsePrompt: (constants, points, width, height) => encodeSparsePrompt(constants as Sam2PromptConstants, points, width, height),
   strokePoints: (path, width, height) => sampleStrokePrompts(path, width, height),
+  clickFollowUp: (decode, width, height) => clickFollowUpPoint(decode, decode.point, width, height),
   resolve: (mode, decodes, width, height) => (mode === 'click'
-    ? (decodes[0] ? resolveClickMask(decodes[0], decodes[0].point, width, height) : null)
+    ? (decodes[0] ? resolveClickPairMask(decodes[0], decodes[1] ?? null, decodes[0].point, width, height) : null)
     : resolveStrokeMask(decodes, width, height))?.alpha ?? null,
 };

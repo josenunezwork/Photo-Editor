@@ -290,11 +290,11 @@ export class PromptSegmentationRuntime {
       const state = await this.ready(signal);
       const prompts = mode === 'click' ? points.slice(0, 1) : this.math.strokePoints(points, output.width, output.height);
       const t = PROMPT_OBJECT_MODEL.tensors;
-      const decodes: { point: PromptPoint; logits: Float32Array; iou: Float32Array }[] = [];
+      const decodes: { point: PromptPoint; points: readonly PromptPoint[]; logits: Float32Array; iou: Float32Array }[] = [];
       const started = this.now();
-      for (const point of prompts) {
+      const run = async (point: PromptPoint, promptPoints: readonly PromptPoint[]) => {
         signal?.throwIfAborted();
-        const sparse = this.math.sparsePrompt(state.constants, point, output.width, output.height);
+        const sparse = this.math.sparsePrompt(state.constants, promptPoints, output.width, output.height);
         const sparseTensor = new state.module.Tensor(sparse, [...t.sparsePrompt]);
         let outs: Tensor[] = [];
         try {
@@ -318,9 +318,14 @@ export class PromptSegmentationRuntime {
             this.broken = 'invalid-output';
             throw new PromptSegmentationUnavailableError('invalid-output');
           }
-          decodes.push({ point, logits, iou });
+          decodes.push({ point, points: promptPoints, logits, iou });
         } finally { outs.forEach(out => out.delete()); sparseTensor.delete(); }
-      }
+      };
+      for (const point of prompts) await run(point, [point]);
+      // A click is decoded once more with the far end of its mask as a second point, which can reach a part attached
+      // beyond it (a lamp's base under its shade); sam2MaskSelection.ts decides whether that answer is used.
+      const followUp = mode === 'click' && decodes[0] ? this.math.clickFollowUp(decodes[0], output.width, output.height) : null;
+      if (followUp) await run(followUp, [decodes[0]!.point, followUp]);
       signal?.throwIfAborted();
       const alpha = this.math.resolve(mode, decodes, output.width, output.height);
       if (!alpha) throw new PromptSegmentationUnavailableError('no-object');
