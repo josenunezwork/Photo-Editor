@@ -50,6 +50,13 @@ export interface GraphicSurfaceReference {
 export const GRAPHIC_SURFACE_LIMITS = Object.freeze({
   shear: 0.2,
   bow: 0.15,
+  /**
+   * A baseline bows because the surface wraps, and a wrap also foreshortens the ends. A bow above `freeBow` must
+   * come with end foreshortening of at least `bowNeedsEdge` times its size. On the graded replies every right print
+   * bowed 0.04 or less; the two wavy ones bowed 0.065 and 0.09 with almost no foreshortening.
+   */
+  freeBow: 0.03,
+  bowNeedsEdge: 1 / 3,
   /** A wrap of about 44° half-angle. */
   edge: 0.1,
   /** Ends up to 8% taller or shorter; more would let a one-axis stretch hide as perspective. */
@@ -195,7 +202,7 @@ export function fitGraphicSurfaceReference(input: GraphicSurfaceReferenceInput):
   const warp: GraphicSurfaceWarp = { shear, bow, edge, keystone };
   const atBound: (keyof GraphicSurfaceWarp)[] = [];
   if (Math.abs(shear) >= L.shear - 1e-3) atBound.push('shear');
-  if (Math.abs(bow) >= L.bow - 1e-3) atBound.push('bow');
+  if (Math.abs(bow) >= L.bow - 1e-3 || Math.abs(bow) > L.freeBow && edge < Math.abs(bow) * L.bowNeedsEdge) atBound.push('bow');
   if (edge >= L.edge - 1e-3) atBound.push('edge');
   if (Math.abs(keystone) >= L.keystone - 1e-3) atBound.push('keystone');
   if (atBound.length) return { ...flat(flatBest.v, bentBest.v, atBound), warp };

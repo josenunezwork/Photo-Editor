@@ -1288,7 +1288,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
 
     // A printed graphic that placed on the device may be offered to the paid print; anything else is returned as placed.
     const paidPrint = (finish: 'print' | 'decal', renderInk: () => RgbaImage | null, local: RgbCrop): RgbCrop | Promise<RgbCrop> =>
-      finish === 'print' && ctx.runGenerative && !ctx.markReplace
+      finish === 'print' && ctx.allowGraphicPrint === true && ctx.runGenerative && !ctx.markReplace
         // Loaded on use: only a session with a paid port ever needs the print's judging code.
         ? import('./graphicPrintSource').then(({ printGraphicOverLocal }) =>
           printGraphicOverLocal({ assetId: source.asset, asset, rgbCrop, alpha, ring, local, renderInk, ctx }))

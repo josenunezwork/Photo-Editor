@@ -130,6 +130,8 @@ export interface SourceExecutionContext {
   readonly runWorkerGroundComposite?: (req: WorkerGroundCompositeRequest) => Promise<RgbCrop>;
   readonly runUpscale?: (rgbCrop: RgbCrop, params: unknown) => Promise<RgbCrop>;
   readonly runGenerative?: (req: GenerativeSourceRequest) => Promise<RgbCrop>;
+  /** The paid graphic print is switched on for this task (`paidGraphicPrint`); absent means off. */
+  readonly allowGraphicPrint?: true;
   /** Receives the plain sentence that says whether a paid graphic print was shown or the on-device placement was kept. */
   readonly noteGraphicPrint?: (note: string) => void;
 }

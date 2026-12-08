@@ -38,14 +38,14 @@ function assetInk(u: number, v: number, word: string, bold = 0): 0 | 1 | 2 {
   return 0;
 }
 
-function surface(): RgbaImage {
+function surface(colour: readonly number[] = [180, 150, 110]): RgbaImage {
   // Kraft-like substrate: a soft gradient plus deterministic fibre noise.
   const data = new Uint8Array(FRAME_W * FRAME_H * 4);
   let seed = 7;
   const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
   for (let y = 0; y < FRAME_H; y++) for (let x = 0; x < FRAME_W; x++) {
     const o = (y * FRAME_W + x) * 4, g = 0.9 + 0.1 * x / FRAME_W, n = (rand() - 0.5) * 10;
-    data[o] = Math.round(180 * g + n); data[o + 1] = Math.round(150 * g + n); data[o + 2] = Math.round(110 * g + n); data[o + 3] = 255;
+    data[o] = Math.round(colour[0]! * g + n); data[o + 1] = Math.round(colour[1]! * g + n); data[o + 2] = Math.round(colour[2]! * g + n); data[o + 3] = 255;
   }
   return { width: FRAME_W, height: FRAME_H, data };
 }
@@ -56,6 +56,7 @@ interface Draw {
   readonly dy?: number;
   readonly sx?: number;
   readonly navy?: readonly number[];
+  readonly orange?: readonly number[];
   readonly bold?: number;
   readonly hatch?: boolean;
   /** Linear-light multiplier on the ink, by position. */
@@ -64,7 +65,7 @@ interface Draw {
 
 /** Composites the mark onto `base` in linear light with 3x3 supersampled coverage; returns the image and coverage. */
 function place(base: RgbaImage, spec: Draw = {}): { image: RgbaImage; alpha: Uint8Array } {
-  const { word = 'KITE', dx = 0, dy = 0, sx = 1, navy = NAVY, bold = 0, hatch = false, shade = () => 1 } = spec;
+  const { word = 'KITE', dx = 0, dy = 0, sx = 1, navy = NAVY, orange = ORANGE, bold = 0, hatch = false, shade = () => 1 } = spec;
   const data = new Uint8Array(base.data);
   const alpha = new Uint8Array(FRAME_W * FRAME_H);
   const sxPx = PX_PER_UNIT * sx;
@@ -81,7 +82,7 @@ function place(base: RgbaImage, spec: Draw = {}): { image: RgbaImage; alpha: Uin
       if (!n && !o || hatch && (x % 3 === 0)) continue;
       const a = (n + o) / 9, k = shade(x, y), p = (y * FRAME_W + x) * 4;
       for (let c = 0; c < 3; c++) {
-        const ink = (SRGB8_TO_LINEAR[navy[c]!]! * n + SRGB8_TO_LINEAR[ORANGE[c]!]! * o) / (n + o) * k;
+        const ink = (SRGB8_TO_LINEAR[navy[c]!]! * n + SRGB8_TO_LINEAR[orange[c]!]! * o) / (n + o) * k;
         data[p + c] = encodeLinear(SRGB8_TO_LINEAR[base.data[p + c]!]! * (1 - a) + ink * a);
       }
       alpha[y * FRAME_W + x] = Math.round(a * 255);
@@ -183,5 +184,87 @@ describe('measureGraphicFidelity', () => {
   it('refuses mismatched sizes and an empty reference', () => {
     expect(judge({ width: 10, height: 10, data: new Uint8Array(400) }).reason).toBe('size-mismatch');
     expect(judge(before, { inkAlpha: new Uint8Array(FRAME_W * FRAME_H) }).reason).toBe('no-reference-ink');
+  });
+
+  describe('surface tint', () => {
+    const TERRACOTTA = [172, 81, 36] as const, STEEL = [156, 156, 156] as const;
+    const GREEN = [31, 111, 74] as const, CRIMSON = [194, 39, 75] as const;
+    const FERN: readonly InkColour[] = [
+      { hex: '#1f6f4a', rgb: GREEN, lab: { l: 41.6, a: -35.5, b: 13.6 }, share: 0.75 },
+      { hex: '#c2274b', rgb: CRIMSON, lab: { l: 42.6, a: 61.6, b: 19.6 }, share: 0.25 },
+    ];
+    /** An ink as a surface of this colour shows it: cast by the surface's chromaticity, at the ink's own luminance. */
+    const cast = (ink: readonly number[], under: readonly number[], tint: number): number[] => {
+      const lin = (v: number) => SRGB8_TO_LINEAR[v]!, y = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+      const u = under.map(lin), i = ink.map(lin);
+      const mixed = i.map((v, c) => v * (u[c]! / y(u)) ** tint);
+      return mixed.map(v => encodeLinear(Math.min(1, v * y(i) / y(mixed))));
+    };
+    const scene = (colour: readonly number[], inks: { navy?: readonly number[]; orange?: readonly number[] }) => {
+      const base = surface(colour), placed = place(base, inks);
+      return (paid: { navy?: readonly number[]; orange?: readonly number[] }, options = {}) => measureGraphicFidelity(
+        { before: base, paid: place(base, { ...inks, ...paid }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks.navy ? FERN : INKS }, options);
+    };
+
+    it('accepts green and crimson that took on a terracotta surface, which the absolute rule rejected', () => {
+      const judgeOn = scene(TERRACOTTA, { navy: GREEN, orange: CRIMSON });
+      const paid = { navy: cast(GREEN, TERRACOTTA, 0.5), orange: cast(CRIMSON, TERRACOTTA, 0.5) };
+      const result = judgeOn(paid);
+      expect(result.failures).toEqual([]);
+      expect(result.measures!.surfaceTint!.tint).toBeGreaterThan(0.3);
+      expect(judgeOn(paid, { colourRule: 'absolute' }).failures).toEqual(['colour-shift']);
+    });
+
+    it('accepts inks greyed a little by steel', () => {
+      const judgeOn = scene(STEEL, { navy: GREEN, orange: CRIMSON });
+      const grey = (ink: readonly number[]) => ink.map(v => Math.round(v * 0.8 + 120 * 0.2));
+      expect(judgeOn({ navy: grey(GREEN), orange: grey(CRIMSON) }).failures).toEqual([]);
+    });
+
+    it('rejects orange printed as red on a neutral surface', () => {
+      expect(scene(STEEL, {})({ orange: [220, 50, 40] }).failures).toEqual(['colour-shift']);
+      expect(judge(place(before, { orange: [220, 50, 40] }).image).failures).toEqual(['colour-shift']);
+    });
+
+    it('rejects orange printed as full red even on terracotta, where a smaller shift is the surface', () => {
+      const judgeOn = scene(TERRACOTTA, {});
+      expect(judgeOn({ orange: cast(ORANGE, TERRACOTTA, 0.3) }).failures).toEqual([]);
+      expect(judgeOn({ orange: [205, 30, 40] }).failures).toEqual(['colour-shift']);
+      // More cast than a surface gives: the ink seen as if entirely through terracotta glass, and then some.
+    });
+
+    it('rejects inks that are mostly the surface showing through', () => {
+      const judgeOn = scene(TERRACOTTA, { navy: GREEN, orange: CRIMSON });
+      const soaked = (ink: readonly number[]) => ink.map((v, c) => encodeLinear(SRGB8_TO_LINEAR[v]! * 0.3 + SRGB8_TO_LINEAR[TERRACOTTA[c]!]! * 0.7));
+      const result = judgeOn({ navy: soaked(GREEN), orange: soaked(CRIMSON) });
+      expect(result.failures).toContain('colour-shift');
+      expect(result.measures!.surfaceTint!.residual).toBeGreaterThan(9);
+    });
+
+    it('rejects more cast than a surface gives', () => {
+      const judgeOn = scene(TERRACOTTA, { navy: GREEN, orange: CRIMSON });
+      const result = judgeOn({ navy: cast(GREEN, TERRACOTTA, 1.5), orange: cast(CRIMSON, TERRACOTTA, 1.5) });
+      expect(result.failures).toContain('colour-shift');
+      expect(result.measures!.surfaceTint!.residual).toBeGreaterThan(9);
+    });
+
+    it('rejects navy printed as mid blue on a neutral surface', () => {
+      expect(scene(STEEL, {})({ navy: [0x3a, 0x5f, 0xb0] }).accepted).toBe(false);
+    });
+
+    it('rejects green printed in another hue family, on a neutral and on a tinting surface', () => {
+      for (const colour of [STEEL, TERRACOTTA]) {
+        const judgeOn = scene(colour, { navy: GREEN, orange: CRIMSON });
+        expect(judgeOn({ navy: [20, 110, 130] }).failures, colour.join()).toContain('colour-shift');
+        expect(judgeOn({ navy: [110, 140, 40] }).failures, colour.join()).toContain('colour-shift');
+        expect(judgeOn({ navy: [30, 80, 160] }).failures, colour.join()).toContain('colour-shift');
+      }
+    });
+
+    it('rejects one ink shifted against the surface while the other stays', () => {
+      // Crimson pushed toward magenta: away from terracotta, so no shared tint explains it.
+      const judgeOn = scene(TERRACOTTA, { navy: GREEN, orange: CRIMSON });
+      expect(judgeOn({ orange: [190, 40, 150] }).failures).toContain('colour-shift');
+    });
   });
 });

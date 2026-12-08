@@ -117,7 +117,8 @@ export function createGeneralImageTaskController(
   const autoImageRepairsLimit = options.maxAutoImageRepairs === undefined
     ? 0
     : Math.min(GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS, Math.max(0, Math.trunc(options.maxAutoImageRepairs)));
-  const singleTurnPaidImageLimit = 1 + autoImageRepairsLimit;
+  // The paid graphic print may ask once more after a rejected reply; each call still reserves and settles on its own.
+  const singleTurnPaidImageLimit = 1 + autoImageRepairsLimit + (options.paidGraphicPrint === true ? 1 : 0);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();

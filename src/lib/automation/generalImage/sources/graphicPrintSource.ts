@@ -134,7 +134,7 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
     return crop;
   };
   const idle = (kind: GraphicPrintOutcomeKind): GraphicPrintOutcome => ({ kind, calls: 0, judged: 0, rejections: [], outsideChanged: 0 });
-  if (!ctx.runGenerative || ctx.markReplace || local.width !== width || local.height !== height || alpha.length !== width * height) {
+  if (ctx.allowGraphicPrint !== true || !ctx.runGenerative || ctx.markReplace || local.width !== width || local.height !== height || alpha.length !== width * height) {
     return done(idle('not-offered'), local);
   }
   const layer = input.renderInk();

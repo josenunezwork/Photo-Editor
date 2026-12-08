@@ -19,6 +19,20 @@ describe('generalImageServiceAvailability', () => {
     expect(generalImageServiceAvailability({ ...available, assignmentReserved: 20, taskImageCeilings: 20 })).toBe('available');
   });
 
+  it('admits a second paid call in a two-call turn only while the ceiling still covers its own hold', () => {
+    const turn = { ...available, turnPaidImageCallLimit: 2 };
+    // First call: nothing reserved yet.
+    expect(generalImageServiceAvailability({ ...turn, turnPaidImageCalls: 0 })).toBe('available');
+    // Second call after the first reserved its own hold of 10: room for another full hold remains.
+    expect(generalImageServiceAvailability({ ...turn, turnPaidImageCalls: 1, taskImageCalls: 1, taskImageCeilings: 10, assignmentReserved: 10 })).toBe('available');
+    // The same second call when the task ceiling cannot cover a second hold is refused before sending.
+    expect(generalImageServiceAvailability({ ...turn, taskAllowance: 15, turnPaidImageCalls: 1, taskImageCalls: 1, taskImageCeilings: 10, assignmentReserved: 10 })).toBe('allowance-exhausted');
+    expect(generalImageServiceAvailability({ ...turn, assignmentAllowance: 15, turnPaidImageCalls: 1, taskImageCalls: 1, taskImageCeilings: 10, assignmentReserved: 10 })).toBe('allowance-exhausted');
+    // A third is never offered, and a one-call turn still stops at one.
+    expect(generalImageServiceAvailability({ ...turn, turnPaidImageCalls: 2, taskImageCalls: 2 })).toBe('call-limit');
+    expect(generalImageServiceAvailability({ ...turn, turnPaidImageCallLimit: 1, turnPaidImageCalls: 1, taskImageCalls: 1 })).toBe('call-limit');
+  });
+
   it('distinguishes runtime, descriptor, provider block and call limit', () => {
     expect(generalImageServiceAvailability({ ...available, runtimeReady: false })).toBe('runtime-unavailable');
     for (const priceCeiling of [null, 0, -1, 1.5, Number.NaN]) {

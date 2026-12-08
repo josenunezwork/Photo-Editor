@@ -32,9 +32,17 @@ was refused by the protocol, so a removal or repair could never carry one.
 - **Pixel lock.** The service writes the reply only inside the outline, refuses a reply whose ink spills past it
   (charged, discarded), and the existing runtime lock and the source hook each re-check that nothing outside the
   outline changed.
-- **Retry.** The hook allows one retry after a rejected reply. The existing one-paid-image-per-turn limit still
-  applies, so today the retry is refused before sending and the placement is shown. Lifting that limit for this
-  route is a separate decision.
+- **Switch.** The step is off unless a task is created with `paidGraphicPrint`. Nothing in the app sets it yet, so
+  landing changes nothing for anyone: a graphic is placed on the device and nothing is sent.
+- **Retry.** After a rejected reply the step asks once more, then keeps the on-device placement. For that, a task
+  with the switch on may make one more paid image call per turn. Each call reserves its own hold before sending
+  and settles from reported usage; a call the task ceiling cannot cover is refused unsent. The limit is not removed
+  for other tasks: the paid control's disclosed image count and hold are computed from it.
+- **Colour.** A real print takes its surface's cast (green reads olive on terracotta, inks grey a little on
+  steel). The colour check therefore also passes a print when one tint toward the surface's own colour and one
+  share of surface showing through explain every ink together. One ink swapped for another hue, more cast than a
+  surface gives, or a lighter repaint is still rejected.
+- **Bow.** A bowed baseline must come with the end foreshortening a real wrap has; a wavy print does not pass.
 - **Model.** Only the reviewed Nano Banana 3 route takes the request; any other model refuses it unsent.
 - **Replay.** An accepted print carries no on-device replay descriptor, so Keep applies the accepted pixels. A
   saved Look or a catalogue run has no paid port and places on the device exactly as before.
@@ -44,9 +52,9 @@ was refused by the protocol, so a removal or repair could never carry one.
 - Flat prints only; no deep wraps.
 - The soft zone's memory bound refuses the paid step (free, placement shown) when the working photo is larger than
   about 2.79 MP, or about 2.09 MP with a person's own area.
-- Colour stays strict: a correct-looking print whose inks drift is rejected.
+- An ink changed to another hue family is rejected even when the print otherwise looks right.
 
 ## Consequences
 
-A print request costs at most one regional call per turn. The request shape is a guard: widening it to any other
+With the switch on a print request costs at most two regional calls per turn. The request shape is a guard: widening it to any other
 patch kind would let a reference travel with a removal, so the shape predicate has its own tests.

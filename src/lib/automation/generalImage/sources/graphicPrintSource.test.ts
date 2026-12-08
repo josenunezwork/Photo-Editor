@@ -54,6 +54,7 @@ async function run(options: { colour?: readonly number[]; reply?: Reply; ctx?: P
   const notes: string[] = [];
   const result = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), {
     resolveAsset,
+    allowGraphicPrint: true,
     noteGraphicPrint: note => { notes.push(note); },
     ...(options.reply ? { runGenerative: async (request: GenerativeSourceRequest) => { requests.push(request); return options.reply!(request, local); } } : {}),
     ...options.ctx,
@@ -87,6 +88,20 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(Buffer.from(result.data).equals(Buffer.from(local.data))).toBe(true);
     expect(result.flatAsset ?? result.surfaceAsset).toBeDefined();
     expect(notes).toEqual([]);
+  });
+
+  it('stays off unless the task switched it on: a paid port alone never sends the graphic', async () => {
+    const asset = mark(), base = surface(BEIGE);
+    let calls = 0;
+    const off: SourceExecutionContext = { resolveAsset: () => asset, runGenerative: async request => { calls++; return request.rgbCrop; } };
+    const local = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), { resolveAsset: () => asset });
+    const result = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), off);
+    expect(calls).toBe(0);
+    expect(result.data).toEqual(local.data);
+    const outcomes: GraphicPrintOutcome[] = [];
+    await printGraphicOverLocal({ assetId: 'logo', asset, rgbCrop: base, alpha: full(), ring: ring(), local, renderInk: () => null, ctx: off, onOutcome: o => { outcomes.push(o); } });
+    expect(outcomes.map(o => o.kind)).toEqual(['not-offered']);
+    expect(calls).toBe(0);
   });
 
   it('sends one call with the ink outline as the write zone and shows the print only inside it', async () => {
@@ -160,7 +175,7 @@ describe('paid graphic print behind the on-device placement', () => {
   it('pays once for the same layer run twice', async () => {
     const asset = mark(), base = surface(BEIGE);
     let calls = 0;
-    const ctx: SourceExecutionContext = { resolveAsset: () => asset, runGenerative: async request => { calls++; return recoloured(request, await assetSourcePlugin.execute(SOURCE, base, full(), ring(), { resolveAsset: () => asset })); } };
+    const ctx: SourceExecutionContext = { resolveAsset: () => asset, allowGraphicPrint: true, runGenerative: async request => { calls++; return recoloured(request, await assetSourcePlugin.execute(SOURCE, base, full(), ring(), { resolveAsset: () => asset })); } };
     const first = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), ctx);
     const second = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), ctx);
     expect(calls).toBe(GRAPHIC_PRINT_MAX_CALLS);

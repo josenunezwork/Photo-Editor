@@ -60,6 +60,8 @@ export interface LiveTaskOptions {
   readonly image: string; readonly mask: string | null; readonly goal: string; readonly out: string;
   /** A graphic the person attached and ticked for sending (a logo to place); null when the task has none. */
   readonly reference: string | null;
+  /** `--paid-graphic-print`: switches the paid graphic print on for this task (off by default). */
+  readonly paidGraphicPrint: boolean;
   readonly dockerSocket: string; readonly toolkitImage: string | null; readonly maxModelCostMicros: number;
   /** The task's image-service allowance; 0 (the default) means the task never asks the image service. */
   readonly maxImageCostMicros: number;
@@ -91,7 +93,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, reference, goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, reference, paidGraphicPrint: args.includes('--paid-graphic-print'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
     lamaNative: lamaNativeConfiguration(value),
   });
@@ -386,6 +388,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const client = createGeneralImageWorkerClient(`${workerOrigin}#${token}`);
     const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
       createTaskId: () => 'live-task',
+      ...(options.paidGraphicPrint ? { paidGraphicPrint: true } : {}),
       ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
     });
     let firstCandidateSeconds: number | null = null;
