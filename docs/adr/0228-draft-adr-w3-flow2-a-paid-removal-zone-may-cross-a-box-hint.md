@@ -1,4 +1,4 @@
-# Draft ADR (w3-flow2): a paid removal zone may cross a box hint, never a containment fence
+# ADR 0228 — Draft ADR (w3-flow2): a paid removal zone may cross a box hint, never a containment fence
 
 Status: draft, decided by the integrator on the w3-flow2 lane's proposal. The integrator numbers it.
 
