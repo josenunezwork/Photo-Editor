@@ -60,6 +60,7 @@ import {
   type TileIntegrityReconcileReport,
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
+import { deleteGridDerivative } from './projectGridDerivativeStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.
@@ -110,7 +111,7 @@ export async function withProjectSnapshotDeletionQueue<T>(
     throw new Error('IndexedDB is unavailable; cannot delete project document snapshots.');
   }
   return enqueueSnapshotMutation(() => work(
-    (tileDocumentId) => snapshotStore.deleteDocument(tileDocumentId),
+    (tileDocumentId) => deleteSnapshotAndGridDerivative(tileDocumentId),
   ));
 }
 
@@ -1548,7 +1549,13 @@ export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot delete a project document snapshot.');
   }
-  await enqueueSnapshotMutation(() => snapshotStore.deleteDocument(tileDocumentId));
+  await enqueueSnapshotMutation(() => deleteSnapshotAndGridDerivative(tileDocumentId));
+}
+
+/** A deleted snapshot's kept grid preview goes with it. */
+async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<void> {
+  await snapshotStore.deleteDocument(tileDocumentId);
+  await deleteGridDerivative(tileDocumentId);
 }
 
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */

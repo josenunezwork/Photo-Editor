@@ -4,6 +4,7 @@ import { projectDocumentToFile } from './projectDocuments';
 import { renderProjectThumbnailInWorker } from './projectThumbnailWorkerClient';
 import {
   achievableGridThumbnailEdge,
+  MAX_RENDERED_GRID_THUMBNAIL_EDGE,
   readCachedProjectThumbnail,
   writeCachedProjectThumbnail,
 } from './projectThumbnailCache';
@@ -41,7 +42,9 @@ export async function renderSharpGridThumbnail(
   }
   // A missing worker leaves the stored derivative visible instead of decoding a full photo on the UI thread.
   if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
-  const targetEdge = achievableGridThumbnailEdge(ref, edge);
+  // A stored photo renders once at the largest grid size and is kept (projectGridDerivativeStore), so a
+  // larger tile, a sharper screen or a later visit reuses it instead of inflating the composite again.
+  const targetEdge = achievableGridThumbnailEdge(ref, ref.source.kind === 'snapshot' ? MAX_RENDERED_GRID_THUMBNAIL_EDGE : edge);
   const source = ref.source.kind === 'snapshot'
     ? { kind: 'snapshot' as const, tileDocumentId: ref.source.tileDocumentId }
     : await projectPhotoPreviewFile(ref).then(file => file ? { kind: 'file' as const, file, width: ref.width, height: ref.height } : null);

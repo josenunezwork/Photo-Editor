@@ -1,3 +1,4 @@
+import { readGridDerivative, writeGridDerivative } from './projectGridDerivativeStore';
 import { loadProjectDocumentFittedComposite } from './projectDocuments';
 import type { SharpGridThumbnailResult } from './projectGridThumbnails';
 import type { ProjectThumbnailRequest } from './projectThumbnailWorkerClient';
@@ -21,8 +22,23 @@ async function bounded(canvas: OffscreenCanvas, qualities: readonly number[]): P
   return null;
 }
 
-/** Decode/display IO only: saved composites retain the existing alpha-weighted fitting math. */
+/**
+ * Decode/display IO only: saved composites retain the existing alpha-weighted fitting math. A stored
+ * photo's preview is kept after its first render, so its full-size composite is inflated once.
+ */
 export async function renderProjectThumbnail(request: ProjectThumbnailRequest): Promise<SharpGridThumbnailResult | null> {
+  if (request.source.kind !== 'snapshot') return renderFromSource(request);
+  const { tileDocumentId } = request.source;
+  const kept = await readGridDerivative(tileDocumentId);
+  if (kept && kept.edge >= request.edge && isLocalLibraryImageDataUrl(kept.displayUrl)) {
+    return { displayUrl: kept.displayUrl, durableUrl: kept.durableUrl, renderedEdge: kept.edge };
+  }
+  const rendered = await renderFromSource(request);
+  if (rendered) await writeGridDerivative(tileDocumentId, { edge: rendered.renderedEdge, displayUrl: rendered.displayUrl, durableUrl: rendered.durableUrl });
+  return rendered;
+}
+
+async function renderFromSource(request: ProjectThumbnailRequest): Promise<SharpGridThumbnailResult | null> {
   let canvas: OffscreenCanvas;
   if (request.source.kind === 'snapshot') {
     const fitted = await loadProjectDocumentFittedComposite(request.source.tileDocumentId, request.edge);
