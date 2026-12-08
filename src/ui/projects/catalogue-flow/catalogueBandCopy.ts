@@ -25,4 +25,14 @@ export const CATALOGUE_BAND_COPY = {
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
   upToDate: 'Every photo is in the last export',
+  /** The same words Review's own button uses, so one action has one name. */
+  keepAllReady: (count: number) => `Keep All Ready (${count})`,
+  keeping: (done: number, total: number) => `Keeping ${done} of ${total}…`,
+  stoppingKeep: 'Stopping after this photo…',
+  stopKeep: 'Stop',
+  keptSome: (kept: number, requested: number) => `Kept ${kept} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
+  keepUnavailable: 'The ready photos could not be kept. Open Review to try again.',
+  /** Names the check strip if it fails to load. */
+  checksSurface: 'Photo Checks',
+  openChecks: (label: string) => `${label}: check them here`,
 } as const;
