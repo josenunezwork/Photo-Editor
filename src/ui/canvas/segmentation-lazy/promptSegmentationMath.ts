@@ -1,5 +1,6 @@
 import { encodeSparsePrompt, parseSam2PromptConstants, sampleStrokePrompts, type Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
 import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
+import { resolveZoomMask, zoomPlan, type PromptZoomDecode, type PromptZoomStep } from '@/lib/segmentation/sam2ZoomSelection';
 import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
 
 /**
@@ -22,6 +23,10 @@ export interface PromptMaskMath {
    * {@link clickSeeds} point.
    */
   resolve(mode: PromptMode, decodes: readonly PromptPointsDecode[], width: number, height: number): Uint8Array | null;
+  /** After the full-frame decodes: windows to encode again and the prompts to decode in each (none for most marks). */
+  zoomPlan?(mode: PromptMode, decodes: readonly PromptPointsDecode[], width: number, height: number): readonly PromptZoomStep[];
+  /** The mask from the full-frame and window decodes, or null to keep {@link resolve}'s answer. */
+  resolveZoom?(mode: PromptMode, decodes: readonly PromptPointsDecode[], zooms: readonly PromptZoomDecode[], width: number, height: number): Uint8Array | null;
 }
 
 export const PROMPT_MASK_MATH: PromptMaskMath = {
@@ -33,4 +38,6 @@ export const PROMPT_MASK_MATH: PromptMaskMath = {
   resolve: (mode, decodes, width, height) => (mode === 'click'
     ? resolveClickMarkMask(decodes, width, height)
     : resolveStrokeMask(decodes, width, height))?.alpha ?? null,
+  zoomPlan: (mode, decodes, width, height) => zoomPlan(mode, decodes, width, height),
+  resolveZoom: (mode, decodes, zooms, width, height) => resolveZoomMask(mode, decodes, zooms, width, height),
 };

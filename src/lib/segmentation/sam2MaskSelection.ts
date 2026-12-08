@@ -79,7 +79,7 @@ export function candidatePlane(decode: PromptDecode, index: number): Float32Arra
   return decode.logits.subarray(index * PLANE, (index + 1) * PLANE);
 }
 
-function planeIndex(point: PromptPoint, width: number, height: number): number {
+export function planeIndex(point: PromptPoint, width: number, height: number): number {
   const x = Math.min(M - 1, Math.max(0, Math.floor((point.x * M) / width)));
   const y = Math.min(M - 1, Math.max(0, Math.floor((point.y * M) / height)));
   return y * M + x;
@@ -453,7 +453,7 @@ function edgeBits(inside: Uint8Array): number {
 const bitCount = (bits: number) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1) + ((bits >> 3) & 1);
 
 /** The 8-connected part of `inside` that holds `cell`, or null when the cell is outside. */
-function partAt(inside: Uint8Array, cell: number): Uint8Array | null {
+export function partAt(inside: Uint8Array, cell: number): Uint8Array | null {
   if (!inside[cell]) return null;
   const part = new Uint8Array(PLANE), stack = new Int32Array(PLANE);
   let top = 0;
