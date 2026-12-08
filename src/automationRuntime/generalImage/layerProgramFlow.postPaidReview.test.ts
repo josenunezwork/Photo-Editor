@@ -1,9 +1,7 @@
 // Review round 1 repros (fable): every non-accepting exit of the post-paid touch-up pass delivers the paid draft.
 import { afterEach, expect, it, vi } from 'vitest';
 import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
-import * as measuredVerification from '@/lib/automation/generalImage/measuredVerification';
 import type { Doubt, Layer, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
 
