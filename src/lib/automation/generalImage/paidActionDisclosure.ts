@@ -1,4 +1,5 @@
 import { GeneralImageImageServiceError } from './errors';
+import { plannedPaidCallsForTurn } from './paidTurnCalls';
 import type { GeneralImageImageReceipt, GeneralImageTaskView } from './types';
 
 export function canAutoRetryPaidImageFailure(
@@ -82,6 +83,8 @@ export const GENERAL_IMAGE_PAID_CONTROLLER_METHODS = Object.freeze([
 export interface PendingPaidActionDescription {
   readonly images: number;
   readonly heldMicros: number;
+  /** True when `images` is a turn's maximum rather than an exact count: the turn may send fewer, never more. */
+  readonly upTo?: true;
 }
 
 export interface PendingPaidActionState {
@@ -90,6 +93,8 @@ export interface PendingPaidActionState {
   readonly perImageMicros: number | null | undefined;
   readonly selectedCandidateCount?: 1 | 3;
   readonly view?: GeneralImageTaskView | null;
+  /** What the allowance still covers; a multi-call turn is shown with only as many calls as this covers. */
+  readonly remainingAllowanceMicros?: number | null;
 }
 
 const ZERO_PENDING_PAID_ACTION: PendingPaidActionDescription = Object.freeze({
@@ -105,8 +110,24 @@ function remainingTurnImages(view: GeneralImageTaskView | null): number {
   return view?.humanCandidates ? 3 : 1;
 }
 
+/** Entry points that begin a Start or continuation turn, which may make the controller's declared calls. */
+const START_TURN_ENTRIES: ReadonlySet<GeneralImagePaidEntryPointId> = new Set(['start', 'send-card', 'retry', 'failure-retry', 'let-it-see', 'start-again', 'continue']);
+
 /**
- * Computes the exact paid image count and combined hold that a paid control will send.
+ * The calls a Start or continuation turn would be planned with. The controller plans the same turn with the full
+ * per-call hold and its own remainder, so it never plans more calls than this shows.
+ */
+function startTurnImages(state: PendingPaidActionState, perImage: number): number {
+  return plannedPaidCallsForTurn({
+    declaredCalls: state.view?.paidCallsPerStart ?? 1,
+    perCallHoldMicros: perImage,
+    headroomMicros: state.remainingAllowanceMicros,
+  });
+}
+
+/**
+ * Computes the paid image count and combined hold that a paid control will send: exact for one image and for a
+ * chosen batch, the turn's maximum (`upTo`) when a turn may make more than one paid call.
  * Reads directly from the paused scope-replay proposal or the active turn's remaining paid calls
  * rather than falling back to a hardcoded single-image default.
  */
@@ -118,6 +139,7 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   const view = state.view ?? null;
   const pendingTurn = view?.pendingPaidTurn ?? null;
   let images = 0;
+  let turnMaximum = START_TURN_ENTRIES.has(state.entry) && state.selectedCandidateCount !== 3;
 
   switch (state.entry) {
     case 'start':
@@ -125,7 +147,7 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
     case 'retry':
     case 'failure-retry':
     case 'let-it-see':
-      images = state.selectedCandidateCount === 3 ? 3 : 1;
+      images = state.selectedCandidateCount === 3 ? 3 : startTurnImages(state, perImage);
       break;
     case 'make-three':
     case 'try-more':
@@ -133,6 +155,8 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
       break;
     case 'start-again':
     case 'continue':
+      images = startTurnImages(state, perImage);
+      break;
     case 'proceed':
     case 'retry-option':
     case 'followup-chips':
@@ -145,23 +169,29 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
       images = view && ACTIVE_OR_HELD_TURN_PHASES.has(view.phase) && !view.imageVariantsPending
         ? remainingTurnImages(view)
         : 1;
+      turnMaximum = images > 1 && pendingTurn !== null;
       break;
     case 'whole-photo-confirm':
       if (pendingTurn && pendingTurn.pausedProposalImages !== null) {
         images = Math.max(0, pendingTurn.pausedProposalImages);
       } else {
         images = remainingTurnImages(view);
+        turnMaximum = pendingTurn !== null;
       }
       break;
     case 'answer':
     case 'question-answer':
       images = remainingTurnImages(view);
+      turnMaximum = pendingTurn !== null;
       break;
   }
 
   const normalizedImages = Math.max(0, Math.floor(images));
+  // More than one image from a turn's planned calls is a maximum. A chosen batch (three options, a paused
+  // proposal) and every single image stay exact, with the same fields as before.
   return Object.freeze({
     images: normalizedImages,
     heldMicros: normalizedImages * perImage,
+    ...(turnMaximum && normalizedImages > 1 ? { upTo: true as const } : {}),
   });
 }

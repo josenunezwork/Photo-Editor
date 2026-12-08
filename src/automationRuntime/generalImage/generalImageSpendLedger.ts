@@ -4,6 +4,7 @@ import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/im
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN, plannedPaidCallsForTurn } from '@/lib/automation/generalImage/paidTurnCalls';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
@@ -509,6 +510,11 @@ export function createGeneralImageSpendLedger(
     const { signal, onDelivered } = run;
     const reserved = request.maxCostMicros;
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
+    // The reservation point: a call outside the turn's planned calls is refused here, unsent and unreserved, even
+    // if a route did not ask `mayDispatchPaidCallThisTurn` first.
+    if (!(state.turnPaidImageCalls < state.turnPaidImageCallLimit)) {
+      throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
+    }
     state.imageHeldMicros += reserved;
     recomputeAssignmentReserved();
     state.taskImageCeilings += reserved;
@@ -953,9 +959,20 @@ export function createGeneralImageSpendLedger(
     stoppedBatchPriorReservationIds = null;
   }
 
-  function startTurn(limit: number) {
+  /** `declaredCalls` is the most paid calls the turn's routes may make; `planTurn` cuts it to what the allowance covers. */
+  function startTurn(declaredCalls: number) {
     state.turnPaidImageCalls = 0;
-    state.turnPaidImageCallLimit = limit;
+    state.turnPaidImageCallLimit = Math.max(1, Math.min(GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN, Math.trunc(declaredCalls)));
+  }
+
+  /**
+   * Cuts the turn's calls to how many worst-case holds the allowance covers before its first call. It only ever
+   * lowers the number, and does nothing once a call is reserved: the count a person was shown never grows because
+   * an earlier call settled below its hold.
+   */
+  function planTurn(perCallHoldMicros: number | null, headroomMicros: number) {
+    if (state.turnPaidImageCalls > 0) return;
+    state.turnPaidImageCallLimit = plannedPaidCallsForTurn({ declaredCalls: state.turnPaidImageCallLimit, perCallHoldMicros, headroomMicros });
   }
 
   function releaseTurnPaidCallSlot() {
@@ -1004,6 +1021,7 @@ export function createGeneralImageSpendLedger(
     get state(): Readonly<typeof state> { return state; },
     startTurn,
     releaseTurnPaidCallSlot,
+    planTurn,
     startTask,
     startAssignment,
     viewFields,

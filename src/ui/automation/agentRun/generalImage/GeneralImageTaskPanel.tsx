@@ -595,6 +595,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     allowImageServices,
     perImageMicros,
     view: state.view,
+    remainingAllowanceMicros: activeRemainingAllowance,
   });
   const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));

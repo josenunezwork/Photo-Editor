@@ -25,6 +25,7 @@ import {
   describePendingPaidAction,
   formatSendCardPaidHoldDisclosure,
   generalImagePaidHoldSummary,
+  pendingPaidActionSummary,
 } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_COPY as COPY, generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure } from './generalImageCopy';
 import { generalImageAllowanceCopy, generalImageModelAllowanceCopy } from './generalImageSetupCopy';
@@ -409,10 +410,10 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')).toBeTruthy());
       expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')?.textContent)
         .toBe(generalImagePaidHoldSummary(1, 1_500_000));
-      expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent)
-        .toBe(generalImagePaidHoldSummary(count, 1_500_000));
-      expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
-        .toBe(generalImagePaidHoldSummary(count, 1_500_000));
+      // A turn with more than one paid call left states its maximum; one image reads exactly as before.
+      const turnHold = `${count > 1 ? 'up to ' : ''}${generalImagePaidHoldSummary(count, 1_500_000)}`;
+      expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent).toBe(turnHold);
+      expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent).toBe(turnHold);
       cleanup();
     }
   });
@@ -444,7 +445,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       allowImageServices: true,
       perImageMicros,
       view: { ...makeQuestionView(), pendingPaidTurn: { remainingImages: 2, pausedProposalImages: null } },
-    })).toEqual({ images: 2, heldMicros: 3_000_000 });
+    })).toEqual({ images: 2, heldMicros: 3_000_000, upTo: true });
     expect(describePendingPaidAction({
       entry: 'answer',
       allowImageServices: true,
@@ -532,7 +533,27 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     expect(container.querySelector('[data-general-image-paid-hold="whole-photo-confirm"]')?.textContent)
       .toBe('3 images · up to $4.50 held');
     expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
-      .toBe('3 images · up to $4.50 held');
+      .toBe('up to 3 images · up to $4.50 held');
+  });
+
+  it('words a turn of one, two and three paid calls: one image exactly as before, more as a stated maximum', () => {
+    const summary = (paidCallsPerStart: number | undefined, remainingAllowanceMicros: number) => pendingPaidActionSummary({
+      entry: 'send-card', allowImageServices: true, perImageMicros: 1_500_000, remainingAllowanceMicros,
+      view: { ...makeQuestionView(), ...(paidCallsPerStart === undefined ? {} : { paidCallsPerStart }) },
+    });
+    // One call: the sentence is byte-identical to the one shown before turns could make more.
+    expect(summary(undefined, 6_000_000)).toBe('1 image · up to $1.50 held');
+    expect(summary(undefined, 6_000_000)).toBe(generalImagePaidHoldSummary(1, 1_500_000));
+    expect(summary(1, 6_000_000)).toBe('1 image · up to $1.50 held');
+    expect(summary(2, 6_000_000)).toBe('up to 2 images · up to $3.00 held');
+    expect(summary(3, 6_000_000)).toBe('up to 3 images · up to $4.50 held');
+    // The hold shown never exceeds what is left: the turn is shown, and planned, with fewer calls.
+    expect(summary(3, 4_499_999)).toBe('up to 2 images · up to $3.00 held');
+    expect(summary(3, 2_000_000)).toBe('1 image · up to $1.50 held');
+    expect(formatSendCardPaidHoldDisclosure(summary(undefined, 2_000_000), 2_000_000, null))
+      .toBe('1 image · up to $1.50 reserved, you pay only what is used · $2.00 left');
+    expect(formatSendCardPaidHoldDisclosure(summary(2, 4_000_000), 4_000_000, null))
+      .toBe('up to 2 images · up to $3.00 reserved, you pay only what is used · $4.00 left');
   });
 
   it('Three Options + new direction while the planner is slow discloses 3 images ($4.50) on Send and matches the revised turn dispatch', async () => {
@@ -543,13 +564,13 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       allowImageServices: true,
       perImageMicros,
       view: { ...makeQuestionView(), phase: 'planning', pendingPaidTurn: { remainingImages: 3, pausedProposalImages: null } },
-    })).toEqual({ images: 3, heldMicros: 4_500_000 });
+    })).toEqual({ images: 3, heldMicros: 4_500_000, upTo: true });
     expect(describePendingPaidAction({
       entry: 'send',
       allowImageServices: true,
       perImageMicros,
       view: { ...makeQuestionView(), phase: 'experimenting', pendingPaidTurn: { remainingImages: 2, pausedProposalImages: null } },
-    })).toEqual({ images: 2, heldMicros: 3_000_000 });
+    })).toEqual({ images: 2, heldMicros: 3_000_000, upTo: true });
     expect(describePendingPaidAction({
       entry: 'send',
       allowImageServices: true,
