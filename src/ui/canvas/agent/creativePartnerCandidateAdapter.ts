@@ -20,9 +20,7 @@ import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/part
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { addMarkRemovalLayer, commitMarkRemovalKeep, markRemovalLayer } from './creativePartnerMarkRemoval';
-import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
-import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
+import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -68,8 +66,6 @@ import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation'
 import {
   applyStraightenPreviewTransformV1,
   buildGeometryKeepOperationV1,
-  commitFullSizeDenoiseKeepV1,
-  commitFullSizeSubjectFrameOrShadowKeepV1,
   createSessionDenoiseRunnerV1,
   installOrderedFrameEffectsV1,
   prepareDenoisePreviewDocumentV1,
@@ -886,7 +882,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const c = claimCandidates.get(p);
       if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
       let provenNativeDigest: string | null = null;
-      if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
+      // Lazy `agent-ask-draft` module: a failed fetch is an unproven Keep, so it refuses before anything is written.
+      const keptProof = await import('./creativePartnerKeptProof').catch(() => null);
+      if (!keptProof) return false;
+      if (!await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
         sourceAllowsTranslucent: singleLayerCutoutCandidate,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
@@ -1521,6 +1520,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             || useEditorStore.getState().history !== claimed.anchor.history) {
             return { code: 'refused', reviewId: review.reviewId, reason: claimed?.signal.aborted ? 'cancelled' : 'stale-source' };
           }
+          // Keep-only code sits in the lazy `agent-ask-draft` chunk so opening Ask does not download it. Load it
+          // before the draft is released: a failed fetch then refuses with the draft and document untouched.
+          let keepCommits: typeof import('./creativePartnerKeepCommits');
+          let layerFromArea: typeof import('./creativePartnerLayerFromArea');
+          try {
+            [keepCommits, layerFromArea] = await Promise.all([import('./creativePartnerKeepCommits'), import('./creativePartnerLayerFromArea')]);
+          } catch {
+            return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
+          }
           const destructiveResult = await automationExecutionGate.runExclusive(async () => {
             if (claimed.signal.aborted || !current(c) || !displayedCurrent(c)
               || useEditorStore.getState().document !== claimed.anchor.document
@@ -1573,7 +1581,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                   sourceDocument: claimed.anchor.document, compiledDocument: built.document, graph: c.draft.graph,
                   history: claimed.anchor.history, renderer, bridge: initialBridge, context: c.subjectFrameContext, edits, signal: claimed.signal,
                 })
-                : await commitFullSizeSubjectFrameOrShadowKeepV1({
+                : await keepCommits.commitFullSizeSubjectFrameOrShadowKeepV1({
                   beforeDocument: claimed.anchor.document,
                   afterModelDocument: built.document,
                   graph: c.draft.graph,
@@ -1599,14 +1607,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                 width: claimed.anchor.document.width, height: claimed.anchor.document.height, storage, localPreview: true,
                 allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop, isCurrent: keepCurrent }))?.nativeDigest ?? null;
               if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
-              const made = commitLayerFromAreaKeepV1({ document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph,
+              const made = layerFromArea.commitLayerFromAreaKeepV1({ document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph,
                 renderer, bridge: initialBridge, mask, cut, isCurrent: keepCurrent });
               if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
               if (made.code === 'uncertain') return { code: 'uncertain' as const };
               historyCommand = made.historyCommand;
               layerFromAreaComposite = { before: compositeBefore, mustMatch: made.compositeMustMatch };
             } else if (c.markRepair) {
-              const repair = commitMarkRemovalKeep({
+              const repair = keepCommits.commitMarkRemovalKeep({
                 document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph, renderer, bridge: initialBridge,
                 ...c.markRepair, isCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c),
               });
@@ -1614,7 +1622,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               if (repair.code === 'uncertain') return { code: 'uncertain' as const };
               historyCommand = repair.historyCommand;
             } else if (c.split.denoise !== null) {
-              const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
+              const denoiseOutcome = await keepCommits.commitFullSizeDenoiseKeepV1({
                 beforeDocument: claimed.anchor.document,
                 afterModelDocument: built.document,
                 initialHistory: claimed.anchor.history,

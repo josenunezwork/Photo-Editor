@@ -1159,12 +1159,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // seams; they must never acquire a static dependency on these optional roots.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerMarkRemoval.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
+  // Keep-only: the candidate adapter imports these on demand at Keep. Unpinned, Rollup puts them in a
+  // precached chunk that statically imports agent-run; in agent-run every Ask open pays for them.
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
