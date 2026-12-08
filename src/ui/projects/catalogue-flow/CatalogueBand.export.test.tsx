@@ -27,7 +27,8 @@ describe('CatalogueBand: export where the work ends', () => {
     ['exported with changes since', { delivery: { ...current, changed: 3 } }, COPY.exportChangedNow(3), 'onExportChanged'],
   ] as const)('%s: one click exports with the remembered settings; Change… opens the dialog', (_name, patch, label, dialog) => {
     const spy = handlers();
-    const count = 'changed' in (patch.delivery ?? {}) && patch.delivery?.changed ? patch.delivery.changed : quick.count;
+    const delivery = (patch as { delivery?: { changed: number } }).delivery;
+    const count = delivery?.changed ? delivery.changed : quick.count;
     render(<CatalogueBand model={catalogueStage({ ...base, ...patch })} details={{}} quickExport={{ ...quick, count }} handlers={spy} />);
     const button = screen.getByRole('button', { name: COPY.exportNowLabel(label, quick.summary) });
     expect(button.textContent).toBe(label);
