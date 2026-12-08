@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "500fcc38a6ed860bbfefd90353167fbc215b02a6",
-  "editorRevision": "500fcc38a6ed860bbfefd90353167fbc215b02a6",
+  "qualifiedBase": "90ed8d63dd4c52e886cc3d5bb7c247ff8e96f718",
+  "editorRevision": "90ed8d63dd4c52e886cc3d5bb7c247ff8e96f718",
   "files": [
     {
       "path": "index.html",
@@ -11086,8 +11086,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "c2c67ecf391ee31e1893685e2d5aef245b97bb7e55bac7058d54eff6593fd6b0",
-      "bytes": 125941
+      "sha256": "33be8d346e2cb68b2f96cfabf86b11a8e18de5ddace6cc55e14b128367d216b2",
+      "bytes": 126491
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -11201,8 +11201,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "d54039c3a3d9257571ad2b86944257149ac92e6c8405c2ee81c8a5e930d11d37",
-      "bytes": 36996
+      "sha256": "1825486bf20cea43c0f32b8ba4717024f8c088ae74ee161029df4213a2866a9b",
+      "bytes": 37865
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
@@ -11266,8 +11266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "1c4e9803e09d8c890af5506fd36db61893a8b73ba425903600fd8352e0095038",
-      "bytes": 35700
+      "sha256": "2fb18670f44a22ba0302bea7059644e1db5454bfa8a77678d958d49ded199986",
+      "bytes": 36628
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -13116,8 +13116,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "bb842958aff52ab8b3e6634058db931762d8366edc06ce16b9dc5a6e448e2b80",
-      "bytes": 134345
+      "sha256": "74e7152267d7423607f8575428105ece78a8ba5caf4583a5b2c0b90ed1b9249b",
+      "bytes": 135105
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
@@ -13136,8 +13136,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerLayerFromArea.ts",
-      "sha256": "5a4c6266acb22d9eb4cc81eb251ed5ea41425c560b1b60cef3c9149b77b31712",
-      "bytes": 10748
+      "sha256": "f368a94cc3104a138fd7b4b5168ea752b2de8c5e1fa44f5285c2a33d363570ff",
+      "bytes": 13085
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerMarkRemoval.ts",
@@ -13223,6 +13223,11 @@
       "path": "src/ui/canvas/agent/generalImage/openGeneralImageCollectionRevisionSource.ts",
       "sha256": "f24264b2470fffd60b7ba321b2717295d8e9daf26db94c9db6e06f64df4399bd",
       "bytes": 2067
+    },
+    {
+      "path": "src/ui/canvas/agent/layerFromAreaRefusal.ts",
+      "sha256": "f2818cb7b2af1ab39b7bca0aafaa7300f089198ed73ce37f689fa8f33edec44a",
+      "bytes": 910
     },
     {
       "path": "src/ui/canvas/agent/partner/askMarkedAreaBounds.ts",
