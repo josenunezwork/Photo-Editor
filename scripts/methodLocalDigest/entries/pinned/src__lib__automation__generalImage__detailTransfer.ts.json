@@ -1,4 +1,5 @@
 {
   "file": "src/lib/automation/generalImage/detailTransfer.ts",
-  "sha256": "654995a9b97fda9ebe8758f4ed4bcee3383a31a3b603b027bcf668a9675fbb6d"
+  "sha256": "72458b1bfecad7fa4c3a109a7c8b90028b222f259f391084a9ed1e083daa2b00",
+  "reason": "w6-watch: applyExteriorRingGrain gains an optional maxRingToFlatSigma input; the ceiling only runs when a caller sets it, and the only caller that does is the paid-carrier applyGenerativeRingGrain (scripts/generalImageWorker/generativeDetailRestoration.ts). Local Look paths never pass it, so their grain output is byte-identical."
 }

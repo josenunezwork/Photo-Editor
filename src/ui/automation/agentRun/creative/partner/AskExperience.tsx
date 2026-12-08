@@ -47,6 +47,7 @@ import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIM
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { creativeAssignmentRefusalExamplesV1, type CreativeAssignmentExampleScopeV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { findWholePhotoCropV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
@@ -56,7 +57,6 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2';
 const ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
-/** The phases in which a request is being worked on, so Ask narrates them under the request. */
 /** How long a working line stays before the next replaces it. On the device three stages pass in under 100 ms. */
 const ASK_WORKING_LINE_HOLD_MS = 400;
 
@@ -80,6 +80,7 @@ function useHeldWorkingLine(line: string | null): string | null {
   return line === null ? null : shown ?? line;
 }
 
+/** The phases in which a request is being worked on, so Ask narrates them under the request. */
 const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping'];
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
@@ -126,6 +127,12 @@ function askPartsOptions(parts: readonly string[]): { question: string; answers:
       ...starters.map(starter => ({ label: starter.label, words: starter.text }))],
   };
 }
+
+/** The refusal's named examples as chips: on-device starters that send the example's own words. */
+const ASK_REFUSAL_EXAMPLE_STARTERS: Readonly<Record<CreativeAssignmentExampleScopeV1, readonly AskStarter[]>> = Object.freeze({
+  'whole-photo': creativeAssignmentRefusalExamplesV1('whole-photo').map(example => Object.freeze({ id: `working-whole-photo-${example.id}`, label: example.label, text: example.text })),
+  area: creativeAssignmentRefusalExamplesV1('area').map(example => Object.freeze({ id: `working-area-${example.id}`, label: example.label, text: example.text })),
+});
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
@@ -354,7 +361,11 @@ export function AskExperience(props: AskExperienceProps) {
   const subjectBackgroundFailure = props.subjectBackgroundFailure ?? null;
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const latestWords = latestMessage?.text ?? '';
+  const openDocument = useEditorStore(s => s.document);
+  const activeAskArea = useActiveAskArea(openDocument);
+  // With an area marked, the repair runs inside it; clicking each spot is the answer only when nothing is marked.
   const nativeSpotRequest = !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !!props.getEditorCommands && isSpotHealRequest(latestWords)
+    && !activeAskArea.hasArea
     && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
   const offTopic = isNonPhotoRequest(latestWords) && props.projectRequest?.matches(latestWords) !== true;
   const explicitQuestion = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
@@ -386,14 +397,11 @@ export function AskExperience(props: AskExperienceProps) {
   // reply is one sentence and one button that opens the engine with the person's words; nothing is sent by it.
   const onDeviceCannot = !offTopic && !needsAnswer && !specificLocalHint && (subjectBackgroundFailure !== null || refusedUnsupported);
   const retouchFinished = latestMessage?.replyDrafted || latestMessage?.discarded;
-  const openDocument = useEditorStore(s => s.document);
-  const activeAskArea = useActiveAskArea(openDocument);
   // With an area marked, never ask for one again; the area chips below say what works there.
   const areaWords = (text: string | null): string | null => activeAskArea.hasArea
     && (text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea || text === ASK_REFUSAL_COPY['needs-target']) ? ASK_COPY.areaCannot : text;
-  // A brushed or pointed Ask area names the mark, so “remove this” is a mark removal while one is marked.
-  const markedAskArea = isAskMarkedArea(activeAskArea);
-  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords, { markedArea: markedAskArea });
+  // Any marked area (pointed, brushed or an editor selection) names the mark, so “remove this” is a mark removal.
+  const markRemovalRequest = retouchFinished ? null : readMarkRemovalRequest(latestWords, { markedArea: activeAskArea.hasArea });
   const retouchTarget = retouchFinished ? null : readRetouchRemoveTarget(latestWords)
     ?? (markRemovalRequest ? { target: markRemovalRequest.target, toolsOnly: markRemovalRequest.cornerOnly } : null);
   const retouchRequest = retouchTarget !== null;
@@ -518,7 +526,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
   // where sharing still requires the person's own send (ADR 0097).
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
-  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS, ...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS].map(starter => starter.id));
+  const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS, ...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS,
+    ...ASK_REFUSAL_EXAMPLE_STARTERS['whole-photo'], ...ASK_REFUSAL_EXAMPLE_STARTERS.area].map(starter => starter.id));
   const starterTimer = useRef<number | null>(null);
   const activeStarter = useRef<string | null>(null);
   const cancelStarterHover = () => { if (starterTimer.current !== null) { window.cancelAnimationFrame(starterTimer.current); starterTimer.current = null; } };
@@ -658,8 +667,10 @@ export function AskExperience(props: AskExperienceProps) {
     ? describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true })
     : null;
   if (currentRequestDrafted && view.reply?.kind === 'draft') {
+    // A revived Keep is named by what its edits contain: the newest drafted reply may belong to a later step (an
+    // “Undo that” answers “Back to your photo.”) and say nothing about the edit now back on the photo.
     draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
-      ? (lastSuccessfulDescription ?? graphSummary)
+      ? (graphSummary ?? lastSuccessfulDescription ?? null)
       : view.reply.text;
   }
   if (view.currentDraft !== null) {
@@ -714,7 +725,7 @@ export function AskExperience(props: AskExperienceProps) {
     : view.reply?.kind === 'hint' ? null : currentFailure);
   const markRemovalReply = markRemovalRequest && retouchTarget
     ? view.refusal === 'mark-removal-not-isolated'
-      ? (markedAskArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(retouchTarget.target))
+      ? (activeAskArea.hasArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(retouchTarget.target))
       : refusedUnsupported ? (markRemovalRequest.supported ? ASK_COPY.markRemovalUnavailable : ASK_COPY.markRemovalScope)(retouchTarget.target)
         : currentFailure
     : null;
@@ -724,7 +735,8 @@ export function AskExperience(props: AskExperienceProps) {
   requestsAtMount.current ??= new Set(messages.filter(message => message.role === 'user').map(message => message.id));
   const reviewedDeclines = useRef(new Set<string>());
   const removalArea = useRef<{ key: string; mask: Float32Array | null } | null>(null);
-  const markedMask = markedAskArea ? activeAskArea.featheredMask : null;
+  // Only a pointed or brushed mark is handed to the engine's review of a declined removal (5efae0a22 below).
+  const markedMask = isAskMarkedArea(activeAskArea) ? activeAskArea.featheredMask : null;
   const declinedRemoval = replySettled && markRemovalReply !== null && !currentRequestDrafted && !markRemovalWorking
     && (view.refusal === 'mark-removal-not-isolated' || refusedUnsupported)
     && latestMessage !== undefined && !requestsAtMount.current.has(latestMessage.id)
@@ -788,11 +800,14 @@ export function AskExperience(props: AskExperienceProps) {
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
     && latestMessage != null && !hasTools && !setReviewOpen && !taskWorkspaceActive && view.execution !== 'stopped';
-  const areaRefusalStarters = areaRefused
-    ? askRankedStarters({ area: true, measuredEnhance: photo?.measuredEnhance, ranked: photo?.starterThumbnails?.ranked, looks: photo?.starterThumbnails?.looks })
-      .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT) : [];
+  // The chips are the examples the refusal sentence names, from the same list in the same order, so they always agree.
+  const areaRefusalStarters = areaRefused ? ASK_REFUSAL_EXAMPLE_STARTERS.area : [];
+  const wholePhotoRefusalStarters = !areaRefused && replyLine === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood && hasOpenPhoto
+    ? ASK_REFUSAL_EXAMPLE_STARTERS['whole-photo'] : [];
   const areaRefusalChips = areaRefusalStarters.length > 0 ? <div key="area-refusal-starters" role="group" aria-label={ASK_COPY.areaRefusalStarters}
-    data-ask-area-refusal-starters="true" className="flex flex-wrap gap-2">{areaRefusalStarters.map(starterButton)}</div> : null;
+    data-ask-area-refusal-starters="true" className="flex flex-wrap gap-2">{areaRefusalStarters.map(starterButton)}</div>
+    : wholePhotoRefusalStarters.length > 0 ? <div key="refusal-examples" role="group" aria-label={ASK_COPY.starters}
+      data-ask-refusal-examples="true" className="flex flex-wrap gap-2">{wholePhotoRefusalStarters.map(starterButton)}</div> : null;
   // Recording the answer before the recovered frame is reviewed would freeze a provisional reply in the transcript.
   const retainedReplyLine = view.retainedDraftAfterRefusal && !unservedReply ? null
     : question ?? replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : unboundRefusal);
@@ -1075,7 +1090,8 @@ export function AskExperience(props: AskExperienceProps) {
   const stoppedOutcome = outcomeInConversation && !statusShown && !quietStage && !subjectBackgroundFailure && !simplifiedEmpty && view.execution === 'stopped' ? stageLine : null;
   const outcomeLine = areaWords(failureOutcome) ?? stoppedOutcome;
   // The refusal says "Try a starting point", so the photo's best few sit right under it.
-  const refusalStarters = (failureOutcome === ASK_REFUSAL_COPY.unsupported || areaRefused && failureOutcome !== null) && hasOpenPhoto
+  const refusalStarters = areaRefused && failureOutcome !== null && hasOpenPhoto ? ASK_REFUSAL_EXAMPLE_STARTERS.area
+    : failureOutcome === ASK_REFUSAL_COPY.unsupported && hasOpenPhoto
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT) : [];
   const armedPendingKey = useRef<string | null>(null);

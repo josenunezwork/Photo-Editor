@@ -8,7 +8,7 @@ import { clsx } from 'clsx';
 
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
+import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat, type PixelBuffer } from '@/lib/export/encode';
 import {
@@ -28,7 +28,7 @@ import {
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
-import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
@@ -1320,10 +1320,17 @@ export function ExportDialog({
           : exportNeedsDecision(admitted) ? EXPORT_WORKSPACE_COPY.chooseRecovery
             : admitted.files.some((file) => file.status === 'download-requested' && file.reason) ? EXPORT_WORKSPACE_COPY.publicationHint
               : EXPORT_WORKSPACE_COPY.retainedHint;
-        setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
+        // A plain failure leads with what happened; a stop, a recovery choice or a source change keeps its own reason.
+        const plainFailure = reason === EXPORT_WORKSPACE_COPY.retainedHint && !controller.signal.aborted;
+        const message = plainFailure
+          ? exportBatchFailureMessage(
+            Math.max(1, total - admitted.completed), total, admitted.completed, singleFileName,
+            admitted.files.some((file) => file.reason === EXPORT_DELIVERY_COPY.stalled))
+          : exportBatchOutcomeMessage(admitted.completed, total, reason);
+        setExportError(message);
         admitted = { ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed'
           : controller.signal.aborted && outstanding ? 'stopped' : outstanding ? 'failed' : 'finished',
-          announcement: exportBatchOutcomeMessage(admitted.completed, total, reason) };
+          announcement: message };
         setRunRecord(admitted);
         return;
       }

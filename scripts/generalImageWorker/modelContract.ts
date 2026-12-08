@@ -2072,10 +2072,12 @@ function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolea
     );
 }
 
-/** Preview bytes remain separate so each transport can encode its own image parts. */
 /** Plain wording for a JPEG / compression-artefact repair; deliberately narrow so ordinary edits never match. */
 const COMPRESSION_WORDING = /\b(?:jpe?g|compression|blocky|blockiness|pixelat(?:ed|ion)|mosquito|deblock(?:ing)?)\b/iu;
+/** Plain wording for light reflected off a product surface; ordinary brighten or colour edits never match. */
+const GLARE_WORDING = /\b(?:glare|glary|glaring|reflections?|reflected light|shine|shiny|shininess|sheen|hot ?spots?|specular(?:ity)?|blown[- ]out highlights?|light bounce)\b/iu;
 
+/** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest, compactLayerProgramPrompt = false): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
   if (request.layerProgram) {
@@ -2100,8 +2102,11 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     // does not crowd the menu of every other request.
     const compressionWanted = (lp.scene as { readonly compressionArtefacts?: unknown }).compressionArtefacts === true
       || COMPRESSION_WORDING.test([request.goal, ...request.userDirections].join(' '));
+    // repair-glare is offered only on wording about reflected light, for the same reason.
+    const glareWanted = GLARE_WORDING.test([request.goal, ...request.userDirections].join(' '));
     const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS) as OperationKind[])
       .filter(kind => kind !== 'repair-compression' || compressionWanted)
+      .filter(kind => kind !== 'repair-glare' || glareWanted)
       .filter(kind => !lp.refusedRungs.includes(`source:op:${kind}`) && GENERAL_IMAGE_LAYER_OPERATIONS[kind].available(opScene))
       .map(kind => [kind, GENERAL_IMAGE_LAYER_OPERATIONS[kind].description]));
     const hasNumberedOverlay = request.shareEvidence
@@ -2124,6 +2129,9 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       : ' Use deterministic on-device Sources such as fill, op, inpaint and asset.';
     const compressionHint = compressionWanted
       ? ' For JPEG artefacts, blockiness, mosquito ringing or pixelation, use the on-device op repair-compression in a pre patch on whole-photo with detail="none" and params={}; it is exact where nothing is measured, so do not use a generative Source for it.'
+      : '';
+    const glareHint = glareWanted
+      ? ' For glare, shine, hotspots or reflections of light on a product, use the on-device op repair-glare in a pre patch with where on that product (or whole-photo), detail="none" and params={}; it recovers the colour and print under the reflection and leaves white print and white surfaces exact, so do not use a generative Source or a removal for it.'
       : '';
     const localRemovalHint = ' For remove-mark, inpaint and match-ring, ground where in a specific mark or patch with a numbered pick, find, or mark-stroke query. Never select the whole photo for a local removal. Use detail="none" so the removed mark is not reintroduced as texture.';
     const hasPersonSuppliedReference = lp.scene.logoReference
@@ -2158,8 +2166,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
             ? `Return one layer-program-repair-findings reply with exactly one decision for every findingId in repair.openFindings. Use the visual evidence and the current program to judge feasibility together. Findings on the same region, root edit, or replayed layers may describe the same underlying defect. If no available operation can correct it, mark all such findings cannot and state the limitation briefly. Do not propose cosmetic retries for the same defect. Use fix-with-operation only for a distinct, actionable fix, with the actual queries, replacementLayers and reframe for that finding's targetLayerId. If one operation fixes several findings, give it to the highest-priority one and explain the shared cause on the others. Use fresh query IDs for changed queries and reference existing ones by ID. Check triedRungs, failedSources and refusedRungs. Preserve the successful parts of the draft and protected detail. For extension-only layers keep where={part:"frame-extension"} and leave the frame intact.${repairSourceHint}${localRemovalHint}${generativeOffered ? compositeRepairHint : ''}`
             : `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence.${compactLayerProgramPrompt ? ' Copy targetLayerId from repair.targetLayerId.' : ''} Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. First decide whether an available, untried operation or genuinely distinct matte or query can fix the finding. Use triedRungs, refusedRungs and repair.failedSources to avoid repeating failed approaches. For an extension-only layer keep where={part:"frame-extension"} in every replacement and leave the frame intact.${repairSourceHint}${localRemovalHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true and keeping reason and summary under 400 characters each.`
           : lp.mode === 'diff'
-            ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. When the person asks to back off or keep structural lines (such as door frame lines, door gaps, panel seams, or edges), add a grounded protect query (for example find "door frame lines") and tighten the patch layer. Ask a question only if the direction is ambiguous.' + sourceHint + localRemovalHint + compressionHint
-            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour.${sourceHint}${referenceHint}${selectionHint}${localRemovalHint}${compressionHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
+            ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. When the person asks to back off or keep structural lines (such as door frame lines, door gaps, panel seams, or edges), add a grounded protect query (for example find "door frame lines") and tighten the patch layer. Ask a question only if the direction is ambiguous.' + sourceHint + localRemovalHint + compressionHint + glareHint
+            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour.${sourceHint}${referenceHint}${selectionHint}${localRemovalHint}${compressionHint}${glareHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
     const compound = lp.scene.perspectiveCompound;
     let cropHint = '';
     if (lp.mode === 'plan' || lp.mode === 'diff') {

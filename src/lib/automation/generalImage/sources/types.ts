@@ -112,6 +112,8 @@ export interface SourceExecutionContext {
   readonly sceneModel?: SceneModel;
   readonly nativeSize?: Size;
   readonly fullPhoto?: RgbaImage;
+  /** Reads native-photo RGBA for a native-grid rect; given only on an unframed stage whose working grid is `fullPhoto`. */
+  readonly readNativeRoi?: (roi: PixelRect) => Promise<Uint8Array | null>;
   readonly signal?: AbortSignal;
   readonly strictAssetPlacement?: boolean;
   readonly markReplace?: AssetMarkReplaceContext;
@@ -222,6 +224,7 @@ export function clampCropToMatte(
     ...(produced.placedAssetBox ? { placedAssetBox: produced.placedAssetBox } : {}),
     ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}),
     ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}),
+    ...(produced.compressionRepairReplay ? { compressionRepairReplay: produced.compressionRepairReplay } : {}),
     // Grown coverage is a proposal the compositor bounds by its write zone; the clamped bytes above stay inside alpha.
     ...(produced.grownCoverage ? { grownCoverage: produced.grownCoverage } : {}) };
 }

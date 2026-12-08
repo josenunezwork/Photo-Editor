@@ -44,7 +44,7 @@ function setup(overrides: Partial<LayerProgramFlowInput> = {}) {
       const data = crop.data.slice();
       const isPaid = 'generative' in operation;
       if (isPaid) { paid.push(operation); order.push('paid'); }
-      const donor = 'inpaint' in operation && operation.inpaint === 'donor';
+      const donor = ('inpaint' in operation && operation.inpaint === 'donor') || 'op' in operation;
       for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
         const at = (y + crop.roi.y) * size.width + x + crop.roi.x;
         if (!mask[at]) continue;
@@ -74,6 +74,39 @@ for (const [gate, overrides] of [
 ] as const) {
   it(`still ranks the flagged finalists when the ${gate} gate keeps the regional call closed`, async () => {
     const { input, paid, rankLayerCandidates } = setup(overrides as Partial<LayerProgramFlowInput>);
+    await runLayerProgramFlow(input);
+    expect(paid).toHaveLength(0);
+    expect(rankLayerCandidates).toHaveBeenCalled();
+  });
+}
+
+// Reachability: with a grounded mark core the pass-1 route leaves the layer to the clean-plate pass, and an unconfirmed
+// target makes that pass skip it, so the witness call follows by fallback. Those layers skip the ranking too.
+const CORE_REF = createFixture('single');
+const withCore = (overrides: Partial<LayerProgramFlowInput> = {}) => {
+  const base = setup();
+  return setup({ scene: { ...base.input.scene, markRemoval: true }, atlas: { ...base.input.atlas,
+    getMarkCore: (ref, grid, roi) => 'part' in ref && ref.part === 's1' ? CORE_REF.flowInput.atlas.getMarkCore!(ref, grid, roi) : null },
+  ...overrides });
+};
+
+it('mark core, unconfirmed target: the fallback witness call skips the finalist ranking', async () => {
+  const { input, paid, order, trace, rankLayerCandidates } = withCore();
+  await runLayerProgramFlow(input);
+  expect(trace).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: 'The clean-plate pass weighs this layer.' }));
+  expect(paid).toHaveLength(1);
+  expect(trace).toContainEqual(expect.objectContaining({ route: 'witness', admitted: true }));
+  expect(rankLayerCandidates).not.toHaveBeenCalled();
+  expect(order[0], order.join(',')).toBe('paid');
+});
+
+for (const [gate, overrides] of [
+  ['consent', { imageServicesAllowed: false }],
+  ['capacity', { hasImageServiceCapacity: () => false }],
+  ['spent', { spentPaidRemovals: new Set([`${'a'.repeat(64)}\u0000s1`]) }],
+] as const) {
+  it(`mark core: still ranks the flagged finalists when the ${gate} gate keeps the fallback call closed`, async () => {
+    const { input, paid, rankLayerCandidates } = withCore(overrides as Partial<LayerProgramFlowInput>);
     await runLayerProgramFlow(input);
     expect(paid).toHaveLength(0);
     expect(rankLayerCandidates).toHaveBeenCalled();

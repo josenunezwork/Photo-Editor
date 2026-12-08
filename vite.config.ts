@@ -1,6 +1,7 @@
 import { sharedCodecWorkers, sharedCodecWorkersInWorkerPass, isSharedCodecWorkerEntry, sharedPhotoWorkerOutputRoot } from './scripts/shared-codec-workers';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve, sep } from 'node:path';
@@ -514,6 +515,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Pure, UI-free image kernels split out of agent-image-task so both chunks stay well under the 425 kB per-chunk ceiling without cycles.
   ...([
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
+    // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
+    'src/lib/automation/generalImage/cylinderSurface.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
@@ -917,6 +920,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // chunk that then statically imports the first-use project-method root.
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/useProjectMethodCoverage.ts' },
+  // The project page's catalogue surfaces open through `import()` and are built on the Look dialog's review, run and
+  // proposal code. Unpinned, each became an install-precached chunk that statically imports this first-use root.
+  ...[
+    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
+    'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
+    'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
+  ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
@@ -1701,11 +1711,47 @@ export const STABLE_SHARED_CHUNK_NAMES = [
   { name: 'engine', anchor: 'src/engine/ops/executor.ts' },
 ] as const;
 
+const LIBHEIF_BUNDLE_SPECIFIER = 'libheif-js/libheif-wasm/libheif-bundle.mjs';
+const LIBHEIF_BUNDLE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHEIF_BUNDLE_SPECIFIER);
+
+/**
+ * The HEIC decoder's page-build file, named from the package bytes rather than Rollup's output hash
+ * because the separate worker build runs before page chunks are named and must know this URL. A worker
+ * imports this one precached file at run time instead of inlining its own ~650 kB copy (worker builds
+ * are IIFE, which inlines every `import()`).
+ */
+export const LIBHEIF_PAGE_CHUNK_FILE = `assets/libheif-bundle-${createHash('sha256').update(readFileSync(LIBHEIF_BUNDLE_SOURCE)).digest('hex').slice(0, 8)}.js`;
+
+/** Worker-build rewrite of `foreignImageDecode.ts`'s decoder import to the page file; any other libheif import in a worker fails the build. */
+export function libheifFromPageChunk(): Plugin {
+  const literal = `import('${LIBHEIF_BUNDLE_SPECIFIER}')`;
+  return {
+    name: 'libheif-from-page-chunk:worker-pass',
+    apply: 'build',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.endsWith('/src/lib/image/foreignImageDecode.ts')) return null;
+      if (!source.includes(literal)) this.error(`foreignImageDecode.ts no longer contains ${literal}; update the worker-build rewrite with it.`);
+      // Every worker-build output root is one directory below the app root (`workerOutputFileName`, `workerEntryFileName`).
+      const pageFile = `import(/* @vite-ignore */ new URL('../${LIBHEIF_PAGE_CHUNK_FILE}', self.location.href).href)`;
+      return { code: source.replace(literal, pageFile), map: null };
+    },
+    resolveId(source, importer) {
+      if (source.includes('libheif-js')) this.error(`${importer ?? 'A worker module'} imports ${source}; a worker must load the HEIC decoder through foreignImageDecode.ts.`);
+      return null;
+    },
+  };
+}
+
 export function sharedChunkFileName(chunk: {
   readonly name: string;
   readonly facadeModuleId: string | null;
   readonly moduleIds: readonly string[];
 }): string {
+  if (chunk.facadeModuleId?.endsWith(`/node_modules/${LIBHEIF_BUNDLE_SPECIFIER}`)) {
+    if (chunk.moduleIds.length !== 1) throw new Error(`The HEIC decoder chunk must hold only ${LIBHEIF_BUNDLE_SPECIFIER}; it holds ${chunk.moduleIds.join(', ')}.`);
+    return LIBHEIF_PAGE_CHUNK_FILE;
+  }
   const original = emittedChunkFileName(chunk.name);
   if (chunk.facadeModuleId !== null) return original;
   for (const { name, anchor } of STABLE_SHARED_CHUNK_NAMES) {
@@ -1800,6 +1846,7 @@ export default defineConfig(({ command }) => {
           if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
           // The HEIC decoder (~700 kB gzip, WebAssembly inlined) is reached only through the
           // dynamic import in foreignImageDecode.ts; the generic `vendor` arm would make it boot JS.
+          // Workers import the same file (`libheifFromPageChunk`).
           if (id.includes('node_modules/libheif-js/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
@@ -1863,7 +1910,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname))],
+    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk()],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently

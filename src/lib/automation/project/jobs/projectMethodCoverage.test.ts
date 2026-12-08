@@ -918,3 +918,38 @@ it('keys unkept prepared and attempted coverage by look contentDigest so changed
   )).get(v2.methodId);
   expect(covV2).toEqual({ kept: 1, prepared: 0, total: 3, newPhotoIds: [preparedRef!.id, attemptedRef!.id] });
 });
+
+it('shows a skipped photo as needing a check while its run is still live, and holds back states that can still change', async () => {
+  const { project, database, coordinator, publication, sources } = await methodJobTestSetup();
+  const [, prepared, failed] = project.documents;
+  publication.readSource.mockImplementation(async (_project, id) => {
+    if (id === failed!.id) throw new Error('Unavailable');
+    return sources.find(source => source.identity === id)!;
+  });
+  await coordinator.runNext();
+  // The same ledger, read as if the run were still going (a later photo still being made).
+  const live = {
+    list: async () => {
+      const listed = await database.list();
+      return { ...listed, jobs: listed.jobs.map(job => ({ ...job, status: 'running' as const, lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: Number.MAX_SAFE_INTEGER } })) };
+    },
+    listItems: (jobId: string) => database.listItems(jobId),
+  } as Pick<typeof database, 'list' | 'listItems'>;
+  expect(await readProjectPhotoLookStates(project, live)).toEqual(new Map([
+    [project.documents[0]!.id, 'ready'],
+    [prepared!.id, 'ready'],
+    [failed!.id, 'needs-check'],
+  ]));
+  // An unsettled boundary (uncertain item) can still be settled by recovery, so it stays quiet until the run ends.
+  const uncertain = {
+    ...live,
+    listItems: async (jobId: string) => {
+      const listed = await database.listItems(jobId);
+      return { ...listed, items: listed.items.map(item => item.documentRefId === failed!.id
+        ? { ...item, status: 'uncertain' as const } : item) };
+    },
+  } as Pick<typeof database, 'list' | 'listItems'>;
+  expect((await readProjectPhotoLookStates(project, uncertain)).get(failed!.id)).toBeUndefined();
+  const ended = { ...uncertain, list: () => database.list() } as Pick<typeof database, 'list' | 'listItems'>;
+  expect((await readProjectPhotoLookStates(project, ended)).get(failed!.id)).toBe('needs-check');
+});

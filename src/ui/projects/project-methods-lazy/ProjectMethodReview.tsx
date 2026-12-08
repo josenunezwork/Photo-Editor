@@ -16,7 +16,7 @@ import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMargin
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { LOCAL_METHOD_REVIEW_EDGE } from '@/lib/automation/generalImage/methodLocalRunner';
-import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
+import { isTransparentLookBackground } from '@/lib/library/transparentLookBackground';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { projectSnapshotStorageHeadroom } from '@/lib/library/projectDocuments';

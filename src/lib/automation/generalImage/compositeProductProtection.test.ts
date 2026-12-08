@@ -2,7 +2,8 @@ import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/gene
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
-import { assertCompositeProductBytes, bindCompositeProductPreview, compositeProductPreviewCrop, hasCompositeProductPreview } from './compositeProductProtection';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { assertCompositeProductBytes, bindCompositeProductPreview, compositeProductCore, compositeProductPreviewCrop, hasCompositeProductPreview, restoreCompositeProduct } from './compositeProductProtection';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication, renderNativeLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram, type LayerProgramPartialListener } from './layerProgramRunner';
 import type { Layer, LayerProgram, PartAtlas, PixelRect, Raster, RunSourceFn } from './layerProgramTypes';
@@ -446,5 +447,104 @@ describe('native composite product protection', () => {
     assertCompositeProductBytes(native.data, published.after.data, product);
     assertCompositeProductBytes(native.data, batch.data, product);
     expect(published.layers.some(layer => layer.kind === 'raster')).toBe(true);
+  });
+});
+
+describe('composite product rim defringe', () => {
+  const size = { width: 48, height: 48 };
+  const light = [240, 240, 240];
+  const lin = (v: number) => SRGB8_TO_LINEAR[v]!;
+  const floorAt = (x: number, y: number) => [28 + (x * 7 + y * 3) % 5, 30 + (x + y) % 3, 36];
+  const productAt = (x: number, y: number) => {
+    // Crisp interior lettering; a flat band near the edge.
+    const r = Math.hypot(x + 0.5 - 24, y + 0.5 - 24);
+    return r < 6 && x % 4 < 2 ? [190, 70, 60] : [150, 40, 40];
+  };
+  const coverage = new Float64Array(size.width * size.height);
+  for (let y = 0; y < size.height; y++) {
+    for (let x = 0; x < size.width; x++) {
+      let inside = 0;
+      for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
+        if (Math.hypot(x + (sx + 0.5) / 4 - 24, y + (sy + 0.5) / 4 - 24) < 12.4) inside++;
+      }
+      coverage[y * size.width + x] = inside / 16;
+    }
+  }
+  const solid = Uint8Array.from(coverage, a => a > 0 ? 255 : 0);
+  const mix = (a: number, f: number[], b: number[]) => f.map((c, k) => encodeLinear(a * lin(c) + (1 - a) * lin(b[k]!)));
+  const build = (background: (x: number, y: number) => number[]) => {
+    const data = new Uint8Array(size.width * size.height * 4);
+    for (let y = 0; y < size.height; y++) {
+      for (let x = 0; x < size.width; x++) {
+        const i = y * size.width + x;
+        data.set([...mix(coverage[i]!, productAt(x, y), background(x, y)), 255], i * 4);
+      }
+    }
+    return data;
+  };
+  // Product photographed on a light backdrop: its anti-aliased rim carries the light colour.
+  const studio = { ...size, data: build(() => light) };
+  const truth = build(floorAt);
+  // The floor solver replaced every exterior pixel; the matte kept the rim at its studio colour.
+  const placed = studio.data.slice();
+  for (let i = 0; i < solid.length; i++) if (!solid[i]) placed.set(truth.subarray(i * 4, i * 4 + 4), i * 4);
+  const rim = [...solid.keys()].filter(i => solid[i] && coverage[i]! < 1);
+  const rimError = (data: Uint8Array) => rim.reduce((sum, i) => sum
+    + Math.abs(data[i * 4]! - truth[i * 4]!) + Math.abs(data[i * 4 + 1]! - truth[i * 4 + 1]!) + Math.abs(data[i * 4 + 2]! - truth[i * 4 + 2]!), 0) / rim.length / 3;
+  const halo = (data: Uint8Array) => rim.filter(i => data[i * 4 + 1]! > 60).length;
+
+  it('unmixes a light studio rim against the new dark floor while the eroded core stays byte-identical', () => {
+    expect(rim.length).toBeGreaterThan(40);
+    expect(halo(placed)).toBeGreaterThan(20);
+    // Keep may reconstruct the product region from a graded raster; the core must come back exact.
+    const graded = placed.map((value, i) => i % 4 === 3 ? value : Math.max(0, value - 25));
+    const kept = restoreCompositeProduct(studio, { ...size, data: graded }, { size, alpha: solid }).data;
+    expect(halo(kept)).toBe(0);
+    expect(rimError(kept)).toBeLessThan(rimError(placed) * 0.15);
+    const core = compositeProductCore(solid, size);
+    expect(core.filter(Boolean).length).toBeGreaterThan(300);
+    assertCompositeProductBytes(studio.data, kept, core);
+    for (let i = 0; i < solid.length; i++) if (!solid[i]) expect(kept[i * 4]).toBe(graded[i * 4]);
+  });
+
+  it('changes nothing when the background behind the rim is unchanged', () => {
+    const kept = restoreCompositeProduct(studio, { ...size, data: studio.data.slice() }, { size, alpha: solid }).data;
+    expect(Buffer.compare(Buffer.from(kept), Buffer.from(studio.data))).toBe(0);
+  });
+
+  it('is idempotent and matches between preview and native Keep', async () => {
+    const productAtlas: PartAtlas = {
+      nativeSize: size, workingSize: size,
+      getMask(ref, _grid, roi) {
+        if (!('part' in ref)) return null;
+        const mask = ref.part === 'product' ? solid : ref.part === 'whole-photo' ? new Uint8Array(solid.length).fill(255) : null;
+        return mask && projectWriteScope(mask, size, size, roi ?? rect(size));
+      },
+      isReliable: () => true,
+      listParts: () => ['product', 'whole-photo'],
+      listPicks: () => [],
+    };
+    const solver = vi.fn<RunSourceFn>((_source, crop) => ({
+      ...crop, data: Uint8Array.from(crop.data, (value, i) => {
+        const at = Math.floor(i / 4);
+        const x = crop.roi.x + at % crop.width;
+        const y = crop.roi.y + Math.floor(at / crop.width);
+        return i % 4 === 3 ? value : floorAt(x, y)[i % 4]!;
+      }),
+    }));
+    const execution = await executeLayerProgram({
+      program: { ...program, pre: [program.pre[0]!] }, atlas: productAtlas, cache: createLayerRenderCache(), target: 'preview',
+      workingSource: studio, resolveMatte: adaptResolveMatteForRunner(), runSource: solver,
+    });
+    expect(solver).toHaveBeenCalledOnce();
+    const preview = execution.raster.data;
+    expect(halo(preview)).toBe(0);
+    expect(rimError(preview)).toBeLessThan(rimError(placed) * 0.15);
+    assertCompositeProductBytes(studio.data, preview, compositeProductCore(solid, size));
+    const operation = buildLayerProgramOperationRaster(execution);
+    const kept = renderLayerProgramPublication(studio, operation.programSteps!, undefined, operation.productInterior).after.data;
+    expect(Buffer.compare(Buffer.from(kept), Buffer.from(preview))).toBe(0);
+    const again = restoreCompositeProduct(studio, { ...size, data: kept }, operation.productInterior!).data;
+    expect(Buffer.compare(Buffer.from(again), Buffer.from(kept))).toBe(0);
   });
 });

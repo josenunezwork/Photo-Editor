@@ -1106,6 +1106,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/currentRegionInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/currentRegionInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/cylinderSurface.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/damageDetectors.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/deliveryGateCopy.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],

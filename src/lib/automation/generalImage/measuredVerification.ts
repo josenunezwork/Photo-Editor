@@ -59,6 +59,8 @@ const SOLID_BORDER_CHANNEL_TOLERANCE = 12;
 const BORDER_DEFECT_FAIL_FRACTION = 0.1;
 const EFFECT_PIXEL_DELTA_MIN = 3;
 const EFFECT_MIN_CHANGED_FRACTION = 0.005;
+export const COMPRESSION_CLEAN_NOTE = 'No JPEG compression artefacts were measured on the full-size photo, so the clean-up left it unchanged.';
+export const GLARE_CLEAN_NOTE = 'No glare or reflection was measured there, so the glare repair left it unchanged.';
 const MARGIN_FRACTION_TOLERANCE = 0.035;
 const MARGIN_PIXEL_TOLERANCE_MIN = 4;
 const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = {
@@ -1072,6 +1074,21 @@ export function evaluateProgramMeasuredChecks(
             });
           }
           if (visibleMiss) continue;
+        }
+        // Compression and glare repair write only where they measured their defect, so a small change is the whole
+        // effect and no change means the photo measured clean: say so instead of failing the draft as a skipped target.
+        const measuredOnly = layer.kind === 'patch' && 'op' in layer.source
+          && (layer.source.op === 'repair-compression' || layer.source.op === 'repair-glare') ? layer.source.op : null;
+        if (measuredOnly && effect.mattePixels > 0) {
+          if (effect.changedPixels > 0) {
+            markPass(checkId);
+          } else {
+            markFail(checkId, {
+              layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null, from: 'measured', gating: false,
+              actionable: false, note: measuredOnly === 'repair-glare' ? GLARE_CLEAN_NOTE : COMPRESSION_CLEAN_NOTE,
+            });
+          }
+          continue;
         }
         // A coarse matte cannot tell whether a small edit missed its target. A skipped layer
         // can still accompany a useful change elsewhere in the draft.

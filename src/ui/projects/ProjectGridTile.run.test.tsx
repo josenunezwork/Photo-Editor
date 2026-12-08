@@ -3,21 +3,22 @@ import { createRef } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { publishProjectMethodInFlight } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { fakeRunJob } from './catalogue-flow/runJobFixture';
 import { ProjectGridTile, type ProjectGridTileHost, type ProjectGridTileProps } from './ProjectGridTile';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 
 beforeEach(() => useAutomationJobsStore.setState({ jobs: [] }));
-afterEach(cleanup);
+afterEach(() => { cleanup(); publishProjectMethodInFlight('job-1', null); });
 
 const photo: LibraryDocumentRef = { id: 'b', title: 'Photo b.png', width: 8, height: 6, layerCount: 1, thumbnail: null,
   addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-b' } };
 
-function renderTile(lookState: ProjectGridTileProps['lookState'] = 'none') {
+function renderTile(lookState: ProjectGridTileProps['lookState'] = 'none', ref: LibraryDocumentRef = photo) {
   const host = createRef<ProjectGridTileHost>() as { current: ProjectGridTileHost | null };
   const pane = createRef<HTMLDivElement>() as { current: HTMLDivElement | null };
-  return render(<ProjectGridTile host={host as ProjectGridTileProps['host']} photo={photo} projectId="project" pane={pane as ProjectGridTileProps['pane']}
+  return render(<ProjectGridTile host={host as ProjectGridTileProps['host']} photo={ref} projectId="project" pane={pane as ProjectGridTileProps['pane']}
     selected={false} searchHit={false} tabStop={false} working={false} selectionMode={false} square={false} thumbnailHeight={120}
     triageReason={undefined} preview={null} edited={false} edits={null} lookState={lookState} detailsOpen={false} details={null} />);
 }
@@ -58,5 +59,29 @@ describe('grid tile during a live look run', () => {
       expect(container.querySelector('[data-project-run-state]')).toBeNull();
       unmount();
     }
+  });
+
+  it('says Working on every photo being made at once and Needs a check on a flagged photo before the run ends', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const tile = (id: string, lookState: ProjectGridTileProps['lookState'] = 'none') =>
+      renderTile(lookState, { ...photo, id, title: `Photo ${id}.png` }).container;
+    act(() => {
+      useAutomationJobsStore.setState({ jobs: [fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null })] });
+      publishProjectMethodInFlight('job-1', { nextOrdinal: 1, ordinals: [1, 2] });
+    });
+    // Photo a was flagged and committed while b and c are still being made.
+    const tiles = [tile('a', 'needs-check'), tile('b'), tile('c'), tile('d')];
+    const label = (container: HTMLElement) => container.querySelector('[data-project-run-state]')?.textContent
+      ?? container.querySelector('[data-project-look-state]')?.textContent ?? null;
+    expect(tiles.map(label)).toEqual([PROJECT_GRID_COPY.lookStates['needs-check'], PROJECT_GRID_COPY.runStates.working,
+      PROJECT_GRID_COPY.runStates.working, PROJECT_GRID_COPY.runStates.waiting]);
+    expect(tiles.filter(container => container.querySelector('[data-project-run-edge]')).length).toBe(2);
+    // Stop mid-run: the run clears what it was making and the paused job is no longer live, so no tile says Working.
+    act(() => {
+      publishProjectMethodInFlight('job-1', null);
+      useAutomationJobsStore.setState({ jobs: [fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null }, 'paused')] });
+    });
+    expect(tiles.map(container => container.querySelector('[data-project-run-state]'))).toEqual([null, null, null, null]);
+    expect(tiles.filter(container => container.querySelector('[data-project-run-edge]')).length).toBe(0);
   });
 });

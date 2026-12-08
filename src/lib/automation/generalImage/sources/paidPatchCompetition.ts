@@ -2,6 +2,7 @@ import type { CandidateRankerFn, PixelRect, Raster, ResolvedMatte } from '@/lib/
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
+import { interiorBlotchDominates, measureRemovalDraftDefects } from './removalFloorTrigger';
 import {
   evaluateGeneratedVsLocalDraft,
   GENERATED_SELECTION_MIN_IMPROVEMENT,
@@ -73,6 +74,11 @@ export interface PaidPatchShowdown {
   readonly registrationQuality?: EvaluateGeneratedVsLocalInput['registrationQuality'];
   /** The caller measured that the local draft still shows the removed object and the paid draft does not. */
   readonly localShowsObject?: boolean;
+  /**
+   * The removal witness kinds that flag the local draft when the same witness, on the same matte, calls the paid draft
+   * clean. On a quality tie the paid draft then wins: it fixed the defect the call was made for.
+   */
+  readonly localWitnessDefects?: readonly string[];
   /** Ignored: selection is decided at $0 on truth-free signals; kept so existing callers compile. */
   readonly rank?: CandidateRankerFn;
   readonly signal: AbortSignal;
@@ -112,6 +118,21 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
     && paidContour !== null && paidContour <= MARK_CONTOUR_LIMIT;
   if (selection.reason === 'no-measurable-improvement' && (measuredHere || input.localShowsObject === true)) {
     return { winner: 'paid', rankCalls: 0, reason: `object-outline-removed (local ${localContour}, paid ${paidContour})` };
+  }
+  // The witness flagged the local draft and calls the paid draft clean; only the soft margin held the paid draft back.
+  if (selection.reason === 'no-measurable-improvement' && input.localWitnessDefects?.length) {
+    return { winner: 'paid', rankCalls: 0, reason: `local-witness-defect (${input.localWitnessDefects.join(', ')})` };
+  }
+  // A local fill that left a dark or bright blotch over much of the patch (LaMa over an opaque sticker) can score within
+  // the margin of a clean paid patch: the quality score reads the ring, not the interior tone. When the paid draft is not
+  // measurably worse and the blotch is the local draft's alone, the paid draft wins.
+  if (selection.reason === 'no-measurable-improvement' && selection.improvement >= 0) {
+    const local = measureRemovalDraftDefects({ before, draft: incumbent, matte, core });
+    const kept = measureRemovalDraftDefects({ before, draft: paid, matte, core });
+    if (interiorBlotchDominates(local, kept)) {
+      return { winner: 'paid', rankCalls: 0,
+        reason: `local-interior-blotch (share ${local.scores.interiorBlotchShare.toFixed(3)}/${kept.scores.interiorBlotchShare.toFixed(3)})` };
+    }
   }
   // The outline measure reads only the source step on the core edge, and an edit-gated read can return nothing; a
   // ghost made of the object's kept shadow and a smoothed silhouette is read pairwise instead: how much of what the

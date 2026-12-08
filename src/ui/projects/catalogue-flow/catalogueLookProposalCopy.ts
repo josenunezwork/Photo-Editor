@@ -18,8 +18,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   shadowRemoved: 'shadow removed',
   shadowAdded: 'soft shadow',
   logoRemoved: 'corner logos removed',
-  /** Photos outside the size the look is made for keep their own size; the run leaves them for the check strip. */
-  otherSizes: (count: number) => `${countNoun(count, 'photo')} of another size will need a check`,
+  /** Shown only while the look keeps the photos' own size: photos of another size stay as they are and wait for a check. */
+  otherSizes: (count: number) => count === 1 ? '1 photo is a different size. It stays at its own size and waits for your check.'
+    : `${count} photos are a different size. They stay at their own size and wait for your check.`,
   choosingSamples: 'Choosing three sample photos…',
   trying: (done: number, total: number) => `Trying the look on sample ${Math.min(done + 1, total)} of ${total}…`,
   replacing: (from: string, to: string) => `${from} did not suit the look, so ${to} is tried instead.`,
@@ -38,4 +39,31 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** One sample's pair opens larger; the name says what it opens and the keyboard reaches it like any button. */
   enlarge: (name: string) => `Larger view: ${name}`,
   largeTitle: (name: string) => `${name}, before and after`,
+  /** One-click changes to the look; each one tries the same three samples again. */
+  chipsLabel: 'Change the look',
+  chipBackground: 'Background',
+  chipRoom: 'Room around the product',
+  lessRoom: 'Less Room',
+  moreRoom: 'More Room',
+  chipSize: 'Size',
+  /** Small captions beside the groups, so a first-time reader knows what each row of chips changes. */
+  chipSizeCaption: 'Size',
+  chipBackgroundCaption: 'Background',
+  chipRoomCaption: 'Room',
+  originalSizeChip: 'Original Size',
+  squareChip: (edge: number) => `Square ${edge}`,
+  portraitChip: (width: number, height: number) => `Portrait ${width} × ${height}`,
+  softShadow: 'Soft Shadow',
+  undoChange: 'Undo Change',
+  /** Between a click and its try starting; the previous samples stay on screen, dimmed. */
+  updating: 'Trying the change on the samples…',
+  sampleUpdating: 'Updating…',
+  /** A change made with the chips left samples failing: the samples say why, and Undo Change goes back. */
+  changeLeftChecks: (count: number) => `This change left ${countNoun(count, 'sample')} needing a check. Undo Change goes back.`,
+  /** The quiet field under the panel's buttons: type a change, Enter tries it on the same samples. */
+  wordsLabel: 'Tell it what to change',
+  wordsPlaceholder: 'Tell it what to change…',
+  wordsSuggestionsLabel: 'Things you can change',
+  nothingToUndo: 'Nothing to undo yet.',
+  changeNotTried: 'The change could not be tried on the samples. Undo Change goes back.',
 } as const;

@@ -444,7 +444,7 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
   if (replay.kind === 'rail') return { ...replay, extrusion: structuredClone(replay.extrusion), excluded: replay.excluded.slice() };
   if (replay.kind === 'smooth-surface') return { ...replay, witness: structuredClone(replay.witness) };
   if (replay.kind === 'recolor') return { ...replay, allowed: replay.allowed.slice() };
-  if (replay.kind === 'ground-ratio') return { ...replay, ratio: replay.ratio.slice() };
+  if (replay.kind === 'ground-ratio') return { ...replay, ratio: replay.ratio.slice(), ...(replay.offset ? { offset: replay.offset.slice() } : {}) };
   if (replay.kind === 'surface-asset') {
     return {
       ...replay,
@@ -465,7 +465,7 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
       ...(replay.box ? { box: { ...replay.box } } : {}),
     };
   }
-  if (replay.kind === 'match-ring' || replay.kind === 'device-donor') return { ...replay };
+  if (replay.kind === 'match-ring' || replay.kind === 'device-donor' || replay.kind === 'compression-repair') return { ...replay };
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },

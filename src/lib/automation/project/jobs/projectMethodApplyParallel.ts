@@ -16,7 +16,7 @@ import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, type readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSourceInput } from './projectMethodSourceReader';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
-import { projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes';
+import { projectMethodChunkEnd, projectMethodSource, publishProjectMethodInFlight } from './projectMethodTypes';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
 
 const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
@@ -97,6 +97,11 @@ export async function applyProjectMethodItems(input: {
   let hold = null as ProjectMethodStorageHold | null;
   let consecutiveWorkerFailures = 0;
   const workerFailures = new Map<number, unknown>();
+  // Tiles read this to show every photo being made; the finally below removes it however the run ends, and a worker
+  // the window left behind (a retry still starting) cannot publish it again afterwards.
+  const inFlight = new Set<number>();
+  let ended = false;
+  const publishInFlight = () => { if (!ended) publishProjectMethodInFlight(job.id, { nextOrdinal, ordinals: inFlight }); };
   const honorControl = () => honorProjectMethodControl(database, job.id, fence);
   const accept = async (result: AutomationJobMutationResult) => {
     if (result.status === 'updated') return true;
@@ -120,6 +125,7 @@ export async function applyProjectMethodItems(input: {
     stopped = true;
   };
 
+  publishInFlight();
   try {
     if (await honorControl()) return { stopped: true, markCheckError };
     signal?.throwIfAborted();
@@ -143,6 +149,7 @@ export async function applyProjectMethodItems(input: {
             failureJson: error instanceof ProjectMethodWorkerTimeoutError ? WORKER_TIMED_OUT_JSON : WORKER_FAILED_JSON };
         },
         async prepare(ordinal) {
+          if (!inFlight.has(ordinal)) { inFlight.add(ordinal); publishInFlight(); }
           const target = scope.targets[ordinal]!;
           if (!projectMethodTargetCurrent(sourceProject, scope, target)) return { kind: 'skip', reason: COPY.staleSource };
           const source = await projectMethodSourceInput(sourceProject!, target.documentRefId, browserWorker.ensureReadPermission).catch(() => null);
@@ -213,6 +220,7 @@ export async function applyProjectMethodItems(input: {
             }
           }
           nextOrdinal = ordinal + 1;
+          inFlight.delete(ordinal); publishInFlight();
           onProgress?.();
           if (markCheckError !== null) return false;
           pool.completePorts(ordinal);
@@ -244,6 +252,8 @@ export async function applyProjectMethodItems(input: {
     if (signal?.aborted && await honorControl()) return { stopped: true, markCheckError };
     throw error;
   } finally {
+    ended = true;
+    publishProjectMethodInFlight(job.id, null);
     pool?.dispose();
     signal?.removeEventListener('abort', stopWorkers);
   }

@@ -3,11 +3,14 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { LibraryProject } from '@/lib/library/types';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { handBuiltSettingsOf } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { handBuiltSettingsOf, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { nextProposalStep, type ProposalStep } from './catalogueLookProposalSteps';
+import type { LookChip } from './catalogueLookChips';
+import { useCatalogueLookChips } from './useCatalogueLookChips';
 import { savedLookRunTarget, useProjectLookApply } from './useProjectLookApply';
 import { NEW_LOOK_SETTINGS, readSource, useProjectLookAuthoring, type ProjectLookProposalHandoff, type ProjectLookSaved } from './useProjectLookAuthoring';
 
@@ -102,6 +105,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   const pickerOptions = authoring.assessedOptions ?? [];
   // The dialog's Continue: the same selection check over the same assessed options.
   const canTry = pickerOptions.length > 0 && methodSampleSelectionView(pickerOptions, samples).canTry;
+  const chips = useCatalogueLookChips(authoring);
   const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
     view,
     choosingSizeGroup: authoring.choosingSizeGroup,
@@ -113,7 +117,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     tooFewPassed: authoring.tooFewPassed
       || (samples.length === 0 && authoring.currentInventory?.pending.length === 0 && authoring.brandMarksReady),
     tried,
-    trying: trialProgress !== null || awaiting !== null,
+    trying: trialProgress !== null || awaiting !== null || chips.busy,
     sampleCount: samples.length,
     trialCount: trials.filter(trial => samples.includes(trial.refId)).length,
     previousCount: previousTrials.filter(id => samples.includes(id)).length,
@@ -124,6 +128,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     substituteChecking: Boolean(substituteId && !checkedSubstitute),
     sizingFixesUsed,
     substitutesUsed,
+    adjusted: chips.adjusted,
+    stale: !chips.fresh,
   });
 
   // A started step is finished when its trial has begun and ended; a step that never begins ends on its message.
@@ -179,6 +185,31 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   }, [committing, allAccepted, proof, saving, save]);
 
   const ready = step.kind === 'ready' && !committing;
+  // Chips work once the first try has settled (or on a change of their own); never while the look is being saved.
+  const canAdjust = !committing && Boolean(version) && samples.length > 0
+    && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
+  const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
+  const undoChange = () => { if (canAdjust) chips.undo(); };
+  /**
+   * A typed change: read on this device into whole settings, then made through the chips' own path (one change, one
+   * try of the same samples, one Undo Change step). Null while the look cannot be changed; the reply says what happened.
+   */
+  const reviseByWords = (words: string): HandBuiltLookRevision | null => {
+    if (!canAdjust) return null;
+    const result = reviseHandBuiltLook({ words, settings: authoring.settings, photoSize: authoring.photoDefaults.size });
+    if (result.kind === 'undo') {
+      if (chips.canUndo) { chips.undo(); return result; }
+      return { kind: 'refusal', reply: COPY.nothingToUndo, suggestions: handBuiltLookSuggestions(authoring.settings) };
+    }
+    if (result.kind === 'change') chips.revise(result.settings, result.followsPhotos);
+    return result;
+  };
+  // Settings changed in the dialog and left unsaved: only the four the chips show are taken, so the dialog's own
+  // derived choices (logos, tone) never start a try on their own.
+  const adoptSettings = (next: HandBuiltMethodSettings) => {
+    if (committing || !version) return;
+    chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size, margin: next.margin, background: next.background, shadow: next.shadow });
+  };
   const applyToAll = async () => {
     if (!ready) return;
     setCommitting(true);
@@ -192,13 +223,14 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   }, [committing, message]);
 
   const handoff = useMemo((): ProjectLookProposalHandoff => {
-    const tried = version ? handBuiltSettingsOf(version) : null;
+    // After a chip change the settings shown are the look, even before their try has finished.
+    const tried = version && !chips.adjusted ? handBuiltSettingsOf(version) : null;
     return {
       sizeChoice: authoring.sizeChoice,
       samples: authoring.samples,
       settings: { ...(tried ?? authoring.settings), name: '', request: NEW_LOOK_SETTINGS.request },
     };
-  }, [version, authoring.sizeChoice, authoring.samples, authoring.settings]);
+  }, [version, chips.adjusted, authoring.sizeChoice, authoring.samples, authoring.settings]);
 
   return {
     availability,
@@ -212,6 +244,12 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     runCount: authoring.projectPhotoIds.length,
     applyToAll,
     handoff,
+    chips,
+    canAdjust,
+    adjust,
+    undoChange,
+    reviseByWords,
+    adoptSettings,
   };
 }
 

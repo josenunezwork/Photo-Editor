@@ -2,6 +2,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { addLayer, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -9,6 +10,7 @@ import { ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { creativeAssignmentRefusalExamplesV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
 import { useCallback, useState } from 'react';
@@ -639,6 +641,32 @@ describe('Ask controlled continuity and admission', () => {
     act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
   });
 
+  it.each([
+    ['inside a marked area', 'area' as const, true, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea],
+    ['inside a marked area, asked for an area again', 'area' as const, true, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea],
+    ['on the whole photo', 'whole-photo' as const, false, () => CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood],
+  ])('shows under a refusal %s exactly the examples its sentence names, as on-device chips', async (_name, scope, marked, text) => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+    act(() => useEditorStore.setState({ document: doc }));
+    if (marked) {
+      const mask = new Float32Array(32); mask.fill(1, 0, 12);
+      act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 8, height: 4 }, mask));
+    }
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props({ view: { ...view, currentDraft: null, refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: text() } },
+      messages: [{ id: 'm1', role: 'user', text: 'make this look expensive' } as AskMessage], onInput })} />);
+    const examples = creativeAssignmentRefusalExamplesV1(scope);
+    const chips = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-area-refusal-starters] button, [data-ask-refusal-starters] button, [data-ask-refusal-examples] button')];
+    expect(chips.map(chip => chip.textContent)).toEqual(examples.map(example => example.label));
+    expect(chips.every(chip => chip.dataset.askStarter === 'on-device')).toBe(true);
+    if (text() !== CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea) {
+      const sentence = document.querySelector('[data-ask-reply="true"]')?.textContent ?? '';
+      for (const example of examples) expect(sentence).toContain(`“${example.text}”`);
+    }
+    act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+  });
+
   it('does not offer area marking before the first request', () => {
     const onMarkArea = vi.fn();
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onMarkArea })} />);
@@ -928,6 +956,33 @@ describe('Ask after a request (UX10)', () => {
       expect(screen.queryByRole('button', { name: ASK_COPY.openInEngine })).toBeNull();
     } finally {
       cleanup();
+      store().setDocument(null);
+    }
+  });
+
+  it.each(['selection', 'mark'] as const)('with an area marked (%s), a dust request is the repair inside it, never “click each spot”', kind => {
+    const store = useEditorStore.getState;
+    const size = { width: 100, height: 100 };
+    const doc = addLayer(createDocument({ name: 'Photo', ...size }), createRasterLayer({ name: 'Photo', ...size }));
+    const selection = { ...rasterizeRectangle({ x: 10, y: 10, w: 20, h: 20 }, { width: 100, height: 100, antialias: false }) };
+    store().setDocument(kind === 'selection' ? { ...doc, selection } : doc);
+    if (kind === 'mark') {
+      const mask = new Float32Array(100 * 100); for (let y = 10; y < 30; y += 1) mask.fill(1, y * 100 + 10, y * 100 + 30);
+      const live = store().document!;
+      act(() => setAskMarkedArea({ documentId: live.id, revision: live.revision, width: 100, height: 100 }, mask));
+    }
+    const commands = [{ id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() }];
+    try {
+      render(<AskExperience {...props({
+        view: creativeAssignmentViewFixtureV1({ currentDraft: null, refusal: 'unsupported', execution: 'idle' }),
+        messages: [{ id: 'spot-1', role: 'user', text: 'remove the dust' }],
+        editorCommands: commands, getEditorCommands: () => commands,
+      })} />);
+      expect(screen.queryByText(ASK_COPY.clickSpot)).toBeNull();
+      expect(commands[0]!.run).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      act(() => resetAskAreaState());
       store().setDocument(null);
     }
   });

@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
+import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { readMarkRemovalRequest } from './markRemovalRequest';
+import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
+import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1 } from './workingExamples';
+
+// A 1500 × 1000 photo with a drawn area. Every reading below goes through the real on-device interpreter and the
+// real readers the canvas host consults for a marked area; nothing under test is stubbed.
+const WIDTH = 1500, HEIGHT = 1000, DIGEST = 'b'.repeat(64);
+const source: CreativeAssignmentSourceV1 = { documentId: 'area-photo', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1,
+  rendererGeneration: 1, width: WIDTH, height: HEIGHT, sourceDigest: DIGEST, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' };
+const region: CreativeAssignmentRegionV1 = { regionId: 'area', acceptanceId: 'area-acceptance', source, referenceBranchId: 'branch', referenceFrameId: 'frame',
+  width: WIDTH, height: HEIGHT, mapping: 'identity-v1', maskGeneration: 0, maskDigest: `a8:${WIDTH}x${HEIGHT}:${WIDTH * HEIGHT}:1:255`, provenance: 'drawn', polarity: 'edit-inside' };
+const attempt: CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: 1, workEpoch: 1, attemptId: 'attempt',
+  source, parentBranchId: null, origin: 'local' };
+
+function interpret(text: string, inArea = true) {
+  const scope: CreativeAssignmentScopeV1 = inArea ? { kind: 'region', regionId: region.regionId } : { kind: 'whole-photo' };
+  const result = interpretCreativeAssignmentLocallyV1({
+    attempt, currentDraft: null, scope, text,
+    brief: { version: 'creative-assignment-v1', assignmentId: 'assignment', originalText: text, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+    graph: { version: 'creative-assignment-graph-v1', sourceDigest: DIGEST, operations: [], regions: inArea ? [region] : [], protection: null },
+    // The host passes the mark's bounding box with “crop to this”; here a box in the middle of the photo.
+    ...(inArea ? { hasMarkedTarget: true, markedAreaBounds: { x: 300, y: 200, width: 600, height: 450 }, subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined } : {}),
+  });
+  if (result.code !== 'interpreted') throw new Error(`${text}: ${result.reason}`);
+  return result;
+}
+
+/** The operation values a request drafts in the marked area, without instance ids and scopes. */
+function drafted(text: string, inArea = true): readonly CreativeAssignmentOperationValueV1[] | null {
+  const result = interpret(text, inArea);
+  if (result.brief.clauses.length === 0 || result.brief.clauses.some(clause => clause.support !== 'executable')) return null;
+  return result.graph.operations.map(({ instanceId: _id, scope: _scope, ...value }) => value as CreativeAssignmentOperationValueV1);
+}
+
+/**
+ * How Ask serves a request with an area marked, read the way the canvas host reads it: a recolour or a background
+ * request that names the marked subject, an on-device repair inside the mark, or the interpreter's own regional draft.
+ */
+function areaRoute(text: string): 'recolor' | 'background' | 'repair' | 'draft' | null {
+  const targets = readSubjectBackgroundRequest(text, 'local', source);
+  if (targets?.some(target => target.recolor)) return 'recolor';
+  if (targets?.some(target => target.target === 'background') && /\bbackground\b/iu.test(text)) return 'background';
+  if (readMarkRemovalRequest(text, { markedArea: true })?.supported) return 'repair';
+  return drafted(text) ? 'draft' : null;
+}
+
+const exposure = (exposureMilliEv: number) => ({ kind: 'exposure', exposureMilliEv });
+const blur = (stdDevMilliPixels: number) => ({ kind: 'gaussian-blur', stdDevMilliPixels });
+
+describe('requests that already worked in a marked area keep drafting the same operations', () => {
+  // fx-area truth table rows 4–11, 13, 21, 27, 28 and 30 (the 13 that work on device), then every phrasing this lane added.
+  it.each([
+    ['make this brighter', [exposure(350)]],
+    ['make this part darker', [exposure(-350)]],
+    ['make this warmer', [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }]],
+    ['sharpen this', [{ kind: 'sharpen', stdDevMilliPixels: 800, scalePermille: 900, thresholdPermille: 10 }]],
+    ['make this more colourful', [{ kind: 'vibrance', vibrancePermille: 300, saturationPermille: 120 }]],
+    ['make this black and white', [{ kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }]],
+    ['fix the glare here', [{ kind: 'shadows-highlights', shadowsPermille: 0, highlightsPermille: -350 }]],
+    ['lift the shadows here', [{ kind: 'shadows-highlights', shadowsPermille: 350, highlightsPermille: 0 }]],
+    ['more contrast here', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 150 }]],
+    // Blur is sized to the photo now (6 px on a 1000 px short edge; the 24 px ceiling to hide a face) instead of 1.5 px.
+    ['blur this', [blur(6000)]],
+    ['blur the face', [blur(24000)]],
+    // Added by this lane.
+    ['blur this a lot', [blur(12000)]],
+    ['blur this a bit', [blur(3000)]],
+    ['blur the plate', [blur(24000)]],
+    ['more colourful here', [{ kind: 'vibrance', vibrancePermille: 300, saturationPermille: 120 }]],
+    ['in this area, make it brighter', [exposure(350)]],
+    ['make the marked area warmer', [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }]],
+  ])('%s', (text, operations) => {
+    expect(drafted(text)).toEqual(operations.map(operation => expect.objectContaining(operation)));
+  });
+
+  it('reads "make the sky bluer" as the blues of the area', () => {
+    expect(drafted('make the sky bluer')).toEqual([expect.objectContaining({ kind: 'color-range', bluesSaturationPermille: 250 })]);
+  });
+
+  it.each([
+    ['change its colour to red', 'red'],
+    // Added by this lane: “this” and “that” point at the marked area, so they need no noun.
+    ['make this red', 'red'],
+    ['make this blue', 'blue'],
+    ['recolor this to blue', 'blue'],
+    ['change the colour to green', 'green'],
+    ['change the colour of this to green', 'green'],
+    ['turn that navy', 'navy'],
+  ])('%s reaches the recolour of the marked subject', (text, colour) => {
+    expect(readSubjectBackgroundRequest(text, 'local', source)).toEqual([expect.objectContaining({
+      target: 'subject', recolor: expect.objectContaining({ destinationText: colour }) })]);
+  });
+
+  it.each([
+    ['whiten the background behind it', ['exposure', 'vibrance']],
+    ['brighten the background behind this', ['exposure']],
+    ['blur the background behind it', ['gaussian-blur']],
+  ])('%s is the background behind the marked subject', (text, kinds) => {
+    const targets = readSubjectBackgroundRequest(text, 'local', source);
+    expect(targets?.map(target => target.target)).toEqual(['background']);
+    expect(targets?.[0]!.operations.map(operation => operation.kind)).toEqual(kinds);
+  });
+
+  it.each(['remove this', 'erase the sticker', 'remove the dust', 'remove the scratch', 'get rid of the smudge here', 'erase the specks'])(
+    '%s runs the on-device repair inside the mark', text => {
+      expect(readMarkRemovalRequest(text, { markedArea: true })).toMatchObject({ target: 'mark', supported: true });
+      // Without a mark the same words never pick a repair target on their own.
+      if (!/\b(?:sticker)\b/u.test(text)) expect(readMarkRemovalRequest(text)?.supported ?? false).toBe(false);
+    });
+});
+
+describe('the whole photo reads as before', () => {
+  it.each([
+    ['make it warmer', [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }]],
+    ['blur', [blur(1500)]],
+    ['more contrast', [{ kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: 150 }]],
+  ])('%s', (text, operations) => {
+    expect(drafted(text, false)).toEqual(operations.map(operation => expect.objectContaining(operation)));
+  });
+
+  it('keeps "here" a question when no area is marked', () => {
+    expect(interpret('make it darker here', false).brief.clauses.map(clause => clause.support)).not.toEqual(['executable']);
+  });
+
+  it('keeps "make it blue" a cooler photo, not a recolour', () => {
+    expect(readSubjectBackgroundRequest('make it blue', 'local', source)).toBeNull();
+  });
+});
+
+describe('refusals name what works where the request was asked', () => {
+  it.each(Object.entries(CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1))('every %s example drafts in its scope', (scope, examples) => {
+    for (const example of examples) expect(drafted(example.text, scope === 'area'), example.text).not.toBeNull();
+  });
+
+  it('says the area examples inside a marked area and the whole-photo examples outside it', () => {
+    const area = interpret('replace this with a plant').brief.clauses;
+    const whole = interpret('teleport it', false).brief.clauses;
+    const unserved = (clauses: typeof area) => clauses.map(clause => ({ wording: clause.wording, support: clause.support, operation: clause.operation, scope: clause.scope }));
+    const inArea = describeCreativeAssignmentFallbackHintV1(unserved(interpret('teleport it').brief.clauses));
+    expect(inArea).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea });
+    expect(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea).toBe(
+      'I can’t make that change in this area yet; here I can do “Make it brighter”, “Blur it” or “Make it black and white”.');
+    expect(describeCreativeAssignmentFallbackHintV1(unserved(whole))).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood });
+    expect(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood).toBe('I can’t make that change here yet; try “Make it warmer” or “More contrast”.');
+    expect(describeCreativeAssignmentHintV1({ conversation: null, unserved: unserved(interpret('teleport it').brief.clauses) })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea);
+    expect(area.every(clause => clause.scope.kind === 'region')).toBe(true);
+  });
+});
+
+// The fx-area truth table's 30 requests, each read in a marked area. "Works on device" = the reading above gives Ask
+// an on-device route (a regional draft, a recolour or background edit of the marked subject, or the repair inside the
+// mark, which may still refuse a busy backdrop). Read by this layer alone, before this lane: 11 of 30 (rows 1, 2, 4,
+// 6–11, 21, 27; rows 5, 13, 28 and 30 worked in the app only because the UI stripped “here” first). After a-asklang: 18 of 30;
+// with “crop to this” reading the mark's bounding box (lane askarea3): 19 of 30.
+const TRUTH_TABLE = [
+  'remove this', 'erase the sticker', 'replace this with a plant', 'make this brighter', 'make this part darker', 'make this warmer',
+  'sharpen this', 'blur this', 'change its colour to red', 'make this more colourful', 'make this black and white',
+  'whiten the background behind it', 'fix the glare here', 'remove the dust', 'remove the scratch', 'straighten this',
+  'make this bigger', 'move this to the left', 'duplicate this', 'add a shadow under it', 'blur the face',
+  'change the text on the label to NEW', 'fill this gap', 'extend the background here', 'match this colour to the other one',
+  'cut this out to its own layer', 'make the sky bluer', 'lift the shadows here', 'crop to this', 'more contrast here',
+] as const;
+
+it('counts the truth-table requests Ask serves on device inside a marked area', () => {
+  const served = TRUTH_TABLE.filter(text => areaRoute(text) !== null);
+  expect(served).toEqual([
+    'remove this', 'erase the sticker', 'make this brighter', 'make this part darker', 'make this warmer', 'sharpen this', 'blur this',
+    'change its colour to red', 'make this more colourful', 'make this black and white', 'whiten the background behind it',
+    'fix the glare here', 'remove the dust', 'remove the scratch', 'blur the face', 'make the sky bluer', 'lift the shadows here',
+    'crop to this', 'more contrast here',
+  ]);
+});
+
+describe('crop to the marked area', () => {
+  const bounds = { x: 300, y: 200, width: 600, height: 450 };
+  function cropOf(text: string, input: Readonly<{ inArea?: boolean; withBounds?: boolean }> = {}) {
+    const inArea = input.inArea ?? true;
+    const scope: CreativeAssignmentScopeV1 = inArea ? { kind: 'region', regionId: region.regionId } : { kind: 'whole-photo' };
+    const result = interpretCreativeAssignmentLocallyV1({
+      attempt, currentDraft: null, scope, text,
+      brief: { version: 'creative-assignment-v1', assignmentId: 'assignment', originalText: text, intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+      graph: { version: 'creative-assignment-graph-v1', sourceDigest: DIGEST, operations: [], regions: inArea ? [region] : [], protection: null },
+      ...(inArea ? { hasMarkedTarget: true } : {}),
+      ...(input.withBounds ?? inArea ? { markedAreaBounds: bounds } : {}),
+    });
+    if (result.code !== 'interpreted') throw new Error(`${text}: ${result.reason}`);
+    return { supports: result.brief.clauses.map(clause => clause.support), operations: result.graph.operations };
+  }
+  const toArea = { kind: 'crop', leftPixels: 300, topPixels: 200, rightPixels: 600, bottomPixels: 350, aspectWidth: 4, aspectHeight: 3 };
+
+  it.each([
+    'crop to this', 'crop to the selection', 'crop to selection', 'crop to this area', 'crop to the marked area',
+    'crop it to this', 'crop the photo to the selection', 'crop to my selection', 'crop around this', 'crop down to this part',
+    'Crop to this.', 'crop to the selected area', 'crop', 'crop it',
+  ])('“%s” with an area marked crops to its bounding box, on the whole photo', text => {
+    const read = cropOf(text);
+    expect(read.supports).toEqual(['executable']);
+    expect(read.operations).toEqual([expect.objectContaining({ ...toArea, scope: { kind: 'whole-photo' } })]);
+  });
+
+  it.each(['crop to this', 'crop to the selection'])('“%s” without a marked area asks for one instead of guessing', text => {
+    expect(cropOf(text, { inArea: false, withBounds: false }).supports).toEqual(['needs-target']);
+  });
+
+  it('a bare “crop” without a marked area is not read as a crop to an area', () => {
+    expect(cropOf('crop', { inArea: false, withBounds: false }).operations.some(operation => operation.kind === 'crop'
+      && operation.leftPixels === 300)).toBe(false);
+  });
+
+  it.each([
+    ['crop to square', { aspectWidth: 1, aspectHeight: 1 }],
+    ['crop to 4:5', { aspectWidth: 4, aspectHeight: 5 }],
+  ])('whole-photo “%s” is unchanged by the marked-area bounds', (text, aspect) => {
+    const without = cropOf(text, { inArea: false, withBounds: false });
+    expect(without.operations).toEqual([expect.objectContaining({ kind: 'crop', ...aspect })]);
+    expect(cropOf(text, { inArea: false, withBounds: true }).operations).toEqual(without.operations);
+  });
+});
+
+describe('privacy words in a marked area draft the strongest blur (Ask has no pixelate operation)', () => {
+  it.each([
+    // The 24 px ceiling (units of a 1500 px long edge), whatever the object is called.
+    ['hide the face', 24000], ['censor the plate', 24000], ['pixelate this', 24000], ['make the name unreadable', 24000],
+    ['make this face unrecognisable', 24000], ['obscure the number', 24000], ['anonymise this person', 24000],
+  ])('%s', (text, stdDevMilliPixels) => {
+    expect(drafted(text)).toEqual([expect.objectContaining(blur(stdDevMilliPixels))]);
+  });
+  it.each(['hide the logo', 'hide the sticker', 'hide the dust', 'hide the face and make it warmer'])('“%s” is not read as a blur', text => {
+    expect(drafted(text)?.some(operation => operation.kind === 'gaussian-blur') ?? false).toBe(false);
+  });
+  it('without a marked area the words are not rewritten', () => {
+    expect(drafted('hide the face', false)).toBeNull();
+  });
+});

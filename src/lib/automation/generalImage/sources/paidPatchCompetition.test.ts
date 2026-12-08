@@ -208,3 +208,91 @@ describe('a local draft that kept the object loses to a clean paid patch on a so
     } finally { spy.mockRestore(); }
   });
 });
+
+// Live check 14 (sneaker): the review-finding paid patch was clean, the local LaMa fill was a dark blotch over half the
+// sticker area, and the quality margin kept the local draft ("no-measurable-improvement").
+describe('local interior blotch on a quality tie', () => {
+  const hash = (i: number, seed: number) => ((Math.imul(i + seed * 7919, 2654435761) >>> 0) % 13) - 6;
+  const card = (i: number, seed: number) => { const t = 150 + hash(i, seed); return [t, t - 22, t - 52]; };
+  // A red sticker whose offset from the card has zero mean over the channels: a grey darkening does not project on it,
+  // so the pairwise object-retention read stays out of the way (as it did live).
+  const before = raster((_, __, i) => core[i] ? card(i, 0).map((v, c) => v + [64, -30, -34][c]!) : card(i, 0));
+  const clean = (seed: number) => raster((_, __, i) => card(i, alpha[i] ? seed : 0));
+  /** A smooth dark (or bright) bump centred in the fill, `depth` levels at its core, clear of the matte edge. */
+  const blotch = (seed: number, depth: number) => raster((x, y, i) => {
+    const c = card(i, alpha[i] ? seed : 0);
+    const k = Math.max(0, Math.min(1, 1.6 * (1 - Math.hypot(x - 32, y - 32) / 18)));
+    return alpha[i] ? c.map(v => Math.round(v - depth * k)) : c;
+  });
+  const matte = { roi, alpha, band, reliable: true };
+  const tie = (improvement: number) => vi.spyOn(draftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(() => {
+    const signals = { retainedContour: null } as unknown as draftSelection.TruthFreeDraftSignals;
+    return { winner: 'local', reason: 'no-measurable-improvement', improvement, local: signals, paid: signals,
+      localCandidateScore: {} as never, paidCandidateScore: {} as never };
+  });
+  // Local and paid fills share one grain, so the drafts differ only by the blotch.
+  const run = (incumbent: Raster, paid: Raster) => paidPatchWins({ before, incumbent, paid, matte, core,
+    layerId: 'sticker', intent: 'Remove the sticker.', signal: new AbortController().signal });
+
+  it('delivers the clean paid patch over a local fill that left a dark blotch', async () => {
+    const spy = tie(0.002);
+    try {
+      await expect(run(blotch(1, 24), clean(1))).resolves.toMatchObject({ winner: 'paid', reason: expect.stringMatching(/^local-interior-blotch/) });
+      await expect(run(blotch(1, -24), clean(1)), 'a bright blotch is the same defect')
+        .resolves.toMatchObject({ winner: 'paid', reason: expect.stringMatching(/^local-interior-blotch/) });
+    } finally { spy.mockRestore(); }
+  });
+
+  it('does not fire when the paid patch scored worse, when both are clean, when the paid patch is blotchy, or on a shared blotch', async () => {
+    const worse = tie(-0.01);
+    try {
+      await expect(run(blotch(1, 24), clean(1))).resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+    } finally { worse.mockRestore(); }
+    const spy = tie(0.002);
+    try {
+      await expect(run(clean(2), clean(1))).resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+      // A blotchy paid patch never wins on this rule (the pairwise retention read decides that pair on its own).
+      expect((await run(clean(1), blotch(1, 24))).reason).not.toMatch(/local-interior-blotch/);
+      await expect(run(blotch(1, 24), blotch(1, 22)), 'a shared blotch is the surface, not the local fill')
+        .resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+    } finally { spy.mockRestore(); }
+  });
+});
+
+// Live check 15 (sneaker): the witness flagged the local draft (tonal ring 33%), the witness call's paid patch came back
+// clean under the same witness and passed every hard check, and the comparison kept the ringed local draft on the margin.
+describe('witness-flagged local draft on a quality tie', () => {
+  const before = raster((_, __, i) => core[i] ? [200, 40, 40] : [140, 120, 100]);
+  const draft = (tone: number) => raster(() => [tone, tone - 20, tone - 40]);
+  const matte = { roi, alpha, band, reliable: true };
+  const tie = () => vi.spyOn(draftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(() => {
+    const signals = { retainedContour: null } as unknown as draftSelection.TruthFreeDraftSignals;
+    return { winner: 'local', reason: 'no-measurable-improvement', improvement: 0.001, local: signals, paid: signals,
+      localCandidateScore: {} as never, paidCandidateScore: {} as never };
+  });
+  const run = (localWitnessDefects?: readonly string[]) => paidPatchWins({ before, incumbent: draft(140), paid: draft(141), matte, core,
+    layerId: 'sticker', intent: 'Remove the sticker.', signal: new AbortController().signal, ...(localWitnessDefects ? { localWitnessDefects } : {}) });
+
+  it('delivers the paid patch the witness calls clean over the local draft it flagged', async () => {
+    const spy = tie();
+    try {
+      await expect(run(['tonal-ring'])).resolves.toEqual({ winner: 'paid', rankCalls: 0, reason: 'local-witness-defect (tonal-ring)' });
+    } finally { spy.mockRestore(); }
+  });
+
+  it('keeps the local draft without that witness reading, and never overrides a hard rejection', async () => {
+    const spy = tie();
+    try {
+      await expect(run()).resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+      await expect(run([])).resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+    } finally { spy.mockRestore(); }
+    const hard = vi.spyOn(draftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(() => {
+      const signals = { retainedContour: null } as unknown as draftSelection.TruthFreeDraftSignals;
+      return { winner: 'local', reason: 'hard-check-failed', improvement: 0.2, local: signals, paid: signals,
+        localCandidateScore: {} as never, paidCandidateScore: {} as never };
+    });
+    try {
+      await expect(run(['tonal-ring'])).resolves.toMatchObject({ winner: 'local', reason: 'hard-check-failed' });
+    } finally { hard.mockRestore(); }
+  });
+});

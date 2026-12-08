@@ -18,6 +18,7 @@ import { backgroundLayerParameters } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
 import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { solveSpecularGlare } from '@/lib/automation/generalImage/glareRepair';
 
 type GroundRatioReplay = Extract<StandardLayerEdgeReplay, { kind: 'ground-ratio' }>;
 /** Keeps the ratio finite and smooth over near-black floor pixels (linear light). */
@@ -81,13 +82,35 @@ export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Arra
 }
 
 /**
+ * The glare solve on this crop as a ground ratio plus offset, so Keep subtracts the veil from native pixels. A crop
+ * with no measured reflection replays as the identity: without a replay Keep would paste the upsampled preview over
+ * the native photo and blur it.
+ */
+function glareRatioReplay(crop: RgbCrop): GroundRatioReplay {
+  const { field } = solveSpecularGlare(crop);
+  const { width, height } = crop;
+  const count = width * height;
+  const ratio = new Float32Array(count * 3).fill(1);
+  const offset = new Float32Array(count * 3);
+  if (!field || field.width !== width || field.height !== height) return { kind: 'ground-ratio', ratio, offset, width, height };
+  for (let i = 0; i < count; i++) {
+    const gain = field.gain[i]!;
+    for (let c = 0; c < 3; c++) {
+      ratio[i * 3 + c] = gain;
+      offset[i * 3 + c] = field.offset[i * 3 + c]! + GROUND_RATIO_EPS * (1 - gain);
+    }
+  }
+  return { kind: 'ground-ratio', ratio, offset, width: field.width, height: field.height };
+}
+
+/**
  * Applies a ground ratio to a native crop: the ratio is upsampled bilinearly through `mapX`/`mapY` (native crop pixel
  * to working crop coordinate) and multiplies native linear RGB. Alpha is unchanged.
  */
 export function renderGroundRatioReplay(
   crop: RgbCrop, replay: GroundRatioReplay, mapX: (x: number) => number, mapY: (y: number) => number,
 ): RgbCrop {
-  const { width, height, ratio } = replay;
+  const { width, height, ratio, offset } = replay;
   const data = crop.data.slice();
   const x0s = new Int32Array(crop.width), x1s = new Int32Array(crop.width), fxs = new Float64Array(crop.width);
   for (let x = 0; x < crop.width; x++) {
@@ -108,8 +131,14 @@ export function renderGroundRatioReplay(
         const top = ratio[a + c]! + (ratio[b + c]! - ratio[a + c]!) * fx;
         const bottom = ratio[d + c]! + (ratio[e + c]! - ratio[d + c]!) * fx;
         const r = top + (bottom - top) * fy;
-        if (r === 1) continue;
-        data[p + c] = encodeLinear((SRGB8_TO_LINEAR[data[p + c]!]! + GROUND_RATIO_EPS) * r - GROUND_RATIO_EPS);
+        let o = 0;
+        if (offset) {
+          const upper = offset[a + c]! + (offset[b + c]! - offset[a + c]!) * fx;
+          const lower = offset[d + c]! + (offset[e + c]! - offset[d + c]!) * fx;
+          o = upper + (lower - upper) * fy;
+        }
+        if (r === 1 && o === 0) continue;
+        data[p + c] = encodeLinear((SRGB8_TO_LINEAR[data[p + c]!]! + GROUND_RATIO_EPS) * r - GROUND_RATIO_EPS + o);
       }
     }
   }
@@ -441,6 +470,12 @@ export async function renderLayerSource(
     }
     if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
       nativeReplay = { kind: 'device-donor' };
+    }
+    if ('op' in source && source.op === 'repair-compression' && patch.compressionRepairReplay) {
+      nativeReplay = { kind: 'compression-repair' };
+    }
+    if ('op' in source && source.op === 'repair-glare') {
+      nativeReplay = glareRatioReplay(crop);
     }
     if ('op' in source && source.op === 'ground-composite') {
       // The working patch carries the shadow and light; native Keep reapplies them to native texture.

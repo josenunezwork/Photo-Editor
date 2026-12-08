@@ -24,6 +24,7 @@ import {
 import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import {
   evaluateRemovalFloorTrigger,
+  interiorBlotchDominates,
   measureRemovalDraftDefects,
   shouldEscalateRemoval,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
@@ -365,8 +366,12 @@ const paidRemovalSubstrates = new WeakMap<Extract<Source, { generative: unknown 
 }>>();
 
 export const PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION = 0.40;
-/** Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. */
-export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 64;
+/**
+ * Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. It must reach the end
+ * of a thin object's cast shadow under low light (cable photo: ~110 px on a 1091 px crop; 64 cut it in a straight step).
+ * The soft-zone rule still keeps source bytes wherever the reply did not change; crop sides cap it (buildRemovalZone).
+ */
+export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 100;
 export const UNION_MAX_PRODUCT_PIXEL_FRACTION = 0.50;
 export const UNION_MAX_PRODUCT_BBOX_FRACTION = 0.70;
 export const UNION_MIN_BBOX_CAP_PIXEL_FRACTION = 0.15;
@@ -1319,6 +1324,8 @@ const PASS1_WITNESS_ROUTE_REASON: Readonly<Record<Pass1WitnessRoute, string>> = 
   sham: 'The local draft left its matte unedited; it goes to review.',
   runner: 'A checked local alternative shows no removal defect; it goes to review.',
 };
+/** The measured unmix sources: the clean-plate fallback leaves a draft they produced to the mark-rescue policy. */
+const isMarkUnmixSource = (source: Source): boolean => 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
 const BRIEF_NEIGHBOUR_KINDS = new Set(['product', 'hardware', 'label', 'logo', 'product-subpart']);
 
 function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): void {
@@ -2162,10 +2169,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (!needsPaid(fullIncumbent)) return null;
     // A visual rank can prefer a worse removal. A checked local alternative is evidence
     // that the task already has a local solution, even when it did not win the rank.
+    let incumbentDefects: ReturnType<typeof measureRemovalDraftDefects> | undefined;
     if (localRemovalRunners.get(layer.id)?.some(raster => {
       const data = sliceDestinationRoi(raster, roi);
-      return !data.every((byte, index) => byte === incumbentCrop.data[index])
-        && !needsPaid(raster);
+      if (data.every((byte, index) => byte === incumbentCrop.data[index]) || needsPaid(raster)) return false;
+      // A runner whose fill is a blotch the incumbent does not have is not a local solution.
+      incumbentDefects ??= measureRemovalDraftDefects({ before: workingSource, draft: fullIncumbent, matte: triggerMatte, core });
+      return !interiorBlotchDominates(
+        measureRemovalDraftDefects({ before: workingSource, draft: raster, matte: triggerMatte, core }), incumbentDefects);
     })) return null;
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
@@ -2454,12 +2465,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const patch = draft.retainedPatches.find(item => item.layerId === layerId);
     if (!patch) return false;
     const incumbent = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    let incumbentDefects: ReturnType<typeof removalDraftDefects> | undefined;
     return (localRemovalRunners.get(layerId) ?? []).some(raster => {
       if (raster.width !== incumbent.width || raster.height !== incumbent.height) return false;
       const data = sliceDestinationRoi(raster, patch.roi), current = sliceDestinationRoi(incumbent, patch.roi);
       if (data.every((byte, index) => byte === current[index])) return false;
       const defects = removalDraftDefects(active, layerId, draft, raster);
-      return defects !== null && !shouldEscalateRemoval(defects).escalate;
+      if (defects === null || shouldEscalateRemoval(defects).escalate) return false;
+      // A runner whose fill is a blotch the flagged draft does not have is not a local solution (w14 sneaker: LaMa's
+      // dark smear read clean and held the witness call back).
+      incumbentDefects ??= removalDraftDefects(active, layerId, draft);
+      return !(incumbentDefects && interiorBlotchDominates(defects, incumbentDefects));
     });
   };
   /**
@@ -3612,6 +3628,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
             return paid !== null && !traced.some(kind => paid.kinds.includes(kind));
           })();
+          // The witness that flagged the local draft, read on the paid draft under the same layer matte: when it flags the
+          // local draft and calls the paid draft clean, the paid draft fixed what the call was for (live 15 sneaker: tonal
+          // ring 33% kept on a quality tie, contour 0.016 vs 0).
+          const localWitnessDefects = (() => {
+            const local = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+            if (!local || !shouldEscalateRemoval(local).escalate) return undefined;
+            const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
+            return paid !== null && !shouldEscalateRemoval(paid).escalate ? local.kinds : undefined;
+          })();
           const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
           const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
@@ -3623,7 +3648,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? { winner: 'local' as const, rankCalls: 0,
               reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
             : await paidPatchWins({ ...evidence, paid: composite, layerId: evidence.layer.id,
-              taskKind: 'clean-plate', localShowsObject,
+              taskKind: 'clean-plate', localShowsObject, ...(localWitnessDefects ? { localWitnessDefects } : {}),
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
           if (evidence.regionalRoute) {
@@ -3983,7 +4008,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const blocking = pass1BlockingReason();
           for (let index = pendingRankings.length - 1; !blocking && index >= 0; index -= 1) {
             const { layer } = pendingRankings[index]!;
-            if (pass1WitnessRoute(layer, blocking)?.route === 'witness' && regionalRepairRefusal(activeProgram, layer.id, execution) === null) {
+            const read = pass1WitnessRoute(layer, blocking);
+            // A layer the clean-plate pass is expected to leave (the fallback below then takes the same call) is doomed too,
+            // unless the winning draft is the measured unmix: the fallback skips that, so ranking may still swap it out.
+            const activeLayer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layer.id);
+            const callFollows = read?.route === 'witness'
+              || (read?.route === 'clean-plate' && read.uncovered === 'witness' && activeLayer?.kind === 'patch'
+                && !isMarkUnmixSource(activeLayer.source));
+            if (callFollows && regionalRepairRefusal(activeProgram, layer.id, execution) === null) {
               pendingRankings.splice(index, 1);
             }
           }
@@ -4413,7 +4445,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || areaCappedRemovalLayers.has(layerId) || cleanPlateVetoedLayers.has(layerId)) continue;
             const layer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layerId);
             if (!layer || layer.kind !== 'patch'
-              || ('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))) continue;
+              || isMarkUnmixSource(layer.source)) continue;
             cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
               regionalRemovalBrief(activeProgram, layerId, scene), execution);
             const halted = checkLive(program);
