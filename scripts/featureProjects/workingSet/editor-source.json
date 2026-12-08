@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a8c513cd4e4741d3e89567abe254491c7fc8dc9b",
-  "editorRevision": "a8c513cd4e4741d3e89567abe254491c7fc8dc9b",
+  "qualifiedBase": "3cb5d92c1c23e97dea167d5fe89a23f77bc5d91e",
+  "editorRevision": "3cb5d92c1c23e97dea167d5fe89a23f77bc5d91e",
   "files": [
     {
       "path": "index.html",
@@ -4926,8 +4926,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "486ae15bc5c472bc51d2292863da64e56ae91f8c3f75dfe078ed3d894e8d7cd9",
-      "bytes": 52065
+      "sha256": "b23398c25c63f0f5c1b1ca6da5e1221831b5d5db1e5da6849fc0b53b70b02b68",
+      "bytes": 53870
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
@@ -6356,8 +6356,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "c3e1ab606ed748913346d2da369d076b7a9c02817b027cadcc32dc6784cae385",
-      "bytes": 91022
+      "sha256": "c8e651fdd85c511e3704371a5233843add5439c15cdb4e837a16f394c6bb35dd",
+      "bytes": 92655
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
