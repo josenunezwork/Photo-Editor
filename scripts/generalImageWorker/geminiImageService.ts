@@ -44,6 +44,15 @@ import {
 } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Models, revisions and canvases — Endpoints, model names, execution revisions, byte limits, canvases and service options.
+//   2. Bounded reads and upstream failures — Abort handling, size-bounded bodies and the upstream failure parser.
+//   3. Canvas, full-frame and reference planning — Canvas choice, focus windows, soft zones, approved and same-photo references, carrier padding.
+//   4. Response envelopes and image bytes — Finish reasons, the response envelope summary and the admitted JPEG.
+//   5. Service factories and routing — The public factories, lite-first routing and the request pipeline.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Models, revisions and canvases ────────────────────────────────────────
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
 const INTERACTIONS = IMAGE_ESCALATION_RECIPIENTS.gemini;
@@ -149,6 +158,7 @@ export interface GeminiImageService {
 }
 
 
+// ── 2. Bounded reads and upstream failures ───────────────────────────────────
 function abortIfNeeded(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Request cancelled.', 'AbortError');
 }
@@ -342,6 +352,7 @@ export function extractGeminiUpstreamFailure(
   };
   return parseGeneralImageUpstreamFailureReason(candidate) ?? Object.freeze({ httpStatus: Math.max(100, Math.min(599, Math.trunc(httpStatus))) });
 }
+// ── 3. Canvas, full-frame and reference planning ─────────────────────────────
 function canvasFor(width: number, height: number, imageSize: '1K' | '2K', lite = false): Canvas | null {
   const canvases = imageSize === '2K' ? GEMINI_2K_CANVASES : lite ? CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)) : CANVASES;
   const candidates = canvases.filter(canvas => canvas.width >= width && canvas.height >= height);
@@ -721,6 +732,7 @@ function geminiPayloadContainsImage(payload: unknown): boolean {
   return false;
 }
 
+// ── 4. Response envelopes and image bytes ────────────────────────────────────
 const KNOWN_INTERACTIONS_STATUSES: ReadonlySet<string> = new Set([
   'completed', 'in_progress', 'incomplete', 'failed', 'cancelled', 'requires_action',
 ]);
@@ -914,6 +926,7 @@ function imageBytes(
   throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: canvas.width, expectedHeight: canvas.height, observedWidth: frame.width, observedHeight: frame.height }, undefined, receipt);
 }
 
+// ── 5. Service factories and routing ─────────────────────────────────────────
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options);
 }

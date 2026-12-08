@@ -20,5 +20,7 @@ export const ASK_AREA_COPY = Object.freeze({
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
+  /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
+  keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc cancels',
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
 });

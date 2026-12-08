@@ -71,6 +71,13 @@ import { ProjectsLoading } from './ProjectsLoading';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
+//   2. Projects section component — The lazy detail boundary and the Projects browser: grid, ingest, creation and detail.
+//   3. Detail skeleton — Fallback shown while the detail chunk loads.
+// Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../projects/folderScanCopy.contract.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
+
+// ── 1. Status, sort and drop helpers ─────────────────────────────────────────
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
 const LOAD_ERROR_TITLE_ID = 'projects-load-error-title';
 
@@ -237,6 +244,7 @@ function dataTransferHasFiles(event: DragEvent<HTMLElement>): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
 
+// ── 2. Projects section component ────────────────────────────────────────────
 /**
  * `ProjectDetail` pulls in `SyncControls` + `detailModel` (and, when hosted, the
  * sync backend seam) — none of which the landing grid needs. Split behind its own
@@ -1484,6 +1492,7 @@ export function ProjectsSection() {
   );
 }
 
+// ── 3. Detail skeleton ───────────────────────────────────────────────────────
 /** Lightweight fallback while the lazy detail chunk loads on card-open. */
 function ProjectDetailSkeleton() {
   return (

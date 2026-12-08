@@ -66,8 +66,8 @@ describe('contextual action bar placement', () => {
 
     // E2-1: the strip is the bottom-centre seat of the view bar's own row, so
     // its right inset is the gutter, the bar's inset, the bar's MEASURED width
-    // and the bell's column; one expression for both pointers.
-    expect(expanded).toContain('sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+3.5rem)]');
+    // and the bell's and Jobs capsule's columns; one expression for both pointers.
+    expect(expanded).toContain('sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]');
     expect(expanded).toContain('sm:bottom-3');
     expect(expanded).not.toContain('+4rem)]');
     expect(expanded).not.toContain('(pointer:coarse)]:right-[');

@@ -3,6 +3,7 @@ import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/genera
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
 import { regionalRemovalBrief, runLayerProgramFlow, type LayerProgramFlowInput } from './layerProgramFlow';
+import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
 
 // Pass-1 witness route: a SAM-found removal target (a `find` query, no mark core) whose local draft the deterministic
@@ -183,14 +184,100 @@ it('live-shaped: a SAM find with no mark core still takes the pass-1 witness cal
   expect(promptOf(calls.paid[0])).not.toMatch(/ghost|remain/iu);
 });
 
-it('live-shaped: a layer with a grounded mark core stays with the clean-plate pass', async () => {
-  const f = createFixture('single');
-  const base = liveShaped('flat');
-  const { input, calls } = liveShaped('flat', { atlas: { ...base.input.atlas,
-    getMarkCore: (ref, grid, roi) => 'part' in ref && ref.part === 's1' ? f.flowInput.atlas.getMarkCore!(ref, grid, roi) : null } });
+// Live-shaped with a grounded mark core (production SAM parts project one), so the pass-1 route leaves the layer to the
+// clean-plate pass. Coverage is what that pass did: when it skips or declines the layer, the witness call follows at once.
+const CORE_REF = createFixture('single');
+const confirmed: LayerProgramFlowInput['groundQuery'] = query => ({ kind: 'resolved', id: query.id, reliable: true,
+  box: { left: 0, top: 0, right: 10000, bottom: 10000 } });
+function withMarkCore(local: LocalDraft, overrides: Partial<LayerProgramFlowInput> = {}, reviewFinds = true,
+  bowlOverMark = false) {
+  const base = liveShaped(local, {}, reviewFinds);
+  // A protected neighbour over a third of the mark: the clean-plate admission refuses the clipped mark.
+  const bowl = new Uint8Array(size.width * size.height);
+  for (let y = 30; y < 40; y++) bowl.fill(255, y * size.width + 32, y * size.width + 44);
+  return liveShaped(local, { atlas: { ...base.input.atlas,
+    getMarkCore: (ref, grid, roi) => 'part' in ref && ref.part === 's1' ? CORE_REF.flowInput.atlas.getMarkCore!(ref, grid, roi) : null,
+    ...(bowlOverMark ? { getMask: (ref, grid, roi) => 'part' in ref && ref.part === 'bowl'
+      ? roi ? projectWriteScope(bowl, size, size, roi) : bowl : base.input.atlas.getMask(ref, grid, roi) } : {}),
+  }, ...overrides }, reviewFinds);
+}
+const cleanPlateReason = 'The clean-plate pass weighs this layer.';
+
+it('mark core, confirmed target: the clean-plate pass acts and the witness route makes no call', async () => {
+  const { input, calls } = withMarkCore('flat', { groundQuery: confirmed });
   await runLayerProgramFlow(input);
-  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: 'The clean-plate pass weighs this layer.' }));
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: cleanPlateReason }));
+  expect(calls.paid).toEqual([expect.objectContaining({ generative: expect.objectContaining({ kind: 'clean-plate' }) })]);
   expect(witnessEvents(calls.trace).some(event => event.admitted)).toBe(false);
+});
+
+it('mark core, unconfirmed SAM target: the clean-plate pass skips it and the witness call follows before any review', async () => {
+  const { input, calls } = withMarkCore('flat');
+  await runLayerProgramFlow(input);
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: cleanPlateReason }));
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ admitted: true, gate: null, layerId: 's1' }));
+  expect(calls.paid).toHaveLength(1);
+  expect(calls.reviewsBeforePaid, 'no critic review before the paid call').toBe(0);
+  expect(calls.repairTurns, 'no repair turn before the paid call').toBe(0);
+  expect(promptOf(calls.paid[0])).toContain(`the ${NOUN}`);
+  expect(promptOf(calls.paid[0])).not.toMatch(/ghost|remain/iu);
+});
+
+it('mark core, confirmed target: a layer the clean-plate admission vetoes for clipping stays local', async () => {
+  const { input, calls } = withMarkCore('flat', { groundQuery: confirmed }, false, true);
+  await runLayerProgramFlow(input);
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: cleanPlateReason }));
+  expect(witnessEvents(calls.trace).some(event => event.admitted)).toBe(false);
+  expect(calls.paid).toHaveLength(0);
+});
+
+it('mark core, unconfirmed target: a draft that is the measured unmix stays with the mark-rescue policy', async () => {
+  const unmix = { ...removal, source: { op: 'remove-mark' as const, params: { left: 0, top: 0, right: 10000, bottom: 10000 } } };
+  const { input, calls } = withMarkCore('flat', { competitionConfig: { enabledKinds: { removal: false } },
+    propose: async context => context.mode === 'plan' ? { ...plan, pre: [unmix] }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' } }, false);
+  await runLayerProgramFlow(input);
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: cleanPlateReason }));
+  expect(witnessEvents(calls.trace).some(event => event.admitted)).toBe(false);
+  expect(calls.paid).toHaveLength(0);
+});
+
+it('mark core: a draft the witness calls clean takes no call from either route', async () => {
+  const { input, calls } = withMarkCore('textured', {}, false);
+  await runLayerProgramFlow(input);
+  expect(calls.paid).toHaveLength(0);
+});
+
+it('mark core: a draft that left its matte unedited takes no fallback call', async () => {
+  const { input, calls } = withMarkCore('untouched', {}, false);
+  await runLayerProgramFlow(input);
+  expect(witnessEvents(calls.trace).some(event => event.admitted)).toBe(false);
+  expect(calls.paid).toHaveLength(0);
+});
+
+for (const [gate, overrides] of [
+  ['consent', { imageServicesAllowed: false }],
+  ['capacity', { hasImageServiceCapacity: () => false }],
+  ['people', { checkPaidPatchPeople: async () => false }],
+  ['feasibility', { allowPaidRemoval: () => false }],
+] as const) {
+  it(`mark core: the clean-plate fallback makes no call when the ${gate} gate refuses`, async () => {
+    const { input, calls } = withMarkCore('flat', overrides as Partial<LayerProgramFlowInput>, false);
+    await runLayerProgramFlow(input);
+    expect(calls.paid).toHaveLength(0);
+    expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ admitted: false, gate }));
+  });
+}
+
+it('mark core: the clean-plate fallback is spent once per removal layer across runs of a session', async () => {
+  const spentPaidRemovals = new Set<string>();
+  const first = withMarkCore('flat', { spentPaidRemovals }, false);
+  await runLayerProgramFlow(first.input);
+  expect(first.calls.paid).toHaveLength(1);
+  const second = withMarkCore('flat', { spentPaidRemovals }, false);
+  await runLayerProgramFlow(second.input);
+  expect(second.calls.paid).toHaveLength(0);
+  expect(witnessEvents(second.calls.trace).some(event => event.admitted)).toBe(false);
 });
 
 for (const [gate, overrides] of [
