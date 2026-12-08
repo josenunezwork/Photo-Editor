@@ -97,6 +97,13 @@ export interface EnergyEdgeProps {
   readonly shape?: 'frame' | 'round';
   /** A `url(...)` image of a marked shape's outline (`energyOutline`): the light follows it instead of the frame. */
   readonly outline?: string | null;
+  /** `small`: a thumbnail-sized frame (a photo tile), so the band and halo stay inside the gap around it. */
+  readonly size?: 'full' | 'small';
+  /**
+   * False for work that is not Ask's (a Look run on a tile, a model download): it is lit the same way but
+   * does not count toward `useEnergyLive`, so the Ask button is not lit by a batch.
+   */
+  readonly ask?: boolean;
   readonly className?: string;
   /** Position inside the positioned parent; the edge fills it by default. */
   readonly style?: CSSProperties;
@@ -107,13 +114,13 @@ export interface EnergyEdgeProps {
  * on the frame's pixels, takes no pointer input and is not mounted at all at rest or when drained, so nothing
  * animates unless work is running. Position it inside a `position: relative|absolute` parent.
  */
-export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', outline = null, className, style }: EnergyEdgeProps) {
+export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', outline = null, size = 'full', ask = true, className, style }: EnergyEdgeProps) {
   const lit = energyIsLit(view);
-  useEnergyPresence(lit);
+  useEnergyPresence(lit && ask);
   if (!lit) return null;
   const outlined = outline ? { '--energy-outline': outline } as CSSProperties : null;
   return <span aria-hidden="true" data-energy={view.state} data-energy-live="true" data-energy-progress={view.progress === null ? 'unknown' : 'known'}
-    data-energy-tone={tints?.source ?? 'accent'} data-energy-on={on} data-energy-shape={outline ? 'outline' : shape}
+    data-energy-tone={tints?.source ?? 'accent'} data-energy-on={on} data-energy-shape={outline ? 'outline' : shape} data-energy-size={size === 'small' ? 'small' : undefined}
     className={className ? `energy-edge ${className}` : 'energy-edge'} style={{ ...style, ...energyEdgeStyle(view, tints), ...outlined }}>
     <span className="energy-edge-halo" />
     <span className="energy-edge-ring" data-energy-ring="bloom"><span className="energy-edge-light" /></span>
@@ -121,9 +128,14 @@ export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', 
   </span>;
 }
 
-/** The 14px mark beside a line of words: travelling while work runs, a still grey ring when paused or drained. */
-export function EnergyMark({ view }: Readonly<{ view: EnergyView }>) {
+/**
+ * The 14px mark beside a line of words: travelling while work runs, a still grey ring when paused or drained.
+ * With a measured fraction it is a still ring that fills clockwise instead. `ask` as on `EnergyEdge`.
+ */
+export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; ask?: boolean }>) {
   const lit = energyIsLit(view);
-  useEnergyPresence(lit);
-  return <span aria-hidden="true" data-energy-mark={view.state} data-energy={lit ? view.state : 'drained'} className="energy-mark" />;
+  useEnergyPresence(lit && ask);
+  const known = lit && view.progress !== null;
+  return <span aria-hidden="true" data-energy-mark={view.state} data-energy={lit ? view.state : 'drained'} className="energy-mark"
+    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(view.progress) } as CSSProperties : undefined} />;
 }

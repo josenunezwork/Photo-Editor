@@ -51,6 +51,11 @@ export interface CatalogueStage {
   /** The secondary line is photos needing a check: the band makes it a button that opens them on the page. */
   readonly secondaryChecks?: ProjectWaiting;
   readonly details: readonly CatalogueDetail[];
+  /**
+   * Set only while on-device or AI work runs here (a Look run, a Keep): the band's dot becomes the energy mark,
+   * filling with this measured share, or travelling while it is null. Absent at rest, so nothing is lit then.
+   */
+  readonly work?: { readonly progress: number | null };
 }
 
 export interface CatalogueStageInputs {
@@ -143,8 +148,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   }
   if (inputs.keeping) {
     const { done, total, stopping } = inputs.keeping;
-    return result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total), 'active',
-      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping });
+    return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total), 'active',
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
@@ -155,9 +160,10 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         jobId: destination.jobId, review: waiting } : null;
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;
-    return result(waitingStage(waiting), waiting.label, waitingTone(waiting),
+    const stage = result(waitingStage(waiting), waiting.label, waitingTone(waiting),
       keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting },
       secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    return stage.stage === 'running' ? { ...stage, work: { progress: waiting.progress ?? null } } : stage;
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },

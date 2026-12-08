@@ -1,9 +1,11 @@
-import { memo, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { energyView, type EnergyTints } from '@/ui/primitives/energy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
@@ -13,6 +15,7 @@ import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
+import { projectTileEnergyTints } from './projectTileEnergy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 
 /**
@@ -139,6 +142,27 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   </div>;
 }
 
+const TILE_WORKING_ENERGY = energyView('working');
+
+/**
+ * The light around a photo while a Look run makes it. Mounted only on working tiles, so a grid of hundreds
+ * animates only the few being made; it sits beside the thumbnail box (which clips) and covers no pixel of it.
+ * The run reports no per-photo fraction, so the light travels (unknown progress).
+ */
+function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId: string; square: boolean; thumbnailHeight: number }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [tints, setTints] = useState<EnergyTints | null>(null);
+  useLayoutEffect(() => {
+    // One thumbnail per tile, so the tile's own picture needs no id in the selector.
+    const image = frame.current?.closest('[data-project-doc-tile]')?.querySelector<HTMLImageElement>('img[data-project-doc-thumbnail]') ?? null;
+    setTints(projectTileEnergyTints(image, document.documentElement.dataset.theme === 'light'));
+  }, [photoId]);
+  return <span ref={frame} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 rounded-lg" data-project-run-edge={photoId}
+    style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+    <EnergyEdge view={TILE_WORKING_ENERGY} tints={tints} size="small" ask={false} />
+  </span>;
+}
+
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details,
@@ -179,7 +203,6 @@ function ProjectGridTileView({
           }}>
           <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
         </button>
-        {runState === 'working' ? <span aria-hidden="true" className="project-tile-working-edge pointer-events-none absolute inset-x-0 bottom-0 h-0.5" data-project-run-edge={ref.id} /> : null}
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
           className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
@@ -236,6 +259,7 @@ function ProjectGridTileView({
           </span>
         ) : null}
       </div>
+      {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}

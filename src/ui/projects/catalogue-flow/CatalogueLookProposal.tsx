@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { energyView } from '@/ui/primitives/energy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -25,6 +27,8 @@ const LARGE_EDGE = 960;
 // A frame is half its pair's column, capped by the window height so one full tile row stays visible under the panel
 // at 1280 x 720; the pair never grows past two frames of the cap.
 const FRAME_CAP = 'clamp(120px,20vh,210px)';
+/** A sample being tried on this device: unknown progress, so the light travels. */
+const TRYING_ENERGY = energyView('working');
 // Both frames of a pair carry the same hairline and radius, and the picture's own edge gets the hairline too, so a
 // result whose background matches the panel (white on white, light grey on grey, any look in dark) still shows where
 // the canvas ends, square or not.
@@ -62,6 +66,7 @@ function SamplePair({ refId, photo, trial, state, updating = null }: {
   const candidate = result?.status === 'checks-passed' ? result.candidate : result?.draft;
   const pixels = useMemo(() => candidate ? prepareMethodComparison(candidate, PAIR_EDGE, undefined, false).whole : null, [candidate]);
   const reason = trial && !passed ? trial.reason ?? METHODS_COPY.noSampleResult : null;
+  const trying = (state === 'trying' && !trial) || updating === 'trying';
   const frames = <>
     <figure className={FRAME}>
       {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.before(title)} pixels={pixels.before} />
@@ -69,13 +74,17 @@ function SamplePair({ refId, photo, trial, state, updating = null }: {
           value={photo?.thumbnail} wrapperClassName="absolute inset-0" />}
       <figcaption className={CAPTION}>{METHODS_COPY.before}</figcaption>
     </figure>
-    <figure className={`${FRAME}${(state === 'trying' && !trial) || updating === 'trying' ? ' motion-safe:animate-pulse' : ''}`}>
+    {/* The frame clips, so the light that says "being made now" sits on a wrapper beside it, never over the picture. */}
+    <div className="relative min-w-0 rounded" data-catalogue-look-proposal-trying={trying ? 'true' : undefined}>
+    {trying ? <EnergyEdge view={TRYING_ENERGY} size="small" ask={false} /> : null}
+    <figure className={FRAME}>
       {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} />
         : <p className="px-1 text-center text-[11px] text-secondary">{trial ? METHODS_COPY.noSampleResult : state === 'trying' ? '…' : COPY.waiting}</p>}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
         data-catalogue-look-proposal-sample-updating={updating}>{updating === 'trying' ? COPY.sampleUpdating : COPY.waiting}</span> : null}
     </figure>
+    </div>
   </>;
   return <li className="mx-auto grid w-full min-w-0 content-start gap-1" data-catalogue-look-proposal-sample={refId}
     data-catalogue-look-proposal-sample-state={updating ? 'updating' : trial ? (passed ? 'passed' : 'failed') : state}

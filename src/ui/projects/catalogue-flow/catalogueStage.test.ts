@@ -173,6 +173,23 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
   });
 });
 
+describe('catalogueStage: energy only while work runs', () => {
+  it('carries a live run\'s measured share, and travels before the first photo settles', () => {
+    expect(catalogueStage({ ...base, waiting: { ...live, progress: 3 / 11 } }).work).toEqual({ progress: 3 / 11 });
+    expect(catalogueStage({ ...base, waiting: live }).work).toEqual({ progress: null });
+  });
+
+  it('carries a running Keep All Ready\'s share', () => {
+    expect(catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, canKeepReady: true, keeping: { done: 2, total: 8, stopping: false } }).work)
+      .toEqual({ progress: 0.25 });
+  });
+
+  it('lights nothing at rest: ready, checks, stopped, new photos, the suggested look and a delivered project', () => {
+    for (const inputs of [{ waiting: ready }, { waiting: checks }, { waiting: stopped }, { waiting: fresh }, { proposal: 'showing' as const },
+      { delivery: current }, { withLook: 3 }]) expect(catalogueStage({ ...base, ...inputs }).work).toBeUndefined();
+  });
+});
+
 describe('catalogueStage: the suggested look', () => {
   it('names the suggestion under the band instead of pointing at the header', () => {
     const stage = catalogueStage({ ...base, proposal: 'showing' });
