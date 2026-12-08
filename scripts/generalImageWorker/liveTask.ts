@@ -47,6 +47,7 @@ import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { TOOLKIT_INSPECT_FORMAT, parseToolkitInspect } from './toolkitInspect';
 import { createQualificationCanvasStub } from './qualification/harness';
 import { Sam31Runner } from './sam31Runner';
+import { LamaNativeRunner, lamaNativeConfiguration, type LamaNativeConfiguration } from './lamaNativeRunner';
 import { createGeneralImageWorkerService } from './service';
 
 const ORIGIN = 'http://127.0.0.1:5173';
@@ -63,6 +64,8 @@ export interface LiveTaskOptions {
   /** The port this process's worker listens on; 48732 unless a running engine already holds it. */
   readonly port: number;
   readonly prewarmPhoto: boolean;
+  /** Big LaMa on MPS for inpaint:lama tiles (`--lama-python`, `--lama-weights`); null runs every tile in the sandbox. */
+  readonly lamaNative: LamaNativeConfiguration | null;
 }
 
 /** Parses this tool's own flags; the launcher's planner and image flags are read from the same argument list separately. */
@@ -87,6 +90,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   return Object.freeze({
     image, mask, goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
+    lamaNative: lamaNativeConfiguration(value),
   });
 }
 
@@ -141,7 +145,7 @@ export function refusedRequest(body: unknown): unknown {
   } catch { return null; }
 }
 
-export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
+export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment' | 'lama-native'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
 
 export function rebaseLiveTimelineEvent(event: LiveTimelineEvent, offsetMs: number): LiveTimelineEvent {
   return { ...event, startMs: event.startMs - offsetMs, endMs: event.endMs - offsetMs, ...(typeof event.headersMs === 'number' ? { headersMs: event.headersMs - offsetMs } : {}) };
@@ -319,6 +323,15 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       return value;
     };
   }
+  const lamaNative = options.lamaNative ? new LamaNativeRunner(options.lamaNative) : undefined;
+  if (lamaNative) {
+    const inpaintTile = lamaNative.inpaintTile.bind(lamaNative);
+    lamaNative.inpaintTile = async (rgba, mask, width, height, signal) => {
+      const startMs = ms(), value = await inpaintTile(rgba, mask, width, height, signal);
+      timeline.push({ kind: 'lama-native', startMs, endMs: ms(), width, height, outcome: value.kind, ...(value.kind === 'pixels' ? { elapsedMs: Math.round(value.elapsedMs) } : { reason: value.reason }) });
+      return value;
+    };
+  }
   // Every paid return is kept beside the receipt with the planes and per-check measurements its composition read
   // (`paid-responses/call-*/`), so a refused patch can be replayed at $0. The archive refuses held-out paths.
   const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task');
@@ -337,7 +350,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[]);
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
-  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
+  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
   try {
     await service.listen();
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.
@@ -400,6 +413,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     }
     const receipt = {
       replayCapture, replayCaptureSkipped,
+      // Which runner made LaMa tiles: native (MPS child, with its tile counts and peak memory) or the sandbox.
+      lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
       modelCalls: view.modelCalls, ...liveTaskSpend(view, options), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
@@ -416,7 +431,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     controller.dispose();
   } finally {
     globalThis.fetch = original;
-    await service.close(); await runner.drain(); await sam31?.close().catch(() => undefined);
+    await service.close(); await runner.drain(); await sam31?.close().catch(() => undefined); await lamaNative?.close().catch(() => undefined);
   }
 }
 
