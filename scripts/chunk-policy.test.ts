@@ -50,6 +50,7 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
       'agent-reviewed-areas',
+      'agent-ask-context',
       'agent-ask-draft',
       'agent-ask-replay',
       'agent-ask-export',
