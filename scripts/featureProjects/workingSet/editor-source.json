@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d81eab4f1f4c6f6f7a0597f5cef3e7d1d376f359",
-  "editorRevision": "d81eab4f1f4c6f6f7a0597f5cef3e7d1d376f359",
+  "qualifiedBase": "d232c038d1afc310078584756c0d8a38a4d6d1d7",
+  "editorRevision": "d232c038d1afc310078584756c0d8a38a4d6d1d7",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "91b47966f130d7c19749f6db04f61bb94a66dbf3d323a1f1edf2a730ee0b232c",
-      "bytes": 305683
+      "sha256": "a9e2d4cf375a433ff83c58ab5cd78d3d9fc4bfd4a591addfa0b9d625bb4d7d73",
+      "bytes": 305672
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -5576,8 +5576,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "76bb5f16396262c9209eef376d2d298644d5fae7b706d9ba28b3a903d85ee789",
-      "bytes": 171305
+      "sha256": "cc7146062776ab4038030b37f13c318d3fb7f5ef11dd9aa9a7de817e98d63514",
+      "bytes": 171590
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
