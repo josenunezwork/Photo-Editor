@@ -47,7 +47,7 @@ const SAMPLE_PREVIEW_EDGE = 96;
 const SAMPLE_READ_BATCH = 4;
 const MAX_SAMPLE_READ_BATCH = 32;
 
-interface SampleInventory {
+export interface SampleInventory {
   readonly key: string;
   readonly seed: readonly ProjectSampleOption[];
   readonly options: readonly ProjectSampleOption[];
