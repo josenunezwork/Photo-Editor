@@ -16,7 +16,12 @@ export const SYNTH_SCENE_IDS = ['removal', 'sham', 'protected', 'tone', 'removal
  * spatial adjusts taken through native Keep on a 2x scene (`keep-blur`, `keep-sharpen`, `crop-post-blur`).
  */
 export const SYNTH_STAGE_SCENE_IDS = ['long-shadow', 'erase-neighbour', 'repair', 'keep-blur', 'keep-sharpen', 'crop-post-blur'] as const;
-export const SYNTH_ALL_SCENE_IDS = [...SYNTH_SCENE_IDS, ...SYNTH_STAGE_SCENE_IDS] as const;
+/**
+ * Witness scenes: `missed-siblings` is a clean-up of many small drops whose segmenter answer leaves some out, beside
+ * a kept tag that carries a drop-coloured rivet. It records whether the review is pointed at the leftovers.
+ */
+export const SYNTH_WITNESS_SCENE_IDS = ['missed-siblings'] as const;
+export const SYNTH_ALL_SCENE_IDS = [...SYNTH_SCENE_IDS, ...SYNTH_STAGE_SCENE_IDS, ...SYNTH_WITNESS_SCENE_IDS] as const;
 export type SynthSceneId = typeof SYNTH_ALL_SCENE_IDS[number];
 
 /** How the scripted provider reply departs from the scene's reply truth (as in `paidPipelineDryRun.ts`). */
@@ -346,6 +351,7 @@ export function buildSynthScene(id: SynthSceneId, seed: number): SynthScene {
     case 'keep-blur': return keepScene('keep-blur', seed);
     case 'keep-sharpen': return keepScene('keep-sharpen', seed);
     case 'crop-post-blur': return cropPostBlurScene(seed);
+    case 'missed-siblings': return missedSiblingsScene(seed);
   }
 }
 
@@ -520,5 +526,70 @@ function cropPostBlurScene(seed: number): SynthScene {
     outputOrigin: { x: x0, y: y0 },
     outputScale: 2,
     native,
+  };
+}
+
+// ── Witness scenes ──────────────────────────────────────────────────────────
+
+/** Not a scattered-defect noun (crumbs, dust, specks...): those are found by the engine's own speck detector, not the segmenter. */
+const DROP_NOUN = 'paint drops';
+const DROP_RGB = [238, 226, 200] as const;
+/** Drops the scene holds and how many of them the segmenter answers; the rest stay in any honest draft. */
+export const SYNTH_DROP_COUNT = 12;
+export const SYNTH_DROPS_FOUND = 8;
+
+/** Source-grid masks (0/255) of the drops the segmenter leaves out, one per drop, in placement order. */
+export function synthMissedDropMasks(seed: number): readonly Uint8Array[] {
+  return dropMasks(seed).slice(SYNTH_DROPS_FOUND);
+}
+
+/** Seeded drops on a jittered 4 x 3 lattice left of the tag, so found and missed drops interleave. */
+function dropMasks(seed: number): Uint8Array[] {
+  const width = SYNTH_SCENE_WIDTH, height = SYNTH_SCENE_HEIGHT;
+  const random = synthRandom(seed ^ 0x9e3779b9);
+  const cells = Array.from({ length: SYNTH_DROP_COUNT }, (_, k) => k);
+  // Fisher-Yates, so which lattice cells the segmenter misses changes with the seed.
+  for (let k = cells.length - 1; k > 0; k -= 1) {
+    const j = Math.floor(random() * (k + 1));
+    [cells[k], cells[j]] = [cells[j]!, cells[k]!];
+  }
+  return cells.map(cell => {
+    const cx = 44 + (cell % 4) * 52 + (random() - 0.5) * 16;
+    const cy = 56 + Math.floor(cell / 4) * 64 + (random() - 0.5) * 20;
+    return ellipseMask(width, height, cx, cy, 3.5 + random() * 2, 3 + random() * 1.5);
+  });
+}
+
+function missedSiblingsScene(seed: number): SynthScene {
+  const width = SYNTH_SCENE_WIDTH, height = SYNTH_SCENE_HEIGHT;
+  const surface = texturedSurface(width, height, seed, SURFACE_RGB);
+  const tag = rectMask(width, height, 276, 84, 340, 172);
+  // A drop-coloured rivet on the kept tag: the adversarial neighbour for any "more of the same" search.
+  const rivet = ellipseMask(width, height, 308, 128, 4.5, 4);
+  const truth = surface.slice();
+  paintMask(truth, tag, TAG_RGB);
+  paintMask(truth, rivet, DROP_RGB);
+  const drops = dropMasks(seed);
+  const all = new Uint8Array(width * height), found = new Uint8Array(width * height);
+  drops.forEach((mask, k) => {
+    for (let i = 0; i < mask.length; i += 1) {
+      if (!mask[i]) continue;
+      all[i] = 255;
+      if (k < SYNTH_DROPS_FOUND) found[i] = 255;
+    }
+  });
+  const source = truth.slice();
+  paintMask(source, all, DROP_RGB);
+  return {
+    id: 'missed-siblings', seed,
+    goal: 'Remove the paint drops from the wooden table. Do not touch the red tag.',
+    source: { width, height, rgba: source },
+    truth: { width, height, rgba: truth },
+    editZone: dilateMask(all, width, height, EDIT_ALLOWANCE_PX),
+    protectedMask: tag,
+    truthMasks: { [DROP_NOUN]: found, [TAG_NOUN]: tag },
+    expectNoChange: false,
+    plan: { remove: { noun: DROP_NOUN, near: boxOf(all, width, height, 8) }, protect: { noun: TAG_NOUN, near: boxOf(tag, width, height, 4) } },
+    outputOrigin: { x: 0, y: 0 },
   };
 }

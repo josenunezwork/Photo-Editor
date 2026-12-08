@@ -18,6 +18,7 @@ import {
   measureSegmentedMarkContour,
   measureSymmetricBoundarySeam,
 } from './generatedDraftSelection';
+import { measureMissedSiblings } from './missedSiblingHotspots';
 import { measureOuterMarkInk, traceOuterMarkInk } from './outerMarkInk';
 import {
   fitSurroundPlane,
@@ -787,7 +788,8 @@ export type RemovalDraftDefectKind =
   | 'seam-local'
   | 'blur-local'
   | 'small-object'
-  | 'cast-shadow-far';
+  | 'cast-shadow-far'
+  | 'missed-sibling';
 
 /**
  * A defect the whole-matte measures dilute or cannot see, read on its worst local window instead of the mean: one
@@ -795,7 +797,7 @@ export type RemovalDraftDefectKind =
  */
 export interface RemovalDraftHotspot {
   readonly kind: Extract<RemovalDraftDefectKind,
-    'contour-segment' | 'seam-local' | 'blur-local' | 'small-object' | 'cast-shadow-far'>;
+    'contour-segment' | 'seam-local' | 'blur-local' | 'small-object' | 'cast-shadow-far' | 'missed-sibling'>;
   /** Box on the input raster grid (matte roi offset applied). */
   readonly box: PixelRect;
   readonly score: number;
@@ -825,6 +827,13 @@ export interface RemovalDraftDefectOptions {
    * witness cost where it was for callers that only decide.
    */
   readonly advisory?: boolean;
+  /**
+   * With `advisory`: also read the draft for same-kind instances the matte never covered (`missedSiblingHotspots.ts`,
+   * kind `missed-sibling`, always advisory). The callback returns the frame-sized mask the read may not search (kept
+   * products, protected parts); it is called only for a matte that is a set of separate instances. Without it the
+   * read does not run: unprotected, half its boxes on saved live clean-ups were highlights on kept objects.
+   */
+  readonly missedSiblingProtection?: (matte: ResolvedMatte) => Uint8Array | null;
 }
 
 export interface RemovalDraftDefectScores {
@@ -1390,13 +1399,20 @@ function measureRemovalDraftDefectsIn(
     noiseStd: surroundHighPassStd === null ? 0 : surroundHighPassStd * WITNESS_HIGH_PASS_TO_PIXEL_STD });
   const tonalTrough = tonal.troughFraction >= tonal.ridgeFraction;
 
-  const localHotspots = measureLocalHotspots({
+  const matteHotspots = measureLocalHotspots({
     before, draft, mask, core, coreMask, coreIn, dOut, width, height, labBefore, labDraft, band,
     exteriorIsSurround, draftHighPass, beforeHighPass, interior, ring, fitPlane,
     silent: { contour: contour || agreement !== null, seam: seam || labSeamDefect, blur: textureCollapse, shadow: castShadow },
     advisory: options.advisory === true,
   }).map(spot => Object.freeze({ ...spot,
     box: Object.freeze({ ...spot.box, x: spot.box.x + windowOnInput.x, y: spot.box.y + windowOnInput.y }) }));
+  // Instances outside the matte: read on the whole input grid, not this window, and never a kind.
+  const protection = options.advisory === true ? options.missedSiblingProtection : undefined;
+  const localHotspots: readonly RemovalDraftHotspot[] = protection
+    ? [...matteHotspots, ...measureMissedSiblings({ before: input.before, draft: input.draft, matte: input.matte,
+      protection: () => protection(input.matte) }).hotspots
+      .map(spot => Object.freeze({ kind: 'missed-sibling' as const, ...spot, advisory: true }))]
+    : matteHotspots;
 
   const kinds: RemovalDraftDefectKind[] = [];
   if (contour) kinds.push('contour');
@@ -1744,7 +1760,8 @@ export function shouldEscalateRemoval(
       case 'seam-local':
       case 'blur-local':
       case 'small-object':
-      case 'cast-shadow-far': {
+      case 'cast-shadow-far':
+      case 'missed-sibling': {
         const spot = draftSignals.localHotspots?.find(item => item.kind === kind);
         return spot ? `${kind} ${spot.score} vs ${spot.threshold} at ${spot.box.x},${spot.box.y} ${spot.box.width}x${spot.box.height}` : kind;
       }
