@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4046678816f878a4049cde7b199a11fabdcc141e",
-  "editorRevision": "4046678816f878a4049cde7b199a11fabdcc141e",
+  "qualifiedBase": "7918857e142263d037906de00e86e573fbb5449f",
+  "editorRevision": "7918857e142263d037906de00e86e573fbb5449f",
   "files": [
     {
       "path": "index.html",
@@ -5581,8 +5581,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "db27f3474f2616759dd00f2c6ff514cc4b229d6594b3f7fd12c3c052056e1dc7",
-      "bytes": 8107
+      "sha256": "917139a5880fb9d41d0d1c2ffd2b0d7d99b37735d419f54aa720378380144faa",
+      "bytes": 8124
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
@@ -6041,8 +6041,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationRegistry.ts",
-      "sha256": "612b3522ff61e0002c1fcd0eb7f5c5f0324edf85f10000f60f493c59c39f7e59",
-      "bytes": 34614
+      "sha256": "733ad955845330e95e109400cc4fd3467f0e2b6b619d8699412dd0c8c4c22287",
+      "bytes": 35133
     },
     {
       "path": "src/lib/automation/generalImage/operationRemoval.ts",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationSceneFacts.ts",
-      "sha256": "d082634c345859ccfaffbea83a5af7fed98d6c1f225bb5d2e2acdc27727791e0",
-      "bytes": 17518
+      "sha256": "a355d4568577a33b72fc8402e31bc2ed7a0de8d42efc0a01f8c6fc4bd139f510",
+      "bytes": 20531
     },
     {
       "path": "src/lib/automation/generalImage/operationSkillCards.ts",
@@ -9226,8 +9226,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "fbb7ff4a392de51d7c6d50c07eb2dea31d5a44b32cbd9511e565b2b066157e9e",
-      "bytes": 54908
+      "sha256": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7",
+      "bytes": 56270
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",

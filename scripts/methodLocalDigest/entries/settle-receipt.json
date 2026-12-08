@@ -1,14 +1,14 @@
 {
-  "base": "3a2da083648516fb71ae2c84ae3c4fd830b7f7409f7dc36b98d1f287d6a491a5",
-  "accepted": "c09d32ca4af3ace6998800717bda1cf6e62f352999f9eee092389414ddae1fee",
+  "base": "c09d32ca4af3ace6998800717bda1cf6e62f352999f9eee092389414ddae1fee",
+  "accepted": "03dcb964d718a04ded9b066f9fa4f66700314f42282d40e1ebee82040e518e7f",
   "declarations": [
     {
-      "lane": "markobj",
+      "lane": "tl4-sweepreach",
       "files": [
-        "src/lib/marketplace/busySceneCutout.ts"
+        "src/lib/marketplace/plainBackgroundCutout.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): a smaller candidate replaces the winner when they meet across a strong seam. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
+      "reason": "estimateStudioSweepField gains an optional second argument { profile: 'mid-tone' } that only measureGeneralImageOperationScene (the studio-shadow offer) passes; with no argument the border gate (min channel < 150 or spread > 34 refuses) and every later step run exactly as before, and no saved-Look, catalogue or Make These Consistent caller passes the argument (git grep). sweepLinearLuminance is a new pure export. Every existing plainBackgroundCutout test passes unchanged, and the light-sweep studio-shadow digests in studioShadowRaster.tint.test.ts stay identical."
     }
   ],
   "legacyIdentity": []
