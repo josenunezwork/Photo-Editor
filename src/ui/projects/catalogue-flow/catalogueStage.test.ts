@@ -139,3 +139,36 @@ describe('catalogueStage: priority', () => {
     expect(model.primary?.kind).toBe('waiting');
   });
 });
+
+describe('catalogueStage: checks and Keep All Ready on the page', () => {
+  const readyRun: ProjectWaiting = { ...ready, readyCount: 8 };
+  const checksRun: ProjectWaiting = { label: '3 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } };
+
+  it('offers Keep All Ready with the run’s true count when the page can keep, and keeps Review beside it', () => {
+    const model = catalogueStage({ ...base, waiting: readyRun, canKeepReady: true });
+    expect(model.stage).toBe('ready');
+    expect(model.primary).toEqual({ kind: 'keep-ready', label: COPY.keepAllReady(8), count: 8, jobId: 'run', review: readyRun });
+  });
+
+  it('stays on Review when the page cannot keep or the run carries no ready count', () => {
+    expect(catalogueStage({ ...base, waiting: readyRun }).primary?.kind).toBe('waiting');
+    expect(catalogueStage({ ...base, waiting: ready, canKeepReady: true }).primary?.kind).toBe('waiting');
+    const stoppedRun: ProjectWaiting = { label: 'Stopped at 4 of 11 · 2 ready', resumable: true,
+      destination: { kind: 'review', jobId: 'run', section: 'stopped' } };
+    expect(catalogueStage({ ...base, waiting: stoppedRun, canKeepReady: true }).primary?.kind).toBe('waiting');
+  });
+
+  it('marks a secondary line of open checks so the band can open them in place', () => {
+    const model = catalogueStage({ ...base, waiting: readyRun, secondaryWaiting: checksRun, canKeepReady: true });
+    expect(model.secondary).toBe(checksRun.label);
+    expect(model.secondaryChecks).toBe(checksRun);
+    expect(catalogueStage({ ...base, waiting: readyRun, canKeepReady: true }).secondaryChecks).toBeUndefined();
+  });
+
+  it('shows a running Keep All Ready with Stop ahead of the waiting line', () => {
+    const model = catalogueStage({ ...base, waiting: readyRun, canKeepReady: true, keeping: { done: 3, total: 8, stopping: false } });
+    expect(model).toMatchObject({ stage: 'keeping', headline: COPY.keeping(3, 8), primary: { kind: 'stop-keep', disabled: false } });
+    expect(catalogueStage({ ...base, waiting: readyRun, keeping: { done: 3, total: 8, stopping: true } }))
+      .toMatchObject({ headline: COPY.stoppingKeep, primary: { kind: 'stop-keep', disabled: true } });
+  });
+});

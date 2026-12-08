@@ -6,6 +6,8 @@ import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueB
 import { catalogueStage } from './catalogue-flow/catalogueStage';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { readCatalogueCheckSession, rememberCatalogueCheckSession, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
+import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -236,6 +238,8 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+// Photos needing a check, settled on the page; it shares Review's chunk, so it loads on first use.
+const CatalogueCheckStrip = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueCheckStrip }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
@@ -427,6 +431,30 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (value) setReviewReturn(null);
     setMethodsOpenState(value);
   }, [project.id]);
+  // The check strip under the status band. Its place survives a remount of this page (Keep, Ask) for the session.
+  const [checkStrip, setCheckStripState] = useState<CatalogueCheckSession | null>(() => readCatalogueCheckSession(project.id));
+  const setCheckStrip = useCallback((value: CatalogueCheckSession | null) => {
+    rememberCatalogueCheckSession(project.id, value);
+    setCheckStripState(value);
+  }, [project.id]);
+  const checkStripJobId = checkStrip?.jobId;
+  const rememberCheckStripPhoto = useCallback((refId: string | null) => {
+    if (checkStripJobId) rememberCatalogueCheckSession(project.id, { jobId: checkStripJobId, refId });
+  }, [checkStripJobId, project.id]);
+  const focusCatalogueBand = useCallback(() => {
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
+  }, []);
+  const openFullCheckReview = useCallback((jobId: string) => {
+    rememberDialogOpener(document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band-primary]'));
+    setCheckStrip(null);
+    setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks' });
+  }, [setCheckStrip, setMethodsOpen]);
+  const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
+    if (reason === 'nothing-here' && checkStripJobId) { openFullCheckReview(checkStripJobId); return; }
+    setCheckStrip(null);
+    focusCatalogueBand();
+  }, [checkStripJobId, focusCatalogueBand, openFullCheckReview, setCheckStrip]);
+  const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   useEffect(() => {
     if (!methodsOpen) return;
     const onFocusIn = (event: FocusEvent) => {
@@ -1984,9 +2012,43 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return;
     }
     if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
+    // Photos needing a check are settled on the page; the strip offers the full Review from there.
+    if (destination.kind === 'review' && destination.section === 'checks') {
+      if (checkStrip?.jobId === destination.jobId) {
+        document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-check-strip]')?.focus({ preventScroll: true });
+      } else setCheckStrip({ jobId: destination.jobId, refId: null });
+      return;
+    }
     rememberDialogOpener(opener);
     setMethodsOpen(projectWaitingMethodsFlow(destination));
   };
+  // The band's Keep All Ready: Review's own bulk Keep for one finished run, with its progress and Stop in the band.
+  const keepReadyFromBand = (jobId: string, total: number) => {
+    if (!actions) return;
+    const signal = beginCatalogueKeepAll(project.id, total);
+    if (!signal) return;
+    focusCatalogueBand();
+    void import('./catalogue-flow/catalogueKeepAllReady')
+      .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
+        signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count),
+      }))
+      .then(result => {
+        if (!result) actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error');
+        else if (result.kept < result.requested && !signal.aborted) actions.showToast(CATALOGUE_BAND_COPY.keptSome(result.kept, result.requested), 'error');
+      }, () => actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error'))
+      .finally(() => { endCatalogueKeepAll(project.id); focusCatalogueBand(); });
+  };
+  /** Opens Ask beside this project on one photo. Review's `Ask on This Photo` and the check strip share it. */
+  const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => {
+    const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
+    if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
+      actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
+      return false;
+    }
+    if (!openHubAskEntry(__AGENT_RUNS__, project.id)) return false;
+    selectProjectReviewPhotos(project.id, [refId]);
+    return true;
+  } : undefined;
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
   const exportView = batchExport.view;
   const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
@@ -2026,6 +2088,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     } : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
+    canKeepReady: Boolean(actions),
+    keeping: keepingReady,
   });
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
@@ -2287,17 +2351,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             if (!reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName)) exportReturnRef.current = null;
           });
         } : undefined}
-        onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
-          const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
-            actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
-            return;
-          }
-          if (openHubAskEntry(__AGENT_RUNS__, project.id)) {
-            selectProjectReviewPhotos(project.id, [refId]);
-            setMethodsOpen(null);
-          }
-        } : undefined} /></Suspense> : null}
+        onOpenInAsk={openPhotoInAsk ? refId => { if (openPhotoInAsk(refId)) setMethodsOpen(null); } : undefined} /></Suspense> : null}
       {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
       <input
         accept={PROJECT_FILE_INPUT_ACCEPT}
@@ -2575,7 +2629,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+          onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
+          onStopKeep: () => stopCatalogueKeepAll(project.id),
         }} />
+
+      {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
+      {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}
+        initialRefId={checkStrip.refId} onPosition={rememberCheckStripPhoto} onClose={closeCheckStrip}
+        onOpenFullReview={() => openFullCheckReview(checkStrip.jobId)}
+        onOpenInAsk={openPhotoInAsk} /></Suspense> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />
