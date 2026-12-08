@@ -644,6 +644,11 @@ export interface CatalogueSetRowMetrics {
     readonly directionDeg: number | null;
     /** Shadow pixel count over the subject box area. */
     readonly coverage: number | null;
+    /**
+     * Edge falloff width over subject box height (about 0.01 hard-edged, 0.1 and up soft); null when there is no
+     * measurable shadow edge. Absent on rows built before this field existed.
+     */
+    readonly softness?: number | null;
   };
 }
 
@@ -656,7 +661,8 @@ export type CatalogueSetMetric =
   | 'groundline-y'
   | 'shadow-style'
   | 'shadow-opacity'
-  | 'shadow-direction';
+  | 'shadow-direction'
+  | 'shadow-softness';
 
 export interface CatalogueSetMetricFlag {
   readonly metric: CatalogueSetMetric;
@@ -690,6 +696,8 @@ export interface CatalogueSetMetrics {
     readonly styleCounts: { readonly none: number; readonly contact: number; readonly directional: number };
     readonly opacity: RobustSpread | null;
     readonly directionDeg: RobustSpread | null;
+    /** Spread of per-row `softness`. Additive. */
+    readonly softness?: RobustSpread | null;
   };
   readonly rows: readonly {
     readonly photoId: string;
@@ -802,7 +810,7 @@ export function measureCatalogueSetRow(input: {
     return {
       photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain,
       subjectBox: null, margins: null, groundlineY: null,
-      shadow: { style: 'unknown', opacity: null, directionDeg: null, coverage: null },
+      shadow: { style: 'unknown', opacity: null, directionDeg: null, coverage: null, softness: null },
     };
   }
   const box = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
@@ -813,7 +821,7 @@ export function measureCatalogueSetRow(input: {
     bottom: ROUND4((height - 1 - maxY) / height),
   };
   const groundlineY = ROUND4((maxY + 1) / height);
-  const unknownShadow = { style: 'unknown' as const, opacity: null, directionDeg: null, coverage: null };
+  const unknownShadow = { style: 'unknown' as const, opacity: null, directionDeg: null, coverage: null, softness: null };
   if (!shadowMeasurable) {
     return { photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain, subjectBox: box, margins, groundlineY, shadow: unknownShadow };
   }
@@ -840,7 +848,7 @@ export function measureCatalogueSetRow(input: {
   if (n < Math.max(16, 0.01 * boxArea)) {
     return {
       photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain, subjectBox: box, margins, groundlineY,
-      shadow: { style: 'none', opacity: null, directionDeg: null, coverage },
+      shadow: { style: 'none', opacity: null, directionDeg: null, coverage, softness: null },
     };
   }
   const subjectCx = box.x + box.width / 2;
@@ -851,8 +859,86 @@ export function measureCatalogueSetRow(input: {
   const contact = Math.abs(dx) <= 0.2 * box.width && topY >= maxY - 0.2 * box.height;
   return {
     photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain, subjectBox: box, margins, groundlineY,
-    shadow: { style: contact ? 'contact' : 'directional', opacity: ROUND4(median(drops)), directionDeg, coverage },
+    shadow: {
+      style: contact ? 'contact' : 'directional', opacity: ROUND4(median(drops)), directionDeg, coverage,
+      softness: measureShadowSoftness(kind, data, width, height, bgLuma, box.height),
+    },
   };
+}
+
+/**
+ * Edge falloff of the shadow: along each row, from a shadow run end that meets plain backdrop, the pixels needed to
+ * reach 80% of the run's 90th-percentile darkening. Median over runs, divided by the subject box height.
+ */
+function measureShadowSoftness(
+  kind: Uint8Array, data: Uint8ClampedArray | Uint8Array, width: number, height: number, bgLuma: number, boxHeight: number,
+): number | null {
+  const dropAt = (i: number): number => {
+    const p = i * 4;
+    const luma = 0.2126 * SRGB8_TO_LINEAR[data[p]!]! + 0.7152 * SRGB8_TO_LINEAR[data[p + 1]!]!
+      + 0.0722 * SRGB8_TO_LINEAR[data[p + 2]!]!;
+    return 1 - luma / Math.max(1e-6, bgLuma);
+  };
+  const widths: number[] = [];
+  for (let y = 0; y < height; y++) {
+    let x = 0;
+    while (x < width) {
+      if (kind[y * width + x] !== 2) { x++; continue; }
+      const start = x;
+      while (x < width && kind[y * width + x] === 2) x++;
+      const end = x - 1;
+      const len = end - start + 1;
+      if (len < 4) continue;
+      const drops: number[] = [];
+      for (let k = start; k <= end; k++) drops.push(dropAt(y * width + k));
+      const sorted = [...drops].sort((a, b) => a - b);
+      const target = 0.8 * sorted[Math.min(sorted.length - 1, Math.floor(0.9 * sorted.length))]!;
+      if (target <= 0) continue;
+      const half = len >> 1;
+      const ramp = (from: number, dir: 1 | -1): number => {
+        let steps = 1;
+        for (let k = 0; k < half; k++, steps++) if (drops[dir === 1 ? k : len - 1 - k]! >= target) break;
+        return steps;
+      };
+      // An end only counts when it meets backdrop, not the product or the frame edge.
+      if (start > 0 && kind[y * width + start - 1] === 0) widths.push(ramp(start, 1));
+      if (end < width - 1 && kind[y * width + end + 1] === 0) widths.push(ramp(end, -1));
+    }
+  }
+  if (widths.length < 4 || boxHeight <= 0) return null;
+  return ROUND4(median(widths) / boxHeight);
+}
+
+/**
+ * Median of angles on the circle (degrees, result in (-180, 180]): values are unwrapped around the circular mean,
+ * then the plain median is taken. When no value moves in that unwrap the plain median is returned unchanged, so sets
+ * away from the +-180 seam keep exactly their linear result.
+ */
+export function circularMedianDeg(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const rad = Math.PI / 180;
+  const ref = Math.atan2(values.reduce((a, v) => a + Math.sin(v * rad), 0), values.reduce((a, v) => a + Math.cos(v * rad), 0)) / rad;
+  const unwrapped = values.map(v => ref + wrapDeg(v - ref));
+  if (unwrapped.every((u, i) => Math.abs(u - values[i]!) < 1e-9)) return median(values);
+  return wrapDeg(median(unwrapped));
+}
+
+/** Median absolute circular distance from `center`, in degrees. */
+export function circularMadDeg(values: readonly number[], center = circularMedianDeg(values)): number {
+  if (values.length === 0) return 0;
+  return median(values.map(v => Math.abs(wrapDeg(v - center))));
+}
+
+function wrapDeg(d: number): number {
+  const m = ((d % 360) + 360) % 360;
+  return m > 180 ? m - 360 : m;
+}
+
+function computeCircularSpreadDeg(values: readonly number[]): RobustSpread | null {
+  const finite = values.filter(Number.isFinite);
+  if (finite.length === 0) return null;
+  const med = circularMedianDeg(finite);
+  return { count: finite.length, median: ROUND4(med), mad: ROUND4(circularMadDeg(finite, med)) };
 }
 
 const angleDiff = (a: number, b: number): number => {
@@ -892,7 +978,8 @@ export function summarizeCatalogueSetMetrics(rows: readonly CatalogueSetRowMetri
     style = top ?? 'mixed';
   }
   const opacity = computeRobustSpread(rows.flatMap(r => r.shadow.opacity === null ? [] : [r.shadow.opacity]));
-  const directionDeg = computeRobustSpread(rows.flatMap(r => r.shadow.directionDeg === null ? [] : [r.shadow.directionDeg]));
+  const directionDeg = computeCircularSpreadDeg(rows.flatMap(r => r.shadow.directionDeg === null ? [] : [r.shadow.directionDeg]));
+  const softness = computeRobustSpread(rows.flatMap(r => r.shadow.softness == null ? [] : [r.shadow.softness]));
 
   const hasPeers = rows.length >= 3;
   const de00Spread = computeRobustSpread(de00s);
@@ -922,6 +1009,7 @@ export function summarizeCatalogueSetMetrics(rows: readonly CatalogueSetRowMetri
       }
       check('shadow-opacity', r.shadow.opacity, opacity, 0.1);
       check('shadow-direction', r.shadow.directionDeg, directionDeg, 25, angleDiff);
+      check('shadow-softness', r.shadow.softness ?? null, softness, 0.05);
     }
     return { photoId: r.photoId, backdropDe00: de00s[index]!, flags };
   });
@@ -945,6 +1033,7 @@ export function summarizeCatalogueSetMetrics(rows: readonly CatalogueSetRowMetri
       styleCounts,
       opacity,
       directionDeg,
+      softness,
     },
     rows: rowsOut,
     outlierCount: rowsOut.filter(r => r.flags.length > 0).length,

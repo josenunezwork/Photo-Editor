@@ -62,6 +62,7 @@ const METRIC_TEXT: Record<CatalogueSetMetric, { reason: string; unlock: string }
   'shadow-style': { reason: 'shadow style differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
   'shadow-opacity': { reason: 'shadow strength differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
   'shadow-direction': { reason: 'shadow direction differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
+  'shadow-softness': { reason: 'shadow edge softness differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
 };
 
 /** Evenly spaced picks, first and last included, in input order. */
