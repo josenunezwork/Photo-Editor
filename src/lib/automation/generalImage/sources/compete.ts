@@ -953,7 +953,6 @@ async function competeComponentLocalFill(
   input: RunLayerCompetitionInput, crop: RgbCrop,
 ): Promise<RenderedLayerCandidate | undefined> {
   const { layer, baseRaster, signal } = input;
-  const { width, height } = baseRaster;
   const roi = input.matte.roi;
   if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height)) return;
   const source = { fill: 'match-ring' } as const;
