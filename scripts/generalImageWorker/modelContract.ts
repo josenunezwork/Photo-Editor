@@ -11,6 +11,8 @@ import {
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   layerProgramOfferedOperations,
   layerProgramRepairFamilies,
+  layerProgramTurnUsesSurfaceFacts,
+  withoutPartSurfaceFacts,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_OPERATIONS, GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
 import { generalImageActionAdmissionOf, generalImageContinuationBase, generalImageContinuationRefusal, isGeneralImageContinuationAction, type GeneralImageContinuationBase, type GeneralImageContinuationAdmission } from '@/lib/automation/generalImage/continuationAdmission';
@@ -2166,6 +2168,12 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const repairStripHint = request.shareEvidence && request.previews.some(preview => preview.assetId === repairStripId)
       ? ` Preview ${repairStripId} crops the finding box as BEFORE | AFTER | 4x DIFF; magenta on BEFORE outlines where the draft wrote.`
       : '';
+    // Measured part facts reach only turns that can retone; elsewhere the scene is byte-identical to one without them.
+    const surfaceFacts = layerProgramTurnUsesSurfaceFacts(lp);
+    const turnScene = surfaceFacts ? lp.scene : withoutPartSurfaceFacts(lp.scene);
+    const surfaceFactsHint = surfaceFacts && turnScene.parts.some(part => part.luma !== undefined)
+      ? ` Part luma/rgb are measured means: set exposure/tone deltas from them${turnScene.parts.some(part => part.periodic)
+        ? '; flat fills cannot match periodic parts' : ''}.` : '';
     const reframeKinds = lp.scene.perspective && !lp.scene.hasUserMask ? 'frame, crop, straighten, perspective, or upscale' : 'frame, crop, straighten, or upscale';
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.candidateLabels
@@ -2179,7 +2187,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
             : `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence.${compactLayerProgramPrompt ? ' Copy targetLayerId from repair.targetLayerId.' : ''} Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. First decide whether an available, untried operation or genuinely distinct matte or query can fix the finding. Use triedRungs, refusedRungs and repair.failedSources to avoid repeating failed approaches.${extensionHint(true)}${repairStripHint}${repairSourceHint}${repairRemovalHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true and keeping reason and summary under 400 characters each.`
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. When the person asks to back off or keep structural lines (such as door frame lines, door gaps, panel seams, or edges), add a grounded protect query (for example find "door frame lines") and tighten the patch layer. Ask a question only if the direction is ambiguous.' + sourceHint + localRemovalHint + compressionHint + glareHint + harmonizeHint
-            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour${lp.narrowAdjustSubset ? '' : ': levels for black and white points (midtone > 1 brightens), hue-saturation for one colour range, color-balance for separate shadow, midtone and highlight casts'}.${sourceHint}${referenceHint}${selectionHint}${localRemovalHint}${compressionHint}${glareHint}${harmonizeHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
+            : `Compile the request into one LayerProgram: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour${lp.narrowAdjustSubset ? '' : ': levels for black and white points (midtone > 1 brightens), hue-saturation for one colour range, color-balance for separate shadow, midtone and highlight casts'}.${sourceHint}${referenceHint}${selectionHint}${localRemovalHint}${compressionHint}${glareHint}${harmonizeHint}${startingProgramHint} State each layer’s intent in plain words. Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
     const compound = lp.scene.perspectiveCompound;
     let cropHint = '';
     if (lp.mode === 'plan' || lp.mode === 'diff') {
@@ -2204,7 +2212,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           mode: lp.mode,
           goal: request.goal,
           directions: request.userDirections,
-          scene: lp.scene,
+          scene: turnScene,
           // A point turn only picks a candidate, so it gets no operations menu.
           ...(lp.mode !== 'point' ? { operations } : {}),
           ...(!compactLayerProgramPrompt ? { adjustParams } : {}),
@@ -2217,7 +2225,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           ...(lp.steer ? { steer: lp.steer } : {}),
         };
     return {
-      instructions: instructions + cropHint + (lp.mode === 'plan' || lp.mode === 'repair' || lp.mode === 'diff'
+      instructions: instructions + cropHint + surfaceFactsHint + (lp.mode === 'plan' || lp.mode === 'repair' || lp.mode === 'diff'
         ? ` ${GENERAL_IMAGE_LAYER_PROGRAM_COPY.protectNounGuidance}` : ''),
       metadata: JSON.stringify(metadata),
       previews: request.shareEvidence
