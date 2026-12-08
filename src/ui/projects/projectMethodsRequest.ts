@@ -55,6 +55,8 @@ export interface OpenProjectMethodsFlow {
   readonly targetPhotoIds?: readonly string[];
   /** Change… on the page's suggested look: the dialog opens on its settings step with these samples and settings. */
   readonly lookProposal?: ProjectLookProposalHandoff;
+  /** Opened from a Make These Consistent entry (selection, Check Set, a product family, Ask): the dialog is titled so. */
+  readonly makeConsistent?: true;
 }
 const openFlows = new Map<string, OpenProjectMethodsFlow>();
 export function openProjectMethodsFlow(projectId: string): OpenProjectMethodsFlow | null { return openFlows.get(projectId) ?? null; }

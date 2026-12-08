@@ -5,8 +5,14 @@
  * filled, plus a margin of a tenth of the box's short side (at least 2 px), clipped to the photo. Brush marks,
  * editor selections and every other request keep the mark exactly as picked.
  */
+import { useSyncExternalStore } from 'react';
+
 const pointPicked = new WeakSet<Float32Array>();
 const covered = new WeakMap<Float32Array, Float32Array>();
+/** Point picks whose latest request edited the cover rather than the pick, so the canvas shows what was edited. */
+const editedAsCover = new WeakSet<Float32Array>();
+const editedListeners = new Set<() => void>();
+let editedVersion = 0;
 
 /** Records that `mask` came from a Point pick (and not from a brush stroke or a selection). */
 export function noteAskAreaPointPick(mask: Float32Array): Float32Array {
@@ -46,4 +52,27 @@ export function askAreaHideCoverMask(mask: Float32Array, width: number, height: 
   for (let y = y0; y <= y1; y += 1) out.fill(1, y * width + x0, y * width + x1 + 1);
   covered.set(mask, out);
   return out;
+}
+
+/**
+ * Records which coverage the latest request on Point pick `mask` edits: its hide cover (`cover` true) or the pick
+ * itself. The canvas outline and wash follow it, so after a hide request they show the area that changed.
+ */
+export function noteAskAreaPointEdit(mask: Float32Array, cover: boolean): void {
+  if (editedAsCover.has(mask) === cover) return;
+  if (cover) editedAsCover.add(mask); else editedAsCover.delete(mask);
+  editedVersion += 1;
+  for (const listener of editedListeners) listener();
+}
+
+function subscribeEdited(listener: () => void): () => void {
+  editedListeners.add(listener);
+  return () => editedListeners.delete(listener);
+}
+
+/** The coverage the canvas shows for an Ask area: the hide cover once a request edited it, otherwise `mask`. */
+export function useAskAreaShownMask(mask: Float32Array | null, width: number, height: number): Float32Array | null {
+  useSyncExternalStore(subscribeEdited, () => editedVersion);
+  if (!mask || !editedAsCover.has(mask)) return mask;
+  return askAreaHideCoverMask(mask, width, height) ?? mask;
 }
