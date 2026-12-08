@@ -60,8 +60,10 @@ function presented(visit: GuideVisit, records: MutationRecord[] = []): boolean {
     .every((surface) => Boolean(own && surface.contains(own)));
 }
 
-/** This resident owner observes loading and open visits; native edit proof lives in guide-workflow-lazy. */
-/** Memoised on its two props: it sits in the view bar, which re-renders on every zoom step. */
+/**
+ * This resident owner observes loading and open visits; native edit proof lives in guide-workflow-lazy.
+ * Memoised on its two props: it sits in the view bar, which re-renders on every zoom step.
+ */
 export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props) {
   const contextRef = useRef(editIsActive);
   contextRef.current = editIsActive;
