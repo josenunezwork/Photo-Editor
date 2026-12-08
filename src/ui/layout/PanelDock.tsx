@@ -145,6 +145,17 @@ function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
   return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
 }
 
+// The selector runs on every store change; this walks the History stacks only when
+// History or the thumbnail cache (identity or version) changed.
+const historyMemoryLabels = new WeakMap<object, { cache: object; version: number; label: string }>();
+function historyMemoryPercentLabelOf(state: ReturnType<typeof useEditorStore.getState>): string {
+  const memo = historyMemoryLabels.get(state.history);
+  if (memo && memo.cache === state.historyThumbnailCache && memo.version === state.historyThumbnailVersion) return memo.label;
+  const label = historyMemoryUsageMeta(state.history, state.historyThumbnailCache.memoryBytes).percentLabel;
+  historyMemoryLabels.set(state.history, { cache: state.historyThumbnailCache, version: state.historyThumbnailVersion, label });
+  return label;
+}
+
 export function PanelDock({
   consumeAutomationShow,
   automationShowSurface,
@@ -192,13 +203,7 @@ export function PanelDock({
   const historyRedoCount = useEditorStore(
     (state) => state.history.redoStack.length,
   );
-  const historyMemoryPercentLabel = useEditorStore(
-    (state) =>
-      historyMemoryUsageMeta(
-        state.history,
-        state.historyThumbnailCache.memoryBytes,
-      ).percentLabel,
-  );
+  const historyMemoryPercentLabel = useEditorStore(historyMemoryPercentLabelOf);
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);

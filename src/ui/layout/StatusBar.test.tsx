@@ -30,18 +30,19 @@ import { createTextContent, type Layer } from '@/model/Layer';
 import { toolPressBlockCopy } from '@/ui/canvas/hooks/toolPressBlockCopy';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasPointer } from '@/state/canvasPointerStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
 import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
   canvasActionsMock.current = null;
+  publishCanvasPointer(null);
   useEditorStore.setState({
     activeTool: 'move',
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -62,7 +63,6 @@ afterEach(() => {
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -181,7 +181,7 @@ describe('StatusBar', () => {
     expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
-  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', () => {
+  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', async () => {
     const selection = rasterizeRectangle(
       { x: 1, y: 2, w: 4, h: 2 },
       { antialias: false, height: 10, width: 20 },
@@ -194,7 +194,6 @@ describe('StatusBar', () => {
       canvasSize: { dpr: 2, height: 300, width: 500 },
       compareEffectsEnabled: true,
       compareEffectsSplit: 0.25,
-      cursor: { x: 7, y: 8 },
       document,
       experienceMode: 'pro',
       history,
@@ -208,6 +207,7 @@ describe('StatusBar', () => {
       },
       viewport: { panX: 12, panY: 14, zoom: 0.75 },
     });
+    publishCanvasPointer({ x: 7, y: 8 });
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
@@ -229,10 +229,13 @@ describe('StatusBar', () => {
 
     act(() => {
       useEditorStore.setState({
-        cursor: null,
         history: nextHistory,
         viewport: { panX: 12, panY: 14, zoom: 2 },
       });
+    });
+    await act(async () => {
+      publishCanvasPointer(null);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     });
 
     expect(screen.queryByText(initialMemoryLabel)).toBeNull();

@@ -202,6 +202,7 @@ import {
   type HistoryTrimSignal,
 } from './history';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
+import { publishCanvasPointer } from './canvasPointerStore';
 
 import type {
   ToolId,
@@ -779,7 +780,6 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   savedProjectDestination: DocumentSaveDestination | null;
   activeLayerId: string | null;
   selectedLayerIds: string[];
-  cursor: CursorPosition | null;
   history: HistoryState;
   /** Encoded composite previews for the active document; never part of command history. */
   historyThumbnailCache: HistoryThumbnailCache;
@@ -937,6 +937,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   setActiveLayer: (layerId: string) => void;
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
+  /** Publishes to the canvas pointer store, not to this store; see canvasPointerStore.ts. */
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
@@ -1924,6 +1925,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       : null;
     const publicationErrors: unknown[] = [];
     try {
+      publishCanvasPointer(null);
       set({
         ...(savedSelections ? { savedSelections } : {}),
         documentReplacementEpoch,
@@ -1955,7 +1957,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
         effectSoloTarget: normalizedLayerState?.effectSoloTarget ?? null,
         documentStartContext: session.documentStartContext,
-        cursor: null,
         historyThumbnailCache,
         historyThumbnailVersion: 0,
         historyThumbnailCaptureTarget: null,
@@ -3770,7 +3771,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     savedProjectDestination: null,
     activeLayerId: null,
     selectedLayerIds: [],
-    cursor: null,
     history: createHistoryState(),
     historyThumbnailCache: createHistoryThumbnailCache(),
     historyThumbnailVersion: 0,
@@ -4373,6 +4373,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       documentReplacementEpoch += 1;
       get().historyThumbnailCache.clear();
       const historyThumbnailCache = createHistoryThumbnailCache();
+      publishCanvasPointer(null);
       set((state) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
         const savedSelections = installedDocument ? savedSelectionHistory.plan(state.savedSelections, installedDocument.id,
@@ -4390,7 +4391,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           activeLayerId: installedDocument?.activeLayerId ?? null,
           selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           vectorSelection: null,
-          cursor: null,
           history: createDocumentHistory(!(options?.dirty ?? false)),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
@@ -4767,6 +4767,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const historyThumbnailCache = createHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
+      publishCanvasPointer(null);
       set((state) => {
         const canFit = hasMeasuredCanvas(state.canvasSize);
 
@@ -4779,7 +4780,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           activeLayerId: document.activeLayerId,
           selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
           vectorSelection: null,
-          cursor: null,
           history: createDocumentHistory(false),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
@@ -4894,7 +4894,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         };
       });
     },
-    setCursor: (cursor) => set({ cursor }),
+    setCursor: publishCanvasPointer,
     setResourceBridge: (bridge) => {
       if (bridge !== get().resourceBridge) {
         flushPendingRasterCommit();
