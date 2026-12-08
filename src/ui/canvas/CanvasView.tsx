@@ -1076,6 +1076,25 @@ export interface OverlayLiveSignature {
   readonly selectionCarry: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
+  /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
+  readonly antsCommittedStep: number;
+  /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
+  readonly antsPreviewStep: number;
+}
+
+/** Milliseconds per one-pixel dash step: committed ants march at 12.5 px/s, previews at ~8.3 px/s. */
+export const ANTS_COMMITTED_STEP_MS = 80;
+export const ANTS_PREVIEW_STEP_MS = 120;
+
+/**
+ * The ants' dash offset, in whole pixels. Stepping instead of a continuous
+ * `now / period` keeps every dash edge on the pixel grid (crisp at any zoom)
+ * and is what lets the idle fence skip the frames between steps: the ants then
+ * repaint 12.5 times a second instead of at the display rate. Pinned to 0
+ * under reduced motion. A hidden tab runs no rAF at all, so it paints nothing.
+ */
+export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : Math.floor(nowMs / stepMs);
 }
 
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
@@ -1099,23 +1118,24 @@ export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, context
  * loop. A frame whose live values equal the last PAINTED frame's would put the
  * same pixels back, so it is skipped and the previous frame is left on screen.
  *
- * Marching ants are the one genuinely time-driven consumer (the three
- * `antsPhase` calls). While any ants boundary is on screen and motion is allowed
- * the fence never engages. Under `prefers-reduced-motion` `antsPhase` pins to 0,
- * so the dashes are static and the fence may engage again — but `reducedMotion`
- * is in the signature, so flipping the preference repaints once either way.
+ * Marching ants are the one genuinely time-driven consumer. Their dash offset
+ * moves in whole-pixel steps (`antsDashStep`), and the step numbers are in the
+ * signature, so a frame between two steps is skipped like any idle frame: the
+ * ants repaint at their own calm step rate, not the display's. Under
+ * `prefers-reduced-motion` both steps pin to 0 and the dashes are static; as
+ * `reducedMotion` is in the signature too, flipping it repaints once either way.
  */
 export function overlayRepaintIsRedundant(
   painted: OverlayLiveSignature | null,
   live: OverlayLiveSignature,
-  antsPresent: boolean,
 ): boolean {
   // Nothing painted yet by THIS effect instance. The canvas still holds the
   // previous instance's pixels, so the first frame must always repaint —
   // otherwise a restart whose new inputs draw nothing leaves stale affordances.
   if (painted === null) return false;
-  if (antsPresent && !live.reducedMotion) return false;
   return painted.reducedMotion === live.reducedMotion
+    && painted.antsCommittedStep === live.antsCommittedStep
+    && painted.antsPreviewStep === live.antsPreviewStep
     && painted.surfaceWidth === live.surfaceWidth
     && painted.surfaceHeight === live.surfaceHeight
     && painted.viewportPanX === live.viewportPanX
@@ -3589,11 +3609,6 @@ export function CanvasView() {
     let viewport = viewportRef.current;
     let boundaryViewport = viewport;
 
-    /** Dash offset for the ants; pinned rather than animated under reduced motion. */
-    const antsPhase = (periodMs: number): number => (
-      prefersReducedMotionRef.current ? 0 : performance.now() / periodMs
-    );
-
     const toScreen = (point: LocalPoint): LocalPoint => ({
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
@@ -3613,13 +3628,12 @@ export function CanvasView() {
 
     /*
       PERF/F10 — all three ants boundaries are computed from dependencies, so
-      whether this instance has animating content is fixed for its lifetime. A
-      null committed boundary can still coexist with a live wand or overlay
-      preview, which is why all three are ORed rather than just the committed one.
+      which ants this instance animates is fixed for its lifetime. A null
+      committed boundary can still coexist with a live wand or overlay preview,
+      which is why the two previews are ORed into their own step.
     */
-    const antsPresent = committedSelectionBoundary !== null
-      || wandPreviewBoundary !== null
-      || overlayPreviewBoundary !== null;
+    const committedAntsPresent = committedSelectionBoundary !== null;
+    const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
     let lightHandleInk: string | null = null;
@@ -4260,6 +4274,7 @@ export function CanvasView() {
       */
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
+      const frameNow = performance.now();
       const liveSignature: OverlayLiveSignature = {
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
@@ -4274,6 +4289,8 @@ export function CanvasView() {
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         pressBlocked: pressBlockedRef.current,
+        antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
+        antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
 
       const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
@@ -4283,7 +4300,7 @@ export function CanvasView() {
         paintedOverlaySignature = null;
       }
 
-      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)) {
+      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature)) {
         frame = window.requestAnimationFrame(draw);
         return;
       }
@@ -4326,19 +4343,19 @@ export function CanvasView() {
         if (carried && (carried.x !== 0 || carried.y !== 0)) {
           context.save();
           context.translate(carried.x * viewport.zoom, carried.y * viewport.zoom);
-          drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
+          drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
           context.restore();
         } else {
-          drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
+          drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
         }
       }
 
       if (wandPreviewBoundary) {
-        drawMarchingAnts(context, wandPreviewBoundary, antsPhase(120), 'preview');
+        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
       }
 
       if (overlayPreviewBoundary) {
-        drawMarchingAnts(context, overlayPreviewBoundary, antsPhase(120), 'preview');
+        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
       }
 
       if (interaction?.type === 'marquee') {
@@ -9979,6 +9996,7 @@ export function CanvasView() {
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
+    pickerLoupeRef,
     pressBlock,
     pressBlockReadoutRef,
     updateCropPreviewRect,
@@ -10444,6 +10462,7 @@ export function CanvasView() {
         else {
           clearHealEdgeReadout();
           if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
+          if (pickerLoupeRef.current) pickerLoupeRef.current.hidden = true;
         }
       }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
@@ -10947,13 +10966,25 @@ export function CanvasView() {
       />
       {/* Placed beside the pointer by `placePressBlockReadout`; the key replays the fade per reason. */}
       <div
-        className="pointer-events-none absolute left-0 top-0 z-30 animate-fade-in whitespace-nowrap rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
+        className="pointer-events-none absolute left-0 top-0 z-30 animate-fade-in whitespace-nowrap will-change-transform rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
         data-press-block={pressBlock?.kind}
         hidden
         key={pressBlock?.kind ?? 'none'}
         ref={pressBlockReadoutRef}
       >
         {pressBlock?.reason}
+      </div>
+      {/* The Color Picker's live swatch; `useCanvasInteraction` fills and places it outside React.
+          A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
+          the pointer composites instead of repainting the canvas area. */}
+      <div
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        data-picker-loupe=""
+        hidden
+        ref={pickerLoupeRef}
+      >
+        <span className="h-4 w-4 rounded-sm border border-strong" data-picker-loupe-swatch="" />
+        <span data-picker-loupe-hex="" />
       </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div

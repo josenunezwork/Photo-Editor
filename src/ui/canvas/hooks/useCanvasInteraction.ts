@@ -258,6 +258,7 @@ import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { toolCursorClass } from './toolCursor';
+import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import type {
   CanvasInteraction,
@@ -416,6 +417,16 @@ const LAYER_RASTER_MUTATION_TOOLS: ReadonlySet<EditorState['activeTool']> = new 
   'pencil',
   'eraser',
 ]);
+
+/**
+ * The Color Picker's hover swatch reads the GPU when the pointer settles
+ * (PICKER_LOUPE_SETTLE_MS after the last move) and at most every
+ * PICKER_LOUPE_MOVING_MS while it keeps moving. Each read is a synchronous
+ * readback, measured at several milliseconds of main thread on a loaded Mac,
+ * so these, not the display rate, bound what hovering costs.
+ */
+const PICKER_LOUPE_SETTLE_MS = 60;
+const PICKER_LOUPE_MOVING_MS = 250;
 
 export function isProtectedLayerRasterMutationTool(
   activeTool: EditorState['activeTool'],
@@ -1818,6 +1829,8 @@ export interface CanvasInteractionResult {
   /** Set while a press with the active tool would be refused; its reason fills the readout. */
   readonly pressBlock: ToolPressBlock | null;
   readonly pressBlockReadoutRef: MutableRefObject<HTMLDivElement | null>;
+  /** The Color Picker's live swatch beside the pointer; filled and placed by the hook. */
+  readonly pickerLoupeRef: MutableRefObject<HTMLDivElement | null>;
   readonly clearPointerCursor: () => void;
   readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
   /**
@@ -3344,8 +3357,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // one-line readout beside it say so before the click instead of a silent no.
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const settingSource = modifierKeys.altKey || Boolean(toolOptions.cloneSourceArmed);
-  const pressBlock = useMemo(() => toolPressBlock({ activeTool, document, activeEditTarget, quickMaskActive, settingSource }),
-    [activeEditTarget, activeTool, document, quickMaskActive, settingSource]);
+  // Ask's spot marking binds outside the store; its handoff dismisses itself
+  // whenever the edit target leaves the layer, so a render-time read is current
+  // wherever it matters (a Healing press on a mask).
+  const spotPointArmed = activeTool === 'heal' && ports.askSpotPointActive?.() === true;
+  const pressBlock = useMemo(() => toolPressBlock({ activeTool, document, activeEditTarget, quickMaskActive, settingSource, spotPointArmed }),
+    [activeEditTarget, activeTool, document, quickMaskActive, settingSource, spotPointArmed]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   pressBlockedRef.current = pressBlock !== null;
@@ -3355,16 +3372,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const readout = pressBlockReadoutRef.current;
     if (!readout) return;
     // Space turns the press into a pan, which is never refused.
-    if (!point || !pressBlockRef.current || spacePressedRef.current) {
-      if (!readout.hidden) readout.hidden = true;
-      return;
-    }
-    if (readout.hidden) readout.hidden = false;
-    // Beside the pointer, flipped to its other side near the canvas's right or bottom edge.
-    const bounds = readout.parentElement;
-    const x = bounds && point.x + 16 + readout.offsetWidth > bounds.clientWidth - 8 ? point.x - 12 - readout.offsetWidth : point.x + 16;
-    const y = bounds && point.y + 20 + readout.offsetHeight > bounds.clientHeight - 8 ? point.y - 12 - readout.offsetHeight : point.y + 20;
-    readout.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (!point || !pressBlockRef.current || spacePressedRef.current) hidePointerReadout(readout);
+    else placeBesidePointer(readout, point);
   }, [spacePressedRef]);
   useLayoutEffect(() => {
     placePressBlockReadout(pressBlock ? brushCursorRef.current : null);
@@ -4953,13 +4962,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     store.setVectorSelection(layer?.vector ? reconcileAnchorRef(layer.vector, ref) : null);
   }, [document]);
 
-  const runPicker = useCallback(
-    (docPoint: LocalPoint, background: boolean) => {
+  /**
+   * The Color Picker's sample at a document point: the clamped sample box of
+   * the merged composite or the active layer, as the click picks it. The hover
+   * swatch passes `fullReadback: false`, which refuses the transformed-layer
+   * fallback (a whole-layer readback) instead of stalling a pointer move, and
+   * passes no `report`, so a hover never toasts.
+   */
+  const samplePickerColor = useCallback(
+    (docPoint: LocalPoint, fullReadback: boolean, report?: ShowNotification): RgbaColor | null => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
       if (!compositor || !currentDocument) {
-        return;
+        return null;
       }
 
       let color: RgbaColor | null = null;
@@ -4979,7 +4995,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           );
 
           if (!sampleWindow) {
-            return;
+            return null;
           }
 
           color = samplePixels(
@@ -4992,8 +5008,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const layer = activeRasterLayer(currentDocument);
 
           if (!layer) {
-            showToast('No active raster layer to sample.', 'error');
-            return;
+            report?.('No active raster layer to sample.', 'error');
+            return null;
           }
 
           // Same bound as the merged branch above, in the layer's SOURCE space:
@@ -5020,7 +5036,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             // Off the layer (including `documentToSourcePoint`'s off-quad
             // sentinel). `samplePixels` returned null here too, so this stays a
             // silent no-pick rather than a toast.
-            return;
+            return null;
           }
 
           // `pickerSampleWindow` speaks `{width,height}`; the regional readback
@@ -5037,21 +5053,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           } else {
             // A transformed quadrilateral layer has no truthful source-space
             // rect, so the regional read refuses it by design; those still need
-            // the full readback.
+            // the full readback. The hover swatch never pays for it.
+            if (!fullReadback) return null;
             const pixels = compositor.readLayerPixelsSrgb(layer);
 
             if (!pixels) {
-              showToast('Could not sample the active layer.', 'error');
-              return;
+              report?.('Could not sample the active layer.', 'error');
+              return null;
             }
 
             color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
           }
         }
       } catch {
-        showToast(EDITOR_ERROR.sample, 'error');
-        return;
+        report?.(EDITOR_ERROR.sample, 'error');
+        return null;
       }
+
+      return color;
+    },
+    [activeRasterLayer, compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+  );
+
+  const runPicker = useCallback(
+    (docPoint: LocalPoint, background: boolean) => {
+      const color = samplePickerColor(docPoint, true, showToast);
 
       if (!color) {
         return;
@@ -5074,8 +5100,69 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         y: Math.floor(docPoint.y),
       });
     },
-    [activeRasterLayer, compositorRef, recordPickedColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+    [recordPickedColor, samplePickerColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
+
+  // The Color Picker's live swatch: the colour a click would pick, beside the
+  // pointer. It follows the pointer on every move by transform only; the
+  // sample itself (a bounded GPU readback) runs on a frame, when the pointer
+  // settles or every PICKER_LOUPE_MOVING_MS while it moves, never during a
+  // press or a pan, and not again over the same pixel. It reads the WebGL
+  // composite, so neither it nor the overlay can sample itself.
+  const pickerLoupeRef = useRef<HTMLDivElement | null>(null);
+  const pickerLoupeRun = useRef({ point: null as LocalPoint | null, docPoint: null as LocalPoint | null, frame: 0, timer: 0, sampledAt: -Infinity, sampledPixel: '', sample: samplePickerColor });
+  pickerLoupeRun.current.sample = samplePickerColor;
+  const hidePickerLoupe = useCallback(() => {
+    const run = pickerLoupeRun.current;
+    if (run.frame) window.cancelAnimationFrame(run.frame);
+    if (run.timer) window.clearTimeout(run.timer);
+    run.frame = 0;
+    run.timer = 0;
+    run.point = null;
+    run.docPoint = null;
+    run.sampledPixel = '';
+    hidePointerReadout(pickerLoupeRef.current);
+  }, []);
+  const samplePickerLoupe = useCallback(function sampleFrame() {
+    const run = pickerLoupeRun.current;
+    run.frame = 0;
+    const loupe = pickerLoupeRef.current;
+    if (!loupe || !run.point || !run.docPoint) return;
+    // Still over the pixel last read: the swatch already shows it.
+    const pixel = Math.floor(run.docPoint.x) + ',' + Math.floor(run.docPoint.y);
+    if (pixel === run.sampledPixel && !loupe.hidden) return;
+    run.sampledAt = performance.now();
+    run.sampledPixel = pixel;
+    const color = run.sample(run.docPoint, false);
+    if (!color) {
+      hidePointerReadout(loupe);
+      return;
+    }
+    const hex = rgbaToHex(color);
+    const swatch = loupe.querySelector<HTMLElement>('[data-picker-loupe-swatch]');
+    const label = loupe.querySelector<HTMLElement>('[data-picker-loupe-hex]');
+    if (swatch) swatch.style.backgroundColor = hex;
+    if (label && label.textContent !== hex) label.textContent = hex;
+    loupe.dataset.pickerLoupe = hex;
+    placeBesidePointer(loupe, run.point);
+  }, []);
+  const trackPickerLoupe = useCallback((point: LocalPoint, docPoint: LocalPoint) => {
+    const run = pickerLoupeRun.current;
+    run.point = point;
+    run.docPoint = docPoint;
+    const loupe = pickerLoupeRef.current;
+    if (loupe && !loupe.hidden) placeBesidePointer(loupe, point);
+    if (!run.frame && performance.now() - run.sampledAt >= PICKER_LOUPE_MOVING_MS) run.frame = window.requestAnimationFrame(samplePickerLoupe);
+    if (run.timer) window.clearTimeout(run.timer);
+    run.timer = window.setTimeout(() => {
+      run.timer = 0;
+      if (!run.frame) run.frame = window.requestAnimationFrame(samplePickerLoupe);
+    }, PICKER_LOUPE_SETTLE_MS);
+  }, [samplePickerLoupe]);
+  useEffect(() => {
+    if (activeTool !== 'picker') hidePickerLoupe();
+  }, [activeTool, hidePickerLoupe]);
+  useEffect(() => hidePickerLoupe, [hidePickerLoupe]);
 
   const commitGradient = useCallback(
     (line: GradientLine, expected: Pick<Extract<CanvasInteraction, { type: 'gradient' }>, 'expectedDocument' | 'layerId' | 'targetKind'>) => {
@@ -6564,6 +6651,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSelectionMoveHover((current) => (current === overSelection ? current : overSelection));
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     if (pressBlockRef.current) placePressBlockReadout(point);
+    if (activeTool === 'picker' && event.buttons === 0 && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
+    else if (activeTool === 'picker') hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -7924,7 +8013,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setCursor(null);
     hideWandPreview();
     placePressBlockReadout(null);
-  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
+    hidePickerLoupe();
+  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
@@ -7969,6 +8059,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
+    pickerLoupeRef,
     pressBlock,
     pressBlockReadoutRef,
     updateCropPreviewRect,
