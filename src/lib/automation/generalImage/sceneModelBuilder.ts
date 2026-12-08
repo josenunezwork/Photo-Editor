@@ -505,16 +505,12 @@ const MIN_NEAR_OVERLAP_FOR_WEAK_MASK = 0.45;
 // A conjunct that names an effect of the object (its shadow, glow) is measured by the matte steps, never detected alone.
 const EFFECT_CONJUNCT_RE = /\b(?:shadows?|reflections?|halos?|outlines?|glow|fringe|residue|ghosts?)\b/iu;
 
-/**
- * "white charging cable and its plugs" -> ["white charging cable", "plugs"]; "the cable and its shadow" -> ["cable"]
- * (the detector misses the phrase, live 2026-12-08; the shadow is measured by the matte steps); null for a single noun.
- */
+/** "white charging cable and its plugs" -> ["white charging cable", "plugs"]; null for a single noun. */
 export function targetConjuncts(noun: string): readonly string[] | null {
-  const named = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
+  const parts = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
     .map(part => part.replace(/^(?:(?:its|their|the|a|an|both|all|any)\s+)+/iu, '').trim())
-    .filter(part => part.length > 0);
-  const parts = named.filter(part => !EFFECT_CONJUNCT_RE.test(part));
-  return parts.length >= 2 || (parts.length === 1 && named.length > 1) ? [...new Set(parts)].slice(0, 4) : null;
+    .filter(part => part.length > 0 && !EFFECT_CONJUNCT_RE.test(part));
+  return parts.length >= 2 ? [...new Set(parts)].slice(0, 4) : null;
 }
 
 /**
@@ -1787,12 +1783,6 @@ class SceneModelImpl implements SceneModel {
           ? await this.resolveFindFromPersonMask(id, query, activeSignal) : null;
         if (personRemoval) return this.groundAttachedShadow(id, this.growRemovalFringe(id, personRemoval));
         const result = await this.groundFindQuery(id, query, activeSignal, context);
-        // The person pointed at the object and the device outlined it, but the planner's words found nothing (live
-        // 2026-12-08: "white USB charging cable and its shadow"). The outline is then the target, never a fence.
-        // Only on a miss: the device outline can also hold neighbours (carpet beside a sticker, a whole shelf).
-        const seeded = result.status === 'missing' && removal && context?.removalTarget && !query.within
-          && query.count === 'one' ? await this.resolveFindFromRemovalSeed(id, query, activeSignal) : null;
-        if (seeded) return this.groundAttachedShadow(id, this.growRemovalFringe(id, seeded));
         if (removal) return this.groundAttachedShadow(id, this.growRemovalFringe(id, result));
         if (result.status !== 'missing' || !context?.primaryTarget || !this.tools.resolvePersonSelection) return result;
         return await this.resolveFindFromPersonMask(id, query, activeSignal) ?? result;
@@ -1985,36 +1975,6 @@ class SceneModelImpl implements SceneModel {
   }
 
   /** A person mask stands in for a target the detectors could not name. It is never refined past its own edge. */
-  /** The removal query the device outline answered; the outline names one object, so no second query takes it. */
-  private removalSeedFor: PartId | null = null;
-
-  /**
-   * The device outline as a detector-like removal matte: provenance `tier1-sam` and no write scope, so
-   * `growRemovalFringe` takes the rim and `groundAttachedShadow` the cast shadow outside it. Null (words decide)
-   * when there is no outline, it is empty, or another query already took it.
-   */
-  private async resolveFindFromRemovalSeed(
-    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
-  ): Promise<PartGroundingResult | null> {
-    if (!this.tools.resolveRemovalSeed || (this.removalSeedFor !== null && this.removalSeedFor !== id)) return null;
-    const raw = await this.tools.resolveRemovalSeed(signal).catch(() => null);
-    signal.throwIfAborted();
-    if (!raw || raw.unreliable) return null;
-    const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
-      ? raw.alpha
-      : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
-    let pixels = 0;
-    for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128) pixels++;
-    if (pixels < 4) return null;
-    const part = this.makePartFromWorkingAlpha({
-      name: id, kind: 'custom', label: query.noun, tier: 1, alpha, confidence: raw.score, scoreKind: raw.scoreKind,
-      provenance: 'tier1-sam', metadata: { deviceOutline: true },
-    });
-    if (!part) return null;
-    this.removalSeedFor = id;
-    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
-  }
-
   private async resolveFindFromPersonMask(
     id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
   ): Promise<PartGroundingResult | null> {

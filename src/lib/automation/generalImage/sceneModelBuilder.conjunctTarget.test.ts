@@ -62,16 +62,6 @@ describe('a removal target named as "A and its B"', () => {
     expect(asked).not.toContain('shadow');
   });
 
-  it('asks for the object alone when the phrase with its shadow finds nothing', async () => {
-    // Live 2026-12-08: the planner's noun "white USB charging cable and its shadow" matched nothing and the removal died.
-    const asked: string[] = [];
-    const s = scene({ 'white charging cable': [mask(cable)] }, asked);
-    const result = await s.groundPartQuery('cable', { kind: 'find', noun: 'white charging cable and its shadow', count: 'one' });
-    expect(result.status).toBe('resolved');
-    expect(asked).toEqual(['white charging cable and its shadow', 'white charging cable']);
-    expect(covered(s.getPart('cable')?.mask.resolveWorkingMask(), cable)).toBe(1);
-  });
-
   it('asks for a plural part in the singular when the plural finds nothing', async () => {
     const asked: string[] = [];
     const s = scene({ 'white charging cable': [mask(cable)], 'USB plug': [mask(plugA), mask(plugC)] }, asked);
