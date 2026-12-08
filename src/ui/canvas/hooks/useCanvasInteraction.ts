@@ -440,6 +440,23 @@ function documentDrawableIsHidden(source: EditorDocument | null, layerId = sourc
   return Boolean(layer && !layerHasVisibleAncestry(source, layer));
 }
 
+/**
+ * A press first settles the stroke save still pending from the last release
+ * (`flushPendingRasterCommit`; large drawables read their tiles back
+ * asynchronously). That save publishes the same document one revision on,
+ * every other field the very object this render planned the press against,
+ * so the press is still valid and must not be refused: refusing it dropped a
+ * stroke made within a few frames of the last one, but only on photos large
+ * enough to save asynchronously. Any other change still refuses the press.
+ */
+export function documentOnlyAdvancedByStrokeSave(planned: EditorDocument | null, live: EditorDocument | null): boolean {
+  if (live === planned) return true;
+  if (!planned || !live || live.revision !== planned.revision + 1) return false;
+  const liveKeys = Object.keys(live) as (keyof EditorDocument)[];
+  if (liveKeys.length !== Object.keys(planned).length) return false;
+  return liveKeys.every((key) => key === 'revision' || live[key] === planned[key]);
+}
+
 function drawableBecameHidden(startedIn: EditorDocument | null, layerId: string): boolean {
   const live = useEditorStore.getState().document;
   return live !== startedIn && documentDrawableIsHidden(live, layerId);
@@ -6096,7 +6113,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       const segmentStart = participates ? straightPaintGesture?.prepare(event, docPoint) ?? undefined : undefined;
       const livePaint = useEditorStore.getState();
-      if (participates && (livePaint.document !== document || livePaint.activeEditTarget !== activeEditTarget
+      const pressDocumentCurrent = livePaint.document === document
+        || (hadPendingAsyncCommit && livePaint.document === currentDocument && documentOnlyAdvancedByStrokeSave(document, currentDocument));
+      if (participates && (!pressDocumentCurrent || livePaint.activeEditTarget !== activeEditTarget
         || livePaint.activeTool !== activeTool || livePaint.toolOptions !== toolOptions
         || paintForegroundColor(livePaint) !== foregroundColor)) {
         straightPaintGesture?.retire();
