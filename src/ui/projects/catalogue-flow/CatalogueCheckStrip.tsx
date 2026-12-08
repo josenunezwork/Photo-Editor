@@ -13,6 +13,8 @@ import { useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueChec
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 const DRAFT_EDGE = 360;
+/** How long "All checked" stays for an Undo before the strip goes. */
+const END_STATE_MS = 10_000;
 const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border border-control bg-input px-1 font-sans text-[11px] font-medium text-primary';
 /** Tall enough to judge a product photo, short enough that the grid's first row stays on a 720 px screen. */
 const PICTURE = 'h-[clamp(150px,25vh,250px)] w-[clamp(150px,25vh,250px)] shrink-0';
@@ -67,7 +69,23 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const live = queue.live;
   const shown = useRef(false);
   if (entry) shown.current = true;
-  useEffect(() => { if (settled || live) onClose(shown.current && !live ? 'settled' : 'nothing-here'); }, [live, onClose, settled]);
+  // The last open check decided here: the strip stays on "All checked" so its Undo is still one key away, and goes
+  // by itself after a few seconds (not while the pointer is over it). A strip that settled with no decision made here
+  // has nothing to undo and closes at once.
+  const [ended, setEnded] = useState(false);
+  const [pointerInside, setPointerInside] = useState(false);
+  useEffect(() => {
+    if (!settled && !live) { setEnded(false); return; }
+    if (!live && shown.current && (made.current.length > 0 || ended)) { setEnded(true); return; }
+    onClose(shown.current && !live ? 'settled' : 'nothing-here');
+  }, [ended, live, onClose, settled]);
+  // The button that made the last decision has just left the page; the keys need somewhere to land.
+  useEffect(() => { if (ended) host.current?.focus({ preventScroll: true }); }, [ended]);
+  useEffect(() => {
+    if (!ended || pointerInside) return;
+    const timer = window.setTimeout(() => onClose('settled'), END_STATE_MS);
+    return () => window.clearTimeout(timer);
+  }, [ended, message, onClose, pointerInside]);
 
   const title = useCallback((refId: string) => project.documents.find(ref => ref.id === refId)?.title ?? refId, [project.documents]);
   const move = (step: 1 | -1) => {
@@ -95,6 +113,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     setMessage({ text: COPY.undone(title(decision.row.documentRefId)) });
   };
   const askAvailable = Boolean(onOpenInAsk) && connected;
+  const askReasonId = `catalogue-check-ask-reason-${jobId}`;
   const ask = () => {
     if (!entry || !onOpenInAsk) return;
     if (!connected) { setMessage({ text: COPY.askNotConnected, alert: true }); return; }
@@ -129,28 +148,38 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const photo = entry ? project.documents.find(ref => ref.id === entry.row.documentRefId) : undefined;
   const draft = useCheckDraft(jobId, entry);
   const name = entry ? title(entry.row.documentRefId) : '';
-  const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string) => <li>
-    <button type="button" aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
+  const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string, describedBy?: string) => <li>
+    <button type="button" aria-describedby={describedBy} aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
       data-catalogue-check-action={kind} title={note} onClick={() => run(kind)}>
       <kbd aria-hidden="true" className={KBD}>{keyLabel(kind)}</kbd>{label}
     </button>
   </li>;
   let body: ReactNode;
-  if (!entry) {
+  if (ended && !entry) {
+    body = <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-2" data-catalogue-check-done="true">
+      <p aria-atomic="true" className="min-w-0 flex-1 text-[12px] text-secondary" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
+      <button type="button" aria-keyshortcuts={keyLabel('undo')} className={`${SECONDARY_LIFTED} gap-2 pl-1.5`} data-catalogue-check-undo-last="true"
+        disabled={made.current.length === 0} onClick={undo}>
+        <kbd aria-hidden="true" className={KBD}>{keyLabel('undo')}</kbd>{COPY.undoLast}
+      </button>
+      <button type="button" className={GHOST} data-catalogue-check-done-close="true" onClick={() => onClose('closed')}>{COPY.close}</button>
+    </div>;
+  } else if (!entry) {
     body = <p className="py-6 text-[12px] text-secondary" role="status">{queue.unavailable ? COPY.unavailable : COPY.loading}</p>;
   } else {
     body = <div className="mt-2 flex min-w-0 items-stretch gap-3">
       <button type="button" aria-label={COPY.previous} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(-1)}>
         <ChevronLeft aria-hidden="true" className="size-4" />
       </button>
-      <div className="flex shrink-0 gap-2" data-catalogue-check-photo={entry.row.documentRefId}>
+      <div className="cq-check-body min-w-0 flex-1">
+      <div className="cq-check-photos flex shrink-0 gap-2" data-catalogue-check-photo={entry.row.documentRefId}>
         <div className={PICTURE}><OriginalThumbnail label={draft ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
-        {draft ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg`} data-catalogue-check-draft="true">
+        {draft ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`} data-catalogue-check-draft="true">
           <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft} />
           <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{COPY.draftLabel}</span>
         </div> : null}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 py-1 text-[12px]">
+      <div className="flex min-w-0 flex-col gap-1 py-1 text-[12px]">
         <p className="truncate text-[13px] font-medium text-primary" title={name}>{name}</p>
         {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
         <p className="text-primary">{entry.group.fix}</p>
@@ -158,17 +187,21 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
         <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
       </div>
-      <div className="flex w-[13.5rem] shrink-0 flex-col justify-between gap-2">
-        <ul aria-label={COPY.legend} className="grid gap-1.5">
+      <div className="cq-check-actions">
+        <div className="grid min-w-0 gap-1.5">
+        <ul aria-label={COPY.legend} className="cq-check-keys">
           {action('original', COPY.original, entry.decidable)}
           {action('left-out', COPY.leftOut, entry.decidable)}
-          {onOpenInAsk ? action('ask', COPY.ask, askAvailable, askAvailable ? COPY.askNote : COPY.askNotConnected) : null}
+          {onOpenInAsk ? action('ask', COPY.ask, askAvailable, askAvailable ? COPY.askNote : COPY.askNotConnected, askAvailable ? undefined : askReasonId) : null}
         </ul>
+        {onOpenInAsk && !askAvailable ? <p id={askReasonId} className="text-[11px] text-secondary" data-catalogue-check-ask-reason="true">{COPY.askNotConnected}</p> : null}
+        </div>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-secondary" data-catalogue-check-legend="true">
           <span className="inline-flex items-center gap-1"><kbd className={KBD}>←</kbd><kbd className={KBD}>→</kbd>{COPY.move}</span>
           <span className="inline-flex items-center gap-1"><kbd className={KBD}>{keyLabel('undo')}</kbd>{COPY.undo}</span>
           <span className="inline-flex items-center gap-1"><kbd className={KBD}>Esc</kbd>{COPY.close}</span>
         </p>
+      </div>
       </div>
       <button type="button" aria-label={COPY.next} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(1)}>
         <ChevronRight aria-hidden="true" className="size-4" />
@@ -178,12 +211,12 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
 
   return (
     // The accent edge shows whenever focus is inside, pointer or keyboard: it is the sign that the keys below are live.
-    <section aria-label={entry ? COPY.region(index + 1, total, entry.group.title) : COPY.loading} ref={host} tabIndex={0}
-      className="mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
-      data-catalogue-check-strip={jobId} onKeyDown={onKeyDown}>
+    <section aria-label={entry ? COPY.region(index + 1, total, entry.group.title) : ended ? COPY.allChecked : COPY.loading} ref={host} tabIndex={0}
+      className="cq-inline mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
+      data-catalogue-check-strip={jobId} onKeyDown={onKeyDown} onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}>
       <div className="flex min-w-0 items-center gap-2">
         <h3 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
-          {entry ? COPY.progress(index + 1, total) : COPY.loading}
+          {entry ? COPY.progress(index + 1, total) : ended ? COPY.allChecked : COPY.loading}
         </h3>
         {entry ? <p className="min-w-0 flex-1 truncate text-[13px] text-secondary" data-catalogue-check-reason="true" title={entry.group.title}>{entry.group.title}</p>
           : <span className="flex-1" />}
