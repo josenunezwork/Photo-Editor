@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "904aeddae920b55cc40045668e146efb04f32a01",
-  "editorRevision": "904aeddae920b55cc40045668e146efb04f32a01",
+  "qualifiedBase": "8a86866871d81b79ad71538390beb057cbb427f3",
+  "editorRevision": "8a86866871d81b79ad71538390beb057cbb427f3",
   "files": [
     {
       "path": "index.html",
@@ -5566,8 +5566,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "15077d6557e677dc105b454c1cdfe02a4bc551ef405bcbdb0d1caee882bf8def",
-      "bytes": 26970
+      "sha256": "54a08722afb01cf58ad0dc9732858658c3706c9f412f12c9b549be7de21636ce",
+      "bytes": 31934
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -5576,8 +5576,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "834ca43d4516209edfa39a1d9e26822bb0dc24aafab2aa8ed3d18770e3e9e066",
-      "bytes": 176882
+      "sha256": "0af725c03b85f35b3843d9ee86a5471dd13a368bea48dbf6ea8f39ba90a8a4e7",
+      "bytes": 178061
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5606,8 +5606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "11ab9f12df8ef01519eb25ba9a55f7e132ea7ef97de7fa702311e27b36339746",
-      "bytes": 124025
+      "sha256": "8d6607595fd6c5d80f68b9bba868201e0393e6505a3dafcef9dc0fe7fdbe1f7d",
+      "bytes": 124509
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
