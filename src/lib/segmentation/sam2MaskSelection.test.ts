@@ -121,6 +121,49 @@ describe('stroke rule (E)', () => {
     expect(area).toBe(40 * 40);
   });
 
+  it('drops the tail of a stroke that ran off the object onto the table beside it', () => {
+    // As measured in the Ask browser proof: five sampled points on the mug give the mug; three past its edge give a
+    // table region that is object-sized, touches two frame edges and is under 3x the median coverage, so only the
+    // stroke-share rule (3/8 against 5/8) tells it apart.
+    const mug = (cx: number, cy: number): PromptPointDecode => ({ ...decodeOf([[80, 60, 160, 170], null, null], [0.9, 0.5, 0.5]), point: at(cx, cy) });
+    const table = (cx: number, cy: number): PromptPointDecode => ({ ...decodeOf([[160, 150, 256, 256], null, null], [0.8, 0.5, 0.5]), point: at(cx, cy) });
+    const choice = selectStrokePlane([mug(90, 70), mug(110, 90), mug(130, 110), mug(150, 130), mug(140, 150), table(180, 200), table(210, 220), table(240, 240)], W, H)!;
+    expect(choice.dropped).toBe(3);
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(80 * 110);
+  });
+
+  it('keeps a headphone stroke as tight as a Point pick: one loose hull and one point on the fabric add nothing', () => {
+    // Measured on the headphones demo photo: five points give the headphones, one a hull that also takes a rim of
+    // fabric, one the fabric inside the band (no overlap with the rest).
+    const tight = (cx: number, cy: number): PromptPointDecode => ({ ...decodeOf([[60, 60, 200, 200], null, null], [0.9, 0.5, 0.5]), point: at(cx, cy) });
+    const hull: PromptPointDecode = { ...decodeOf([[40, 40, 220, 220], null, null], [0.4, 0.5, 0.5]), point: at(70, 70) };
+    const fabric: PromptPointDecode = { ...decodeOf([[10, 10, 50, 50], null, null], [0.6, 0.5, 0.5]), point: at(20, 20) };
+    const choice = selectStrokePlane([tight(70, 100), tight(100, 70), tight(150, 70), tight(190, 100), tight(150, 190), hull, fabric], W, H)!;
+    expect(choice.dropped).toBe(1);
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(140 * 140);
+  });
+
+  it('keeps every part of a lamp whose points each saw a different overlapping part', () => {
+    // Measured on the lamp: arm+shade, shade, arm+base, arm+base: each pixel is seen by at least two points.
+    const armShade = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 20, 120, 200], null, null], [0.6, 0.5, 0.5]), point: at(30, cy) });
+    const armBase = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 100, 120, 250], null, null], [0.6, 0.5, 0.5]), point: at(30, cy) });
+    const choice = selectStrokePlane([armShade(30), armShade(60), armBase(150), armBase(200)], W, H)!;
+    expect(choice.dropped).toBe(0);
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(100 * 230);
+  });
+
+  it('keeps both objects of a stroke split evenly between them, for the Brush gate to judge', () => {
+    const left = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 100, 80, 160], null, null], [0.9, 0.5, 0.5]), point: at(50, cy) });
+    const right = (cy: number): PromptPointDecode => ({ ...decodeOf([[150, 100, 210, 160], null, null], [0.9, 0.5, 0.5]), point: at(180, cy) });
+    expect(selectStrokePlane([left(110), left(130), right(110), right(130)], W, H)!.dropped).toBe(0);
+  });
+
   it('returns null when every stroke point is background', () => {
     const backdrop: PromptPointDecode = { ...decodeOf([[0, 0, 256, 256], [0, 0, 256, 256], [0, 0, 256, 256]], [0.9, 0.9, 0.9]), point: at(5, 5) };
     expect(selectStrokePlane([backdrop], W, H)).toBeNull();
