@@ -64,6 +64,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
+import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { beginDrawableDifference, drawableDifferenceFragmentShader, type PendingDrawableDifference } from './gl/drawableDifference';
@@ -234,6 +235,7 @@ export class Compositor {
   private readonly paintCoverageProgram: Program;
   private readonly drawableDifferenceProgram: Program;
   private readonly paintImageProgram: Program;
+  private gradientFill: GradientFillPrograms | null = null;
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private readonly ops: OpExecutor;
@@ -1970,6 +1972,7 @@ export class Compositor {
     this.paintCoverageProgram.destroy();
     this.drawableDifferenceProgram.destroy();
     this.gpuPaint?.destroyPrograms();
+    this.gradientFill?.destroy();
     this.paintImageProgram.destroy();
     this.replaceImageProgram.destroy();
     this.resampleProgram.destroy();
@@ -3964,6 +3967,41 @@ export class Compositor {
     this.pool.release(temp);
     paintTexture.destroy();
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  /**
+   * The Gradient tool's fill, evaluated per fragment instead of uploaded as a
+   * drawable-sized RGBA8 buffer. `selection` is given only when the drawable
+   * maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the CPU fill.
+   */
+  applyGradientToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: NonNullable<Document['selection']>; readonly shiftX: number; readonly shiftY: number } | null,
+  ): boolean {
+    if (this.disposed || this.isContextLost() || spec.stopCount < 2 || spec.stopCount > GRADIENT_FILL_MAX_STOPS) return false;
+    this.materializeLazyBackupsForSource(layerId, kind);
+    const destination = this.drawableTexture(layerId, kind);
+    if (!destination || destination.width !== width || destination.height !== height) return false;
+    const selectionTexture = selection ? this.selectionTextureFor(selection.selection) : null;
+    if (selection && !selectionTexture) return false;
+    const programs = this.gradientFill ??= new GradientFillPrograms(this.gl, fullscreenVertexShader);
+    const temp = this.pool.acquire(width, height);
+    try {
+      temp.bind();
+      programs.draw(this.quad, destination, spec, opacity, kind === 'mask',
+        selection && selectionTexture ? { texture: selectionTexture, shiftX: selection.shiftX, shiftY: selection.shiftY } : null);
+      this.copyTexture(temp.texture, destination);
+    } finally {
+      this.pool.release(temp);
+    }
+    this.bumpLayerSourceRevision(layerId);
+    return true;
   }
 
   /**

@@ -3148,6 +3148,8 @@ export function CanvasView() {
         },
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
+        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
+          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
           compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>

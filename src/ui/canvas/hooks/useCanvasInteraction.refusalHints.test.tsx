@@ -569,6 +569,29 @@ describe('Gradient gestures', () => {
     );
     expect(useEditorStore.getState().history.undoStack).toEqual(before.history.undoStack);
   });
+
+  it.each([true, false])('hands the ramp to the shader fill and keeps the CPU fill when it refuses (shader accepts: %s)', (accepts) => {
+    const applyGradient = vi.fn<NonNullable<LayerResourceBridge['applyGradient']>>(() => accepts);
+    useEditorStore.setState({ resourceBridge: { ...resourceBridge(), applyGradient } });
+    const selection = rasterizeRectangle({ x: 8, y: 8, w: 44, h: 12 }, { width: 64, height: 64 });
+    const { before, bridge, finish } = openGradient(selection);
+    const layer = activeLayerOf(before.document)!;
+
+    finish(end);
+
+    expect(applyGradient).toHaveBeenCalledOnce();
+    const [layerId, kind, width, height, spec, opacity, clip] = applyGradient.mock.calls[0]!;
+    expect([layerId, kind, width, height, opacity]).toEqual([layer.id, 'layer', 64, 64, 1]);
+    expect([spec.shape, spec.startX, spec.startY, spec.stopCount, spec.dither]).toEqual([0, start.x, start.y, 2, before.toolOptions.gradientDither]);
+    expect(spec.axisX).toBeCloseTo(1 / (end.x - start.x), 12);
+    expect(clip).toEqual({ selection, shiftX: 0, shiftY: 0 });
+    expect(bridge.applyImage).toHaveBeenCalledTimes(accepts ? 0 : 1);
+    const { undoStack } = useEditorStore.getState().history;
+    expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
+    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    act(() => useEditorStore.getState().undo());
+    expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(vi.mocked(bridge.copyLayer).mock.calls[0]![1], layer.id);
+  });
 });
 
 describe('Healing edge feedback', () => {
