@@ -1,5 +1,6 @@
 export const LAZY_SURFACE_COPY = {
   message: (name: string) => `Couldn't load ${name}. Check your connection and try again.`,
+  broken: (name: string) => `${name} stopped working. Your work is still open. Close this, then open ${name} again.`,
   updated: 'The editor was updated. Reload to continue.',
   retry: 'Try Again',
   reload: 'Reload the Editor',
