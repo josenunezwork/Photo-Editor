@@ -31,6 +31,10 @@ export interface ProposalStepInputs {
   readonly substituteChecking: boolean;
   readonly sizingFixesUsed: number;
   readonly substitutesUsed: number;
+  /** The person changed the look with the chips: no more automatic repairs, which would undo their choice. */
+  readonly adjusted?: boolean;
+  /** The trial on screen was made with other settings than the ones shown (a change not yet tried). */
+  readonly stale?: boolean;
 }
 
 export type ProposalStep =
@@ -41,7 +45,7 @@ export type ProposalStep =
   | { readonly kind: 'try-remaining' }
   | { readonly kind: 'substitute'; readonly refId: string; readonly replacementId: string }
   | { readonly kind: 'ready' }
-  | { readonly kind: 'stuck'; readonly reason: 'too-few' | 'failed-samples' };
+  | { readonly kind: 'stuck'; readonly reason: 'too-few' | 'failed-samples' | 'not-tried' };
 
 export function nextProposalStep(input: ProposalStepInputs): ProposalStep {
   if (!input.tried) {
@@ -50,12 +54,15 @@ export function nextProposalStep(input: ProposalStepInputs): ProposalStep {
     // The margin is measured from the samples' framing and the logo pass decides Remove; both must be in first.
     return input.canTry && input.samplesChecked && input.brandMarksReady ? { kind: 'try' } : { kind: 'wait' };
   }
-  if (input.trying || input.view !== 'proof' || input.trialCount < input.sampleCount) return { kind: 'wait' };
+  if (input.trying) return { kind: 'wait' };
+  // Never offer a look whose samples were tried with other settings than the ones the line names.
+  if (input.adjusted && input.stale) return { kind: 'stuck', reason: 'not-tried' };
+  if (input.view !== 'proof' || input.trialCount < input.sampleCount) return { kind: 'wait' };
   // A margin that would enlarge a product fails every sample alike; fix it before swapping samples.
-  if (input.sizingFix && input.sizingFixesUsed < PROPOSAL_MAX_SIZING_FIXES) return { kind: 'sizing-fix' };
+  if (!input.adjusted && input.sizingFix && input.sizingFixesUsed < PROPOSAL_MAX_SIZING_FIXES) return { kind: 'sizing-fix' };
   if (input.previousCount > 0) return { kind: 'try-remaining' };
   if (input.passedCount >= 3 && input.passedCount === input.sampleCount) return { kind: 'ready' };
-  if (input.failedRefId && input.substitutesUsed < PROPOSAL_MAX_SUBSTITUTES) {
+  if (!input.adjusted && input.failedRefId && input.substitutesUsed < PROPOSAL_MAX_SUBSTITUTES) {
     if (input.substituteId) return { kind: 'substitute', refId: input.failedRefId, replacementId: input.substituteId };
     if (input.substituteChecking) return { kind: 'wait' };
   }

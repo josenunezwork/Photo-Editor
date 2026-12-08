@@ -36,6 +36,21 @@ describe('nextProposalStep', () => {
     expect(nextProposalStep({ ...tried, ...change }).kind).toBe(kind);
   });
 
+  it.each<[string, Partial<ProposalStepInputs>, string]>([
+    ['waits while a change is tried', { adjusted: true, stale: true, trying: true, passedCount: 3 }, 'wait'],
+    ['never offers samples tried with other settings than the ones shown', { adjusted: true, stale: true, passedCount: 3 }, 'stuck'],
+    ['is ready once the change passes on all three', { adjusted: true, passedCount: 3 }, 'ready'],
+    ['does not widen the margin back over the person\'s change', { adjusted: true, sizingFix: true, passedCount: 2, failedRefId: 'a', substituteId: 'd' }, 'stuck'],
+    ['does not swap samples after the person\'s change', { adjusted: true, passedCount: 2, failedRefId: 'b', substituteId: 'd' }, 'stuck'],
+  ])('after a chip change: %s', (_name, change, kind) => {
+    expect(nextProposalStep({ ...tried, ...change }).kind).toBe(kind);
+  });
+
+  it('says a change that could not be tried apart from samples that failed', () => {
+    expect(nextProposalStep({ ...tried, adjusted: true, stale: true, passedCount: 3 })).toEqual({ kind: 'stuck', reason: 'not-tried' });
+    expect(nextProposalStep({ ...tried, adjusted: true, passedCount: 2, failedRefId: 'b' })).toEqual({ kind: 'stuck', reason: 'failed-samples' });
+  });
+
   it('names the sample and its replacement', () => {
     expect(nextProposalStep({ ...tried, passedCount: 2, failedRefId: 'b', substituteId: 'd' })).toEqual({ kind: 'substitute', refId: 'b', replacementId: 'd' });
   });
