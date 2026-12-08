@@ -30,6 +30,16 @@ export function askDraftBarLayout(width: number) {
   };
 }
 
+/** The bar's own padding, border and column gap around its two columns. */
+const BAR_CHROME_PX = 28;
+/** About ten characters of the draft's name; with less room the name takes its own row. */
+const BAR_NAME_FLOOR_PX = 72;
+
+/** One row leaves the name too little room: `controls` is the right-hand group, `beside` what shares the name's row. */
+export function askDraftBarNameSqueezed(bar: number, controls: number, beside: number): boolean {
+  return bar > 0 && controls > 0 && bar - controls - BAR_CHROME_PX - beside < BAR_NAME_FLOOR_PX;
+}
+
 /** The bar's ghost actions and its one filled control: 28 px, 8 px radius; 44 px on a coarse pointer. */
 const BAR_BUTTON_BASE = 'focus-ring inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 export const ASK_DRAFT_BAR_GHOST_CLASS = `${BAR_BUTTON_BASE} text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`;
@@ -209,7 +219,10 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     if (typeof ref === 'function') ref(node);
     else if (ref) (ref as MutableRefObject<HTMLElement | null>).current = node;
   }, []);
-  const layout = askDraftBarLayout(useElementWidth(section));
+  const widthLayout = askDraftBarLayout(useElementWidth(section));
+  const [controls, setControls] = useState<HTMLElement | null>(null);
+  const [nameSqueezed, setNameSqueezed] = useState(false);
+  const layout = nameSqueezed ? { ...widthLayout, stacked: true } : widthLayout;
   const statusId = useId();
   const visibleNameRef = useRef<HTMLParagraphElement | null>(null);
   const fullNameRef = useRef<HTMLSpanElement | null>(null);
@@ -226,6 +239,23 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     observer?.observe(full);
     return () => observer?.disconnect();
   }, [host, section, displayName, layout.stacked, layout.slider, layout.percent]);
+  // A long Keep label (a partial draft keeps "the supported changes") or the 1:1 loupe can leave a one-row bar no room
+  // for the draft's name, which then read as a single letter. The room is worked out from the fixed-size parts, which
+  // do not change when the bar stacks (the stacked controls keep their own width), so the layouts cannot chase each other.
+  useLayoutEffect(() => {
+    const visible = visibleNameRef.current;
+    if (!section || !controls || !visible) return undefined;
+    const measure = () => {
+      let beside = 0;
+      for (const child of Array.from(visible.parentElement?.children ?? [])) if (child !== visible) beside += (child as HTMLElement).offsetWidth + 8;
+      setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside));
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(section);
+    observer?.observe(controls);
+    return () => observer?.disconnect();
+  }, [section, controls, keepLabel, spotlight, widthLayout.slider, widthLayout.percent]);
   // The bar rises 8 px into its seat as the draft arrives; reduced motion shows it in place.
   useLayoutEffect(() => {
     if (!section || typeof section.animate !== 'function' || askReducedMotion()) return undefined;
@@ -292,7 +322,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />
       </div> : null}
     </div>
-    <div className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end' : ''}`} data-ask-draft-controls="true">
+    <div ref={setControls} className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
     <div data-ask-strength-seat="true" className="mr-1 flex h-7 shrink-0 items-center" style={{ width: strengthWidth }}>{strength}</div>
     <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
       title={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}

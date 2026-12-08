@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
 import { parseGeneralImageLayerProgramContext, parseLayerProgram, type LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
@@ -3325,7 +3326,10 @@ describe('measured paid removal before review', () => {
           return roi ? projectWriteScope(alpha, size, size, roi) : alpha;
         },
         listEdgeProtectedParts: () => ['hardware'],
-        getWriteScope: () => (_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi),
+        // The query's box is a hint (where to look) in every mode but 'query fence', where it is a containment fence (stay
+        // inside this part): a paid removal zone may cross the hint, never the fence (paidZoneWriteScope).
+        getWriteScope: () => withContainmentFence((_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi),
+          mode === 'query fence' ? (_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi) : null),
         getMarkCore: (_ref, _grid, roi) => roi ? projectWriteScope(detector, size, size, roi) : detector,
       };
       const source = competed ? { inpaint: 'donor' } as const
@@ -3379,9 +3383,16 @@ describe('measured paid removal before review', () => {
             const at = (x: number, y: number) => alpha[(y - crop.roi.y) * crop.width + x - crop.roi.x];
             expect(at(28, 27)).toBe(255);
             expect(at(22, 30)).toBe(mode === 'query fence' ? 0 : 255);
-            expect(at(19, 30)).toBe(0);
+            // Outside the box: the zone's halo crosses a hint, never a containment fence; the permission (x < 19) and the
+            // protected hardware hold either way.
+            expect(at(19, 30)).toBe(mode === 'query fence' ? 0 : 255);
             expect(at(18, 30)).toBe(0);
             expect(at(43, 30)).toBe(0);
+            if (mode === 'query fence') {
+              for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+                if (alpha[y * crop.width + x]) expect(hardScope[(y + crop.roi.y) * 64 + x + crop.roi.x], `(${x + crop.roi.x},${y + crop.roi.y}) leaves the fence`).toBe(255);
+              }
+            }
           }
           const data = crop.data.slice();
           for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {

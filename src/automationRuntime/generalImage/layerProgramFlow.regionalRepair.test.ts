@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
 import { regionalAfterFreeTurnAllowed, removalHighPassStd, removalTargetNoun, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, size } from './layerProgramFlow.unionPaid.fixture';
@@ -457,6 +458,9 @@ it('the regional removal prompt names the grounded target instead of the critic 
   const prompt = 'generative' in source ? source.generative.prompt : '';
   expect(prompt).toBe('the surface continuing unbroken where the white charging cable and plug was');
   expect(prompt).not.toMatch(/\b(?:remain|visible|ghosts?)\b/iu);
+  // The compiled instruction the provider receives names the target exactly once.
+  const compiled = paidPatchPrompt(prompt, { kind: 'remove', width: 64, height: 32 });
+  expect(compiled.split('white charging cable and plug').length - 1).toBe(1);
 });
 
 it('a removal target built from several grounded parts names each one, and never an excluded part', () => {

@@ -321,6 +321,20 @@ it('Apply Look on the whole project records the run, closes to the page and focu
   await waitFor(() => expect(document.activeElement).toBe(status));
 });
 
+it('focuses the page band, not the header launcher that comes before it in the page', async () => {
+  takeClosedProjectMethodRun('shop');
+  const launcher = document.body.appendChild(document.createElement('button'));
+  launcher.setAttribute('data-project-methods-open', 'true');
+  const band = document.body.appendChild(document.createElement('section'));
+  band.tabIndex = -1;
+  band.setAttribute('data-project-method-band', 'true');
+  onTestFinished(() => { launcher.remove(); band.remove(); });
+  const { onClose } = await openWholeProjectApply(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(document.activeElement).toBe(band));
+});
+
 it('keeps the dialog open with its message when the run is refused', async () => {
   takeClosedProjectMethodRun('shop');
   const { onClose } = await openWholeProjectApply();
