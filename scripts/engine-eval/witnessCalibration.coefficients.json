@@ -1,0 +1,95 @@
+{
+  "generatedBy": "scripts/engine-eval/witnessCalibration.ts",
+  "rule": "veto",
+  "fit": {
+    "l2": 3,
+    "iterations": 3000,
+    "rate": 0.5
+  },
+  "model": {
+    "features": [
+      "tonalRingExcess",
+      "seamRatio",
+      "labSeamRatio",
+      "chromaSeamRatio",
+      "retainedContour",
+      "textureLoss",
+      "interiorDepartureRatio",
+      "haloFraction",
+      "castShadowFraction",
+      "chromaHaloFraction",
+      "interiorBlotchShare",
+      "coherentSeamRatio"
+    ],
+    "mean": [
+      0.041642,
+      0.98987,
+      0.902204,
+      1.11038,
+      0.03461,
+      0.708965,
+      1.011466,
+      0.071075,
+      0.0918,
+      0.022433,
+      0.163821,
+      0.760732
+    ],
+    "scale": [
+      0.342192,
+      0.572449,
+      0.489472,
+      0.588593,
+      0.115619,
+      1.453493,
+      2.558762,
+      0.066126,
+      0.129982,
+      0.055888,
+      0.236317,
+      2.323216
+    ],
+    "weights": [
+      -0.284757,
+      0.109786,
+      0.112192,
+      0.915923,
+      -0.098418,
+      0.447859,
+      0.36754,
+      -0.018284,
+      -0.426166,
+      -0.230227,
+      0.581481,
+      0.320944
+    ],
+    "bias": 0.928931,
+    "threshold": 0.2922
+  },
+  "crossValidation": {
+    "groups": 35,
+    "hand": {
+      "truePositive": 96,
+      "falsePositive": 26,
+      "falseNegative": 47,
+      "trueNegative": 50,
+      "lostBanked": []
+    },
+    "calibrated": {
+      "truePositive": 103,
+      "falsePositive": 26,
+      "falseNegative": 40,
+      "trueNegative": 50,
+      "lostBanked": [
+        "showcase-video/w15-backpack"
+      ]
+    },
+    "veto": {
+      "truePositive": 94,
+      "falsePositive": 21,
+      "falseNegative": 49,
+      "trueNegative": 55,
+      "lostBanked": []
+    }
+  }
+}

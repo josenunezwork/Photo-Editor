@@ -25,7 +25,7 @@ import {
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
 import type { NativeLamaInpainter } from './lamaNativeRunner';
-import { createWorkerSceneModelTools } from './sceneModelWorkerAdapter';
+import { createWorkerSceneModelTools, SceneSamMemo } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
@@ -854,6 +854,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
+  // Repeated identical scene SAM questions on the same photo reuse the completed answer (bounded LRU).
+  const sceneSamMemo = new SceneSamMemo();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1756,7 +1758,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           segment: async (query, signal) => query.mode === 'text'
             ? (await segmentTextBatch([query], signal))[0]!
             : sam.segment(query, signal),
-        });
+        }, sceneSamMemo);
         let result: GeneralImageSceneSamResult;
         if (parsed.kind === 'count-glass-panes') {
           const detected = await tools.countGlassPanes?.(controller.signal) ?? null;
@@ -1777,7 +1779,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         } else {
           const rawMasks = parsed.kind === 'segment-text'
             ? await tools.segmentText?.(parsed.text, controller.signal) ?? null
-            : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
+            : parsed.kind === 'segment-points'
+              ? await tools.segmentPoints?.(parsed.prompt, parsed.label, controller.signal) ?? null
+              : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
           result = Object.freeze({
             kind: 'masks' as const,
             ...(rawMasks === null ? { unavailable: true as const } : {}),

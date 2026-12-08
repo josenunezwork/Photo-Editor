@@ -41,7 +41,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       <button
         type="button"
         data-ask-area-tool="point"
-        aria-label={ASK_AREA_COPY.pointTool}
+        aria-label={ASK_AREA_COPY.pointToolLabel}
         aria-pressed={area.toolMode === 'point'}
         title={ASK_AREA_COPY.pointToolTooltip}
         disabled={disabled || area.finding}
@@ -54,7 +54,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       <button
         type="button"
         data-ask-area-tool="brush"
-        aria-label={ASK_AREA_COPY.brushTool}
+        aria-label={ASK_AREA_COPY.brushToolLabel}
         aria-pressed={area.toolMode === 'brush'}
         title={ASK_AREA_COPY.brushToolTooltip}
         disabled={disabled || area.finding}

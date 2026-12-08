@@ -236,8 +236,8 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
     const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
     expect(firstPainted.data[paintedInsideIdx]).toBe(255);
-    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(122);
-    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(80);
+    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(182);
+    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(159);
     expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
 
     // Removing the chip detaches the selection from Ask without writing History
@@ -247,7 +247,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     // Point at Object gesture marks the hat on one click without writing History
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointTool }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointToolLabel }));
     const pointSurface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="point"]')!;
     expect(pointSurface).not.toBeNull();
     fireEvent(pointSurface, new MouseEvent('pointerdown', { button: 0, clientX: 80, clientY: 32, bubbles: true }));
@@ -381,7 +381,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     unsubscribe();
   });
 
-  it.each([ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
+  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
     workspace.tabIndex = -1;
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
     const composerRef = createRef<HTMLTextAreaElement>();

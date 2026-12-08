@@ -10,7 +10,7 @@ import {
   inspectProjectedClearance,
   normRectToCropRect,
 } from '@/lib/automation/generalImage/assetPlacement';
-import { cylinderWrapBounds, detectCylindricalSurface, fitArtworkOnCylinder } from '@/lib/automation/generalImage/cylinderSurface';
+import { cylinderWrapBounds, detectCylindricalSurface, fitArtworkOnCylinder, type CylinderSurface, type CylinderWrap } from '@/lib/automation/generalImage/cylinderSurface';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import {
@@ -497,12 +497,7 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
   let corners: QuadCorners | null = null;
   let usedMeasuredPanel = false;
   let detectedPanelCorners: QuadCorners | undefined;
-  if (markReplace.placementCorners) {
-    if (!homographyFromUnitSquare(markReplace.placementCorners)) {
-      throw new SourceUnavailableError('asset', 'The replacement placement corners do not form a valid plane.');
-    }
-    corners = markReplace.placementCorners;
-  } else {
+  const planarPlacement = () => {
     const mattePanel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
     const imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
     const panel = mattePanel ?? imagePanel;
@@ -512,10 +507,29 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
       usedMeasuredPanel = true;
       detectedPanelCorners = imagePanel ?? undefined;
     } else {
+      usedMeasuredPanel = false;
+      detectedPanelCorners = undefined;
       const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
       const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
       const fallbackSlot = oldQuad ?? brandMarkBoxCorners(panelBox);
       corners = fitSurfaceArtwork(asset, fallbackSlot, markReplace.insetPx ?? 0);
+    }
+  };
+  let curved = null as CylinderPlacement | null;
+  if (markReplace.placementCorners) {
+    if (!homographyFromUnitSquare(markReplace.placementCorners)) {
+      throw new SourceUnavailableError('asset', 'The replacement placement corners do not form a valid plane.');
+    }
+    corners = markReplace.placementCorners;
+  } else {
+    curved = detectMarkReplaceCylinder(
+      cleanPlate, effectiveAllowed, panelBox, asset, oldMarkInfo.mask, oldMarkInfo.activePixels > 0, markReplace.insetPx ?? 2,
+    );
+    if (curved) {
+      corners = curved.corners;
+      usedMeasuredPanel = true;
+    } else {
+      planarPlacement();
     }
   }
   if (!corners) {
@@ -523,25 +537,41 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
   }
 
   const exteriorRing = ring.some(Boolean) ? ring : computeRing(effectiveAllowed, width, height, 12);
-  const finish = markReplace.finish ?? (usedMeasuredPanel ? 'print' : 'decal');
-  const gamma = markReplace.gamma ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_GAMMA);
-  const shadeRange = markReplace.shadeRange ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_SHADE_RANGE);
-  // On measured 4-edge panels, B_clean already carries native panel grain (with exterior ring grain
-  // restored inside sendMask for paid clean plates); on rectangular/explicit slots, sample exterior ring grain.
-  const projectionRing = usedMeasuredPanel ? undefined : exteriorRing;
-  const projected = projectReplacementMarkOntoCleanPlate({
-    cleanPlate,
-    asset,
-    corners,
-    allowed: effectiveAllowed,
-    ring: projectionRing,
-    panelBox,
-    ...(detectedPanelCorners ? { panelCorners: detectedPanelCorners } : {}),
-    finish,
-    gamma,
-    shadeRange,
-    opacity,
-  });
+  const project = (placement: CylinderPlacement | null) => {
+    const placed = (placement?.corners ?? corners) as QuadCorners;
+    const measured = placement ? true : usedMeasuredPanel;
+    const finish = markReplace.finish ?? (measured ? 'print' : 'decal');
+    const gamma = markReplace.gamma ?? (measured ? undefined : DEFAULT_SANDWICH_GAMMA);
+    const shadeRange = markReplace.shadeRange ?? (measured ? undefined : DEFAULT_SANDWICH_SHADE_RANGE);
+    const panelCorners = placement ? undefined : detectedPanelCorners as QuadCorners | undefined;
+    const projected = projectReplacementMarkOntoCleanPlate({
+      cleanPlate,
+      asset,
+      corners: placed,
+      allowed: effectiveAllowed,
+      // On measured 4-edge panels, B_clean already carries native panel grain (with exterior ring grain
+      // restored inside sendMask for paid clean plates); on rectangular/explicit slots, sample exterior ring grain.
+      ring: measured ? undefined : exteriorRing,
+      panelBox,
+      ...(panelCorners ? { panelCorners } : {}),
+      finish,
+      gamma,
+      shadeRange,
+      opacity,
+      ...(placement ? { cylinder: placement } : {}),
+    });
+    return { projected, placed, finish, gamma, shadeRange, panelCorners };
+  };
+  let result = project(curved);
+  if (!result.projected && curved) {
+    // The wrap touched a protected pixel: fall back to the planar placement a flat part would have had.
+    curved = null;
+    planarPlacement();
+    if (!corners) throw new SourceUnavailableError('asset', 'The replacement graphic does not fit on the measured surface.');
+    result = project(null);
+  }
+  const { projected, finish, gamma, shadeRange, panelCorners: detectedCorners } = result;
+  corners = result.placed;
   if (!projected) {
     throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
   }
@@ -561,10 +591,11 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     asset,
     corners,
     allowed: effectiveAllowed,
-    ...(detectedPanelCorners ? { panelCorners: detectedPanelCorners } : {}),
+    ...(detectedCorners ? { panelCorners: detectedCorners } : {}),
     finish,
     gamma,
     shadeRange,
+    ...(curved ? { cylinder: curved } : {}),
   });
   const counters: MarkReplaceSandwichCounters = Object.freeze({
     reached,
@@ -640,40 +671,51 @@ export function replayLocalMarkReplaceCrop(input: {
     cleanPlate = clampCropToMatte(rgbCrop, removed, oldMarkInfo.mask, { preserveAlpha: true, linearBlend: true });
   }
 
-  let corners: QuadCorners | null = null;
-  let usedMeasuredPanel = false;
-  const mattePanel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
-  const imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
-  const panel = mattePanel ?? imagePanel;
-  if (panel) {
-    const nameplate = oldMarkInfo.activePixels > 0 ? oldMarkSubQuad(panel, oldMarkInfo.mask, width, height) : null;
-    corners = nameplate ? fitSurfaceArtwork(asset, nameplate, 0) : fitSurfaceArtwork(asset, panel, input.insetPx ?? 2);
-    usedMeasuredPanel = true;
-  } else {
-    const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
-    const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
-    const fallbackSlot = oldQuad ?? brandMarkBoxCorners(panelBox);
-    corners = fitSurfaceArtwork(asset, fallbackSlot, input.insetPx ?? 0);
-  }
-  if (!corners) return null;
-
   const exteriorRing = ring.some(Boolean) ? ring : computeRing(effectiveAllowed, width, height, 12);
-  const finish = input.finish ?? (usedMeasuredPanel ? 'print' : 'decal');
-  const gamma = input.gamma ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_GAMMA);
-  const shadeRange = input.shadeRange ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_SHADE_RANGE);
-  const projectionRing = usedMeasuredPanel ? undefined : exteriorRing;
-  const projected = projectReplacementMarkOntoCleanPlate({
-    cleanPlate,
-    asset,
-    corners,
-    allowed: effectiveAllowed,
-    ring: projectionRing,
-    panelBox,
-    ...(imagePanel ? { panelCorners: imagePanel } : {}),
-    finish,
-    gamma,
-    shadeRange,
-  });
+  const project = (placement: CylinderPlacement | null) => {
+    let corners: QuadCorners | null = null;
+    let usedMeasuredPanel = false;
+    let imagePanel = null as QuadCorners | null;
+    if (placement) {
+      corners = placement.corners;
+      usedMeasuredPanel = true;
+    } else {
+      const mattePanel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+      imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+      const panel = mattePanel ?? imagePanel;
+      if (panel) {
+        const nameplate = oldMarkInfo.activePixels > 0 ? oldMarkSubQuad(panel, oldMarkInfo.mask, width, height) : null;
+        corners = nameplate ? fitSurfaceArtwork(asset, nameplate, 0) : fitSurfaceArtwork(asset, panel, input.insetPx ?? 2);
+        usedMeasuredPanel = true;
+      } else {
+        const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
+        const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
+        const fallbackSlot = oldQuad ?? brandMarkBoxCorners(panelBox);
+        corners = fitSurfaceArtwork(asset, fallbackSlot, input.insetPx ?? 0);
+      }
+    }
+    if (!corners) return null;
+    const finish = input.finish ?? (usedMeasuredPanel ? 'print' : 'decal');
+    const gamma = input.gamma ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_GAMMA);
+    const shadeRange = input.shadeRange ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_SHADE_RANGE);
+    return projectReplacementMarkOntoCleanPlate({
+      cleanPlate,
+      asset,
+      corners,
+      allowed: effectiveAllowed,
+      ring: usedMeasuredPanel ? undefined : exteriorRing,
+      panelBox,
+      ...(imagePanel ? { panelCorners: imagePanel } : {}),
+      finish,
+      gamma,
+      shadeRange,
+      ...(placement ? { cylinder: placement } : {}),
+    });
+  };
+  const curved = detectMarkReplaceCylinder(
+    cleanPlate, effectiveAllowed, panelBox, asset, oldMarkInfo.mask, oldMarkInfo.activePixels > 0, input.insetPx ?? 2,
+  );
+  const projected = (curved && project(curved)) || project(null);
   if (!projected) return null;
   const placedData = oldMarkInfo.activePixels > 0
     ? restoreVisibleCleanPlateGrain(rgbCrop, cleanPlate, projected.image.data, oldMarkInfo.mask, effectiveAllowed)
@@ -950,6 +992,39 @@ function renderMarkOnFlatSurface(
     alpha,
     { preserveAlpha: true, linearBlend: true },
   );
+}
+
+type CylinderPlacement = {
+  readonly cylinder: CylinderSurface;
+  readonly wrap: CylinderWrap;
+  readonly corners: QuadCorners;
+};
+
+/**
+ * Mark-replace placement on a curved part. Only a clearly detected side-on cylinder (straight parallel
+ * silhouette confirmed by a rim or cylindrical shading) returns a wrap; flat parts return null so the
+ * planar quad path runs untouched. The wrap lands where the old mark was, else fills the body.
+ */
+function detectMarkReplaceCylinder(
+  cleanPlate: RgbCrop,
+  allowed: Uint8Array,
+  panelBox: PixelRect,
+  asset: RgbaImage,
+  oldMarkMask: Uint8Array,
+  oldMarkActive: boolean,
+  insetPx: number,
+): CylinderPlacement | null {
+  const cylinder = detectCylindricalSurface(cleanPlate, allowed, panelBox);
+  if (!cylinder) return null;
+  const oldBox = oldMarkActive ? maskBoundingBox(oldMarkMask, cleanPlate.width, cleanPlate.height, 1) : null;
+  const wrap = fitArtworkOnCylinder(cylinder, asset, { insetPx: oldBox ? 0 : insetPx, targetRect: oldBox });
+  if (!wrap) return null;
+  const bounds = cylinderWrapBounds(cylinder, wrap);
+  const corners: QuadCorners = [
+    { x: bounds.x0, y: bounds.y0 }, { x: bounds.x1, y: bounds.y0 },
+    { x: bounds.x1, y: bounds.y1 }, { x: bounds.x0, y: bounds.y1 },
+  ];
+  return { cylinder, wrap, corners };
 }
 
 /**
