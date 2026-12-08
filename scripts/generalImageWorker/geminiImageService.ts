@@ -190,18 +190,22 @@ export interface GeminiImageServiceOptions {
   /**
    * Nano Banana 3 regional removals, clean plates and repairs only (2.1 and Lite never change). 'envelope' sends the
    * mask picture and its sentence on an aspect canvas; 'hard-mask' sends the crop at native size as a tagged base image
-   * with a tagged binary mask and asks for a PNG reply; 'auto' uses the hard mask for GEMINI_HARD_MASK_AUTO_PATCH_KINDS.
+   * with a tagged binary mask and asks for a PNG reply; 'auto' (default) uses the hard mask for removals only
+   * (GEMINI_HARD_MASK_AUTO_PATCH_KINDS).
    * A crop the hard mask cannot take (photo under 512 px a side, over the 2K budget, not opaque) keeps the envelope.
    */
   readonly regionalMask?: GeminiRegionalMaskMode;
 }
 /**
- * The kinds 'auto' sends with the hard mask: none yet. Live A/B (lane nb3mask, 2026-12-08, 8 removal scenes x 2): the
- * hard mask cut change outside the mask about 6x (median exterior MAE 0.4 vs 2.6) and refused 2/16 vs 4/16, but the
- * looks tied, it cost 4% more and took 1.5 s longer per call, and it sends more of the photo for small crops (grown to
- * 512 px) plus the mask on every call, a change to what leaves the device by default that needs the owner's word.
+ * The kinds 'auto' (the default) sends with the hard mask: removals (owner decision 2026-12-08). Live, the hard mask cut
+ * change outside the mask about 6x and halved guard refusals on removal scenes. It sends the envelope's crop grown with
+ * real photo to at least 512 px a side, at the crop's own resolution as PNG, with the binary mask on every call. A crop
+ * the hard mask cannot take, or whose price bound exceeds the call's hold, keeps the envelope; `regionalMask:
+ * 'envelope'` forces the envelope for every kind. Clean plates and repairs stay on the envelope unless 'hard-mask' is set.
  */
-export const GEMINI_HARD_MASK_AUTO_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set<PaidPatchKind>([]);
+export const GEMINI_HARD_MASK_AUTO_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set<PaidPatchKind>(['remove']);
+/** 'auto' sends a different set of kinds with the hard mask than 'hard-mask' does, so receipts and caches tell them apart. */
+export const GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX = '-mask-remove-v1';
 export const GEMINI_REGIONAL_MASK_DEFAULT: GeminiRegionalMaskMode = 'auto';
 
 export interface GeminiImageService {
@@ -1136,7 +1140,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
   const hardMaskKinds: ReadonlySet<PaidPatchKind> = imageModel !== REVIEWED_MODEL || regionalMask === 'envelope' ? new Set()
     : regionalMask === 'hard-mask' ? GEMINI_HARD_MASK_PATCH_KINDS : GEMINI_HARD_MASK_AUTO_PATCH_KINDS;
   const executionRevision = lite ? baseRevision + GEMINI_IMAGE_LITE_REVISION_SUFFIX
-    : imageModel === REVIEWED_MODEL ? baseRevision + GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX + (hardMaskKinds.size > 0 ? GEMINI_HARD_MASK_REVISION_SUFFIX : '') : baseRevision;
+    : imageModel === REVIEWED_MODEL ? baseRevision + GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX + (hardMaskKinds.size === 0 ? '' : regionalMask === 'auto' ? GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX : GEMINI_HARD_MASK_REVISION_SUFFIX) : baseRevision;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
   const fullFrameMinimum = lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS;

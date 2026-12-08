@@ -153,14 +153,37 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     }
   });
 
-  it('keeps the envelope for a non-opaque crop, for additions and relighting, and under envelope or the default auto', async () => {
-    for (const run_ of [run({ mode: 'hard-mask', opaque: false }), run({ mode: 'hard-mask', kind: 'add-integrate' }), run({ mode: 'hard-mask', kind: 'composite-relight' }), run({ mode: 'envelope' }), run({})]) {
+  it('keeps the envelope for a non-opaque crop, for additions and relighting, and when the envelope is forced', async () => {
+    for (const run_ of [run({ mode: 'hard-mask', opaque: false }), run({ mode: 'hard-mask', kind: 'add-integrate' }), run({ mode: 'hard-mask', kind: 'composite-relight' }), run({ mode: 'envelope' }), run({ opaque: false })]) {
       const { body } = await run_;
       expect(body).not.toBeNull();
       expect(images(body!).some(part => part.annotations)).toBe(false);
       expect(body!.response_format.mime_type).toBe('image/jpeg');
     }
-    expect((await run({})).revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
+    expect((await run({ mode: 'envelope' })).revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
+  });
+
+  it('sends removals with the hard mask by default, under its own revision, and nothing else', async () => {
+    const removal = await run({}), forced = await run({ mode: 'hard-mask' });
+    expect(removal.revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1');
+    expect(forced.revision).not.toBe(removal.revision);
+    // The default removal body is exactly the forced hard-mask body: tagged base and mask, PNG reply.
+    expect(JSON.stringify(removal.body)).toBe(JSON.stringify(forced.body));
+    expect(images(removal.body!).map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
+    for (const kind of ['clean-plate', 'surgical-repair', 'add-integrate', 'composite-relight'] as const) {
+      const other = await run({ kind });
+      expect(images(other.body!).some(part => part.annotations), kind).toBe(false);
+      expect(other.body!.response_format.mime_type, kind).toBe('image/jpeg');
+    }
+  });
+
+  it('steps a default removal aside to the envelope when the hold does not cover the native crop', async () => {
+    const big = { size: { width: 1600, height: 1200 }, marks: [{ x: 300, y: 300, w: 1000, h: 700 }] };
+    const at = async (mode: GeminiRegionalMaskMode | undefined, maxCostMicros: number) => run({ ...(mode ? { mode } : {}), ...big, extra: { maxCostMicros, quality: undefined } });
+    const held = await at(undefined, 135_000), envelopeHeld = await at('envelope', 135_000);
+    expect(JSON.stringify(held.body)).toBe(JSON.stringify(envelopeHeld.body));
+    expect(String(held.error)).toBe(String(envelopeHeld.error));
+    expect((await at(undefined, 140_000)).body!.response_format).toMatchObject({ mime_type: 'image/png', image_size: '2K' });
   });
 
   it('leaves 2.1 and Lite bodies and identities untouched by the mode', async () => {
