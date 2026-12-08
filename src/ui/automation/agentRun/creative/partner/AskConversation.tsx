@@ -9,6 +9,7 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
+import { askOperationChangesNothing } from './useAskKeep';
 import { useId, useState, type ReactNode, type Ref } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
@@ -142,7 +143,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const draftGraph = showDraftDetails && view.publication !== 'committed' ? view.currentDraft?.graph : null;
-  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.flatMap(operation =>
+  // A step "Undo that" set to zero is still in the graph but not on the photo, so it is not listed as a draft step.
+  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.filter(operation => !askOperationChangesNothing(operation)).flatMap(operation =>
     view.brief?.clauses.filter(clause => clause.support === 'executable' && clause.operation?.kind === operation.kind
       && (clause.scope.kind === 'whole-photo' ? operation.scope.kind === 'whole-photo'
         : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).map(clause => clause.wording) ?? []

@@ -395,3 +395,17 @@ describe('handing an on-device removal decline to the engine review', () => {
       .toBe(`${ASK_COPY.markRemovalDeclined('logo')} ${ASK_COPY.retouchTools('logo', false)}`);
   });
 });
+
+it('stops announcing a draft description once that draft is discarded', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const description = 'Cropped to the marked area.';
+  const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
+  const asked = { ...request, reply: description, replyDrafted: true };
+  const mounted = render(<AskExperience {...input(view)} messages={[asked]} />);
+  expect(screen.getByRole('status').textContent).toBe(description);
+  const discarded = { ...view, currentDraft: null, displayedFrame: null, publicationReview: null, decision: null,
+    presentation: 'live-document' as const, viewRevision: view.viewRevision + 1 };
+  mounted.rerender(<AskExperience {...input(discarded)} messages={[{ ...asked, discarded: true }]} />);
+  expect(screen.getByRole('status').textContent).not.toBe(description);
+});
