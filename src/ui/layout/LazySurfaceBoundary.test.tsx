@@ -130,6 +130,33 @@ describe('retryable lazy surfaces', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('keeps a rendering defect inside its closeable dialog and tries again when it is reopened', async () => {
+    let broken = true;
+    function Export({ open }: { open: boolean; onOpenChange?: (open: boolean) => void }) {
+      if (open && broken) throw new Error('broken render');
+      return <p>{open ? 'Open export' : 'Closed export'}</p>;
+    }
+    const Surface = retryableSurface<{ open: boolean; onOpenChange?: (open: boolean) => void }>(async () => ({ default: Export }), 'Export');
+    await Surface.preload();
+    const close = vi.fn();
+    const view = (open: boolean) => <><textarea defaultValue="Unsaved" /><Suspense fallback={null}><Surface open={open} onOpenChange={close} /></Suspense></>;
+    const rendered = render(view(true));
+    // The failed dialog is modal, so the editor behind it is hidden from role queries but must stay mounted.
+    const editor = rendered.container.querySelector('textarea');
+    expect(editor).not.toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(COPY.broken('Export'));
+    expect(screen.queryByRole('button', { name: COPY.retry })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.unsafeReload })).toBeNull();
+    fireEvent.click(screen.getByText(COPY.close, { selector: 'button' }));
+    expect(close).toHaveBeenCalledWith(false);
+    rendered.rerender(view(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    broken = false;
+    rendered.rerender(view(true));
+    expect(screen.getByText('Open export')).toBeTruthy();
+    expect(rendered.container.querySelector('textarea')).toBe(editor);
+  });
+
   it('renders a preloaded surface synchronously without showing its Suspense fallback', async () => {
     const load = vi.fn().mockResolvedValue({
       default: ({ label }: { label: string }) => <p>{label}</p>,
