@@ -48,6 +48,15 @@ describe('agy wire previews', () => {
     expect(projected.previews[0]!.mimeType).toBe('image/jpeg');
   });
 
+  it('keeps annotated photo renders (numbered parts, coverage, difference) as PNG', () => {
+    const png = noisyPhoto(320, 240);
+    const projected = projectAgyRequest(withPreviews([
+      preview('scene-numbered-parts', 'source', png), preview('coverage-1', 'candidate', png), preview('candidate-difference', 'candidate', png),
+    ]));
+    for (const image of projected.promptBlocks.filter(block => block.type === 'image')) expect(image).toMatchObject({ mimeType: 'image/png' });
+    expect(projected.imageCount).toBe(3);
+  });
+
   it('keeps alpha overlays, flat annotations and small previews as PNG', () => {
     const alpha = noisyPhoto(320, 240, 200);
     const flatPng = flat(320, 240);

@@ -14,7 +14,8 @@ const PHOTO_MIN_DISTINCT_COLOURS = 2048;
 /** The JPEG must be clearly smaller, otherwise the PNG is kept. */
 const MAX_JPEG_TO_PNG_RATIO = 0.7;
 const PHOTO_ROLES = new Set(['source', 'candidate', 'reference']);
-const NON_PHOTO_ASSET_IDS = new Set(['candidate-difference']);
+/** Plain photo views only; numbered-part, target, coverage and difference renders carry hard-edged marks and stay PNG. */
+const PLAIN_PHOTO_ASSET_ID = /^(source|candidate(-\d+)?|overview-(before|after)|crop-\d+|original-region|working-parent|[\w-]+-(before|after))$/;
 
 export interface AgyPreviewImage {
   readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -35,7 +36,7 @@ function previewIdentity(metadata: string): { role: string; assetId: string; cro
 export function agyWirePreview(metadata: string, image: AgyPreviewImage): AgyPreviewImage {
   if (image.mimeType !== 'image/png') return image;
   const identity = previewIdentity(metadata);
-  if (!identity || identity.cropped || !PHOTO_ROLES.has(identity.role) || NON_PHOTO_ASSET_IDS.has(identity.assetId)) return image;
+  if (!identity || identity.cropped || !PHOTO_ROLES.has(identity.role) || !PLAIN_PHOTO_ASSET_ID.test(identity.assetId)) return image;
   const pngBytes = Math.floor(image.data.length * 3 / 4);
   if (pngBytes < AGY_PREVIEW_JPEG_MIN_PNG_BYTES) return image;
   const decoded = decodePngDataUrlSync(`data:image/png;base64,${image.data}`);
