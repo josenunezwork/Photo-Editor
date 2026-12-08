@@ -674,6 +674,9 @@ describe('hidden drawable refusal', () => {
     const { document: before, history, resourceBridge: bridge } = useEditorStore.getState();
     const showToast = vi.fn();
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool, showToast } });
+    // The cursor says so before the press does.
+    expect(result.current.cursorClass).toBe('cursor-not-allowed');
+    expect(result.current.pressBlock?.kind).toBe('hidden');
 
     const press = pointerDown(12, 12);
     act(() => result.current.onPointerDown(press));
@@ -869,5 +872,53 @@ describe('first-use selection cancellation', () => {
     expect(useEditorStore.getState().history).toBe(history);
     unmount();
     useEditorStore.getState().setResourceBridge(null);
+  });
+});
+
+describe('the canvas cursor agrees with the press before it happens', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 4, cloneSourceArmed: false },
+    });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  const blank = () => createBlankDocument(64, 64, 'agree');
+  const cases: readonly [string, () => EditorDocument, string | null][] = [
+    ['an unlocked pixel layer', blank, null],
+    ['a locked pixel layer', () => { const b = blank(); return updateLayer(b, b.activeLayerId!, (layer) => ({ ...layer, locked: true })); }, 'locked'],
+    ['a group', () => { const g = createGroupLayer({ name: 'Group', width: 64, height: 64 }); return replaceLayers(blank(), [g], g.id); }, 'not-pixels'],
+    ['a text layer', () => textLayerDocument('agree-text', ['Title']), 'text'],
+  ];
+
+  it.each(cases)('brush over %s', (_name, make, kind) => {
+    act(() => useEditorStore.getState().setDocument(make()));
+    const bridge = useEditorStore.getState().resourceBridge;
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush' as const, showToast: vi.fn() } });
+    expect(result.current.pressBlock?.kind ?? null).toBe(kind);
+    expect(result.current.cursorClass).toBe(kind ? 'cursor-not-allowed' : 'cursor-crosshair');
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    // The press starts a stroke (backs the layer up) exactly when the cursor allowed it.
+    expect(vi.mocked(bridge!.copyLayer).mock.calls.length + vi.mocked(bridge!.stageLayerBackup ?? vi.fn()).mock.calls.length > 0).toBe(kind === null);
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    unmount();
+  });
+
+  it('shows the Clone source target while Alt is held, and the plain crosshair after', () => {
+    act(() => useEditorStore.getState().setDocument(blank()));
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone' as const, showToast: vi.fn() } });
+    expect(result.current.cursorClass).toBe('cursor-crosshair');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
+    expect(result.current.cursorClass).toBe('cursor-clone-source');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false })); });
+    expect(result.current.cursorClass).toBe('cursor-crosshair');
+    act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: true }));
+    expect(result.current.cursorClass).toBe('cursor-clone-source');
+    unmount();
   });
 });

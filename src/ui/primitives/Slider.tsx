@@ -75,7 +75,7 @@ export function Slider({
   // with the spacing exception. Radix's Root takes pointer-down anywhere in the
   // band, so the 40px band is the real target and the 24px thumb is what the
   // finger aims at. Fine-pointer rendering is untouched.
-  const rootClassName = 'relative flex h-5 w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [@media(pointer:coarse)]:h-10';
+  const rootClassName = 'relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [@media(pointer:coarse)]:h-10';
   const displayValue = valueText ?? sliderValueText(value);
 
   if (disabled && disabledTooltipContent) {

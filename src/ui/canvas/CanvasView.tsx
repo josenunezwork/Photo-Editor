@@ -1074,6 +1074,8 @@ export interface OverlayLiveSignature {
   readonly quickMaskRevision: number;
   /** `selectionMoveRef.current.delta` — replaced (never mutated) per move while a selection is carried. */
   readonly selectionCarry: unknown;
+  /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
+  readonly pressBlocked: boolean;
 }
 
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
@@ -1124,7 +1126,8 @@ export function overlayRepaintIsRedundant(
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
-    && painted.selectionCarry === live.selectionCarry;
+    && painted.selectionCarry === live.selectionCarry
+    && painted.pressBlocked === live.pressBlocked;
 }
 
 function CanvasZoomReadout({
@@ -1521,6 +1524,7 @@ export function CanvasView() {
   const canvasInteractionState = useCanvasInteractionState();
   const {
     brushCursorRef,
+    pressBlockedRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -4269,6 +4273,7 @@ export function CanvasView() {
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
+        pressBlocked: pressBlockedRef.current,
       };
 
       const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
@@ -4614,7 +4619,7 @@ export function CanvasView() {
       // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
       // of tools that draw it, and `brushCursorMetrics` already refuses every other
       // tool, so this gate is only a data-availability check.
-      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {
+      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
@@ -9974,6 +9979,8 @@ export function CanvasView() {
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
+    pressBlock,
+    pressBlockReadoutRef,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
@@ -10434,7 +10441,10 @@ export function CanvasView() {
       onPointerLeave={clearPointerCursor}
       onPointerMove={(event) => {
         if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
-        else clearHealEdgeReadout();
+        else {
+          clearHealEdgeReadout();
+          if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
+        }
       }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       ref={containerRef}
@@ -10935,6 +10945,16 @@ export function CanvasView() {
         hidden
         ref={healEdgeReadoutRef}
       />
+      {/* Placed beside the pointer by `placePressBlockReadout`; the key replays the fade per reason. */}
+      <div
+        className="pointer-events-none absolute left-0 top-0 z-30 animate-fade-in whitespace-nowrap rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
+        data-press-block={pressBlock?.kind}
+        hidden
+        key={pressBlock?.kind ?? 'none'}
+        ref={pressBlockReadoutRef}
+      >
+        {pressBlock?.reason}
+      </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20
