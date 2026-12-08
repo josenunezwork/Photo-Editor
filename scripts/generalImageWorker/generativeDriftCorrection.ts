@@ -149,7 +149,8 @@ function isUniformSourceRing(source: Uint8Array, samples: readonly number[]): bo
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
  * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
  * any person mask; every other byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few
- * calibration pixels after structural exclusion (2; the drift reported is then the whole pool's), a fit that does not
+ * calibration pixels after structural exclusion (2; the drift reported is then the whole pool's when the mask has at
+ * least 64 pixels and the pool at least 5000, else the agreeing pixels'), a fit that does not
  * lower the calibration median local-mean deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency
  * exposure/white-balance envelope (5).
  * When the boundary ring is a uniform background and global calibration skips, a bounded per-channel linear-light
@@ -204,12 +205,14 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
   if (kept.length < MIN_CALIBRATION_PIXELS) {
     // Calibration failed, so the agreeing pixels (`kept`, empty when the carrier recoloured or reframed the whole
     // surround) cannot stand for the drift: report the median local-mean deltaE over the whole calibration pool.
+    // Only when the pool is a real ring (the uniform refusal's own preconditions): a tiny mask or a short collar has
+    // 9x9 local means that reach into the edited mask interior, so there the pool would report the edit as drift.
+    if (maskPixels < UNIFORM_RING_MIN_MASK_PIXELS || pool.length < MIN_CALIBRATION_PIXELS) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
     const poolStride = Math.max(1, Math.ceil(pool.length / MAX_FIT_SAMPLES));
     const poolSamples = pool.filter((_, at) => at % poolStride === 0);
     const poolSource = lowBand(source, source, width, height, poolSamples), poolCandidate = lowBand(candidate, source, width, height, poolSamples);
     const poolBefore = quantile(Float64Array.from(poolSamples, (_, at) => deltaE(poolSource, at * 3, poolCandidate, at * 3)), 0.5);
-    if (maskPixels >= UNIFORM_RING_MIN_MASK_PIXELS && pool.length >= MIN_CALIBRATION_PIXELS && isUniformSourceRing(source, poolSamples)
-      && poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
+    if (isUniformSourceRing(source, poolSamples) && poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
       return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.uniformBoundaryRefused);
     }
     return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.tooFewPixels);

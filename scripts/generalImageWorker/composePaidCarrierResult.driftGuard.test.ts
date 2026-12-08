@@ -80,3 +80,34 @@ describe('a regional patch that recoloured the whole surround', () => {
     expect(verdict.checkTrace.rejectedCheck).toBeUndefined();
   });
 });
+
+describe('a calibration pool under the calibration minimum (review round 1)', () => {
+  it('keeps main\'s measurement for tiny masks and short pools (no pooled report below the uniform-refusal preconditions)', () => {
+    // 2x2 frame, one masked pixel, uniformly recoloured surround: pool 3 < 5000 and mask 1 < 64.
+    const tinySource = new Uint8Array([200, 200, 200, 255, 10, 10, 10, 255, 200, 200, 200, 255, 200, 200, 200, 255]);
+    const tinyCarrier = new Uint8Array([20, 20, 20, 255, 20, 20, 20, 255, 20, 20, 20, 255, 20, 20, 20, 255]);
+    const tinyMask = new Uint8Array(16); tinyMask[7] = 255;
+    expect(correctGenerativeDrift(tinySource, tinyCarrier, tinyMask, 2, 2).measurements)
+      .toEqual({ driftDeltaEOutsideBefore: 0, driftDeltaEOutsideAfter: 0, driftCalibrationPixels: 0, driftSkipCode: DRIFT_SKIP_CODE.tooFewPixels });
+  });
+
+  it('accepts a zero-mean-exterior-drift surgical repair whose unprotected collar is under 5000 pixels', () => {
+    // The 9x9 local means of a 2 px collar reach into the edited mask interior; reporting them as exterior drift
+    // refused an already-billed patch whose exterior did not drift on average.
+    const src = new Uint8Array(width * height * 4), frm = new Uint8Array(width * height * 4);
+    const core = new Uint8Array(width * height), protectedPixels = new Uint8Array(width * height);
+    const inCollar = (x: number, y: number) => !inMask(x, y) && x >= 158 && x < 226 && y >= 158 && y < 226;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, at = i * 4, base = 90 + ((x * 7 + y * 3) % 15);
+      if (inMask(x, y)) { core[i] = 255; src.set([15, 15, 15, 255], at); frm.set([235, 235, 235, 255], at); continue; }
+      src.set([base, base + 10, base, 255], at);
+      if (inCollar(x, y)) { const sign = ((x + y) & 1) === 0 ? 1 : -1; frm.set([base + 12 * sign, base + 10 - 13 * sign, base, 255], at); }
+      else { protectedPixels[i] = 255; frm.set([base, base + 10, base, 255], at); }
+    }
+    const checkTrace: Record<string, number | string> = {};
+    expect(() => composePaidCarrierResult({ source: src, frame: frm.slice(), mask, width, height, target: { source: src, mask, width, height },
+      focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true, patchKind: 'surgical-repair',
+      prompt: 'Repair the dark scratch.', softZone: { core, protectedPixels }, checkTrace })).not.toThrow();
+    expect(checkTrace).toMatchObject({ driftSkipCode: DRIFT_SKIP_CODE.tooFewPixels, driftDeltaEOutsideAfter: 0 });
+  });
+});
