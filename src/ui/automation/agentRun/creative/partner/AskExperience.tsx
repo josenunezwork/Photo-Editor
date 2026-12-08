@@ -679,8 +679,10 @@ export function AskExperience(props: AskExperienceProps) {
       : view.reply.text;
   }
   if (view.currentDraft !== null) {
-    const userMessageCount = messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0);
-    const multiTurnOrUndo = userMessageCount > 1
+    // Only the requests that made this draft count: an earlier, already kept turn must not turn this Keep's line into
+    // the bare graph summary ("Pixelated") while the bar and the reply said "Pixelated, 96 px blocks".
+    const draftRequestCount = messages.reduce((count, message) => count + (message.role === 'user' && message.unkept ? 1 : 0), 0);
+    const multiTurnOrUndo = draftRequestCount > 1
       || draftName.current === null
       || /^undid\b/iu.test(draftName.current);
     keptSummary.current = multiTurnOrUndo ? (graphSummary ?? draftName.current) : (draftName.current ?? graphSummary);

@@ -35,6 +35,7 @@ import {
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
+import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
@@ -1858,11 +1859,15 @@ export function CanvasView() {
    */
   const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState('');
   // MAGIC2 N4 — surfaces that step aside while a draft waits for Keep read this, not Ask's files.
-  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null;
+  // A Keep's presentation hold keeps the draft's frame on screen, so it still counts as a draft on the photo.
+  const presentationHeld = useCanvasPresentationHeld();
+  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null || presentationHeld;
   useEffect(() => {
     publishCanvasDraftPresence(transientDocumentPreviewShowing);
     return () => publishCanvasDraftPresence(false);
   }, [transientDocumentPreviewShowing]);
+  // Frames skipped under a hold stay owed; the release presents the newest state at once.
+  useEffect(() => subscribeCanvasPresentationHold(() => { if (!canvasPresentationHeld()) dirtyRef.current = true; }), []);
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
@@ -3323,7 +3328,7 @@ export function CanvasView() {
       }
       const compositor = compositorRef.current;
 
-      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()
+      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
@@ -9988,7 +9993,8 @@ export function CanvasView() {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
     // A lost, restoring or failed display shows no photo. A press on that
     // blank surface must not move, paint or pick what the person cannot see.
-    if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {
+    // Under a Keep's presentation hold the photo on screen is a frozen draft frame, not the document a press would edit.
+    if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current) || canvasPresentationHeld()) {
       event.preventDefault();
       return;
     }
