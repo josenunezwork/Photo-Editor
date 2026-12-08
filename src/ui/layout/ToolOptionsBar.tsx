@@ -1830,6 +1830,8 @@ function ViewportZoomControls({
           onCompositionStart={zoomDraft.onCompositionStart}
           onFocus={zoomDraft.onFocus}
           onKeyDown={zoomDraft.onKeyDown}
+          // The zoom draft commits once on blur and Escape reverts it, so a label drag is one zoom.
+          scrub
           step={1}
           tooltip={zoomInputMeta.tooltip}
           value={zoomDraft.value}

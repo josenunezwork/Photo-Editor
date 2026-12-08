@@ -421,9 +421,9 @@ const LAYER_RASTER_MUTATION_TOOLS: ReadonlySet<EditorState['activeTool']> = new 
 /**
  * The Color Picker's hover swatch reads the GPU when the pointer settles
  * (PICKER_LOUPE_SETTLE_MS after the last move) and at most every
- * PICKER_LOUPE_MOVING_MS while it keeps moving. Each read is a synchronous
- * readback, measured at several milliseconds of main thread on a loaded Mac,
- * so these, not the display rate, bound what hovering costs.
+ * PICKER_LOUPE_MOVING_MS while it keeps moving, one fenced read in flight at a
+ * time. The read never waits on the GPU (see samplePickerColorAsync), so these
+ * bound how fresh the swatch is, not what hovering costs.
  */
 const PICKER_LOUPE_SETTLE_MS = 60;
 const PICKER_LOUPE_MOVING_MS = 250;
@@ -5075,6 +5075,43 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [activeRasterLayer, compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
 
+  /**
+   * The hover swatch's read of the same sample window as `samplePickerColor`,
+   * through the fenced PBO readbacks instead of a synchronous readPixels that
+   * drains the GPU on a pointer move. Both region reads run the region-sample
+   * shader (texelFetch + linear_to_srgb), the same conversion the click's read
+   * applies texel for texel, so the swatch shows what a click picks; the click
+   * itself stays on the synchronous read. Quad layers have no source-space rect
+   * and get no swatch, as before.
+   */
+  const samplePickerColorAsync = useCallback(
+    async (docPoint: LocalPoint): Promise<RgbaColor | null> => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      if (!compositor || !currentDocument) return null;
+      const size = toolOptions.pickerSampleSize;
+      try {
+        if (toolOptions.pickerSampleMerged) {
+          const merged = pickerSampleWindow(currentDocument.width, currentDocument.height, docPoint.x, docPoint.y, size);
+          if (!merged) return null;
+          const pixels = await compositor.readCompositeRegionPixelsSrgbAsync(currentDocument, { x: merged.rect.x, y: merged.rect.y, w: merged.rect.width, h: merged.rect.height });
+          return pixels ? samplePixels(pixels, merged.x, merged.y, size) : null;
+        }
+        const layer = activeRasterLayer(currentDocument);
+        if (!layer || layer.quad) return null;
+        const layerPoint = documentToSourcePoint(layer, docPoint);
+        const source = layerSourceSize(layer);
+        const local = pickerSampleWindow(source.w, source.h, layerPoint.x, layerPoint.y, size);
+        if (!local) return null;
+        const pixels = await compositor.readLayerRegionPixelsSrgbAsync(layer, { x: local.rect.x, y: local.rect.y, w: local.rect.width, h: local.rect.height });
+        return pixels ? samplePixels(pixels, local.x, local.y, size) : null;
+      } catch {
+        return null;
+      }
+    },
+    [activeRasterLayer, compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+  );
+
   const runPicker = useCallback(
     (docPoint: LocalPoint, background: boolean) => {
       const color = samplePickerColor(docPoint, true, showToast);
@@ -5105,13 +5142,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   // The Color Picker's live swatch: the colour a click would pick, beside the
   // pointer. It follows the pointer on every move by transform only; the
-  // sample itself (a bounded GPU readback) runs on a frame, when the pointer
+  // sample itself (a fenced GPU readback) starts on a frame, when the pointer
   // settles or every PICKER_LOUPE_MOVING_MS while it moves, never during a
-  // press or a pan, and not again over the same pixel. It reads the WebGL
-  // composite, so neither it nor the overlay can sample itself.
+  // press or a pan, and not again over the same pixel. A result is shown only
+  // if the pointer is still over the pixel it read and the document has not
+  // changed; otherwise the next read starts. It reads the WebGL composite, so
+  // neither it nor the overlay can sample itself.
   const pickerLoupeRef = useRef<HTMLDivElement | null>(null);
-  const pickerLoupeRun = useRef({ point: null as LocalPoint | null, docPoint: null as LocalPoint | null, frame: 0, timer: 0, sampledAt: -Infinity, sampledPixel: '', sample: samplePickerColor });
-  pickerLoupeRun.current.sample = samplePickerColor;
+  const pickerLoupeRun = useRef({ point: null as LocalPoint | null, docPoint: null as LocalPoint | null, frame: 0, timer: 0, sampledAt: -Infinity, sampledPixel: '', reading: 0, sample: samplePickerColorAsync });
+  pickerLoupeRun.current.sample = samplePickerColorAsync;
   const hidePickerLoupe = useCallback(() => {
     const run = pickerLoupeRun.current;
     if (run.frame) window.cancelAnimationFrame(run.frame);
@@ -5121,30 +5160,46 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     run.point = null;
     run.docPoint = null;
     run.sampledPixel = '';
+    // A read still in flight belongs to the hidden swatch; its result is dropped.
+    run.reading = 0;
     hidePointerReadout(pickerLoupeRef.current);
   }, []);
   const samplePickerLoupe = useCallback(function sampleFrame() {
     const run = pickerLoupeRun.current;
     run.frame = 0;
     const loupe = pickerLoupeRef.current;
-    if (!loupe || !run.point || !run.docPoint) return;
+    if (!loupe || !run.point || !run.docPoint || run.reading) return;
     // Still over the pixel last read: the swatch already shows it.
     const pixel = Math.floor(run.docPoint.x) + ',' + Math.floor(run.docPoint.y);
     if (pixel === run.sampledPixel && !loupe.hidden) return;
     run.sampledAt = performance.now();
     run.sampledPixel = pixel;
-    const color = run.sample(run.docPoint, false);
-    if (!color) {
-      hidePointerReadout(loupe);
-      return;
-    }
-    const hex = rgbaToHex(color);
-    const swatch = loupe.querySelector<HTMLElement>('[data-picker-loupe-swatch]');
-    const label = loupe.querySelector<HTMLElement>('[data-picker-loupe-hex]');
-    if (swatch) swatch.style.backgroundColor = hex;
-    if (label && label.textContent !== hex) label.textContent = hex;
-    loupe.dataset.pickerLoupe = hex;
-    placeBesidePointer(loupe, run.point);
+    const reading = performance.now();
+    run.reading = reading;
+    const document = useEditorStore.getState().document;
+    void run.sample(run.docPoint).then((color) => {
+      if (run.reading !== reading) return;
+      run.reading = 0;
+      const current = run.docPoint && Math.floor(run.docPoint.x) + ',' + Math.floor(run.docPoint.y);
+      if (!run.point || current !== pixel || useEditorStore.getState().document !== document) {
+        // The pointer or the document moved on while the GPU worked. A pending
+        // settle timer reads again; if the pointer already rested, read now.
+        run.sampledPixel = '';
+        if (run.point && !run.timer && !run.frame) run.frame = window.requestAnimationFrame(sampleFrame);
+        return;
+      }
+      if (!color) {
+        hidePointerReadout(loupe);
+        return;
+      }
+      const hex = rgbaToHex(color);
+      const swatch = loupe.querySelector<HTMLElement>('[data-picker-loupe-swatch]');
+      const label = loupe.querySelector<HTMLElement>('[data-picker-loupe-hex]');
+      if (swatch) swatch.style.backgroundColor = hex;
+      if (label && label.textContent !== hex) label.textContent = hex;
+      loupe.dataset.pickerLoupe = hex;
+      placeBesidePointer(loupe, run.point);
+    });
   }, []);
   const trackPickerLoupe = useCallback((point: LocalPoint, docPoint: LocalPoint) => {
     const run = pickerLoupeRun.current;

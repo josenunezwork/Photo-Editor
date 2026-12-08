@@ -979,23 +979,31 @@ describe('the Color Picker hover swatch', () => {
     return { ...pointerDown(x, y), type: 'pointermove', buttons } as PointerEvent<HTMLElement>;
   }
 
-  it('shows the colour a click would pick, read when the pointer settles, and never during a press', () => {
+  it('shows the colour a click would pick, read without a GPU stall when the pointer settles, and never during a press', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const runFrames = () => { const due = frames.splice(0); for (const callback of due) callback(performance.now()); };
-    const settle = () => { vi.runOnlyPendingTimers(); runFrames(); };
+    const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const runFrames = async () => { const due = frames.splice(0); for (const callback of due) callback(performance.now()); await flush(); };
+    const settle = async () => { vi.runOnlyPendingTimers(); await runFrames(); };
     let clock = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
-    const captureCompositeRectSample = vi.fn((_document: unknown, rect: { width: number; height: number }) => ({
-      data: new Uint8Array(rect.width * rect.height * 4).fill(0).map((_, index) => [0x33, 0x66, 0x99, 0xff][index % 4]!),
-      width: rect.width,
-      height: rect.height,
-    }));
+    const pixels = (rect: { w: number; h: number }) => ({
+      data: new Uint8Array(rect.w * rect.h * 4).fill(0).map((_, index) => [0x33, 0x66, 0x99, 0xff][index % 4]!),
+      width: rect.w,
+      height: rect.h,
+    });
+    // The click's synchronous read; the hover must never reach it.
+    const captureCompositeRectSample = vi.fn();
+    let release: (() => void) | null = null;
+    let hold = false;
+    const readCompositeRegionPixelsSrgbAsync = vi.fn((_document: unknown, rect: { w: number; h: number }) => hold
+      ? new Promise((resolve) => { release = () => resolve(pixels(rect)); })
+      : Promise.resolve(pixels(rect)));
     act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'loupe')));
     const { result, unmount } = renderHook(useHarness, {
-      initialProps: { activeTool: 'picker' as const, showToast: vi.fn(), compositor: { captureCompositeRectSample } as unknown as Compositor },
+      initialProps: { activeTool: 'picker' as const, showToast: vi.fn(), compositor: { captureCompositeRectSample, readCompositeRegionPixelsSrgbAsync } as unknown as Compositor },
     });
     const loupe = globalThis.document.createElement('div');
     loupe.hidden = true;
@@ -1004,9 +1012,10 @@ describe('the Color Picker hover swatch', () => {
 
     // The first move reads on the next frame; a second move in the same frame adds nothing.
     act(() => { result.current.onPointerMove(hover(10, 10)); result.current.onPointerMove(hover(11, 10)); });
-    expect(captureCompositeRectSample).not.toHaveBeenCalled();
-    runFrames();
-    expect(captureCompositeRectSample).toHaveBeenCalledTimes(1);
+    expect(readCompositeRegionPixelsSrgbAsync).not.toHaveBeenCalled();
+    await runFrames();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[0]![1]).toEqual({ x: 11, y: 10, w: 1, h: 1 });
     expect(loupe.hidden).toBe(false);
     expect(loupe.dataset.pickerLoupe).toBe('#336699');
     expect(loupe.querySelector('[data-picker-loupe-hex]')?.textContent).toBe('#336699');
@@ -1014,24 +1023,40 @@ describe('the Color Picker hover swatch', () => {
     // Moving on soon after: the swatch follows the pointer, and reads again only once it settles.
     clock += 10;
     act(() => result.current.onPointerMove(hover(20, 20)));
-    runFrames();
-    expect(captureCompositeRectSample).toHaveBeenCalledTimes(1);
-    settle();
-    expect(captureCompositeRectSample).toHaveBeenCalledTimes(2);
+    await runFrames();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(2);
     // Over the same document pixel it does not read again.
     clock += 300;
     act(() => result.current.onPointerMove(hover(20.4, 20.2)));
-    settle();
-    expect(captureCompositeRectSample).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(2);
+
+    // A read that lands after the pointer left its pixel is not shown; the next settle reads again.
+    hold = true;
+    clock += 300;
+    act(() => result.current.onPointerMove(hover(30, 30)));
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(3);
+    act(() => result.current.onPointerMove(hover(40, 40)));
+    hold = false;
+    release!();
+    await flush();
+    expect(loupe.style.transform).not.toBe('');
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(4);
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[3]![1]).toEqual({ x: 40, y: 40, w: 1, h: 1 });
 
     // A press hides it, and off the photo it hides instead of showing a stale colour.
-    act(() => result.current.onPointerMove(hover(20, 20, 1)));
+    act(() => result.current.onPointerMove(hover(40, 40, 1)));
     expect(loupe.hidden).toBe(true);
     clock += 100;
     act(() => result.current.onPointerMove(hover(200, 200)));
-    settle();
-    expect(captureCompositeRectSample).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(4);
     expect(loupe.hidden).toBe(true);
+    expect(captureCompositeRectSample).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     unmount();
     vi.useRealTimers();
