@@ -1,9 +1,0 @@
-{
-  "lane": "recolour2",
-  "files": [
-    "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-    "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Adds one optional recolor field, finishLayers (only 1, only with sourceFinishRgb24), and maps it to a finishLayers: 1 node param. A saved Look's stored operations never carry that field, and every operation without it validates and maps byte-for-byte as before (treatmentMapping.test: ratio and knot recolours unchanged; the new test checks the flag is absent without the field)."
-}

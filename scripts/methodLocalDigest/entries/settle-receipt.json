@@ -1,14 +1,15 @@
 {
-  "base": "03dcb964d718a04ded9b066f9fa4f66700314f42282d40e1ebee82040e518e7f",
-  "accepted": "049565c86068fb941d05d7a7c549a59115a20c719148fa996b6a0f2bab9ee92d",
+  "base": "049565c86068fb941d05d7a7c549a59115a20c719148fa996b6a0f2bab9ee92d",
+  "accepted": "dc1c887ca266762c796638dca5e13843c48902c63b1ea00ceda3734b9fe2ce5a",
   "declarations": [
     {
-      "lane": "tl9-tier0sweep",
+      "lane": "recolour2",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
       ],
       "kind": "equivalent",
-      "reason": "deriveClassicalSubject now measures estimateStudioSweepField(working) explicitly and passes it to studioSweepCutout, which previously computed the same default argument itself, and returns that field as a new optional `sweep` result field. Evidence, mattes, working raster and every existing field are unchanged; methodLocalSubject, methodLocalCatalog and subjectBackgroundFill suites pass unedited and sceneModelBuilder.tier0Sweep.test.ts pins main's tier-0 models on six synthetic scenes."
+      "reason": "Adds one optional recolor field, finishLayers (only 1, only with sourceFinishRgb24), and maps it to a finishLayers: 1 node param. A saved Look's stored operations never carry that field, and every operation without it validates and maps byte-for-byte as before (treatmentMapping.test: ratio and knot recolours unchanged; the new test checks the flag is absent without the field)."
     }
   ],
   "legacyIdentity": []
