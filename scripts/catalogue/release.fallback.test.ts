@@ -41,9 +41,10 @@ async function release(files: Record<string, Uint8Array | string>) {
 }
 
 describe('catalogue release fallback Look', () => {
-  it('derives the edge with the set-target rule from long edges; an unknown size or an empty folder keeps 2000', () => {
+  it('derives the edge with the set-target rule from long edges; unreadable headers are ignored when one is readable; none readable or an empty folder keeps 2000', () => {
     expect(releaseFallbackEdge([])).toBe(2000);
-    expect(releaseFallbackEdge([1000, 1000, null])).toBe(2000);
+    expect(releaseFallbackEdge([1000, 1000, null])).toBe(1000);
+    expect(releaseFallbackEdge([null, null])).toBe(2000);
     expect(releaseFallbackEdge([3000, 2400, 2000])).toBe(2000);
     expect(releaseFallbackEdge([1000, 1000, 1000, 1000, 1000])).toBe(1000);
     expect(releaseFallbackEdge([1300, 1500, 1500, 4000])).toBe(1200);

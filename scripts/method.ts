@@ -15,6 +15,7 @@ const usage = [
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
   'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gimpshoproj --name NAME',
+  'npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N]',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
   'Apply a saved .look.json locally to PNG, JPEG and WebP files in nested folders. No photos are uploaded.',
@@ -165,6 +166,11 @@ function photoSummary(row: MethodRunRow) {
 
 async function main() {
   const [subcommand, ...args] = process.argv.slice(2).filter(arg => arg !== '--');
+  if (subcommand === 'audit-set') {
+    const { runAuditSetCommand } = await import('./catalogue/auditSet');
+    await runAuditSetCommand(args);
+    return;
+  }
   if (subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h')) {
     console.log(usage);
     return;
@@ -268,7 +274,7 @@ async function main() {
     return;
   }
 
-  if (subcommand !== 'run') throw usageError('Choose create, margin-marks, run, proof-sheet, package or review-project.');
+  if (subcommand !== 'run') throw usageError('Choose create, margin-marks, run, proof-sheet, package, review-project or audit-set.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',
