@@ -24,6 +24,7 @@ import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { askAreaHideCoverMask, isAskAreaPointPick } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -37,7 +38,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -1208,7 +1209,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const selection = activeAskArea?.source === 'selection' && !wholeFrame.includingBackground
           && !editWords.every(namesCreativeAssignmentWholePhotoV1)
           ? liveDoc?.selection ?? null : null;
-        const markedMask = hasMarkedAskArea ? activeAskArea.featheredMask : selection?.data;
+        // A Point mark on something to hide covers its whole extent, not just the colour it followed.
+        const pointMask = hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)
+          && editWords.some(readsCreativeAssignmentAreaHideV1)
+          ? askAreaHideCoverMask(activeAskArea.featheredMask!, request.attempt.source.width, request.attempt.source.height) : null;
+        const markedMask = hasMarkedAskArea ? pointMask ?? activeAskArea.featheredMask : selection?.data;
         if (selection && request.scope.kind === 'whole-photo' && !adoptMarked) return refused('needs-target');
         if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (

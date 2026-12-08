@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
-import { interpretCreativeAssignmentLocallyV1, readsCreativeAssignmentAreaPixelateV1 } from './intentCompiler';
+import { interpretCreativeAssignmentLocallyV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './intentCompiler';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { readMarkRemovalRequest } from './markRemovalRequest';
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
@@ -281,6 +281,9 @@ describe('privacy words in a marked area draft a real pixelation sized to the ma
   it('the host measures the mark for exactly these words', () => {
     for (const text of ['pixelate this', 'Pixelate it.', 'censor the plate', 'hide the face', 'mosaic']) expect(readsCreativeAssignmentAreaPixelateV1(text), text).toBe(true);
     for (const text of ['blur the face', 'hide the logo', 'make it warmer', 'crop to this']) expect(readsCreativeAssignmentAreaPixelateV1(text), text).toBe(false);
+    // A Point mark covers its whole extent only for words that should hide it: any pixelation or a privacy blur.
+    for (const text of ['pixelate this', 'censor the plate', 'make the name unreadable', 'Blur the plate', 'blur it so it is unreadable', 'blur the face']) expect(readsCreativeAssignmentAreaHideV1(text), text).toBe(true);
+    for (const text of ['blur this', 'blur the background behind the person', 'make it warmer', 'hide the logo', 'brighten the face']) expect(readsCreativeAssignmentAreaHideV1(text), text).toBe(false);
   });
   it('maps to the editor’s own Pixelize at the drafted block size', () => {
     expect(mapCreativeAssignmentTreatmentV1({ kind: 'pixelate', blockPixels: 75 }, 'effect-1')).toEqual({ id: 'effect-1', type: 'pixelize',

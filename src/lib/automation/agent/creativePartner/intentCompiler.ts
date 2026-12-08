@@ -1594,6 +1594,17 @@ export function readsCreativeAssignmentAreaPixelateV1(wording: string): boolean 
 }
 
 /**
+ * Whether words ask a marked area to stop being readable: any pixelation, or a blur with the privacy words that
+ * already size it to the ceiling (“blur the plate”, “blur it so it's unreadable”). The host then covers a Point
+ * mark's whole extent instead of the colour it followed. A blur of the background behind something is not one.
+ */
+export function readsCreativeAssignmentAreaHideV1(wording: string): boolean {
+  if (readsCreativeAssignmentAreaPixelateV1(wording)) return true;
+  const text = wording.toLowerCase();
+  return /\b(?:blur|blurry|blurred)\b/u.test(text) && PRIVACY_BLUR_RE.test(text) && !/\b(?:background|backdrop|behind)\b/u.test(text);
+}
+
+/**
  * The mosaic block, in source pixels, that hides a marked area: a sixth of the mark's short edge, so about six blocks
  * cross it whatever its size (a 190 px face gets 32 px blocks and shows no eyes or mouth), never finer than 1/250 of
  * the photo's short edge (at least 4 px) and never above the native Pixelize ceiling of 96 px. Without the mark's
