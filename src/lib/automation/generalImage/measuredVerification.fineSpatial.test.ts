@@ -103,7 +103,8 @@ describe('spatial adjusts on a draft smaller than the photo', () => {
     for (const row of rows) {
       console.info(`draft accuracy ${row.name}: max ${row.max} mean ${row.mean.toFixed(3)} levels; `
         + `${(row.over2 * 100).toFixed(2)}% channels off by >2; true downsampled change on ${(row.trueChanged * 100).toFixed(2)}% of pixels`);
-      expect(Number.isFinite(row.mean)).toBe(true);
+      // The scaled draft is not exact: on edges it misses the full-size change by more than two levels (a draft follow-up).
+      expect(row.max).toBeGreaterThan(2);
     }
   });
 
