@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a37b74f8653231399e0b47b9846d2d7397119a1c",
-  "editorRevision": "a37b74f8653231399e0b47b9846d2d7397119a1c",
+  "qualifiedBase": "27cb81b66d126af2cbebd05f4d4ea64454fecff7",
+  "editorRevision": "27cb81b66d126af2cbebd05f4d4ea64454fecff7",
   "files": [
     {
       "path": "index.html",
@@ -1536,8 +1536,8 @@
     },
     {
       "path": "scripts/generalImageWorker/generativeDriftCorrection.ts",
-      "sha256": "02808519b8a2c21e182e4677b1bf31f060b273b6b1293e4528b9dceb5bf99306",
-      "bytes": 21010
+      "sha256": "4dcceb0e0d7d99892276de2acac3841c2dbfdaef2aa18b1aa9aa351629b68737",
+      "bytes": 22616
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
@@ -5611,8 +5611,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
-      "sha256": "38a86e5ab9c77984316b3a08d166c98e21c74505569f73ec9fd012945820f6dd",
-      "bytes": 26596
+      "sha256": "241ff5ede5cd1d55f56a022207d7c5394883336df9b98306fb788f7c93710413",
+      "bytes": 32126
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
