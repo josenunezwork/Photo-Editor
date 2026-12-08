@@ -15,7 +15,7 @@ import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } f
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { replayContainAssetCrop, replayLocalMarkReplaceCrop } from './sources/assetSource';
-import { componentLocalFill } from './sources/componentLocalFill';
+import { componentLocalFill, componentLocalMaxPx } from './sources/componentLocalFill';
 import { guidedPatchFill } from './sources/guidedPatchFill';
 import { renderGroundRatioReplay, renderNativeMatchRing } from './sources/layerSourceComposite';
 import { SourceUnavailableError } from './sources/types';
@@ -666,7 +666,10 @@ function healComponentLocalNative(
   const { window, excluded } = sources;
   const fill = componentLocalFill({ width: window.width, height: window.height, data: sliceDestinationRoi(current, window) },
     { ...nativeRoi, x: nativeRoi.x - window.x, y: nativeRoi.y - window.y }, alpha,
-    { excludedFrame: excluded, seed: replay.seed, scale: Math.min(sx, sy) });
+    { excludedFrame: excluded, seed: replay.seed, scale: Math.min(sx, sy),
+      // The speck limit the preview heal used. Compete measures the raster whose digest keys this step's cache entry,
+      // and the step's `sourceSize` is that raster's size, so the two frames are the same.
+      maxComponentPx: componentLocalMaxPx(sourceSize.width, sourceSize.height) });
   return fill ? { width: nativeRoi.width, height: nativeRoi.height, data: fill.crop.data } : null;
 }
 
