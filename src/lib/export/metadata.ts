@@ -549,6 +549,11 @@ function simpleWebpFrame(source: Uint8Array, view: DataView): { width: number; h
 }
 
 function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Array {
+  return concatenate(webpSrgbProfileParts(source, profile));
+}
+
+/** The tagged WebP as pieces a Blob can take directly, so the finished file is copied once. */
+export function webpSrgbProfileParts(source: Uint8Array, profile: Uint8Array): Uint8Array[] {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   if (source.length < 20 || !bytesStartWith(source, textEncoder.encode('RIFF'))
     || !bytesStartWith(source, textEncoder.encode('WEBP'), 8)
@@ -581,7 +586,8 @@ function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Arr
   extended[8]! |= 0x20;
 
   // A reader may pick the first duplicate ICCP. Replace the browser's tag so every reader sees one profile.
-  const chunks = [source.subarray(0, 12), extended, iccp];
+  const head = source.slice(0, 12);
+  const chunks = [head, extended, iccp];
   while (offset < source.length) {
     if (offset + 8 > source.length) throw new Error('Invalid WebP export chunk.');
     const length = view.getUint32(offset + 4, true);
@@ -590,7 +596,51 @@ function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Arr
     if (!bytesStartWith(source, profileType, offset)) chunks.push(source.subarray(offset, end));
     offset = end;
   }
-  const result = concatenate(chunks);
-  new DataView(result.buffer).setUint32(4, result.length - 8, true);
-  return result;
+  new DataView(head.buffer).setUint32(4, chunks.reduce((total, chunk) => total + chunk.length, 0) - 8, true);
+  return chunks;
+}
+
+/**
+ * Apply byte-level JPEG tagging to a finished JPEG without reading or copying its scan data.
+ * Every tag edit happens in the marker segments before the first SOS, so the edits run on those
+ * segments (closed with a stand-in EOI) and the real scan is appended as a lazy Blob slice. Returns
+ * null for any file this cannot prove clean (odd markers, truncation, no trailing EOI); the caller
+ * then runs the same edits over the whole file.
+ */
+export async function spliceJpegHeader(
+  blob: Blob,
+  type: string,
+  tag: (header: Uint8Array) => Promise<Uint8Array>,
+): Promise<Blob | null> {
+  const size = blob.size;
+  if (size < 6) return null;
+  const end = new Uint8Array(await blob.slice(size - 2).arrayBuffer());
+  if (end[0] !== 0xff || end[1] !== 0xd9) return null;
+  for (let window = Math.min(size, 65_536); ; window = Math.min(size, window * 4)) {
+    const bytes = new Uint8Array(await blob.slice(0, window).arrayBuffer());
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+    let offset = 2;
+    let scanStart = -1;
+    let needMore = false;
+    while (true) {
+      if (offset + 4 > bytes.length) { needMore = true; break; }
+      if (bytes[offset] !== 0xff) return null;
+      const marker = bytes[offset + 1]!;
+      if (marker === 0xda) { scanStart = offset; break; }
+      if (marker === 0xff || marker === 0xd9 || marker === 0xd8 || marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) return null;
+      const length = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
+      if (length < 2 || offset + 2 + length > size) return null;
+      offset += 2 + length;
+    }
+    if (scanStart < 0) {
+      if (needMore && window < size) continue;
+      return null;
+    }
+    const small = new Uint8Array(scanStart + 2);
+    small.set(bytes.subarray(0, scanStart));
+    small[scanStart] = 0xff; small[scanStart + 1] = 0xd9;
+    const tagged = await tag(small);
+    if (tagged.length < 4 || tagged[tagged.length - 2] !== 0xff || tagged[tagged.length - 1] !== 0xd9) return null;
+    return new Blob([tagged.subarray(0, tagged.length - 2) as BlobPart, blob.slice(scanStart)], { type });
+  }
 }

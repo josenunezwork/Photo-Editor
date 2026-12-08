@@ -144,17 +144,27 @@ async function finalizeRasterExport(
   }
 
   const metadataModule = await import('./metadata');
+  const tag = async (source: Uint8Array): Promise<Uint8Array> => {
+    const withDensity = !carriesDensity ? source : format === 'png'
+      ? metadataModule.embedPngPixelDensity(source, resolution)
+      : metadataModule.embedJpegPixelDensity(source, resolution);
+    const bytes = !metadata
+      ? withDensity
+      : format === 'png'
+        ? metadataModule.embedPngExportMetadata(withDensity, metadata)
+        : metadataModule.embedJpegExportMetadata(withDensity, metadata);
+    return profile ? await metadataModule.embedExportSrgbProfile(bytes, format as 'jpeg' | 'png' | 'webp') : bytes;
+  };
+  if (format === 'jpeg') {
+    const spliced = await metadataModule.spliceJpegHeader(blob, exportMimeType(format), tag);
+    if (spliced) return spliced;
+  }
   const source = new Uint8Array(await blob.arrayBuffer());
-  const withDensity = !carriesDensity ? source : format === 'png'
-    ? metadataModule.embedPngPixelDensity(source, resolution)
-    : metadataModule.embedJpegPixelDensity(source, resolution);
-  const bytes = !metadata
-    ? withDensity
-    : format === 'png'
-      ? metadataModule.embedPngExportMetadata(withDensity, metadata)
-      : metadataModule.embedJpegExportMetadata(withDensity, metadata);
-  const tagged = profile ? await metadataModule.embedExportSrgbProfile(bytes, format as 'jpeg' | 'png' | 'webp') : bytes;
-  return new Blob([tagged as BlobPart], { type: exportMimeType(format) });
+  if (format === 'webp') {
+    const { srgbIccProfile } = await import('./srgbProfile');
+    return new Blob(metadataModule.webpSrgbProfileParts(source, srgbIccProfile()) as BlobPart[], { type: exportMimeType(format) });
+  }
+  return new Blob([await tag(source) as BlobPart], { type: exportMimeType(format) });
 }
 
 /**
