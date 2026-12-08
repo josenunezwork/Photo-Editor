@@ -9,12 +9,17 @@ const WITH_ASK = (what: string) => `${what}, ${PROJECT_METHOD_FIX_COPY.original}
  * Review, and the Looks button on the page). Review's own lines say "open in the editor", which has no button here.
  */
 export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askOffered: boolean): string {
-  const ask = (what: string) => askOffered ? WITH_ASK(what) : `${KEEP_OR_OUT}.`;
+  // Without Ask the line still says what each choice means for this reason, so two reasons never read the same.
+  const ask = (what: string, plain: string) => askOffered ? WITH_ASK(what) : plain;
+  const O = PROJECT_METHOD_FIX_COPY.original;
+  const L = PROJECT_METHOD_FIX_COPY.leftOut;
   switch (kind) {
-    case 'busy-background': case 'multiple-products': case 'outline-uncertain': case 'no-product-found':
-      return ask('Fix with Ask');
+    case 'busy-background': return ask('Fix with Ask', `${O} keeps its own background, or ${L}.`);
+    case 'multiple-products': return ask('Fix with Ask', `${O} keeps every product in it, or ${L}.`);
+    case 'outline-uncertain': return ask('Fix with Ask', `${O} skips the cutout, or ${L}.`);
+    case 'no-product-found': return ask('Fix with Ask', `${O} if it belongs in the catalogue, or ${L}.`);
     case 'overlay-text': case 'possible-overlay-text': case 'edge-text-or-marks': case 'adjacent-text-or-marks':
-      return ask('Clean it up with Ask');
+      return ask('Clean it up with Ask', `${O} keeps the text and marks as they are, or ${L}.`);
     case 'person-or-animal':
       return `${KEEP_OR_OUT}, or leave out lifestyle photos like this one.`;
     case 'margin-text':
@@ -29,7 +34,7 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
     case 'capability-held':
       return `A step held this photo so the look wouldn’t change it. ${KEEP_OR_OUT}.`;
     case 'other-check':
-      return ask('Fix with Ask');
+      return ask('Fix with Ask', `${KEEP_OR_OUT}.`);
   }
 }
 
