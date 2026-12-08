@@ -341,12 +341,15 @@ export async function renderLayerSource(
         const producer = recoloring
           ? { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } }
           : source;
-        const needsFallback = grewHole || (!repairing && !('fill' in source));
+        const retriesOriginal = grewHole || (!repairing && !('fill' in source));
+        // A removal solves once on the grown mask: that solve already holds the interior, so a second
+        // original-mask call (20-33 s of Docker work) only swaps a clean interior for a contaminated one.
+        const needsFallback = retriesOriginal && !isRemovalSource(source);
         let raw: RgbCrop;
         try {
           raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
+          if (!(error instanceof SourceUnavailableError) || !retriesOriginal) throw error;
           return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
         let fallback = raw;
