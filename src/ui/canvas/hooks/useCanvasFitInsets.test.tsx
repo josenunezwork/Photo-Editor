@@ -50,6 +50,47 @@ it('floats the bar in the bottom-centre seat and grows only the bottom inset whe
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
 });
 
+function askPanel() {
+  const panel = document.createElement('div'); panel.dataset.creativePartnerHost = 'true';
+  vi.spyOn(panel, 'getClientRects').mockImplementation(() => (panel.hidden ? [] : [new DOMRect(800, 0, 360, 800)]) as unknown as DOMRectList);
+  return panel;
+}
+
+it('keeps the bar\'s room for as long as Ask is open on the photo, so the photo holds still between drafts', async () => {
+  const { host, draft, state } = setup();
+  const panel = askPanel();
+  await act(async () => { document.body.append(panel); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  // Keep or Discard takes the bar away; Ask is still open, so the photo does not move.
+  await act(async () => { draft.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  expect(state.viewport.panY).toBe(56);
+  // The next draft's bar takes the room already held.
+  await act(async () => { host.append(draft); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  await act(async () => { draft.remove(); panel.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
+});
+
+it('reserves a one-row bar\'s room when Ask opens, before any draft, and only for a photo the bar would cover', async () => {
+  const { state } = setup(true, false, false);
+  expect(state.canvasSize.fitInsets).toBeUndefined();
+  const panel = askPanel();
+  await act(async () => { document.body.append(panel); });
+  act(() => { vi.advanceTimersByTime(20); });
+  // 12 px edge + the 42 px one-row bar + the 8 px gap.
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 62 });
+  cleanup(); document.body.replaceChildren(); vi.useRealTimers();
+  const wide = setup(true, false, false, { width: 1600, height: 400 });
+  await act(async () => { document.body.append(askPanel()); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(wide.state.canvasSize.fitInsets).toBeUndefined();
+});
+
 it('leaves a fitted photo the bar does not cover exactly where it was', () => {
   const page = { width: 1600, height: 400 };
   const before = fitViewport(page as ViewportSliceState['document'], { width: 800, height: 800, dpr: 1 });
@@ -209,4 +250,27 @@ it('skips layout reads on viewport and cursor store updates when no draft bar is
     vi.advanceTimersByTime(20);
   });
   expect(rectSpy).not.toHaveBeenCalled();
+});
+
+it('seats the draft bar clear of the editor\'s selection bar instead of under it', async () => {
+  const { host } = setup(true, false, true);
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)[0]).toBe('12px');
+  // The selection bar sits at the bottom left of the canvas, in the draft bar's row.
+  await act(async () => { addSeat('data-selection-hud', 750, host, 12, 400); });
+  act(() => { vi.advanceTimersByTime(20); });
+  const [bottom, centerX, width] = seat(host).map(value => Number.parseFloat(value));
+  const left = centerX! - width! / 2;
+  // Either beside it in the row, or lifted above it.
+  expect(left >= 400 || bottom! >= 800 - 750).toBe(true);
+});
+
+it('lifts the draft bar again over a selection bar that sits one row up, above the view bar', async () => {
+  const { host } = setup(true, false, true);
+  await act(async () => { addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)[0]).toBe('58px');
+  await act(async () => { addSeat('data-selection-hud', 702, host, 12, 400); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(Number.parseFloat(seat(host)[0]!)).toBeGreaterThanOrEqual(800 - 702);
 });

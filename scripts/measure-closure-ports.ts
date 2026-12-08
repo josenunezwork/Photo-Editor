@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import ts from 'typescript';
+import { isEntryModule } from './lib/isEntryModule';
 
 export interface SeamRange {
   readonly end: number;
@@ -360,7 +361,7 @@ export function runClosurePortsCli(
   return parsed.json ? JSON.stringify(report, null, 2) : formatClosurePorts(report);
 }
 
-if (process.argv[1]?.includes('measure-closure-ports')) {
+if (isEntryModule(import.meta.url)) {
   // eslint-disable-next-line no-console -- this script's whole output is its report
   console.log(runClosurePortsCli(process.argv.slice(2)));
 }

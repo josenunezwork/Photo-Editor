@@ -268,7 +268,7 @@ function SavedSelectionCompactDialog() {
         <DialogButtons
           actionLabel={mode === 'save'
             ? savedSelectionSaveActionLabel(saveOutcome)
-            : mode === 'load' ? 'Load' : 'Delete'}
+            : mode === 'load' ? 'Load Selection' : 'Delete Selection'}
           disabled={!canSubmit}
           onCancel={closeOwned}
         />

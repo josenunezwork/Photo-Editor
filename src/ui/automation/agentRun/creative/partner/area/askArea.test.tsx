@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
@@ -14,6 +15,8 @@ import {
   getAskAreaRawState,
   resetAskAreaState,
   resolveActiveAskArea,
+  setAskAreaToolMode,
+  setAskMarkedArea,
   subscribeAskAreaPendingRequestComplete,
 } from './askAreaState';
 
@@ -251,6 +254,66 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
 
     await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('keeps a marked area visible as a quiet outline while a draft shows, and the wash returns after', () => {
+    const w = 40;
+    const h = 30;
+    const doc = createBlankDocument(w, h, 'Product');
+    const mask = new Float32Array(w * h);
+    for (let y = 10; y < 20; y += 1) for (let x = 10; x < 30; x += 1) mask[y * w + x] = 1;
+    const putImageData = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData,
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: w, height: h }, mask));
+    try {
+      act(() => publishCanvasDraftPresence(true));
+      render(<AskAreaCanvasOverlay active />);
+      const outline = workspace.querySelector('[data-ask-area-wash]');
+      expect(outline?.getAttribute('data-ask-area-wash')).toBe('outline');
+      const painted = putImageData.mock.calls.at(-1)![0] as { data: Uint8ClampedArray; width: number };
+      const alphaAt = (x: number, y: number) => painted.data[(y * painted.width + x) * 4 + 3]!;
+      expect(alphaAt(20, 15)).toBe(0); // inside: no wash over the draft
+      expect(alphaAt(10, 15)).toBeGreaterThan(0); // the edge is drawn
+      expect(alphaAt(2, 2)).toBe(0);
+      act(() => publishCanvasDraftPresence(false));
+      expect(workspace.querySelector('[data-ask-area-wash]')?.getAttribute('data-ask-area-wash')).toBe('true');
+    } finally {
+      act(() => publishCanvasDraftPresence(false));
+    }
+  });
+
+  it('marks a box from the keyboard: arrows place and move it, Shift+arrows resize it, Enter marks it', () => {
+    const w = 100;
+    const h = 50;
+    const doc = createBlankDocument(w, h, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskAreaToolMode('brush'));
+    render(<AskAreaCanvasOverlay active />);
+    const surface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="brush"]')!;
+    expect(surface.tabIndex).toBe(0);
+    expect(surface.getAttribute('aria-label')).toBe(ASK_AREA_COPY.keyboardMark);
+    surface.focus();
+    fireEvent.keyDown(surface, { key: 'ArrowRight' }); // places the centred box (33,17 33×17)
+    fireEvent.keyDown(surface, { key: 'ArrowRight' }); // moves it 2 px right
+    fireEvent.keyDown(surface, { key: 'ArrowDown', shiftKey: true }); // 2 px taller
+    expect(workspace.querySelector('[data-ask-area-keyboard-rect] rect')?.getAttribute('x')).toBe('35');
+    fireEvent.keyDown(surface, { key: 'Enter' });
+    const marked = resolveActiveAskArea(useEditorStore.getState().document);
+    expect(marked.source).toBe('ask');
+    const at = (x: number, y: number) => marked.featheredMask![y * w + x]!;
+    expect(at(36, 18)).toBe(1);
+    expect(at(67, 35)).toBe(1);
+    expect(at(34, 18)).toBe(0);
+    expect(at(36, 37)).toBe(0);
+    expect(getAskAreaRawState().toolMode).toBe('idle');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 

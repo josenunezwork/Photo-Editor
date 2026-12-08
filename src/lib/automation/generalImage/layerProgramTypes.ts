@@ -477,7 +477,13 @@ export type StandardLayerEdgeReplay =
       kind: 'device-donor';
       limitAlphaByWriteLimit?: boolean;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
-    }>;
+    }>
+  /**
+   * `op:ground-composite` lighting as a per-channel linear-light ratio `(after + eps) / (before + eps)` on the working
+   * crop grid (`width` x `height`, RGB interleaved). Keep multiplies native pixels by the upsampled ratio so native
+   * floor texture survives under the working-grid shadow.
+   */
+  | Readonly<{ kind: 'ground-ratio'; ratio: Float32Array; width: number; height: number }>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';

@@ -1,9 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { lstat, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
@@ -252,6 +250,7 @@ json.dump({
     "report": {"summary": result["summary"], "measurements": {k: float(v) for k, v in result["measurements"].items()}},
 }, sys.stdout, allow_nan=False)
 `;
+import { isEntryModule } from '../lib/isEntryModule';
 
 const routeCalls = {
   assetSource: 0, workerRequests: 0, workerPrograms: 0, workerGroundApplied: 0,
@@ -1017,8 +1016,9 @@ function observeDefaultRoutePlacement(input: {
     const oldBox = activeOld > 0 ? maskBoundingBox(effectiveOld, crop.width, crop.height, 1) : null;
     const oldQuad = oldBox ? logoPlacement.measureSurfacePanel?.(cleanPlate, effectiveOld, oldBox) ?? null : null;
     const fallbackSlot = oldQuad ?? logoPlacement.brandMarkBoxCorners(box);
+    const nameplate = panel && activeOld > 0 ? logoPlacement.oldMarkSubQuad(panel, effectiveOld, crop.width, crop.height) : null;
     const corners = panel
-      ? logoPlacement.fitSurfaceArtwork?.(asset, panel, 2) ?? null
+      ? (nameplate ? logoPlacement.fitSurfaceArtwork?.(asset, nameplate, 0) : logoPlacement.fitSurfaceArtwork?.(asset, panel, 2)) ?? null
       : logoPlacement.fitSurfaceArtwork?.(asset, fallbackSlot, 0) ?? null;
     if (corners) {
       const exteriorRing = cropBand.some(Boolean) ? cropBand : computeRing(cropAlpha, crop.width, crop.height, 12);
@@ -1652,18 +1652,7 @@ async function main() {
   }, null, 2) + '\n', { flag: 'wx' });
 }
 
-function isCliEntrypoint(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(resolve(entry))).href
-      || import.meta.url === pathToFileURL(resolve(entry)).href;
-  } catch {
-    return import.meta.url === pathToFileURL(resolve(entry)).href;
-  }
-}
-
-if (isCliEntrypoint()) {
+if (isEntryModule(import.meta.url)) {
   try {
     await main();
   } catch (error) {

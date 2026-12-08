@@ -41,6 +41,54 @@ export function sampleStudioSweepAt(field: StudioSweepField, x: number, y: numbe
   }
 }
 
+/** Channel-ratio spread up to which darkening reads as a neutral shadow on the sweep. */
+const SWEEP_SHADOW_NEUTRAL_SPREAD = 0.055;
+/** Spread, after the backdrop's own tint is allowed for, at which darkening stops reading as shadow. */
+const SWEEP_SHADOW_MAX_SPREAD = 0.16;
+/** A shadow may carry the backdrop's tint up to this power: a beige floor in shade reads deeper beige. */
+const SWEEP_SHADOW_MAX_TINT_POWER = 3;
+/** Shade never takes a channel below this share of the sweep (after the tint allowance on a tinted backdrop). */
+const SWEEP_SHADOW_MIN_RATIO = 0.45;
+/** Deeper contact shade fades out of the test down to this share, so its edge is never a hard step. */
+const SWEEP_SHADOW_FLOOR_RATIO = 0.3;
+/** Brightest over darkest backdrop channel from which the backdrop counts as tinted; white and grey sweeps stay neutral. */
+const SWEEP_SHADOW_MIN_TINT = 1.05;
+
+/**
+ * How far an sRGB pixel reads as the sweep behind it in shade: `1` for neutral darkening, falling
+ * smoothly to `0` as it takes a colour of its own. Shade on a tinted backdrop is lit partly by light
+ * the backdrop bounces, so it may carry the backdrop's own hue more strongly (a deeper beige), and
+ * that is still shadow. Brighter-than-sweep pixels are never shadow, and contact shade fades out of the test
+ * between 45% and 30% of the sweep.
+ */
+export function sweepShadowWeight(r: number, g: number, b: number, backdrop: ArrayLike<number>): number {
+  const b0 = Math.max(1, backdrop[0]!), b1 = Math.max(1, backdrop[1]!), b2 = Math.max(1, backdrop[2]!);
+  const r0 = r / b0, r1 = g / b1, r2 = b / b2;
+  const rMin = Math.min(r0, r1, r2), rMax = Math.max(r0, r1, r2);
+  if (rMax > 1.02) return 0;
+  if (rMin >= SWEEP_SHADOW_MIN_RATIO && rMax - rMin <= SWEEP_SHADOW_NEUTRAL_SPREAD) return 1;
+  let best = rMax - rMin, depth = rMin;
+  const top = Math.max(b0, b1, b2);
+  if (top >= Math.min(b0, b1, b2) * SWEEP_SHADOW_MIN_TINT) {
+    // Divide out the backdrop tint raised to the best power in (0, max]; what is left is the pixel's own colour.
+    const t0 = Math.log(b0 / top), t1 = Math.log(b1 / top), t2 = Math.log(b2 / top);
+    const l0 = Math.log(Math.max(1e-3, r0)), l1 = Math.log(Math.max(1e-3, r1)), l2 = Math.log(Math.max(1e-3, r2));
+    for (let step = 1; step <= 12; step += 1) {
+      const beta = SWEEP_SHADOW_MAX_TINT_POWER * step / 12;
+      const v0 = Math.exp(l0 - beta * t0), v1 = Math.exp(l1 - beta * t1), v2 = Math.exp(l2 - beta * t2);
+      const vMin = Math.min(v0, v1, v2), spread = Math.max(v0, v1, v2) - vMin;
+      if (spread < best) { best = spread; depth = vMin; }
+    }
+  }
+  return (1 - smoothUnit((best - SWEEP_SHADOW_NEUTRAL_SPREAD) / (SWEEP_SHADOW_MAX_SPREAD - SWEEP_SHADOW_NEUTRAL_SPREAD)))
+    * smoothUnit((depth - SWEEP_SHADOW_FLOOR_RATIO) / (SWEEP_SHADOW_MIN_RATIO - SWEEP_SHADOW_FLOOR_RATIO));
+}
+
+function smoothUnit(value: number): number {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
+}
+
 type PaperRgb = readonly [number, number, number];
 
 interface PaperSample {
@@ -782,6 +830,7 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   }
   const normalized = new Float32Array(n);
   for (let i = 0; i < n; i += 1) normalized[i] = keep[parts.labels[i]!] ? 1 : 0;
+  peelAttachedShade(normalized, rgba, width, height, sweep);
   const selection = shrinkSelection(growSelection(createSelectionFromNormalizedMask(width, height, normalized), 1), 1);
   const unfeathered = Uint8Array.from(selection.data, v => Math.round(v * 255));
   const feathered = featherSelection(selection, 1).data;
@@ -789,6 +838,83 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   if (!assessCutout(alpha, width, height).valid && !assessStudioProductSet(alpha, width, height)) return null;
   if (!maskSanity(alpha, { width, height }).sane) return null;
   return { alpha, unfeathered, sweep };
+}
+
+/** Largest per-channel sRGB step between neighbours that still continues a shadow ramp (a product edge steps further). */
+const SHADE_PEEL_MAX_STEP = 12;
+/** Share of the product's inner pixels that must read as a colour of their own before shade can be told apart by colour. */
+const SHADE_PEEL_MIN_DISTINCT = 0.6;
+/** Share of the largest piece below which a piece left after peeling is a crumb of shade. */
+const SHADE_PEEL_CRUMB = 0.01;
+/** Darkest border channel from which a sweep counts as white or off-white and its outline is not peeled. */
+const SHADE_PEEL_MAX_BACKDROP = 235;
+
+/**
+ * Removes floor shade the product mask swallowed. Steep contact shadows pass the seed's gradient
+ * test for glass rims and a tinted floor's shade fails its neutral test, so the mask ends inside the
+ * shadow on a hard, noisy outline that renders as a torn backdrop-coloured band. Only a product whose
+ * colour differs from shade is peeled, from the outside in, through pixels that read as the sweep in
+ * shade and continue a smooth ramp, on a sweep darker than off-white; a pale, grey or clear product keeps its mask.
+ */
+function peelAttachedShade(body: Float32Array, rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, sweep: StudioSweepField): void {
+  // On a white or off-white sweep the outline is left exactly as it was (a peeled off-white bottle read as not separated).
+  if (Math.min(...sweep.borderRgb) >= SHADE_PEEL_MAX_BACKDROP) return;
+  const n = width * height, bPix = new Float64Array(3);
+  const shadeAt = (i: number): number => {
+    const x = i % width, p = i * 4;
+    sampleStudioSweepAt(sweep, x, (i - x) / width, bPix);
+    return sweepShadowWeight(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, bPix);
+  };
+  const inner = erode(Uint8Array.from(body, v => v > 0 ? 1 : 0), width, height, 2);
+  let innerCount = 0, distinct = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (!inner[i]) continue;
+    innerCount += 1;
+    if (shadeAt(i) < 0.5) distinct += 1;
+  }
+  if (!innerCount || distinct < innerCount * SHADE_PEEL_MIN_DISTINCT) return;
+  const peeled = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0, bodyCount = 0;
+  const smoothStep = (i: number, j: number): boolean => {
+    const p = i * 4, q = j * 4;
+    return Math.max(Math.abs(rgba[p]! - rgba[q]!), Math.abs(rgba[p + 1]! - rgba[q + 1]!), Math.abs(rgba[p + 2]! - rgba[q + 2]!)) <= SHADE_PEEL_MAX_STEP;
+  };
+  const visit = (j: number, from: number): void => {
+    if (!body[j] || peeled[j] || !smoothStep(j, from) || shadeAt(j) < 0.5) return;
+    peeled[j] = 1;
+    queue[tail++] = j;
+  };
+  const neighbours = (i: number, fn: (j: number) => void): void => {
+    const x = i % width;
+    if (x > 0) fn(i - 1);
+    if (x < width - 1) fn(i + 1);
+    if (i >= width) fn(i - width);
+    if (i < n - width) fn(i + width);
+  };
+  for (let i = 0; i < n; i += 1) {
+    if (body[i]) { bodyCount += 1; continue; }
+    neighbours(i, j => visit(j, i));
+  }
+  while (head < tail) {
+    const i = queue[head++]!;
+    neighbours(i, j => visit(j, i));
+  }
+  // A peel that would take most of the mask has met a product the colour test cannot see; keep the mask.
+  if (!tail || tail > bodyCount * 0.5) return;
+  const before = Uint8Array.from(body, v => v > 0 ? 1 : 0), after = before.slice();
+  for (let i = 0; i < n; i += 1) if (peeled[i]) after[i] = 0;
+  // Deep contact shade the colour test cannot call shade can be left as crumbs once the rest is peeled; they go
+  // with it. Shade that joined two real parts of the product is not peeled apart.
+  const pieces = (mask: Uint8Array) => {
+    const parts = labelComponents(mask, width, height, 8);
+    const largest = parts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+    return { parts, significant: parts.components.filter(part => part.pixels >= Math.max(24, largest * SHADE_PEEL_CRUMB)) };
+  };
+  const kept = pieces(after);
+  if (kept.significant.length > pieces(before).significant.length) return;
+  const keep = new Uint8Array(kept.parts.components.length + 1);
+  for (const part of kept.significant) keep[part.id] = 1;
+  for (let i = 0; i < n; i += 1) if (!keep[kept.parts.labels[i]!]) body[i] = 0;
 }
 
 function medianSpan(profile: Int32Array, row: number, radius: number): number {

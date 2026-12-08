@@ -50,7 +50,7 @@ export function NewGroupDialog({
           <div className="text-muted">New group</div>
           <div className="numeric text-primary">{setupSummary}</div>
         </div>
-        <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel="Create Group" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

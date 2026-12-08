@@ -53,22 +53,28 @@ const solveFromSurround: RunSourceFn = (_source, crop, mask) => {
 };
 
 describe('open-edge removal source compositing', () => {
-  it.each(sources)('uses the original-mask solve for the interior of %j at both sizes', async source => {
+  it.each(sources)('solves %j once on the grown mask and keeps its interior at both sizes', async source => {
     const { crop, matte } = markedStripe();
     const { crop: native } = markedStripe(2);
-    const solver = vi.fn(solveFromSurround);
+    // The grown mask (mixed rim included) is the clean solve; leaving the rim unmasked would leak it.
+    const solver = vi.fn<RunSourceFn>((_source, c, mask) => {
+      const data = c.data.slice();
+      const tone = mask[18] ? 180 : 90;
+      mask.forEach((value, i) => {
+        if (value) data.set([tone, tone, tone, 255], i * 4);
+      });
+      return { ...c, data };
+    });
     const result = await renderLayerSource(source, crop, matte, undefined, solver, crop, 'none');
-    expect(solver).toHaveBeenCalledTimes(2);
-    const [expandedMask, originalMask] = solver.mock.calls.map(([, , mask]) => mask);
-    expect(expandedMask?.[18]).toBe(255);
-    expect(originalMask?.[18]).toBe(0);
+    expect(solver).toHaveBeenCalledTimes(1);
+    expect(solver.mock.calls[0]?.[2][18]).toBe(255);
     expect(pixel(result.raster, 14, 7)).toEqual([180, 180, 180, 255]);
+    expect(pixel(result.raster, 18, 2)).not.toEqual(pixel(crop, 18, 2));
     const kept = applyRetainedMaskedPatch(native, {
       sourceSize: crop, roi: matte.roi, patch: result.patch, mask: result.alpha, band: matte.band,
       workingSource: crop, detail: 'none', nativeReplay: result.nativeReplay, featherPx: 0,
     });
     expect(pixel(kept, 28, 14)).toEqual([180, 180, 180, 255]);
-    expect(pixel(result.raster, 18, 2)).not.toEqual(pixel(crop, 18, 2));
     for (const [before, after, scale] of [[crop, result.raster, 1], [native, kept, 2]] as const) {
       for (let y = neighbourTop * scale; y < neighbourBottom * scale; y++) {
         for (let x = neighbourColumn * scale; x < (neighbourColumn + 1) * scale; x++) {
@@ -76,6 +82,8 @@ describe('open-edge removal source compositing', () => {
         }
       }
     }
+    // Outside the mark and its fitted rim nothing changes.
+    for (const x of [0, 5, 25, 39]) expect(pixel(result.raster, x, 7)).toEqual(pixel(crop, x, 7));
   });
 
   it.each(sources)('runs %j once for a bounded edge', async source => {
@@ -83,6 +91,19 @@ describe('open-edge removal source compositing', () => {
     const solver = vi.fn(solveFromSurround);
     await renderLayerSource(source, crop, { ...matte, edge: 'bounded' }, undefined, solver, crop, 'none');
     expect(solver).toHaveBeenCalledExactlyOnceWith(source, crop, matte.alpha, matte.band, undefined);
+  });
+
+  it('dispatches an open-edge removal twice only when the first call fails', async () => {
+    const { crop, matte } = markedStripe();
+    const source = { op: 'remove-mark', params: {} } as const;
+    const ok = vi.fn(solveFromSurround);
+    await renderLayerSource(source, crop, matte, undefined, ok, crop, 'none');
+    expect(ok).toHaveBeenCalledTimes(1);
+    const failing = vi.fn(solveFromSurround).mockImplementationOnce(() => {
+      throw new SourceUnavailableError('remove-mark', 'refused');
+    });
+    await renderLayerSource(source, crop, matte, undefined, failing, crop, 'none');
+    expect(failing).toHaveBeenCalledTimes(2);
   });
 
   it('retries the original mask if the expanded removal is refused', async () => {
@@ -181,5 +202,156 @@ describe('worker-grown removal coverage', () => {
     for (let i = 0; i < width * height; i++) {
       if (!matte.alpha[i]) expect(pixel(result.raster, i % width, Math.floor(i / width))).toEqual(paper);
     }
+  });
+});
+
+describe('ground-composite native Keep', () => {
+  const scale = 4;
+  const working = { width: 40, height: 30 };
+  const native = { width: working.width * scale, height: working.height * scale };
+  const subject = (x: number, y: number) => x >= 14 && x < 26 && y >= 4 && y < 16;
+  // Soft contact shadow below the subject, on the working grid.
+  const shadowGain = (x: number, y: number) => {
+    const d = Math.hypot((x - 20) / 10, (y - 18) / 4);
+    return 1 - 0.35 * Math.max(0, Math.min(1, 1.6 - d));
+  };
+  const grain = (x: number, y: number) => {
+    const h = Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 0;
+    return ((h >>> 8) % 41) - 20;
+  };
+  // A dark stripe checks that the ratio stays finite and smooth near black.
+  const floorBase = (y: number) => (y >= 24 && y < 26 ? 3 : 150);
+
+  function nativeFloor(): Raster {
+    const data = new Uint8Array(native.width * native.height * 4);
+    for (let y = 0; y < native.height; y++) {
+      for (let x = 0; x < native.width; x++) {
+        const wx = Math.floor(x / scale), wy = Math.floor(y / scale);
+        const v = subject(wx, wy) ? 40 + (x % 3) * 30 : Math.max(0, Math.min(255, floorBase(wy) + (floorBase(wy) > 10 ? grain(x, y) : 0)));
+        data.set([v, subject(wx, wy) ? 200 : v, v, 255], (y * native.width + x) * 4);
+      }
+    }
+    return { ...native, data };
+  }
+
+  function boxDown(src: Raster): RgbCrop {
+    const data = new Uint8Array(working.width * working.height * 4);
+    for (let y = 0; y < working.height; y++) {
+      for (let x = 0; x < working.width; x++) {
+        for (let c = 0; c < 3; c++) {
+          let sum = 0;
+          for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+            sum += SRGB8_TO_LINEAR[src.data[((y * scale + dy) * native.width + x * scale + dx) * 4 + c]!]!;
+          }
+          data[(y * working.width + x) * 4 + c] = encodeLinear(sum / (scale * scale));
+        }
+        data[(y * working.width + x) * 4 + 3] = 255;
+      }
+    }
+    const roi = { x: 0, y: 0, ...working };
+    return { ...roi, roi, data };
+  }
+
+  const groundMatte = (): ResolvedMatte => {
+    const alpha = new Uint8Array(working.width * working.height);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = subject(i % working.width, Math.floor(i / working.width)) ? 0 : 255;
+    return { roi: { x: 0, y: 0, ...working }, alpha, band: computeRing(alpha, working.width, working.height, DEFAULT_MATTE_BAND_PX), reliable: true };
+  };
+
+  const shadowWorker: RunSourceFn = async (_source, crop, mask) => {
+    const data = crop.data.slice();
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      const g = shadowGain(i % crop.width, Math.floor(i / crop.width));
+      for (let c = 0; c < 3; c++) data[i * 4 + c] = encodeLinear(SRGB8_TO_LINEAR[crop.data[i * 4 + c]!]! * g);
+    }
+    return { ...crop, data };
+  };
+
+  /** Native high-frequency energy: deviation from each 4x4 block's linear mean, inside the shadow core. */
+  function hfEnergy(raster: Raster): number {
+    let sum = 0, count = 0;
+    for (let wy = 17; wy < 21; wy++) {
+      for (let wx = 15; wx < 25; wx++) {
+        let mean = 0;
+        for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+          mean += SRGB8_TO_LINEAR[raster.data[((wy * scale + dy) * native.width + wx * scale + dx) * 4]!]!;
+        }
+        mean /= scale * scale;
+        for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+          const v = SRGB8_TO_LINEAR[raster.data[((wy * scale + dy) * native.width + wx * scale + dx) * 4]!]! - mean;
+          sum += v * v;
+          count++;
+        }
+      }
+    }
+    return Math.sqrt(sum / count);
+  }
+
+  it('keeps native floor texture under the working shadow instead of upsampling the patch', async () => {
+    const full = nativeFloor();
+    const crop = boxDown(full);
+    const matte = groundMatte();
+    const result = await renderLayerSource({ op: 'ground-composite', params: {} }, crop, matte, undefined, shadowWorker, crop, 'none');
+    const step = { sourceSize: working, roi: matte.roi, patch: result.patch, mask: result.alpha, band: matte.band,
+      workingSource: crop, detail: 'none' as const, nativeReplay: result.nativeReplay, featherPx: 0 };
+    const kept = applyRetainedMaskedPatch(full, step);
+    const expected = { ...full, data: full.data.slice() };
+    for (let y = 0; y < native.height; y++) {
+      for (let x = 0; x < native.width; x++) {
+        const wx = Math.floor(x / scale), wy = Math.floor(y / scale);
+        if (subject(wx, wy)) continue;
+        const g = shadowGain(wx, wy);
+        for (let c = 0; c < 3; c++) {
+          const p = (y * native.width + x) * 4 + c;
+          expected.data[p] = encodeLinear(SRGB8_TO_LINEAR[full.data[p]!]! * g);
+        }
+      }
+    }
+    // Native texture survives the shadow (an upsampled 1K patch keeps well under a quarter of it).
+    expect(hfEnergy(kept) / hfEnergy(expected)).toBeGreaterThanOrEqual(0.85);
+    // The shadow itself still lands: the core is darker than the unshaded floor by about the working gain.
+    let keptSum = 0, fullSum = 0;
+    for (let y = 17 * scale; y < 21 * scale; y++) for (let x = 15 * scale; x < 25 * scale; x++) {
+      keptSum += SRGB8_TO_LINEAR[kept.data[(y * native.width + x) * 4]!]!;
+      fullSum += SRGB8_TO_LINEAR[full.data[(y * native.width + x) * 4]!]!;
+    }
+    expect(keptSum / fullSum).toBeLessThan(0.8);
+    // No light rim along the contact line: the first native rows under the subject carry the working shadow.
+    let rimKept = 0, rimExpected = 0;
+    for (let y = 16 * scale; y < 16 * scale + 2; y++) for (let x = 15 * scale; x < 25 * scale; x++) {
+      rimKept += SRGB8_TO_LINEAR[kept.data[(y * native.width + x) * 4]!]!;
+      rimExpected += SRGB8_TO_LINEAR[expected.data[(y * native.width + x) * 4]!]!;
+    }
+    expect(Math.abs(rimKept / rimExpected - 1)).toBeLessThan(0.04);
+    for (let i = 0; i < native.width * native.height; i++) {
+      const x = i % native.width, y = Math.floor(i / native.width);
+      // Subject pixels and alpha never change.
+      if (subject(Math.floor(x / scale), Math.floor(y / scale))) {
+        expect(pixel(kept, x, y)).toEqual(pixel(full, x, y));
+      }
+      expect(kept.data[i * 4 + 3]).toBe(255);
+      // The dark stripe stays near black with no ratio blow-up.
+      if (Math.floor(y / scale) === 24 || Math.floor(y / scale) === 25) expect(kept.data[i * 4]).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('keeps the working-grid result exact and refuses a ratio when the patch is new content', async () => {
+    const full = nativeFloor();
+    const crop = boxDown(full);
+    const matte = groundMatte();
+    const result = await renderLayerSource({ op: 'ground-composite', params: {} }, crop, matte, undefined, shadowWorker, crop, 'none');
+    const sameGrid = applyRetainedMaskedPatch(crop, { sourceSize: working, roi: matte.roi, patch: result.patch, mask: result.alpha,
+      band: matte.band, workingSource: crop, detail: 'none', nativeReplay: result.nativeReplay, featherPx: 0 });
+    expect(sameGrid.data).toEqual(result.raster.data);
+    expect(result.nativeReplay?.kind).toBe('ground-ratio');
+    // A worker that paints a new bright object onto the black stripe is not a lighting change.
+    const painter: RunSourceFn = async (_source, c, mask) => {
+      const data = c.data.slice();
+      for (let i = 0; i < mask.length; i++) if (mask[i] && Math.floor(i / c.width) >= 24) data.set([250, 250, 250, 255], i * 4);
+      return { ...c, data };
+    };
+    const painted = await renderLayerSource({ op: 'ground-composite', params: {} }, crop, matte, undefined, painter, crop, 'none');
+    expect(painted.nativeReplay).toBeUndefined();
   });
 });

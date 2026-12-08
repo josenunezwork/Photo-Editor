@@ -1,22 +1,15 @@
 {
-  "base": "fcc13ad8dacb9c5634791c5ba33f0eb8d62491ff27c7a5f594c521215e721993",
-  "accepted": "21822aa9c16e5f71f1901b801b5478b62cf8a0d3fa82d037adf2798168d5d212",
+  "base": "6078666cddef60fa1e76160c900fe253a53e3898cdf2bb868ec9301adcf76f0c",
+  "accepted": "d5b87c21acfeebc589e8923383118bef71028033a9d8a52605c6c4096a3524fe",
   "declarations": [
     {
-      "lane": "edfollow",
+      "lane": "mtcedge",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/marketplace/plainBackgroundCutout.ts",
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only the failure path changed: a rejected provenance read now closes the decoded bitmap before rethrowing, and the provenance promise gets a no-op catch. A successful open returns the same pixels as before, so no saved Look can change."
-    },
-    {
-      "lane": "ingestperf",
-      "files": [
-        "src/lib/library/projectDocuments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds an optional per-batch hash scope to saveProjectDocumentSnapshotAtIdV1: the stored pixel-hash list is read once per import batch instead of once per photo. Without a scope the save path is unchanged. The list only decides whether a pixel resource is compressed and written or reused; a stale entry is detected before reservation and the save lists again. Stored records, resource refs and pixels are identical, so no saved Look can produce different output."
+      "kind": "identity-change",
+      "reason": "Saved Looks with shadow keep render differently. On sweeps darker than off-white, studioSweepCutout peels floor shade a coloured product's mask swallowed (it rendered as a torn, backdrop-coloured band), so the product box can shrink and need more enlargement than the Look allows. The look runner (filterStudioShadowStrokes) keeps shade tinted by a tinted floor or by product bounce light with a soft weight instead of a hard neutral cut, and carries it under the matte's soft edge (no light torn line where product meets shadow, also on white sweeps). The rim pass gives a sharpening halo brighter than a visibly darker backdrop no coverage. Ask and other callers stay bit-identical (subjectBackgroundFill merge-base guard passes)."
     }
   ],
   "legacyIdentity": []

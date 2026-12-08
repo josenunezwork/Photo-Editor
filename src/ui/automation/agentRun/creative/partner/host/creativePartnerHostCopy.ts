@@ -44,6 +44,8 @@ export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   earlierKeepHistoryLabel: 'Ask: take off last time’s edit',
   undoUnavailable: 'Undo is unavailable for this edit right now.',
   sourceChecking: 'Checking this photo…',
+  /** Said under a first request from the moment it is sent; the same words the run's first step uses, so the line holds still. */
+  firstRequestWorking: 'Reading your request…',
   cancelPendingRequest: 'Cancel Pending Request',
   pendingRequestMeaning: 'Cancel withdraws the pending request. The photo check may still finish.',
   pendingRequestCancelledChecking: 'Pending request cancelled. The photo check is finishing; nothing will be submitted automatically.',

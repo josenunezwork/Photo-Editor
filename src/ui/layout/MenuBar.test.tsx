@@ -666,7 +666,7 @@ it('offers Preferences in the Start menu and command catalog before a document o
   expect(capturedMenu('Edit').map((item) => item.label)).toEqual(['Preferences…']);
   expect(registeredCommands.current.find((command) => command.id === 'editor.edit.preferences'))
     .toMatchObject({ title: 'Preferences', group: 'Edit', enabled: true, automation: { requiresInput: true } });
-  expect(registeredCommands.current.find((command) => command.title === 'Paste / Place Image'))
+  expect(registeredCommands.current.find((command) => command.title === 'Paste Photo'))
     .toMatchObject({ enabled: false });
 });
 
@@ -902,7 +902,7 @@ describe('Creative Studio menu behavior', () => {
     render(<MenuBar />);
 
     const windowTrigger = screen.getByRole('button', { name: /^Window$/ });
-    await user.click(screen.getByRole('button', { name: 'Creative Studio…' }));
+    await user.click(screen.getByRole('button', { name: 'Creative Studio' }));
 
     const studio = useCreativeStudioLayoutStore.getState();
     expect(studio.open).toBe(true);
@@ -1383,12 +1383,12 @@ describe('menu information architecture', () => {
       'Cut Pixels at Scale ▸3',
       'Copy Composite',
       'Copy Composite at Scale ▸3',
-      'Paste / Place Image',
-      'Handoff & Status ▸9',
+      'Paste Photo',
+      'Share Details ▸9',
       'Color Palette ▸18',
       '-',
       'Content-Aware Fill',
-      'Smooth Fill (Poisson)',
+      'Smooth Fill',
       'Remove Red-eye',
       '-',
       'Free Transform',
@@ -1396,7 +1396,7 @@ describe('menu information architecture', () => {
       'Preferences…',
     ]);
 
-    expect(group('Handoff & Status')).toEqual([
+    expect(group('Share Details')).toEqual([
       'Copy Editor Handoff Pack',
       'Copy Automation Recipe Pack',
       'Copy LLM Automation Prompt',
@@ -1485,7 +1485,7 @@ describe('menu information architecture', () => {
   it('keeps the handoff pack’s shortcut chord on its row inside the submenu', () => {
     renderMenusWithDocument();
 
-    const handoff = capturedMenu('Edit').find((item) => item.label === 'Handoff & Status');
+    const handoff = capturedMenu('Edit').find((item) => item.label === 'Share Details');
     const pack = handoff?.children?.find((item) => item.label === 'Copy Editor Handoff Pack');
 
     expect(pack?.shortcut).toBe(SHORTCUTS.copyEditorHandoffPack);
@@ -1496,7 +1496,7 @@ describe('menu information architecture', () => {
 
     const wrappers = [...capturedMenu('Filter'), ...capturedMenu('Image')]
       .filter((item) => item.children)
-      .concat(capturedMenu('Edit').filter((item) => item.label === 'Handoff & Status' || item.label === 'Color Palette'));
+      .concat(capturedMenu('Edit').filter((item) => item.label === 'Share Details' || item.label === 'Color Palette'));
 
     expect(wrappers.length).toBeGreaterThan(0);
 
@@ -1651,7 +1651,7 @@ describe('the Paste row names a key the device actually has', () => {
     });
     render(<MenuBar />);
 
-    return capturedMenu('Edit').find((item) => item.label === 'Paste / Place Image')?.shortcut;
+    return capturedMenu('Edit').find((item) => item.label === 'Paste Photo')?.shortcut;
   }
 
   afterEach(() => {

@@ -366,7 +366,7 @@ through the same commit path — layer pixels outside the new canvas are preserv
 
 ## Canvas Size
 
-**Menu:** Image ▸ Canvas Size… Action button: **Apply**.
+**Menu:** Image ▸ Canvas Size… Action button: **Resize Canvas**.
 
 Canvas Size changes the document's frame without resampling anything.
 
@@ -395,7 +395,7 @@ concerned.
 
 ## Image Size
 
-**Menu:** Image ▸ Image Size… Action button: **Scale**.
+**Menu:** Image ▸ Image Size… Action button: **Resize Photo**.
 
 Image Size is the explicit resampling boundary. It scales the whole document and **resamples every
 raster layer's source texture and mask** to match.

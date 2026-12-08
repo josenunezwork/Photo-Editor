@@ -37,7 +37,7 @@ warning (see "Opening flat images").
 - **Width** and **Height** fields;
 - **DPI**, accepting 1–1200;
 - a **Fill** select: **Transparent**, **White**, **Foreground**, **Background**;
-- a **Create** button.
+- a **Create Document** button.
 
 There is no summary line restating those fields.
 
@@ -612,7 +612,7 @@ On open the app:
 - fits the image within your GPU's maximum texture size, downscaling if needed and telling you:
   `<name> was resized from 6000 × 4000 px to 4096 × 2731 px to fit the GPU texture limit.`;
 - extracts and retains any embedded ICC profile, and says so when a profile other than sRGB was converted:
-  `This photo’s colours (<profile name>) were converted to sRGB for editing.`;
+  `This photo’s colors (<profile name>) were converted to sRGB for editing.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
   downscaled.
 
@@ -721,8 +721,8 @@ coordinates and text. They travel with the project, never with the picture.
 ### Clipboard output
 
 **File ▸ Copy to Clipboard** copies the composite as a native-size PNG. **File ▸ Copy to Clipboard
-at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste / Place
-Image** (Cmd/Ctrl+V) brings a clipboard image back in.
+at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
+Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 ## Format chooser: which one do I want?
 

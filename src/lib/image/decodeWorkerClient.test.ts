@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createImageDecodeSession, decodeImageInWorker } from './decodeWorkerClient';
+import { DECODE_STALL_BASE_MS, ImageDecodeStalledError, createImageDecodeSession, decodeImageInWorker, decodeStallTimeoutMs } from './decodeWorkerClient';
 
 const request = { file: new File(['image'], 'photo.jpg'), width: 8000, height: 6000, resized: false, preview: false };
 
@@ -63,5 +63,69 @@ describe('worker decode ownership', () => {
     expect(terminate).not.toHaveBeenCalled();
     decoder.dispose();
     expect(terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a decode worker that stops answering', () => {
+  afterEach(() => vi.useRealTimers());
+
+  function silentWorkers() {
+    const started: { terminate: ReturnType<typeof vi.fn>; onmessageerror?: (() => void) | null }[] = [];
+    let answer = false;
+    class DecodeWorker {
+      onmessage?: ((event: { data: unknown }) => void) | null;
+      onmessageerror?: (() => void) | null;
+      terminate = vi.fn();
+      constructor() { started.push(this); }
+      postMessage() { if (answer) queueMicrotask(() => this.onmessage?.({ data: { bitmap: { width: 1, height: 1 } } })); }
+    }
+    vi.stubGlobal('Worker', DecodeWorker);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    return { started, answerFromNowOn: () => { answer = true; } };
+  }
+
+  it('settles with a retryable stall after the size-scaled silence, then a fresh worker opens the next file', async () => {
+    vi.useFakeTimers();
+    const { started, answerFromNowOn } = silentWorkers();
+    const decoder = createImageDecodeSession();
+    const stalled = decoder.decode({ ...request, file: new File(['x'], 'big.png') });
+    const outcome = stalled.then(() => 'resolved', (error: unknown) => error);
+    const budget = decodeStallTimeoutMs(48);
+    await vi.advanceTimersByTimeAsync(budget - 1);
+    expect(await Promise.race([outcome, Promise.resolve('pending')])).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    const error = await outcome;
+    expect(error).toBeInstanceOf(ImageDecodeStalledError);
+    expect(error).toMatchObject({ retryable: true, fileName: 'big.png' });
+    expect(started[0]?.terminate).toHaveBeenCalledOnce();
+    answerFromNowOn();
+    expect(await decoder.decode(request)).toEqual({ bitmap: { width: 1, height: 1 } });
+    expect(started).toHaveLength(2);
+    decoder.dispose();
+  });
+
+  it('settles a one-shot decode too, so an open never waits forever', async () => {
+    vi.useFakeTimers();
+    silentWorkers();
+    const outcome = decodeImageInWorker(request).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(decodeStallTimeoutMs(48));
+    expect(await outcome).toBeInstanceOf(ImageDecodeStalledError);
+  });
+
+  it('treats an unreadable reply as a failure and replaces the worker', async () => {
+    const { started, answerFromNowOn } = silentWorkers();
+    const decoder = createImageDecodeSession();
+    const pending = decoder.decode(request);
+    await vi.waitFor(() => expect(started[0]?.onmessageerror).toBeTypeOf('function'));
+    started[0]?.onmessageerror?.();
+    await expect(pending).rejects.toThrow('could not be read');
+    answerFromNowOn();
+    expect(await decoder.decode(request)).toEqual({ bitmap: { width: 1, height: 1 } });
+    expect(started).toHaveLength(2);
+  });
+
+  it('allows a 100 MP decode at least two minutes before calling it stalled', () => {
+    expect(decodeStallTimeoutMs(100)).toBeGreaterThanOrEqual(120_000);
+    expect(decodeStallTimeoutMs(12)).toBeGreaterThan(DECODE_STALL_BASE_MS);
   });
 });

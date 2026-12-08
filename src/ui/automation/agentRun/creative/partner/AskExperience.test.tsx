@@ -22,7 +22,7 @@ import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { AskOptionAction } from './askOptionsClose';
-import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
+import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
 vi.mock('./askCanvasExtension', () => canvasExtension);
@@ -487,6 +487,27 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getAllByRole('button', { name: ASK_COPY.returnToConversation })).toHaveLength(1);
   });
 
+  it('scrolls the engine line under a reply the quick edits cannot serve into view, not only the reply', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const refused = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
+    const entry = <section aria-label="Engine entry"><button type="button">Set Up</button></section>;
+    const rect = (bottom: number) => ({ x: 0, y: 0, top: 0, left: 0, right: 0, width: 0, height: bottom, bottom, toJSON: () => ({}) }) as DOMRect;
+    const measured = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.matches('[data-ask-conversation-scroll]')) return rect(300);
+      // The entry wrapper is `display: contents`: only what it holds has a box.
+      if (this.matches('[data-ask-engine-entry]')) return rect(0);
+      return rect(this.closest('[data-ask-engine-entry]') ? 380 : 280);
+    });
+    try {
+      const rendered = render(<AskExperience {...props({ view, slots: { workspaceSwitch: entry }, draft: { text: 'Add a unicorn', context: view.inputContext } })} />);
+      fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+      const scroll = rendered.container.querySelector<HTMLElement>('[data-ask-conversation-scroll]')!;
+      rendered.rerender(<AskExperience {...props({ view: refused, slots: { workspaceSwitch: entry }, draft: { text: 'Add a unicorn', context: view.inputContext } })} />);
+      expect(screen.getByRole('region', { name: 'Engine entry' }).closest('[hidden]')).toBeNull();
+      expect(scroll.scrollTop).toBe(92);
+    } finally { measured.mockRestore(); }
+  });
+
   it('preserves the textarea, selection and conversation scroll across Context and Activity', () => {
     function Controlled() {
       const [body, setBody] = useState<AskBodyView>('conversation');
@@ -598,6 +619,24 @@ describe('Ask controlled continuity and admission', () => {
     expect(answer.closest('details[data-ask-advanced="true"]')).toBeNull();
     expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['needs-target']));
+  });
+
+  it('never asks for an area again while one is marked, and offers up to three things that work in it', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+    act(() => useEditorStore.setState({ document: doc }));
+    const mask = new Float32Array(32); mask.fill(1, 0, 12);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 8, height: 4 }, mask));
+    const messages: AskMessage[] = [{ id: 'm1', role: 'user', text: 'make this bigger' } as AskMessage];
+    render(<AskExperience {...props({ view: { ...view, currentDraft: null, refusal: 'needs-target' }, messages })} />);
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain(ASK_REFUSAL_COPY['needs-target']);
+    expect(text).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea);
+    expect(text).toContain(ASK_COPY.areaCannot);
+    const chips = document.querySelectorAll('[data-ask-area-refusal-starters] button, [data-ask-refusal-starters] button');
+    expect(chips.length).toBeGreaterThan(0);
+    expect(chips.length).toBeLessThanOrEqual(3);
+    act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
   });
 
   it('does not offer area marking before the first request', () => {

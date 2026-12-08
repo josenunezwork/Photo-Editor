@@ -389,7 +389,7 @@ and localStorage does not provide a transaction across browser windows.
 
 The panel's **Copy** button puts a plain-text summary of the timeline on the clipboard, for bug
 reports and handoff notes. The same text is available from
-**Edit ▸ Handoff & Status ▸ Copy History Summary**, and from
+**Edit ▸ Share Details ▸ Copy History Summary**, and from
 the command palette by searching `copy history summary` (aliases include `history`, `timeline`,
 `undo`, `redo`, `states`, `memory`, `handoff`).
 
@@ -420,7 +420,7 @@ are exported with their original retained state numbers. An extra line records t
 it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
 *Earliest available state* row; the unfiltered state count is commands only, so it does not.
 
-**Edit ▸ Handoff & Status ▸ Copy History Summary** always exports the full timeline, regardless of
+**Edit ▸ Share Details ▸ Copy History Summary** always exports the full timeline, regardless of
 the panel's filters.
 
 If the clipboard write fails, the toast reads *Could not copy history summary.*

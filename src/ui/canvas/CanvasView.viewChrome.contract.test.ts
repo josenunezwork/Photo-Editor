@@ -145,8 +145,31 @@ describe('canvas bottom-right view bar', () => {
   });
 });
 
+describe('display loss', () => {
+  it('ignores canvas presses while the display is lost, restoring or failed', () => {
+    const start = CANVAS_VIEW.indexOf('const handleCanvasPointerDown = useCallback(');
+    const guard = CANVAS_VIEW.indexOf('if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {', start);
+    const forward = CANVAS_VIEW.indexOf('onPointerDown(event);', start);
+    expect(start).toBeGreaterThan(-1);
+    // The guard sits before every branch that can reach a tool, so a press on
+    // the blank surface cannot move, paint or pick anything.
+    expect(guard).toBeGreaterThan(start);
+    expect(guard).toBeLessThan(CANVAS_VIEW.indexOf('shouldEvaluatePixelProvenance(', start));
+    expect(guard).toBeLessThan(forward);
+  });
+
+  it('loads every lazy canvas surface through the retryable boundary', () => {
+    expect(CANVAS_VIEW).not.toMatch(/=\s*lazy\(/u);
+    expect(CANVAS_VIEW).toContain('const SubjectPartsReview = retryableSurface(');
+  });
+});
+
 function cropActionStrip(): string {
-  expect(CANVAS_VIEW).toContain('{cropPreview && document ? (');
+  // The strip seats with the Crop tool, before any box exists, so the first
+  // crop drag cannot resize the canvas (and re-fit the photo) under the pointer.
+  expect(CANVAS_VIEW).toContain("const cropStripSeated = cropPreview !== null || (activeTool === 'crop' && document !== null && !hubOpen);");
+  expect(CANVAS_VIEW).toContain('{cropStripSeated && document ? (');
+  expect(CANVAS_VIEW).toContain('idle={!cropPreview}');
   const start = CANVAS_VIEW.indexOf('<CropActionStrip');
   expect(start).toBeGreaterThan(-1);
   const end = CANVAS_VIEW.indexOf('/>', start);

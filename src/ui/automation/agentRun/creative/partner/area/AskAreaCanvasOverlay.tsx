@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
@@ -6,6 +6,7 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
+  eraseRoughBrushStroke,
   pickObjectAtPoint,
   rasterizeRoughBrushStroke,
   type AskAreaPoint,
@@ -13,6 +14,7 @@ import {
 } from './askAreaSegmentation';
 import {
   cancelAskAreaPendingRequest,
+  clearAskMarkedArea,
   completeAskAreaGroundingPoint,
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
@@ -63,6 +65,38 @@ function readAskSignatureRgb(): readonly [number, number, number] {
   return token ? parseCssColorRgb(token) : DEFAULT_ASK_RGB;
 }
 
+export interface AskAreaKeyboardRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** The keyboard box's first place: a centred third of the photo. */
+export function askAreaKeyboardStartRect(width: number, height: number): AskAreaKeyboardRect {
+  return { x: Math.round(width / 3), y: Math.round(height / 3), width: Math.max(1, Math.round(width / 3)), height: Math.max(1, Math.round(height / 3)) };
+}
+
+/**
+ * One arrow-key step on the keyboard box: arrows move it by 2 % of the photo's longer edge, Shift+arrows grow or shrink
+ * its right and bottom edges. It never leaves the photo and never shrinks below one step.
+ */
+export function stepAskAreaKeyboardRect(rect: AskAreaKeyboardRect, key: string, resize: boolean, width: number, height: number): AskAreaKeyboardRect {
+  const step = Math.max(1, Math.round(Math.max(width, height) * 0.02));
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+  if (resize) {
+    const w = Math.min(width - rect.x, Math.max(step, rect.width + dx));
+    const h = Math.min(height - rect.y, Math.max(step, rect.height + dy));
+    return { ...rect, width: w, height: h };
+  }
+  return { ...rect, x: Math.min(width - rect.width, Math.max(0, rect.x + dx)), y: Math.min(height - rect.height, Math.max(0, rect.y + dy)) };
+}
+
+/** The keyboard box as an area weight, added to any area already marked. */
+export function askAreaKeyboardRectMask(rect: AskAreaKeyboardRect, width: number, height: number, base: Float32Array | null): Float32Array {
+  const mask = base && base.length === width * height ? Float32Array.from(base) : new Float32Array(width * height);
+  const x1 = Math.min(width, rect.x + rect.width);
+  const y1 = Math.min(height, rect.y + rect.height);
+  for (let y = Math.max(0, rect.y); y < y1; y += 1) mask.fill(1, y * width + Math.max(0, rect.x), y * width + x1);
+  return mask;
+}
+
 export interface AskAreaCanvasOverlayProps {
   readonly active: boolean;
   readonly suppressed?: boolean;
@@ -91,18 +125,23 @@ export function AskAreaCanvasOverlay({
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
+  const [erasing, setErasing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokeRef = useRef<{
     pointerId: number;
     points: AskAreaPoint[];
     radiusDocPx: number;
     baseMask: Float32Array | null;
+    /** Alt held at pointer down: this stroke takes away from the area instead of adding to it. */
+    erase: boolean;
     docId: string;
     revision: number;
     width: number;
     height: number;
   } | null>(null);
   const pickAbortRef = useRef<AbortController | null>(null);
+  /** The box arrow keys move while the marking surface has keyboard focus; null until the first arrow key. */
+  const [keyboardRect, setKeyboardRect] = useState<AskAreaKeyboardRect | null>(null);
 
   useEffect(() => {
     setHost(document.getElementById('canvas-workspace'));
@@ -125,6 +164,7 @@ export function AskAreaCanvasOverlay({
     if (area.toolMode === 'idle') {
       setLiveBrushMask(null);
       setCursorDoc(null);
+      setKeyboardRect(null);
       return undefined;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -144,7 +184,9 @@ export function AskAreaCanvasOverlay({
   }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
   const interactive = area.toolMode !== 'idle';
-  const showsArea = active && !suppressed && host !== null && openDocument !== null && (!draftPresent || interactive);
+  // While a draft shows, the area stays on the photo as a thin edge, so the wash never tints the draft itself.
+  const outline = draftPresent && !interactive;
+  const showsArea = active && !suppressed && host !== null && openDocument !== null;
   // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo.
   const selectionWash = useMemo<AskAreaWashMask | null>(() => {
     if (!showsArea || liveBrushMask || area.source !== 'selection' || !openDocument?.selection) return null;
@@ -159,7 +201,7 @@ export function AskAreaCanvasOverlay({
   );
   const displayedMask = selectionWash ?? fullWash;
   const visible = active && !suppressed && host !== null && openDocument !== null
-    && (interactive || (!draftPresent && displayedMask !== null));
+    && (interactive || displayedMask !== null);
 
   useEffect(() => {
     const element = canvasRef.current;
@@ -186,6 +228,7 @@ export function AskAreaCanvasOverlay({
     const docW = displayedMask.width;
     const docH = displayedMask.height;
     const maskData = displayedMask.data;
+    const weights = new Float32Array(washW * washH);
 
     for (let y = 0; y < washH; y += 1) {
       const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
@@ -193,17 +236,37 @@ export function AskAreaCanvasOverlay({
       const dstRow = y * washW;
       for (let x = 0; x < washW; x += 1) {
         const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
-        const w = maskData[srcRow + sx]!;
-        if (w <= 0.002) continue;
-        const idx = (dstRow + x) * 4;
+        weights[dstRow + x] = maskData[srcRow + sx]!;
+      }
+    }
+    // The outline is the area's half-weight edge, `edge` wash pixels wide so it stays visible at canvas scale.
+    const edge = Math.max(1, Math.round(Math.max(washW, washH) / 512));
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < washW && y < washH && weights[y * washW + x]! > 0.5;
+    for (let y = 0; y < washH; y += 1) {
+      for (let x = 0; x < washW; x += 1) {
+        const w = weights[y * washW + x]!;
+        let alpha: number;
+        if (!outline) {
+          if (w <= 0.002) continue;
+          alpha = Math.min(132, Math.max(1, Math.round(w * 112)));
+        } else {
+          if (w <= 0.5) continue;
+          let onEdge = false;
+          for (let d = 1; d <= edge && !onEdge; d += 1) {
+            onEdge = !inside(x - d, y) || !inside(x + d, y) || !inside(x, y - d) || !inside(x, y + d);
+          }
+          if (!onEdge) continue;
+          alpha = 200;
+        }
+        const idx = (y * washW + x) * 4;
         pixels[idx] = askR;
         pixels[idx + 1] = askG;
         pixels[idx + 2] = askB;
-        pixels[idx + 3] = Math.min(132, Math.max(1, Math.round(w * 112)));
+        pixels[idx + 3] = alpha;
       }
     }
     context.putImageData(image, 0, 0);
-  }, [displayedMask, openDocument, visible]);
+  }, [displayedMask, openDocument, outline, visible]);
 
   if (!visible || !host || !openDocument) return null;
 
@@ -227,6 +290,37 @@ export function AskAreaCanvasOverlay({
       y: Math.min(openDocument.height - 0.001, Math.max(0, y)),
     };
   };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!interactive || area.finding || event.metaKey || event.ctrlKey || event.altKey) return;
+    const { width, height } = openDocument;
+    if (event.key.startsWith('Arrow')) {
+      event.preventDefault();
+      event.stopPropagation();
+      setKeyboardRect(current => current === null
+        ? askAreaKeyboardStartRect(width, height)
+        : stepAskAreaKeyboardRect(current, event.key, event.shiftKey, width, height));
+      return;
+    }
+    if (event.key !== 'Enter' || keyboardRect === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const binding = { documentId: openDocument.id, revision: openDocument.revision, width, height };
+    const base = area.source === 'ask' ? area.featheredMask : null;
+    const mask = askAreaKeyboardRectMask(keyboardRect, width, height, base);
+    setKeyboardRect(null);
+    if (getAskAreaRawState().pendingRequest !== null) {
+      completeAskAreaMarkedGesture(binding, mask);
+    } else {
+      setAskMarkedArea(binding, mask);
+      setAskAreaToolMode('idle');
+    }
+    composerRef?.current?.focus({ preventScroll: true });
+  };
+
+  const strokeMask = (stroke: NonNullable<typeof strokeRef.current>): Float32Array => stroke.erase && stroke.baseMask
+    ? eraseRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask)
+    : rasterizeRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!interactive || event.button !== 0 || area.finding) return;
@@ -330,20 +424,22 @@ export function AskAreaCanvasOverlay({
 
     const pointerId = event.pointerId ?? 0;
     event.currentTarget.setPointerCapture?.(pointerId);
-    const baseMask = area.pendingRequest === null && area.source === 'ask' ? area.featheredMask : null;
+    // A stroke refines the area that is already there, whether Ask marked it or the editor selection supplied it.
+    const baseMask = area.pendingRequest === null && area.hasArea ? area.featheredMask : null;
+    const erase = event.altKey && baseMask !== null;
+    setErasing(erase);
     strokeRef.current = {
       pointerId,
       points: [pt],
       radiusDocPx: brushRadiusDocPx,
       baseMask,
+      erase,
       docId: openDocument.id,
       revision: openDocument.revision,
       width: openDocument.width,
       height: openDocument.height,
     };
-    setLiveBrushMask(
-      rasterizeRoughBrushStroke([pt], brushRadiusDocPx, openDocument.width, openDocument.height, baseMask),
-    );
+    setLiveBrushMask(strokeMask(strokeRef.current));
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -351,6 +447,7 @@ export function AskAreaCanvasOverlay({
     const pt = clientToDocument(event);
     setCursorDoc(pt);
     const stroke = strokeRef.current;
+    if (!stroke) setErasing(event.altKey && area.pendingRequest === null && area.hasArea);
     const pointerId = event.pointerId ?? 0;
     if (!stroke || stroke.pointerId !== pointerId) return;
     event.preventDefault();
@@ -358,15 +455,7 @@ export function AskAreaCanvasOverlay({
     const prev = stroke.points[stroke.points.length - 1]!;
     if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < Math.max(1, stroke.radiusDocPx * 0.2)) return;
     stroke.points.push(pt);
-    setLiveBrushMask(
-      rasterizeRoughBrushStroke(
-        stroke.points,
-        stroke.radiusDocPx,
-        stroke.width,
-        stroke.height,
-        stroke.baseMask,
-      ),
-    );
+    setLiveBrushMask(strokeMask(stroke));
   };
 
   const finishBrushStroke = (pointerId: number, target: HTMLDivElement) => {
@@ -374,13 +463,7 @@ export function AskAreaCanvasOverlay({
     if (!stroke || stroke.pointerId !== pointerId) return;
     strokeRef.current = null;
     target.releasePointerCapture?.(pointerId);
-    const committed = rasterizeRoughBrushStroke(
-      stroke.points,
-      stroke.radiusDocPx,
-      stroke.width,
-      stroke.height,
-      stroke.baseMask,
-    );
+    const committed = strokeMask(stroke);
     setLiveBrushMask(null);
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
@@ -393,6 +476,9 @@ export function AskAreaCanvasOverlay({
       if (getAskAreaRawState().pendingRequest !== null) {
         completeAskAreaMarkedGesture(binding, committed);
         composerRef?.current?.focus({ preventScroll: true });
+      } else if (stroke.erase && !committed.some(weight => weight > 0.001)) {
+        // Brushed away entirely: there is no area left to keep.
+        clearAskMarkedArea(liveDoc);
       } else {
         setAskMarkedArea(binding, committed);
       }
@@ -407,8 +493,14 @@ export function AskAreaCanvasOverlay({
     >
       <div
         data-ask-area-surface={interactive ? area.toolMode : undefined}
-        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none'}`}
+        // Keyboard marking: the surface takes focus, arrows place a box, Shift+arrows size it, Enter marks it.
+        tabIndex={interactive ? 0 : undefined}
+        role={interactive ? 'application' : undefined}
+        aria-label={interactive ? ASK_AREA_COPY.keyboardMark : undefined}
+        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0' : 'pointer-events-none'}`}
         style={frame}
+        onKeyDown={handleKeyDown}
+        onBlur={() => setKeyboardRect(null)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => {
@@ -429,9 +521,21 @@ export function AskAreaCanvasOverlay({
             ref={canvasRef}
             role="img"
             aria-label={ASK_AREA_COPY.canvasWashLabel}
-            data-ask-area-wash="true"
+            data-ask-area-wash={outline ? 'outline' : 'true'}
             className="pointer-events-none absolute inset-0 h-full w-full select-none"
           />
+        ) : null}
+        {interactive && keyboardRect ? (
+          <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"
+            viewBox={`0 0 ${openDocument.width} ${openDocument.height}`} data-ask-area-keyboard-rect="true">
+            <rect x={keyboardRect.x} y={keyboardRect.y} width={keyboardRect.width} height={keyboardRect.height}
+              fill="var(--ask)" fillOpacity="0.18" stroke="var(--ask)" strokeWidth="2" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+          </svg>
+        ) : null}
+        {interactive ? (
+          <p aria-hidden="true" className="pointer-events-none absolute left-2 top-2 hidden rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md [[data-ask-area-surface]:focus-visible_&]:block">
+            {ASK_AREA_COPY.keyboardMark}
+          </p>
         ) : null}
         {area.toolMode === 'brush' && cursorDoc ? (
           <svg
@@ -446,6 +550,8 @@ export function AskAreaCanvasOverlay({
               fill="none"
               stroke="var(--ask)"
               strokeWidth="1.5"
+              strokeDasharray={erasing ? '4 3' : undefined}
+              data-ask-area-brush-erasing={erasing ? 'true' : undefined}
               vectorEffect="non-scaling-stroke"
             />
           </svg>

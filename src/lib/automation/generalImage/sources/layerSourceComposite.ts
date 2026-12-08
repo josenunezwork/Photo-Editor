@@ -17,6 +17,104 @@ import { continueSeam } from './seamContinuation';
 import { backgroundLayerParameters } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
 import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+
+type GroundRatioReplay = Extract<StandardLayerEdgeReplay, { kind: 'ground-ratio' }>;
+/** Keeps the ratio finite and smooth over near-black floor pixels (linear light). */
+const GROUND_RATIO_EPS = 0.005;
+const GROUND_RATIO_MIN = 0.05;
+const GROUND_RATIO_MAX = 2.2;
+/** Share of matte pixels whose ratio may clamp before the patch counts as new content rather than lighting. */
+const GROUND_RATIO_CLAMP_SHARE = 0.01;
+
+/**
+ * Reads the lighting a ground-composite patch applied as a linear-light ratio of patch over crop. Null when the patch
+ * changes alpha or paints content no bounded ratio can carry; Keep then upsamples the working patch as before.
+ */
+export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Array): GroundRatioReplay | undefined {
+  const { width, height } = crop;
+  const count = width * height;
+  if (patch.width !== width || patch.height !== height || patch.data.length !== crop.data.length || alpha.length !== count) return undefined;
+  const ratio = new Float32Array(count * 3).fill(1);
+  const valid = new Uint8Array(count);
+  let admitted = 0, clamped = 0, changed = false;
+  for (let i = 0; i < count; i++) {
+    if (!alpha[i]) continue;
+    const p = i * 4;
+    if (patch.data[p + 3] !== crop.data[p + 3]) return undefined;
+    admitted++;
+    valid[i] = 1;
+    let outside = false;
+    for (let c = 0; c < 3; c++) {
+      if (patch.data[p + c] !== crop.data[p + c]) changed = true;
+      const r = (SRGB8_TO_LINEAR[patch.data[p + c]!]! + GROUND_RATIO_EPS) / (SRGB8_TO_LINEAR[crop.data[p + c]!]! + GROUND_RATIO_EPS);
+      if (r < GROUND_RATIO_MIN || r > GROUND_RATIO_MAX) outside = true;
+      ratio[i * 3 + c] = Math.min(GROUND_RATIO_MAX, Math.max(GROUND_RATIO_MIN, r));
+    }
+    if (outside) clamped++;
+  }
+  if (!admitted || !changed || clamped > admitted * GROUND_RATIO_CLAMP_SHARE) return undefined;
+  // Extend the zone's ratio two pixels outward so bilinear Keep sampling at the subject contact reads floor values,
+  // not the unit ratio of locked pixels (which would leave a light rim along the contact shadow).
+  for (let pass = 0; pass < 2; pass++) {
+    const next = valid.slice();
+    for (let i = 0; i < count; i++) {
+      if (valid[i]) continue;
+      const x = i % width, y = (i - x) / width;
+      let n = 0, r = 0, g = 0, b = 0;
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1]) {
+        if (j < 0 || !valid[j]) continue;
+        n++;
+        r += ratio[j * 3]!;
+        g += ratio[j * 3 + 1]!;
+        b += ratio[j * 3 + 2]!;
+      }
+      if (!n) continue;
+      ratio[i * 3] = r / n;
+      ratio[i * 3 + 1] = g / n;
+      ratio[i * 3 + 2] = b / n;
+      next[i] = 1;
+    }
+    valid.set(next);
+  }
+  return { kind: 'ground-ratio', ratio, width, height };
+}
+
+/**
+ * Applies a ground ratio to a native crop: the ratio is upsampled bilinearly through `mapX`/`mapY` (native crop pixel
+ * to working crop coordinate) and multiplies native linear RGB. Alpha is unchanged.
+ */
+export function renderGroundRatioReplay(
+  crop: RgbCrop, replay: GroundRatioReplay, mapX: (x: number) => number, mapY: (y: number) => number,
+): RgbCrop {
+  const { width, height, ratio } = replay;
+  const data = crop.data.slice();
+  const x0s = new Int32Array(crop.width), x1s = new Int32Array(crop.width), fxs = new Float64Array(crop.width);
+  for (let x = 0; x < crop.width; x++) {
+    const sx = Math.max(0, Math.min(width - 1, mapX(x)));
+    x0s[x] = Math.floor(sx);
+    x1s[x] = Math.min(width - 1, x0s[x]! + 1);
+    fxs[x] = sx - x0s[x]!;
+  }
+  for (let y = 0; y < crop.height; y++) {
+    const sy = Math.max(0, Math.min(height - 1, mapY(y)));
+    const y0 = Math.floor(sy), y1 = Math.min(height - 1, y0 + 1), fy = sy - y0;
+    for (let x = 0; x < crop.width; x++) {
+      const fx = fxs[x]!;
+      const a = (y0 * width + x0s[x]!) * 3, b = (y0 * width + x1s[x]!) * 3;
+      const d = (y1 * width + x0s[x]!) * 3, e = (y1 * width + x1s[x]!) * 3;
+      const p = (y * crop.width + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const top = ratio[a + c]! + (ratio[b + c]! - ratio[a + c]!) * fx;
+        const bottom = ratio[d + c]! + (ratio[e + c]! - ratio[d + c]!) * fx;
+        const r = top + (bottom - top) * fy;
+        if (r === 1) continue;
+        data[p + c] = encodeLinear((SRGB8_TO_LINEAR[data[p + c]!]! + GROUND_RATIO_EPS) * r - GROUND_RATIO_EPS);
+      }
+    }
+  }
+  return { ...crop, data };
+}
 
 function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kind: 'silhouette' }>, 'backdrop' | 'softness'> | null {
   if ('fill' in source && source.fill !== 'match-ring' && !isStructuralRemovalFill(source.fill)) {
@@ -27,6 +125,16 @@ function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kin
     return { backdrop: mode === 'transparent' ? null : rgb, softness: edgeSoftness };
   }
   return null;
+}
+
+/**
+ * A removal solves once on the grown mask. The solve's pixels outside the original mask are not the removal's to
+ * publish (only fitted edge pixels are), so they revert to the source, as a separate original-mask solve would leave them.
+ */
+function keepOnlyMask<T extends RgbCrop>(solved: T, crop: RgbCrop, alpha: Uint8Array): T {
+  const data = solved.data.slice();
+  for (let i = 0; i < alpha.length; i++) if (!alpha[i]) data.set(crop.data.subarray(i * 4, i * 4 + 4), i * 4);
+  return { ...solved, data };
 }
 
 function isRemovalSource(source: Source): boolean {
@@ -243,15 +351,19 @@ export async function renderLayerSource(
         const producer = recoloring
           ? { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } }
           : source;
-        const needsFallback = grewHole || (!repairing && !('fill' in source));
+        const retriesOriginal = grewHole || (!repairing && !('fill' in source));
+        // A removal solves once on the grown mask: that solve already holds the interior, so a second
+        // original-mask call (20-33 s of Docker work) only swaps a clean interior for a contaminated one.
+        const needsFallback = retriesOriginal && !isRemovalSource(source);
         let raw: RgbCrop;
         try {
           raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
+          if (!(error instanceof SourceUnavailableError) || !retriesOriginal) throw error;
           return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
         let fallback = raw;
+        if (retriesOriginal && !needsFallback) fallback = keepOnlyMask(raw, crop, alpha);
         if (needsFallback) {
           // Growing a removal mask changes the solver's context. The original-mask patch
           // supplies the interior in the preview and in native Keep.
@@ -329,6 +441,10 @@ export async function renderLayerSource(
     }
     if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
       nativeReplay = { kind: 'device-donor' };
+    }
+    if ('op' in source && source.op === 'ground-composite') {
+      // The working patch carries the shadow and light; native Keep reapplies them to native texture.
+      nativeReplay = extractGroundRatio(crop, patch, alpha);
     }
   }
 
@@ -450,14 +566,9 @@ export function renderNativeMatchRing(
         if (!raw) {
           patch = runFill(alpha, band);
         } else {
-          let fallback = raw;
-          if (grewHole) {
-            try {
-              fallback = runFill(alpha, band);
-            } catch (error) {
-              if (!(error instanceof SourceUnavailableError)) throw error;
-            }
-          }
+          // Match-ring and donor are removal sources: like renderLayerSource, solve once on the grown mask so
+          // native Keep reproduces the preview patch exactly.
+          const fallback = grewHole ? keepOnlyMask(raw, crop, alpha) : raw;
           const output = fallback.data.slice();
           const previewAlpha = alpha.slice();
           for (let i = 0; i < alpha.length; i++) {

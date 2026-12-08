@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { LibraryProject } from '@/lib/library/types';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
+import { downscaleRgba, RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
+import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { CATALOGUE_CHECK_KEYS, catalogueCheckKeyAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
+import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
+import { useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckEntry } from './useCatalogueCheckQueue';
+
+const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
+const DRAFT_EDGE = 360;
+/** How long "All checked" stays for an Undo before the strip goes. */
+const END_STATE_MS = 10_000;
+const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border border-control bg-input px-1 font-sans text-[11px] font-medium text-primary';
+/** Tall enough to judge a product photo, short enough that the grid's first row stays on a 720 px screen. */
+const PICTURE = 'h-[clamp(150px,25vh,250px)] w-[clamp(150px,25vh,250px)] shrink-0';
+const keyLabel = (action: CatalogueCheckKeyAction) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();
+
+export type CatalogueCheckCloseReason = 'settled' | 'closed' | 'nothing-here';
+
+export interface CatalogueCheckStripProps {
+  readonly project: LibraryProject;
+  readonly jobId: string;
+  /** The photo to start on, when the strip reopens after Ask or a remount. */
+  readonly initialRefId?: string | null;
+  /** The strip tells the page which photo it shows, so the page can reopen it there. */
+  readonly onPosition: (refId: string | null) => void;
+  /**
+   * `settled`: the last open check was decided here, so the strip closes itself. `closed`: the person closed it.
+   * `nothing-here`: it opened and found no open check (they were decided in Review, or the run is live again), so
+   * the page should show the full Review, which lists those decisions with their Undo.
+   */
+  readonly onClose: (reason: CatalogueCheckCloseReason) => void;
+  readonly onOpenFullReview: () => void;
+  /** Opens Ask on one photo; false when Ask could not open. Absent where this build has no Ask. */
+  readonly onOpenInAsk?: (documentRefId: string) => boolean;
+}
+
+/**
+ * Photos needing a check, settled on the project page: one photo at a time, why it was flagged, and one key per
+ * decision. The decisions are Review's own (see `useCatalogueCheckQueue`); this is only a faster place to make them.
+ */
+export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, onClose, onOpenFullReview, onOpenInAsk }: CatalogueCheckStripProps) {
+  const queue = useCatalogueCheckQueue(project, jobId);
+  const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
+  const { entries } = queue;
+  const host = useRef<HTMLElement>(null);
+  const [currentRefId, setCurrentRefId] = useState<string | null>(initialRefId ?? null);
+  const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
+  // Decisions made in this visit, newest last; U takes back the last one.
+  const made = useRef<CatalogueCheckDecision[]>([]);
+  const found = entries?.findIndex(entry => entry.row.documentRefId === currentRefId) ?? -1;
+  // A decided photo leaves the list; the strip then shows whichever photo took its place.
+  const lastIndex = useRef(0);
+  const index = entries?.length ? (found >= 0 ? found : Math.min(lastIndex.current, entries.length - 1)) : -1;
+  const entry = index >= 0 ? entries![index]! : null;
+  const total = entries?.length ?? 0;
+  useEffect(() => { if (index >= 0) lastIndex.current = index; }, [index]);
+  const shownRefId = entry?.row.documentRefId ?? null;
+  useEffect(() => { if (shownRefId) onPosition(shownRefId); }, [onPosition, shownRefId]);
+
+  // Focus lands in the strip when it opens, so its keys work at once.
+  useLayoutEffect(() => { host.current?.focus({ preventScroll: true }); }, []);
+  const settled = entries !== null && entries.length === 0;
+  const live = queue.live;
+  const shown = useRef(false);
+  if (entry) shown.current = true;
+  // The last open check decided here: the strip stays on "All checked" so its Undo is still one key away, and goes
+  // by itself after a few seconds (not while the pointer is over it). A strip that settled with no decision made here
+  // has nothing to undo and closes at once.
+  const [ended, setEnded] = useState(false);
+  const [pointerInside, setPointerInside] = useState(false);
+  useEffect(() => {
+    if (!settled && !live) { setEnded(false); return; }
+    if (!live && shown.current && (made.current.length > 0 || ended)) { setEnded(true); return; }
+    onClose(shown.current && !live ? 'settled' : 'nothing-here');
+  }, [ended, live, onClose, settled]);
+  // The button that made the last decision has just left the page; the keys need somewhere to land.
+  useEffect(() => { if (ended) host.current?.focus({ preventScroll: true }); }, [ended]);
+  useEffect(() => {
+    if (!ended || pointerInside) return;
+    const timer = window.setTimeout(() => onClose('settled'), END_STATE_MS);
+    return () => window.clearTimeout(timer);
+  }, [ended, message, onClose, pointerInside]);
+
+  const title = useCallback((refId: string) => project.documents.find(ref => ref.id === refId)?.title ?? refId, [project.documents]);
+  const move = (step: 1 | -1) => {
+    if (!entries?.length || index < 0) return;
+    const next = entries[(index + step + entries.length) % entries.length]!;
+    setCurrentRefId(next.row.documentRefId);
+    setMessage(null);
+  };
+  /** After a photo leaves the list the next one slides into its place, so the position is kept, not the photo. */
+  const stayInPlace = () => { lastIndex.current = index; setCurrentRefId(null); };
+  const decide = (kind: 'original' | 'left-out') => {
+    if (!entry) return;
+    if (!entry.decidable) { setMessage({ text: COPY.cannotDecide, alert: true }); return; }
+    const decision = queue.decide(entry, kind);
+    if (!decision) { setMessage({ text: COPY.notSaved, alert: true }); return; }
+    made.current.push(decision);
+    setMessage({ text: COPY.decided(title(entry.row.documentRefId), kind) });
+    stayInPlace();
+  };
+  const undo = () => {
+    const decision = made.current.pop();
+    if (!decision) return;
+    if (!queue.undo(decision)) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
+    setCurrentRefId(decision.row.documentRefId);
+    setMessage({ text: COPY.undone(title(decision.row.documentRefId)) });
+  };
+  const askAvailable = Boolean(onOpenInAsk) && connected;
+  const askReasonId = `catalogue-check-ask-reason-${jobId}`;
+  const ask = () => {
+    if (!entry || !onOpenInAsk) return;
+    if (!connected) { setMessage({ text: COPY.askNotConnected, alert: true }); return; }
+    const refId = entry.row.documentRefId;
+    const next = entries && entries.length > 1 ? entries[(index + 1) % entries.length]!.row.documentRefId : refId;
+    queue.beginAsk(entry);
+    // The page remembers the next photo first: opening Ask can take this page away, and the strip returns there.
+    onPosition(next);
+    if (!onOpenInAsk(refId)) { onPosition(refId); return; }
+    setCurrentRefId(next);
+    setMessage({ text: COPY.askOpened(title(refId)) });
+  };
+  const run = (action: CatalogueCheckKeyAction) => {
+    switch (action) {
+      case 'original': case 'left-out': decide(action); return;
+      case 'ask': ask(); return;
+      case 'next': move(1); return;
+      case 'previous': move(-1); return;
+      case 'undo': undo(); return;
+      case 'close': onClose('closed'); return;
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const action = catalogueCheckKeyAction(event.nativeEvent);
+    if (!action) return;
+    // The page and the Hub listen for Escape and letters too; a key the strip used stops here.
+    event.preventDefault();
+    event.stopPropagation();
+    run(action);
+  };
+
+  const photo = entry ? project.documents.find(ref => ref.id === entry.row.documentRefId) : undefined;
+  const draft = useCheckDraft(jobId, entry);
+  const name = entry ? title(entry.row.documentRefId) : '';
+  const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string, describedBy?: string) => <li>
+    <button type="button" aria-describedby={describedBy} aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
+      data-catalogue-check-action={kind} title={note} onClick={() => run(kind)}>
+      <kbd aria-hidden="true" className={KBD}>{keyLabel(kind)}</kbd>{label}
+    </button>
+  </li>;
+  let body: ReactNode;
+  if (ended && !entry) {
+    body = <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-2" data-catalogue-check-done="true">
+      <p aria-atomic="true" className="min-w-0 flex-1 text-[12px] text-secondary" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
+      <button type="button" aria-keyshortcuts={keyLabel('undo')} className={`${SECONDARY_LIFTED} gap-2 pl-1.5`} data-catalogue-check-undo-last="true"
+        disabled={made.current.length === 0} onClick={undo}>
+        <kbd aria-hidden="true" className={KBD}>{keyLabel('undo')}</kbd>{COPY.undoLast}
+      </button>
+      <button type="button" className={GHOST} data-catalogue-check-done-close="true" onClick={() => onClose('closed')}>{COPY.close}</button>
+    </div>;
+  } else if (!entry) {
+    body = <p className="py-6 text-[12px] text-secondary" role="status">{queue.unavailable ? COPY.unavailable : COPY.loading}</p>;
+  } else {
+    body = <div className="mt-2 flex min-w-0 items-stretch gap-3">
+      <button type="button" aria-label={COPY.previous} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(-1)}>
+        <ChevronLeft aria-hidden="true" className="size-4" />
+      </button>
+      <div className="cq-check-body min-w-0 flex-1">
+      <div className="cq-check-photos flex shrink-0 gap-2" data-catalogue-check-photo={entry.row.documentRefId}>
+        <div className={PICTURE}><OriginalThumbnail label={draft ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
+        {draft ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`} data-catalogue-check-draft="true">
+          <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft} />
+          <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{COPY.draftLabel}</span>
+        </div> : null}
+      </div>
+      <div className="flex min-w-0 flex-col gap-1 py-1 text-[12px]">
+        <p className="truncate text-[13px] font-medium text-primary" title={name}>{name}</p>
+        {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
+        <p className="text-primary">{entry.group.fix}</p>
+        {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
+        {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
+        <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
+      </div>
+      <div className="cq-check-actions">
+        <div className="grid min-w-0 gap-1.5">
+        <ul aria-label={COPY.legend} className="cq-check-keys">
+          {action('original', COPY.original, entry.decidable)}
+          {action('left-out', COPY.leftOut, entry.decidable)}
+          {onOpenInAsk ? action('ask', COPY.ask, askAvailable, askAvailable ? COPY.askNote : COPY.askNotConnected, askAvailable ? undefined : askReasonId) : null}
+        </ul>
+        {onOpenInAsk && !askAvailable ? <p id={askReasonId} className="text-[11px] text-secondary" data-catalogue-check-ask-reason="true">{COPY.askNotConnected}</p> : null}
+        </div>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-secondary" data-catalogue-check-legend="true">
+          <span className="inline-flex items-center gap-1"><kbd className={KBD}>←</kbd><kbd className={KBD}>→</kbd>{COPY.move}</span>
+          <span className="inline-flex items-center gap-1"><kbd className={KBD}>{keyLabel('undo')}</kbd>{COPY.undo}</span>
+          <span className="inline-flex items-center gap-1"><kbd className={KBD}>Esc</kbd>{COPY.close}</span>
+        </p>
+      </div>
+      </div>
+      <button type="button" aria-label={COPY.next} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(1)}>
+        <ChevronRight aria-hidden="true" className="size-4" />
+      </button>
+    </div>;
+  }
+
+  return (
+    // The accent edge shows whenever focus is inside, pointer or keyboard: it is the sign that the keys below are live.
+    <section aria-label={entry ? COPY.region(index + 1, total, entry.group.title) : ended ? COPY.allChecked : COPY.loading} ref={host} tabIndex={0}
+      className="cq-inline mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
+      data-catalogue-check-strip={jobId} onKeyDown={onKeyDown} onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}>
+      <div className="flex min-w-0 items-center gap-2">
+        <h3 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
+          {entry ? COPY.progress(index + 1, total) : ended ? COPY.allChecked : COPY.loading}
+        </h3>
+        {entry ? <p className="min-w-0 flex-1 truncate text-[13px] text-secondary" data-catalogue-check-reason="true" title={entry.group.title}>{entry.group.title}</p>
+          : <span className="flex-1" />}
+        <button type="button" className={GHOST} data-catalogue-check-full-review="true" onClick={onOpenFullReview}>{COPY.fullReview}</button>
+        <button type="button" aria-label={COPY.closeLabel} className={ICON_GHOST} data-catalogue-check-close="true" onClick={() => onClose('closed')}>
+          <X aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      {body}
+    </section>
+  );
+}
+
+/** The run's own unfinished result for a flagged photo, when it left one. The run is over, so reading it slows nothing. */
+function useCheckDraft(jobId: string, entry: CatalogueCheckEntry | null): RgbaPixels | null {
+  const ordinal = entry?.row.hasCandidate ? entry.row.ordinal : null;
+  const [draft, setDraft] = useState<{ readonly ordinal: number; readonly pixels: RgbaPixels } | null>(null);
+  useEffect(() => {
+    if (ordinal === null) return;
+    let active = true;
+    void automationJobsDatabase.readMethodCandidate(jobId, ordinal).then(stored => {
+      const preview = stored?.candidate.preview;
+      if (active && preview) setDraft({ ordinal, pixels: downscaleRgba(preview, DRAFT_EDGE) });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [jobId, ordinal]);
+  return draft && draft.ordinal === ordinal ? draft.pixels : null;
+}

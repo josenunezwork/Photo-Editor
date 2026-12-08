@@ -266,6 +266,8 @@ export interface CreativePartnerCanvasSessionV1 {
    * canvas host always provides it (and `captureBeforeImage`).
    */
   audition?(graph: CreativeAssignmentGraphV1, options?: Readonly<{ presentation?: TransientDocumentPreviewPresentation; text?: string }>): Promise<CreativePartnerAuditionV1 | CreativeAssignmentRefusedV1>;
+  /** Compiles, in the renderer's idle time, what a first draft of `graph` would draw with. Draws and shows nothing. */
+  warmAudition?(graph: CreativeAssignmentGraphV1): void;
   /** Cached current-photo estimates only; this read never samples or waits (ADR 0103). */
   peekPhotoStatistics?(): PhotoStatistics | null;
   subscribePhotoStatistics?(listener: () => void): () => void;

@@ -13,9 +13,14 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc to cancel',
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
+  /** With an area already there, Brush refines it in place. */
+  brushRefineHint: 'Drag to add to the area · hold Alt (Option on a Mac) and drag to take away · Esc when done',
+  composerQuestion: 'What would you like to change in this area?',
   pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
+  /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
+  keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc cancels',
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
 });

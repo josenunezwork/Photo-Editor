@@ -136,6 +136,38 @@ export class FboPool {
   }
 
   /**
+   * Hands a leased framebuffer to the caller for good: the pool forgets it and
+   * the caller must destroy it. Lets a cache keep a finished pass result as its
+   * retained texture instead of copying it into a second one of the same shape.
+   */
+  detach(framebuffer: Framebuffer): void {
+    // `dispose()` already destroyed every lease; there is nothing left to hand over.
+    if (this.disposed) {
+      return;
+    }
+    if (!this.inUse.delete(framebuffer)) {
+      throw new Error('Cannot detach a framebuffer that is not currently acquired from this pool.');
+    }
+  }
+
+  /**
+   * Takes ownership of a framebuffer this pool did not lease, as if it had just
+   * been released. The caller guarantees it was created with this pool's
+   * formats, filter and wrap, and keeps no reference to it.
+   */
+  adopt(framebuffer: Framebuffer): void {
+    if (this.disposed) {
+      framebuffer.destroy();
+      return;
+    }
+    if (this.inUse.has(framebuffer) || this.available.has(framebuffer)) {
+      throw new Error('Cannot adopt a framebuffer this pool already owns.');
+    }
+    this.inUse.add(framebuffer);
+    this.release(framebuffer);
+  }
+
+  /**
    * Retires an idle set that has stopped being reused, charging it
    * {@link MAX_IDLE_BYTES} with the reuse exemption bypassed. `nowMs` is the
    * caller's wall clock — in production the render loop's `requestAnimationFrame`

@@ -193,13 +193,13 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
 
     expect(screen.getByText(savedSelectionSlotLine(storedEntries()[1], 2))).toBeTruthy();
     expect(screen.getByText(SAVED_SELECTION_REPLACE_WARNING)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
 
     // The store NORMALIZES before it compares — it trims AND collapses inner
     // whitespace — so a form that compared the raw trimmed string would promise
     // a new slot while the store replaced an old one.
     typeName('  Face  ');
-    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
 
     park('Left eye', 0);
     cleanup();
@@ -207,7 +207,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     render(<SavedSelectionDialog />);
     typeName('Left  eye');
     expect(screen.getByText(savedSelectionSlotLine(storedEntries()[3], 4))).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
   });
 
   it('names the auto-number an empty field will take, and keeps the action Save', () => {
@@ -215,11 +215,11 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     render(<SavedSelectionDialog />);
 
     expect(screen.getByText(savedSelectionSavesAsLine(nextSavedSelectionName(storedEntries())))).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save Selection' })).toBeTruthy();
 
     typeName('Hair');
     expect(screen.getByText(savedSelectionSavesAsLine('Hair'))).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save Selection' })).toBeTruthy();
   });
 
   it('states the cap before the submit that would hit it', () => {
@@ -235,12 +235,12 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     expect(screen.getByText(savedSelectionCapacityLabel(MAX_SAVED_SELECTIONS_PER_DOCUMENT))).toBeTruthy();
     // The reason the store would return, shown before it is returned.
     expect(screen.getByText(/Only 8 selections can be stored per document\./u)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save Selection' }) as HTMLButtonElement).disabled).toBe(true);
 
     // Replacing a stored name still fits, and the form says so.
     typeName('Sky');
     expect(screen.queryByText(/Only 8 selections can be stored per document\./u)).toBeNull();
-    expect((screen.getByRole('button', { name: 'Replace' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Replace Selection' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

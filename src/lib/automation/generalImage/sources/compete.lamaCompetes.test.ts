@@ -59,17 +59,12 @@ describe('measured removal skips its embedded LaMa only when inpaint:lama compet
     }
   });
 
-  it('never flags while the program contract cannot carry it, so every proposal still parses', async () => {
-    const { parseSource } = await import('@/lib/automation/generalImage/layerProgramContract');
-    contractCarriesFlag.value = false;
-    try {
-      const proposals = proposeLayerCandidates(markLayer({ inpaint: 'lama' }), all);
-      expect(measured(proposals)).toBeDefined();
-      expect(flag(measured(proposals)?.source)).toBeUndefined();
-      for (const proposal of proposals) expect(parseSource(proposal.source)).not.toBeNull();
-    } finally {
-      contractCarriesFlag.value = true;
-    }
+  it('the real program contract carries the flag, so a flagged proposal parses and the flag is live', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/automation/generalImage/layerProgramContract')>('@/lib/automation/generalImage/layerProgramContract');
+    const proposals = proposeLayerCandidates(markLayer({ inpaint: 'lama' }), all);
+    const source = measured(proposals)?.source;
+    expect(flag(source)).toBe(true);
+    expect(actual.parseSource(source)).not.toBeNull();
   });
 });
 

@@ -46,7 +46,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         title={ASK_AREA_COPY.pointToolTooltip}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'point')}
-        onClick={() => toggleAskAreaToolMode('point')}
+        onClick={(event) => { toggleAskAreaToolMode('point'); if (event.detail === 0) focusAskAreaSurface(); }}
       >
         <MousePointerClick size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.pointToolShort}</span>
@@ -59,13 +59,18 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         title={ASK_AREA_COPY.brushToolTooltip}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'brush')}
-        onClick={() => toggleAskAreaToolMode('brush')}
+        onClick={(event) => { toggleAskAreaToolMode('brush'); if (event.detail === 0) focusAskAreaSurface(); }}
       >
         <Brush size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.brushToolShort}</span>
       </button>
     </div>
   );
+}
+
+/** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */
+function focusAskAreaSurface(): void {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ask-area-surface]')?.focus({ preventScroll: true }));
 }
 
 /**
@@ -87,7 +92,7 @@ export function AskAreaComposerBar({
       : area.toolMode === 'point'
         ? ASK_AREA_COPY.pointHint
         : area.toolMode === 'brush'
-          ? ASK_AREA_COPY.brushHint
+          ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
           : null;
 
   if (!includeTools && !area.hasArea && toolHint === null) {
@@ -140,4 +145,14 @@ export function AskAreaComposerBar({
       ) : null}
     </div>
   );
+}
+
+/**
+ * The composer's question while an area is active, so the box itself says the request is about that area;
+ * null when there is none and the composer keeps its ordinary question.
+ */
+export function useAskAreaComposerQuestion(enabled: boolean): string | null {
+  const openDocument = useEditorStore((s) => s.document);
+  const area = useActiveAskArea(enabled ? openDocument : null);
+  return area.hasArea ? ASK_AREA_COPY.composerQuestion : null;
 }

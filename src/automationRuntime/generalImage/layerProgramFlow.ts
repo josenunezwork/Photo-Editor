@@ -131,7 +131,7 @@ import {
   backdropComplementProductRef,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -969,7 +969,11 @@ function resolveVerificationMattes(
     }
     const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
     if (paidScope) {
-      const allowed = paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask])('working', paidScope.roi);
+      // A paid removal zone is checked as the runner writes it: the zone, minus every independent exclusion.
+      const scope = layer.kind === 'patch' && paidRemovalZone(layer.source)
+        ? paidZoneWriteScope(layer, atlas, [writePermissionMask, userPermissionMask])
+        : paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask]);
+      const allowed = scope('working', paidScope.roi);
       rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(paidScope.alpha, allowed), band: new Uint8Array(paidScope.alpha.length) };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
@@ -2038,6 +2042,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (admitted[srcRow + rx]) fullShadow[dstRow + rx] = 255;
       }
     }
+    // The cast shadow the scene measured attached to this target goes with it (working grid only; it already stays
+    // inside the target's write scope and off protected parts). Plaques, people and permissions below still apply.
+    const attached = 'part' in layer.where ? input.sceneModel?.getAttachedShadow?.(layer.where.part) : null;
+    if (attached?.length === count) for (let i = 0; i < count; i += 1) if (attached[i]) fullShadow[i] = 255;
     const fullRect: PixelRect = { x: 0, y: 0, width, height };
     const edgeProtected = reliableEdgeProtectedMask(layer.where, atlas, fullRect);
     if (!edgeProtected) return null;
@@ -2109,6 +2117,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     });
   };
   const areaCappedRemovalLayers = new Set<string>();
+  /** Layers the clean-plate admission vetoed (unresolved clipping, protected clipping): no witness fallback takes them. */
+  const cleanPlateVetoedLayers = new Set<string>();
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
@@ -2165,9 +2175,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const admission = resolvePaidMarkAdmission({ program: local, layer, atlas, roi, core, alpha,
       before: workingSource, permissions: [input.writePermissionMask, userPermissionMask],
       people: input.resolvePersonMask?.() ?? personMask, ...(surgicalScope ? { surgicalScope } : {}) });
-    if (!admission) return null;
+    if (!admission) {
+      cleanPlateVetoedLayers.add(layer.id);
+      return null;
+    }
     if (admission.protectedClippedPixels > 0 && (execution.reframeFrame || layer.blend
-      || [...local.pre, ...local.post].some(item => item.id !== layer.id))) return null;
+      || [...local.pre, ...local.post].some(item => item.id !== layer.id))) {
+      cleanPlateVetoedLayers.add(layer.id);
+      return null;
+    }
     const { admittedAlpha, canOverride } = admission;
     // The occluder can hide a landmark the write fence excludes. Its geometry can
     // explain the hold, while only the separately admitted region can be dispatched.
@@ -2175,7 +2191,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       feasibilityHeld = true;
       return null;
     }
-    if (!canOverride) return null;
+    if (!canOverride) {
+      cleanPlateVetoedLayers.add(layer.id);
+      return null;
+    }
     const landmarks: PixelRect[] = [];
     for (const part of scene.parts) {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) continue;
@@ -2229,6 +2248,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       permissions: [input.writePermissionMask, userPermissionMask], people: input.resolvePersonMask?.() ?? personMask });
     if (!admission) {
       input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(PAID_JOURNAL.unresolvedClipping), 'refused');
+      for (const id of evidence.memberLayerIds) cleanPlateVetoedLayers.add(id);
       return null;
     }
     if (exceedsUnionProductAreaCap(atlas, evidence.roi, admission.admittedAlpha)) {
@@ -2245,7 +2265,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       feasibilityHeld = true;
       return null;
     }
-    if (!admission.canOverride) return null;
+    if (!admission.canOverride) {
+      for (const id of evidence.memberLayerIds) cleanPlateVetoedLayers.add(id);
+      return null;
+    }
     const landmarks = scene.parts.flatMap(part => {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
       const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
@@ -2255,8 +2278,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return { ...evidence, landmarks, protectedClippedPixels: admission.protectedClippedPixels,
       matte: { ...evidence.matte, alpha: admission.admittedAlpha } };
   };
-  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>, rank: CandidateRankerFn) => {
+  /**
+   * One paid surgical repair of a detected local defect. Acceptance is deterministic: the returned pixels must pass
+   * validatePaidSurgicalRepair (only pixels that move toward the source witness, strictly better witness error, no
+   * hallucinated landmarks) including its hardware-inventory audit, so the call is never made without that evidence.
+   * No ranker is asked: one paid image call is the whole cost of the repair.
+   */
+  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>) => {
     const paid = local.paid!;
+    if (!paid.evidence.source || !paid.evidence.authorizedWriteMask) return null;
     if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
     // Send the post-local-removal checkpoint so the paid provider sees the cleaned surround instead of painted mark strokes,
     // while keeping workingSource as the frozen witness reference.
@@ -2291,16 +2321,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     try {
       const candidate = await runSource(source, crop, alpha.slice(), new Uint8Array(alpha.length),
         { raster: checkpointRaster, atlas, grid: 'working', frame: null, where: layer.where }, signal);
-      if (!isLive() || !peopleStillExcluded()) return { execution: null, calls: 0 };
+      if (!isLive() || !peopleStillExcluded()) return { execution: null };
       const checked = await stageSurgicalServiceResult(local, dispatch, candidate, landmarks);
-      if (!checked || checked === local.execution || !isLive()) return { execution: null, calls: 0 };
-      const comparison = await surgicalCandidateWins(workingSource, local.execution.raster, checked.raster,
-        surgicalScopeAt({ roi: crop.roi, alpha }, workingSource),
-        layer.id, goal, rank, signal, true);
-      return { execution: comparison.accepted && isLive() && peopleStillExcluded() ? checked : null, calls: comparison.calls };
+      if (!checked || checked === local.execution || !isLive() || !peopleStillExcluded()) return { execution: null };
+      return { execution: checked };
     } catch {
       // A declined or malformed optional patch leaves the already keepable local draft in place.
-      return { execution: null, calls: 0 };
+      return { execution: null };
     } finally {
       if (admittedPaidSource === source) admittedPaidSource = null;
       paidCache.discard(source);
@@ -2434,6 +2461,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const defects = removalDraftDefects(active, layerId, draft, raster);
       return defects !== null && !shouldEscalateRemoval(defects).escalate;
     });
+  };
+  /**
+   * Whether the clean-plate pass (removalEvidence) can act on the layer's draft: a local unmix source or an unmix
+   * attempt, a retained patch on the original photo, and a grounded mark core under it. Competition proposes
+   * 'remove-mark' on every removal layer, so an attempt alone does not count: a SAM find has no mark core, and the
+   * clean-plate pass returns null for it.
+   */
+  const cleanPlateCanWeigh = (layer: Layer, draft: LayerProgramExecutionResult): boolean => {
+    if (layer.kind !== 'patch' || areaCappedRemovalLayers.has(layer.id)) return false;
+    const localUnmix = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
+    if (!localUnmix && !attemptedRemovalUnmix.has(layer.id)) return false;
+    const patch = draft.retainedPatches.find(item => item.layerId === layer.id);
+    if (!patch?.workingSource || (patch.section === 'post' && draft.reframeFrame)) return false;
+    return resolveGroundedMark(layer.where, atlas, 'working', patch.roi)?.some(Boolean) === true;
   };
   const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
     witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
@@ -3917,6 +3958,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
         };
 
+        const pass1BlockingReason = () => [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
+          activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
+          grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && !witnessTargetExempt(activeProgram) && 'unconfirmed target']
+          .filter(Boolean).join(', ');
+        /** The pass-1 witness reading and route for an unspent removal layer on the current draft; null for any other layer. */
+        const pass1WitnessRoute = (layer: Layer, blocking: string) => {
+          const draft = execution;
+          if (!draft || layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) return null;
+          const witness = removalDraftWitness(activeProgram, layer.id, draft);
+          const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true && cleanPlateCanWeigh(layer, draft);
+          // The route the layer takes when the clean-plate pass leaves it (that pass may skip or decline the layer).
+          const uncovered: Pass1WitnessRoute = blocking || witness?.escalate !== true ? 'none'
+            : surgery?.layerId === layer.id ? 'review'
+              : !removalDraftEditedMatte(activeProgram, layer.id, draft) ? 'sham'
+                : localRunnerPassesWitness(activeProgram, layer.id, draft) ? 'runner' : 'witness';
+          const route: Pass1WitnessRoute = uncovered !== 'none' && coveredByPass1 ? 'clean-plate' : uncovered;
+          return { witness, route, uncovered };
+        };
+        // A removal layer whose finalists all fail the witness (the draft is flagged and no checked local runner-up passes)
+        // takes the one regional call whichever finalist wins, so ranking them would only spend model turns first. Only
+        // when that call is open now (every dispatch gate passes); otherwise the ranking still picks the local result.
+        if (!candidateWasPaid && !evaluatingRepair && !measured.fastFailed && pendingRankings.length) {
+          const blocking = pass1BlockingReason();
+          for (let index = pendingRankings.length - 1; !blocking && index >= 0; index -= 1) {
+            const { layer } = pendingRankings[index]!;
+            if (pass1WitnessRoute(layer, blocking)?.route === 'witness' && regionalRepairRefusal(activeProgram, layer.id, execution) === null) {
+              pendingRankings.splice(index, 1);
+            }
+          }
+        }
         const hasPendingRanking = pendingRankings.length > 0 && Boolean(input.rankLayerCandidates);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; deferred pairwise ranking and review
@@ -4150,24 +4221,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // any critic review or repair turn. The clean-plate pass below keeps the layers it weighs. A draft the witness
         // calls clean, a draft that left its matte unedited, or a layer with a checked local runner-up the witness
         // calls clean stays local; every dispatch gate (consent, service, capacity, spent, people, feasibility) applies.
-        const pass1Blocking = [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
-          activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
-          grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && !witnessTargetExempt(activeProgram) && 'unconfirmed target']
-          .filter(Boolean).join(', ');
-        const pass1Witness = new Map<string, Readonly<{ witness: ReturnType<typeof removalDraftWitness>; route: Pass1WitnessRoute }>>();
+        const pass1Blocking = pass1BlockingReason();
+        const pass1Witness = new Map<string, Readonly<{
+          witness: ReturnType<typeof removalDraftWitness>; route: Pass1WitnessRoute; uncovered: Pass1WitnessRoute;
+        }>>();
         if (!candidateWasPaid && !evaluatingRepair) {
           for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
-            if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) continue;
-            const witness = removalDraftWitness(activeProgram, layer.id, execution);
-            const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true
-              && (('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))
-                || attemptedRemovalUnmix.has(layer.id));
-            const route: Pass1WitnessRoute = pass1Blocking || witness?.escalate !== true ? 'none'
-              : coveredByPass1 ? 'clean-plate'
-                : surgery?.layerId === layer.id ? 'review'
-                  : !removalDraftEditedMatte(activeProgram, layer.id, execution) ? 'sham'
-                    : localRunnerPassesWitness(activeProgram, layer.id, execution) ? 'runner' : 'witness';
-            pass1Witness.set(layer.id, { witness, route });
+            const read = pass1WitnessRoute(layer, pass1Blocking);
+            if (read) pass1Witness.set(layer.id, read);
           }
         }
         // Witness trace: right after a local removal draft, record the witness verdict for each removal layer and which
@@ -4199,15 +4260,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           && !questions.length && !grounding.doubts.length
           && !hasPaidBlockingUnconfirmedLayers
           && input.hasImageServiceCapacity?.() !== false) {
-          const surgicalLayer = sharePreviews && input.rankLayerCandidates && input.hasPaidComparisonCapacity?.() !== false
+          // No ranker is needed: the paid surgical repair is accepted on its source witness (runPaidSurgery).
+          const surgicalLayer = sharePreviews && input.hasPaidComparisonCapacity?.() !== false
             ? surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId)
             : undefined;
-          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch' && input.rankLayerCandidates) {
-            const result = await runPaidSurgery(surgery, surgicalLayer, input.rankLayerCandidates);
+          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch') {
+            const result = await runPaidSurgery(surgery, surgicalLayer);
             const halted = checkLive(program);
             if (halted) return halted;
             if (result) {
-              reviewCalls += result.calls;
               repairSteps++;
               const checked = result.execution && measure(result.execution);
               const accepted = checked && !checked.measured.fastFailed;
@@ -4338,6 +4399,31 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         } else if (onPaidRescueTrace && reachedCapacity) {
           onPaidRescueTrace({ kind: 'comparison', pass: paidRescuePass, capacityAvailable: false,
             canCompareCleanPlate: false, removalEvidence: false, unionEvidence: false, admitted: false });
+        }
+        // Coverage is what the clean-plate pass did, not what it could do. An inpainted draft (LaMa, donor) left to it only
+        // because competition tried an unmix, which the pass skipped (an unconfirmed target, no comparison capacity) or
+        // declined on its trigger, takes the witness call now, before any review, as a SAM find with no mark core does.
+        // A draft that is the measured unmix stays with the mark-rescue policy, and a layer the clean-plate admission
+        // vetoed (clipping, area cap) stays local. Pass-1 guards (review surgery, sham, runner) hold; every dispatch gate
+        // (consent, service, capacity, spent, people, feasibility) applies again.
+        let cleanPlateFallback = false;
+        if (!candidateWasPaid && !pendingPaidRepair) {
+          for (const [layerId, { route, uncovered }] of pass1Witness) {
+            if (route !== 'clean-plate' || uncovered !== 'witness'
+              || areaCappedRemovalLayers.has(layerId) || cleanPlateVetoedLayers.has(layerId)) continue;
+            const layer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layerId);
+            if (!layer || layer.kind !== 'patch'
+              || ('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))) continue;
+            cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
+              regionalRemovalBrief(activeProgram, layerId, scene), execution);
+            const halted = checkLive(program);
+            if (halted) return halted;
+            if (cleanPlateFallback) break;
+          }
+        }
+        if (cleanPlateFallback) {
+          onProgram?.(program);
+          continue;
         }
 
         let reviewedThisPass: ReadonlyMap<string, ReviewedGrounding> = new Map();
@@ -4921,6 +5007,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? openDoubts(verdict, currentProgram).flatMap(doubt => {
           const target = layerProgramFindingTarget(currentProgram, doubt.layerId);
           if (!doubt.findingId || namedRepairFor(doubt) || !target) return [];
+          // A minor or non-actionable finding is not shown to the grouped repair model (protected detail always is);
+          // the finding under repair stays, and a gating one still gets its own turn.
+          const nit = doubt.severity === 'minor' || doubt.actionable === false;
+          if (nit && doubt.primitive !== 'protected-detail' && doubt.findingId !== repairDoubt.findingId) return [];
           return [{ findingId: doubt.findingId, ...describeFinding(doubt, target) }];
         })
       : [];
