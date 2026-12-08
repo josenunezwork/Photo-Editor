@@ -127,6 +127,7 @@ import {
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, healRegion } from '@/tools/paint/heal';
@@ -3490,7 +3491,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const { plan, searchRect, searchTarget } = geometry;
       const searchPixels = sampleMerged
         ? compositor.readCompositeRegionPixelsSrgb(currentDocument, searchRect)
-        : compositor.readLayerRegionPixelsSrgb(target.layer, searchRect);
+        : session.pixels.read(searchRect);
       const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius: plan.maxSearchRadius }) : null;
       if (!found || !searchPixels) {
         queueHealRefusal(toolOptionsBarCopy.healBoundedSourceRefusal);
@@ -3519,11 +3520,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
     };
     const original = (!sampleMerged ? sliceCachedSearch(targetRect) : null)
-      ?? compositor.readLayerRegionPixelsSrgb(target.layer, targetRect);
+      ?? session.pixels.read(targetRect);
     const source = sliceCachedSearch(sourceRect)
       ?? (sampleMerged
         ? compositor.readCompositeRegionPixelsSrgb(currentDocument, sourceRect)
-        : compositor.readLayerRegionPixelsSrgb(target.layer, sourceRect));
+        : session.pixels.read(sourceRect));
     if (!original || !source) {
       showToast('Could not read the bounded Healing source and target.', 'error');
       return false;
@@ -3544,7 +3545,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     const holes = new Uint8Array(coverage.length);
     for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
-    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { linearLight: true });
+    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
     const expectedData = new Uint8Array(original.data);
     let changed = false;
     for (let i = 0; i < coverage.length; i += 1) {
@@ -3566,11 +3567,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return false;
     }
     try {
+      const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
+        bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true });
+      // The transaction's first capture is the before grid; every later one must read the live layer.
+      let beforeCaptured = false;
       commitBoundedRegionPixelOpTransaction({
         expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision,
         original, expected: { width: original.width, height: original.height, data: expectedData },
         rects: healStrokeTileRects(targetRect, target.width, target.height),
-        captureTiles: (rects) => bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects, { preferHalfFloat: true }),
+        captureTiles: (rects) => {
+          if (beforeCaptured) return captureLive(rects);
+          beforeCaptured = true;
+          return session.tiles.before(rects, captureLive);
+        },
         uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, targetRect, expectedData, 1, true),
         readbackRegion: () => compositor.readLayerRegionPixelsSrgb(target.layer, targetRect),
         restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(target.layer.id, 'layer', desired, current),
@@ -3579,6 +3588,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return { documentId: currentDocument.id, revision: currentDocument.revision };
         },
       });
+      session.pixels.write(targetRect, expectedData);
       dirtyRef.current = true;
       return true;
     } catch (error) {
@@ -3601,6 +3611,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           spacing: new HealStrokeSpacing(docPoint, healEffectiveDiameter(toolOptions.brushSize, toolOptions.healAutomatic === true)),
           dabs: new HealStrokeDabs(applyBoundedSpotHeal, cancelHealStroke),
           tiles: new HealStrokeTiles(), origin: docPoint, source,
+          pixels: new HealStrokePixels(target.width, target.height, (rect) => compositorRef.current?.readLayerRegionPixelsSrgb(target.layer, rect) ?? null),
           options: { ...toolOptions },
         };
         if (toolOptions.healAutomatic === false && !source) {
