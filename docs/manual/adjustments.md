@@ -803,7 +803,7 @@ composite instead.
 
 ### Pixel Provenance Inspector
 
-**View > Inspect Pixel Provenance…** arms a one-shot tool: a toast says *"Click the image to inspect
+**View > Inspect Pixel Provenance** arms a one-shot tool: a toast says *"Click the image to inspect
 its pixel provenance."*, and your click opens a report titled **Pixel Provenance Inspector** for that
 single pixel. It walks the pipeline that produced the final colour, one checkpoint per stage —
 `source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's colour, the
@@ -982,7 +982,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
 | Save the current portable, non-LUT nodes as a look | Inspector → Looks → **+ Save look** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
-| Explain one pixel | **View > Inspect Pixel Provenance…** |
+| Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |
 | Command palette | **Cmd+K** (**Ctrl+K** on Windows/Linux) |
 

@@ -32,7 +32,7 @@ assets; that backup is separate from running the filter.
 | --- | --- |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations), one submenu per category. The Pixel category holds a single operation, so **Pixelize** sits inline between the Noise and Stylize submenus. |
 | **Image** menu | The four Auto corrections, then the **Tone** and **Color** submenus (25 operations), then the geometry commands, then the 23 Image-menu photo actions under the **Repair & Detail** and **Artistic** submenus. **Match Color to Layer Below** is third in **Repair & Detail**, between **Dehaze** and **Surface Blur**. **Canny Edges…** and **Normal Map…** close the menu as top-level rows: they produce a map rather than a treatment. |
-| **Edit** menu | **Content-Aware Fill** and **Smooth Fill (Poisson)** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
+| **Edit** menu | **Content-Aware Fill** and **Smooth Fill** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
 | Inspector → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 61 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
@@ -330,7 +330,7 @@ Practical consequences:
 | Command | What it needs | Algorithm |
 | --- | --- | --- |
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | PatchMatch inpainting (Barnes et al. 2009) with an EM vote loop — patch size 7, 6 iterations, seed 1. The search region is the selection plus a margin of `min(256, max(24, 0.6 × longest hole edge))` px, run at up to a 384 px long edge and resampled back. |
-| Edit ▸ Smooth Fill (Poisson) | An unlocked raster layer **and** a selection | Harmonic / Laplace fill solved with Gauss–Seidel SOR — the smoothest surface matching the surrounding boundary. Margin 24 px, region cap 256 px. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
+| Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill solved with Gauss–Seidel SOR — the smoothest surface matching the surrounding boundary. Margin 24 px, region cap 256 px. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
 | Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical colour transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
 | Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colours from the flattened composite. Review the selected subset, resulting Saved order and displaced colours, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
@@ -398,7 +398,7 @@ per-node reset — applies to them too.
 ## Seeing what a filter did
 
 - **Before/After effects.** Press `Y`, use the split-view button in the canvas controls, or choose
-  **View ▸ Show Before/After Effects**. The left side is labelled **Before effects** and the right
+  **View ▸ Show Before and After**. The left side is labelled **Before effects** and the right
   **After**. Hold `\` for a full-canvas Before-effects peek. This bypasses live effect stacks,
   adjustment layers, and layer styles only — baked photo actions are on *both* sides, because they
   are pixels now.
@@ -407,7 +407,7 @@ per-node reset — applies to them too.
 - **History thumbnails.** History rows carry composite thumbnails; hovering a row, or focusing it
   from the keyboard, scrubs that past state onto the canvas without committing anything. This is the
   practical way to compare "before dehaze" against "after dehaze" when the action is already baked.
-- **View ▸ Inspect Pixel Provenance…** walks one pixel through every stage that produced it — the
+- **View ▸ Inspect Pixel Provenance** walks one pixel through every stage that produced it — the
   source sample, each adjustment node by name (disabled ones are marked), each layer style, the
   layer mask, opacity, and the final blend — with the perceptual difference each stage contributed.
   Use it when a filter's effect is real but not visible where you expected.

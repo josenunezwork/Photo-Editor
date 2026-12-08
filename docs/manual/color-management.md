@@ -571,7 +571,7 @@ correct white balance cast`.
 
 ## The pixel provenance inspector
 
-**View ▸ Inspect Pixel Provenance…** answers "why is *this* pixel this colour?".
+**View ▸ Inspect Pixel Provenance** answers "why is *this* pixel this colour?".
 Choose it, then click the image; the toast reads *"Click the image to inspect its
 pixel provenance."*
 
@@ -684,5 +684,5 @@ over 16 MiB is rejected the same way.
 | Histogram corrections | **Image ▸ Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Build a palette from the image | Color panel ▸ Saved ▸ **Extract palette from image** |
 | Contrast handoff | **Edit ▸ Color Palette ▸ Copy Contrast Summary**, **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** |
-| Explain one pixel | **View ▸ Inspect Pixel Provenance…** |
+| Explain one pixel | **View ▸ Inspect Pixel Provenance** |
 | Deep-colour output | **File ▸ Export Image…** ▸ TIFF ▸ **Bit depth** ▸ 16-bit |

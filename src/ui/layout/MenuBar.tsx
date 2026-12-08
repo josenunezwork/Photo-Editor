@@ -1442,7 +1442,7 @@ export function MenuBar() {
    *
    * It commits through the same `applySelection` and the same math, so the
    * dialog and the parameterized run cannot drift. Two deliberate differences:
-   * the reference colour is the caller's rather than the current foreground,
+   * the reference color is the caller's rather than the current foreground,
    * and the composite is sampled locally and dropped instead of being parked in
    * the dialog's composite cache — that cache is document-scoped and belongs
    * to the open live preview, so a headless run must never leave it warm.
@@ -2336,7 +2336,7 @@ export function MenuBar() {
     });
     const creativeStudioItem = (): DropdownItem => ({
       commandId: 'editor.window.creative-studio',
-      label: 'Creative Studio…',
+      label: 'Creative Studio',
       disabled: !hasDocument,
       disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
       // Studio marks the whole app chrome `inert` and focuses its own stage
@@ -2504,9 +2504,9 @@ export function MenuBar() {
           {
             label: 'Layered Interchange',
             children: [
-              { label: 'Export OpenRaster (.ora)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
-              { label: 'Export OpenRaster — Flattened (.ora)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
-              { label: 'Export Photoshop (.psd)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
+              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
+              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
+              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
             ],
           },
           { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
@@ -2607,9 +2607,9 @@ export function MenuBar() {
           // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
           // appear as a cheat-sheet row, this chord already has one, and paste
           // is the browser's own event with no keymap branch.
-          { label: 'Paste / Place Image', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
+          { commandAliasTitle: 'Paste / Place Image', commandId: 'editor.edit.paste-place-image', label: 'Paste Photo', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
           {
-            label: 'Handoff & Status',
+            label: 'Share Details',
             children: [
               { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
               { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },
@@ -2715,7 +2715,7 @@ export function MenuBar() {
           },
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
-          { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+          { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
           { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
@@ -3407,7 +3407,7 @@ export function MenuBar() {
           },
           {
             commandId: 'editor.select.sky',
-            label: 'Sky',
+            label: 'Sky…',
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !hasDocument,
@@ -3559,7 +3559,7 @@ export function MenuBar() {
           {
             commandId: 'editor.view.inspect-pixel-provenance',
             humanOnly: true,
-            label: 'Inspect Pixel Provenance…',
+            label: 'Inspect Pixel Provenance',
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before inspecting pixel provenance',
             onSelect: () => actions?.beginPixelProvenanceInspection(),
@@ -3590,7 +3590,7 @@ export function MenuBar() {
           {
             commandAliasTitle: 'Compare Effects',
             commandId: 'editor.view.toggle-before-after-compare',
-            label: compareEffectsEnabled ? 'Hide Before/After Effects' : 'Show Before/After Effects',
+            label: compareEffectsEnabled ? 'Hide Before and After' : 'Show Before and After',
             shortcut: SHORTCUTS.compareEffects,
             disabled: effectComparisonMeta.disabled,
             disabledReason: effectComparisonMeta.disabledReason ?? undefined,
@@ -4324,7 +4324,7 @@ export function MenuBar() {
         <Suspense fallback={null}>
           <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
-            actionLabel="Create"
+            actionLabel="Create Document"
             fill={fill}
             height={newHeight}
             includeDpi
@@ -4419,7 +4419,7 @@ export function MenuBar() {
             open={textLayerDialogOpen}
           />
           <SizeOnlyDialog
-            actionLabel="Apply"
+            actionLabel="Resize Canvas"
             anchor={canvasAnchor}
             height={canvasHeight}
             onAnchorChange={setCanvasAnchor}
@@ -4434,7 +4434,7 @@ export function MenuBar() {
             width={canvasWidth}
           />
           <SizeOnlyDialog
-            actionLabel="Scale"
+            actionLabel="Resize Photo"
             aspectLocked={scaleAspectLocked}
             height={scaleHeight}
             onAspectLockedChange={setScaleAspectLock}
