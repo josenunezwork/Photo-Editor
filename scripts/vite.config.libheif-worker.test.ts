@@ -6,8 +6,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { describe, expect, it } from 'vitest';
-import { LIBHEIF_PAGE_CHUNK_FILE, libheifFromPageChunk, sharedChunkFileName } from '../vite.config';
+import { describe, expect, it, vi } from 'vitest';
+import { libheifFromPageChunk, libheifPageChunkFileName, sharedChunkFileName } from '../vite.config';
 
 const root = resolve(import.meta.dirname, '..');
 const decodeModule = resolve(root, 'src/lib/image/foreignImageDecode.ts');
@@ -79,9 +79,9 @@ describe('HEIC decoder worker boundary', () => {
   });
 
   it('names the page decoder file from the package bytes and keeps it to libheif alone', () => {
-    expect(LIBHEIF_PAGE_CHUNK_FILE).toMatch(/^assets\/libheif-bundle-[0-9a-f]{8}\.js$/);
+    expect(libheifPageChunkFileName()).toMatch(/^assets\/libheif-bundle-[0-9a-f]{8}\.js$/);
     const facade = '/project/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs';
-    expect(sharedChunkFileName({ name: 'libheif-bundle', facadeModuleId: facade, moduleIds: [facade] })).toBe(LIBHEIF_PAGE_CHUNK_FILE);
+    expect(sharedChunkFileName({ name: 'libheif-bundle', facadeModuleId: facade, moduleIds: [facade] })).toBe(libheifPageChunkFileName());
     expect(() => sharedChunkFileName({ name: 'libheif-bundle', facadeModuleId: facade, moduleIds: [facade, '/project/src/x.ts'] }))
       .toThrow(/only libheif-js/);
   });
@@ -91,12 +91,33 @@ describe('HEIC decoder worker boundary', () => {
     const source = readFileSync(decodeModule, 'utf8');
     const result = callHook(plugin, 'transform', source, decodeModule) as { code: string };
     expect(result.code).not.toContain("import('libheif-js");
-    expect(result.code).toContain(`new URL('../${LIBHEIF_PAGE_CHUNK_FILE}', self.location.href).href`);
+    expect(result.code).toContain(`new URL('../${libheifPageChunkFileName()}', self.location.href).href`);
     expect(callHook(plugin, 'transform', source, resolve(root, 'src/lib/image/open.ts'))).toBeNull();
     expect(() => callHook(plugin, 'transform', source.replace("import('libheif-js/", "import('libheif-js-other/"), decodeModule))
       .toThrow(/no longer contains/);
     expect(() => callHook(plugin, 'resolveId', 'libheif-js/libheif-wasm/libheif-bundle.mjs', '/project/src/x.worker.ts'))
       .toThrow(/must load the HEIC decoder through foreignImageDecode/);
     expect(callHook(plugin, 'resolveId', 'fflate', '/project/src/x.ts')).toBeNull();
+  });
+
+  it('loads the config without reading the decoder package, so eval scripts run where libheif-js is not installed', async () => {
+    vi.resetModules();
+    vi.doMock('node:fs', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('node:fs')>();
+      const guard = (read: typeof actual.readFileSync): typeof actual.readFileSync =>
+        ((path: Parameters<typeof actual.readFileSync>[0], ...rest: unknown[]) => {
+          if (String(path).includes('libheif-js')) throw Object.assign(new Error(`ENOENT: ${String(path)}`), { code: 'ENOENT' });
+          return (read as (...args: unknown[]) => unknown)(path, ...rest);
+        }) as typeof actual.readFileSync;
+      return { ...actual, default: { ...actual, readFileSync: guard(actual.readFileSync) }, readFileSync: guard(actual.readFileSync) };
+    });
+    try {
+      const config = await import('../vite.config');
+      expect(typeof config.default).not.toBe('undefined');
+      expect(() => config.libheifPageChunkFileName()).toThrow(/ENOENT/);
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
   });
 });
