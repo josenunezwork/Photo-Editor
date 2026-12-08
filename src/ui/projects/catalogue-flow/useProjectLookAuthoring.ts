@@ -648,6 +648,10 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     void tryVersion(version, ids, readSource, engineSpend, trials.filter(trial => trial.refId !== refId));
     setMessage(COPY.sampleSubstituteUsed(sampleTitle(refId), sampleTitle(replacementId)));
   };
+  /** After a sample swap: tries only the newcomers and keeps the results that already arrived. */
+  const tryNewSamples = () => {
+    if (version) void tryVersion(version, samples, readSource, engineSpend, keptTrials);
+  };
   const save = async () => {
     const name = lookName.trim();
     if (!version || !proof || proof.version !== version || !allAccepted || !name || acceptingNow.current || savingNow.current) return;
@@ -841,6 +845,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     pinSamples,
     continueFromSamples,
     trySubstitute,
+    tryNewSamples,
     save,
     startWithGroup,
     chooseOneSizeForAll,
