@@ -1,0 +1,99 @@
+import { useState, type RefObject } from 'react';
+import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
+import type { LibraryProject } from '@/lib/library/types';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
+
+// Apply for one project: the saved Look a run is about to use, and the one function that starts that run. Lifted out
+// of ProjectMethodsDialog unchanged so the project page can start the same run with no dialog mounted. The host
+// owns which photos the run covers and what happens after the run is submitted.
+export type ProjectLookRunSizeChoice = { readonly photoIds: readonly string[]; readonly choice: NonNullable<SizeScopeChoice> };
+
+export interface ProjectLookRunTarget {
+  version: GeneralImageMethodVersion;
+  proof: MethodSampleProof;
+  newPhotoIds?: readonly string[];
+  retryPhotoId?: string;
+  undoneOperationId?: string;
+  stale?: boolean;
+  browserOnly?: true;
+  offlineOnly?: true;
+  sourceProjectName?: string;
+  markLearningDocumentIds?: readonly string[];
+  provedWithLearnedMarks?: true;
+  sizeChoice?: ProjectLookRunSizeChoice;
+}
+
+/** The run target for a Look that was just saved. `reproofNewPhotoIds` is the dialog's new-photo scope, used by a re-proof only. */
+export function savedLookRunTarget(saved: ProjectLookSaved, reproofNewPhotoIds?: readonly string[]): ProjectLookRunTarget {
+  return { version: saved.version, proof: saved.proof, ...(saved.sourceProjectName ? { sourceProjectName: saved.sourceProjectName } : {}), ...(saved.reproof
+    ? { browserOnly: true, newPhotoIds: reproofNewPhotoIds } : {}),
+    ...(saved.sizeChoice ? { sizeChoice: saved.sizeChoice } : {}),
+    ...(saved.proofMarkScope?.markLearningDocumentIds?.length ? { markLearningDocumentIds: saved.proofMarkScope.markLearningDocumentIds } : {}),
+    ...(saved.proofMarkScope?.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) };
+}
+
+export interface ProjectLookApplyScope {
+  /** The host was opened on a fixed set of photos: the run stays on this device. */
+  readonly fixedScope: boolean;
+  /** The run covers photos the Look has not been applied to yet (new or waiting). */
+  readonly applyingUncoveredPhotos: boolean;
+  /** A reason this one-photo retry cannot start, shown instead of starting. */
+  readonly retryMessage?: () => string | null;
+  /** Called once every check has passed, just before the photos are read. */
+  readonly onSubmitting?: () => void;
+}
+
+export interface ProjectLookApplyHost {
+  readonly project: LibraryProject;
+  /** False once the host has gone away; nothing is set after that. */
+  readonly live: RefObject<boolean>;
+  readonly setMessage: (message: string | null) => void;
+}
+
+export function useProjectLookApply({ project, live, setMessage }: ProjectLookApplyHost) {
+  const coordinator = useAutomationJobCoordinator();
+  const [runTarget, setRunTarget] = useState<ProjectLookRunTarget | null>(null);
+  /**
+   * Starts the run of `target` on `ids`. Resolves with the run-start outcome, or null when nothing was started
+   * (the Look went stale, the retry is refused, or a start is already reading photos).
+   */
+  const applyLook = async (target: ProjectLookRunTarget, ids: readonly string[], scope: ProjectLookApplyScope) => {
+    if (!ids.length) return null;
+    try {
+      await requireCurrentProjectLook(target.version);
+    } catch (error) {
+      if (error instanceof Error && error.message === COPY.staleLook) setRunTarget({ ...target, stale: true });
+      else setMessage(COPY.runFailed);
+      return null;
+    }
+    if (!live.current) return null;
+    const retryMessage = scope.retryMessage?.() ?? null;
+    if (retryMessage) { setMessage(retryMessage); return null; }
+    setMessage(null);
+    const offlineOnly = scope.fixedScope || target.offlineOnly ? true : undefined;
+    const browserOnly = offlineOnly || scope.applyingUncoveredPhotos || target.version.provenance.model === 'on-device' ? true : target.browserOnly;
+    scope.onSubmitting?.();
+    return startProjectMethodRun(project.id, ids.length, async (progress, signal) => {
+      const { submission, unreadable } = await projectMethodRunSubmission(project, target.version, target.proof, ids, readSource, progress,
+        {
+          browserOnly,
+          offlineOnly,
+          reviewDrafts: true,
+          ...(target.markLearningDocumentIds?.length ? { markLearningDocumentIds: target.markLearningDocumentIds } : {}),
+          ...(target.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
+        }, signal, readValidPhotoPreps, ensureReadPermission);
+      signal.throwIfAborted();
+      const result = await coordinator.submitProjectMethod(submission);
+      if (result.status === 'conflict') throw new Error('conflict');
+      return { jobId: result.job.id, unreadable };
+    });
+  };
+  return { runTarget, setRunTarget, applyLook };
+}

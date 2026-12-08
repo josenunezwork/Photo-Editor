@@ -87,7 +87,7 @@ export function AskAreaComposerBar({
       : area.toolMode === 'point'
         ? ASK_AREA_COPY.pointHint
         : area.toolMode === 'brush'
-          ? ASK_AREA_COPY.brushHint
+          ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
           : null;
 
   if (!includeTools && !area.hasArea && toolHint === null) {
@@ -140,4 +140,14 @@ export function AskAreaComposerBar({
       ) : null}
     </div>
   );
+}
+
+/**
+ * The composer's question while an area is active, so the box itself says the request is about that area;
+ * null when there is none and the composer keeps its ordinary question.
+ */
+export function useAskAreaComposerQuestion(enabled: boolean): string | null {
+  const openDocument = useEditorStore((s) => s.document);
+  const area = useActiveAskArea(enabled ? openDocument : null);
+  return area.hasArea ? ASK_AREA_COPY.composerQuestion : null;
 }

@@ -8,8 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isAbsolute, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -19,6 +18,7 @@ import {
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { developmentSplit } from './developmentSplit';
 import { developmentPath } from './removalPhysicsBank';
+import { isEntryModule } from '../lib/isEntryModule';
 
 export const DRAFT_CHOICE_DUMP_VERSION = 1;
 /** The dump is rendered at the worker memory a person gets. A dump made with more is refused on load. */
@@ -559,4 +559,4 @@ async function main() {
   process.stdout.write(`Scored in ${seconds.toFixed(1)} s without Docker.\n`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isEntryModule(import.meta.url)) await main();

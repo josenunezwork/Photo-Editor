@@ -72,9 +72,10 @@ export const ASK_COPY = Object.freeze({
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
-  selectedArea: 'Selected Area',
+  /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
+  selectedArea: 'This Area',
   keepToSelectedArea: 'Keep It to This Area',
-  wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
+  wholePhoto: 'This Photo', reviewedArea: 'This Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
   showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
@@ -129,6 +130,10 @@ export const ASK_COPY = Object.freeze({
   writeRequest: 'Describe a change before sending',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
   noSourceDraft: 'Open a photo, then send these words.',
+  /** The open photo is being read for a request already sent; never said as "no photo". */
+  checkingPhoto: 'Checking this photo…',
+  /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
+  draftKeysHold: 'hold', draftKeysEscape: 'Esc',
   readyToAdmit: 'Send your request to use this photo.',
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
@@ -212,7 +217,7 @@ export const ASK_COPY = Object.freeze({
     ? `Draft ${aw.toString()}:${ah.toString()} crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`
     : `Draft crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`,
   cropDraftDragHint: 'Drag to reposition crop before Keep',
-  samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
+  samePhoto: 'Your photo is back to how it was. Nothing to keep.', followUps: 'Next words',
 });
 
 export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefusal, string>> = {

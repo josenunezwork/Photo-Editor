@@ -579,6 +579,8 @@ const LAYER_PROGRAM_OPTIONAL_OP_PARAMS: Partial<Record<OperationKind, Readonly<R
   'remove-mark': {
     inpaintQualified: { type: 'boolean' },
     ventGuard: { type: 'boolean' },
+    // Set by compete only when inpaint:lama competes on the same layer, so remove-mark skips its embedded LaMa.
+    lamaCompetes: { type: 'boolean' },
   },
   'cutout-background': {
     edgeSoftness: { type: 'number', minimum: 0, maximum: 2 },

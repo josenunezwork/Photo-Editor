@@ -11,6 +11,7 @@ import { loadRemovalRouteTasks } from './removalTasks';
 import { evalTaskSplit } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalBox, type EvalTaskDefinition, type EvalTaskRunRecord, type JudgeResult, type RecordedModelUsage } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const RUN_KEY = /^[a-z0-9-]+(?:__r[1-9][0-9]*)?(?:__p[0-9]{2})?$/i;
 const CASE_ID = /^[a-z0-9][a-z0-9_-]*$/i;
@@ -230,7 +231,7 @@ export async function runPairwiseReplay(args: readonly string[]) {
   }
 }
 
-if (process.argv[1]?.endsWith('/rejudgePairs.ts')) {
+if (isEntryModule(import.meta.url)) {
   try {
     if ((await runPairwiseReplay(process.argv.slice(2))).incomplete) {
       console.error('Judge evidence is incomplete. The archive rubric and all attempts are saved in the output directory.');

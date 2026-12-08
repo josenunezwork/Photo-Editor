@@ -158,3 +158,62 @@ it('the brief falls back to a neutral object noun and drops quoting from part la
   expect(regionalRemovalBrief(program, 'x', { ...scene, parts: [{ id: 'x', kind: 'object', label: 'price "tag". Remove it', reliable: true,
     box: { left: 0, top: 0, right: 10, bottom: 10 } }] })).toBe('the surrounding surface continuing where the price tag Remove it was');
 });
+
+// Live-shaped: the worker offers measured mark removal (scene.markRemoval), so competition proposes 'remove-mark' on the
+// removal layer as well (it refuses or loses on a SAM find with no mark core). The clean-plate pass needs a grounded mark
+// core to act, so the layer must still take the witness route (live w11/w12 watch: "The clean-plate pass weighs this layer."
+// with no clean-plate call, then a review turn and a repair turn before the paid call).
+function liveShaped(local: LocalDraft, overrides: Partial<LayerProgramFlowInput> = {}, reviewFinds = true) {
+  const base = setup(local, {}, reviewFinds);
+  return setup(local, { scene: { ...base.input.scene, markRemoval: true }, competitionConfig: { enabledKinds: { removal: true } },
+    ...overrides }, reviewFinds);
+}
+
+it('live-shaped: a SAM find with no mark core still takes the pass-1 witness call when competition proposed remove-mark', async () => {
+  const { input, calls } = liveShaped('flat');
+  await runLayerProgramFlow(input);
+  const pass1 = witnessEvents(calls.trace).find(event => event.stage === 'pass-1');
+  expect(pass1?.reason, 'the clean-plate pass cannot act on a layer with no mark core').not.toBe('The clean-plate pass weighs this layer.');
+  expect(calls.paid).toHaveLength(1);
+  expect(calls.reviewsBeforePaid, 'no critic review before the paid call').toBe(0);
+  expect(calls.repairTurns, 'no repair turn before the paid call').toBe(0);
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ admitted: true, gate: null, layerId: 's1' }));
+  // The seam: the paid request carries the grounded-target brief, not reviewer prose.
+  expect(promptOf(calls.paid[0])).toContain(`the ${NOUN}`);
+  expect(promptOf(calls.paid[0])).not.toMatch(/ghost|remain/iu);
+});
+
+it('live-shaped: a layer with a grounded mark core stays with the clean-plate pass', async () => {
+  const f = createFixture('single');
+  const base = liveShaped('flat');
+  const { input, calls } = liveShaped('flat', { atlas: { ...base.input.atlas,
+    getMarkCore: (ref, grid, roi) => 'part' in ref && ref.part === 's1' ? f.flowInput.atlas.getMarkCore!(ref, grid, roi) : null } });
+  await runLayerProgramFlow(input);
+  expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ stage: 'pass-1', reason: 'The clean-plate pass weighs this layer.' }));
+  expect(witnessEvents(calls.trace).some(event => event.admitted)).toBe(false);
+});
+
+for (const [gate, overrides] of [
+  ['consent', { imageServicesAllowed: false }],
+  ['capacity', { hasImageServiceCapacity: () => false }],
+  ['people', { checkPaidPatchPeople: async () => false }],
+  ['feasibility', { allowPaidRemoval: () => false }],
+] as const) {
+  it(`live-shaped: a flagged pass-1 draft makes no witness call when the ${gate} gate refuses`, async () => {
+    const { input, calls } = liveShaped('flat', overrides as Partial<LayerProgramFlowInput>, false);
+    await runLayerProgramFlow(input);
+    expect(calls.paid).toHaveLength(0);
+    expect(witnessEvents(calls.trace)).toContainEqual(expect.objectContaining({ admitted: false, gate }));
+  });
+}
+
+it('live-shaped: the witness call is spent once per removal layer across runs of a session', async () => {
+  const spentPaidRemovals = new Set<string>();
+  const first = liveShaped('flat', { spentPaidRemovals });
+  await runLayerProgramFlow(first.input);
+  expect(first.calls.paid).toHaveLength(1);
+  const second = liveShaped('flat', { spentPaidRemovals });
+  await runLayerProgramFlow(second.input);
+  expect(second.calls.paid).toHaveLength(0);
+  expect(witnessEvents(second.calls.trace).some(event => event.admitted)).toBe(false);
+});

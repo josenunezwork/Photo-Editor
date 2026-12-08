@@ -120,6 +120,8 @@ export interface AskConversationProps {
    * The live region announces the same words, so this visible copy is not read a second time. `action` sits under it.
    */
   readonly outcome?: Readonly<{ line: string; action: ReactNode }> | null;
+  /** A sent request not yet in `messages`: listed last, as the latest request, and nothing else reads it. */
+  readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
 }
 
 /** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
@@ -133,7 +135,7 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
   </div>;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null }: AskConversationProps) {
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
@@ -147,9 +149,10 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   ))] : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
+  const listed: readonly AskMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
   let latestRequestId: string | null = null;
-  for (const message of messages) if (message.role === 'user') latestRequestId = message.id;
-  const hasLaterOutcome = messages.length > 0 && messages[messages.length - 1]!.id !== latestRequestId;
+  for (const message of listed) if (message.role === 'user') latestRequestId = message.id;
+  const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   let requestOrdinal = 0;
   // E1-3: the conversation reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area
   // so the newest exchange sits directly above the composer.
@@ -158,7 +161,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         (including that nothing changes until Keep) lives in Ask's More Options disclosure.
         MAGIC1 A1: a conversation — the person's words, then Ask's one line. The request's number stays the item's name
         for assistive technology and Latest Request; reusing it and the interpretation live in More Options. */}
-    {messages.length ? <ol className="grid min-w-0 grid-cols-1 gap-2">{messages.map(message => {
+    {listed.length ? <ol className="grid min-w-0 grid-cols-1 gap-2">{listed.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
       return <li key={message.id} tabIndex={ordinal !== null ? -1 : undefined}

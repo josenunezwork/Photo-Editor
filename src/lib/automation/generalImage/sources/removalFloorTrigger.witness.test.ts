@@ -372,3 +372,59 @@ describe.skipIf(!replayDir || !existsSync(replayDir))('saved-crop replay', () =>
     });
   }
 });
+
+describe('tonal ring on the mark outline', () => {
+  // Cardboard with a vertical light sweep, grain, and a box edge (bright crease, darker panel below) that crosses
+  // the disk's outline twice: natural structure the ring test must not read as a ring.
+  const S = 180;
+  const grain = rng(41);
+  const board: Rgb[] = [];
+  for (let y = 0; y < S; y += 1) {
+    for (let x = 0; x < S; x += 1) {
+      const n = (grain() - 0.5) * 12;
+      const panel = y >= 72 ? -14 : 0;
+      const crease = y === 70 || y === 71 ? 18 : 0;
+      const v = 104 + 0.25 * y + panel + crease + n;
+      board.push([v + 22, v, v - 26]);
+    }
+  }
+  const boardAt = (x: number, y: number): Rgb => board[y * S + x]!;
+  const radius = (x: number, y: number) => Math.hypot(x - 90, y - 98);
+  const before = makeRaster(S, S, (x, y) => (radius(x, y) <= 45 ? [205, 34, 36] : boardAt(x, y)));
+  const matte = matteOf(S, S, (x, y) => radius(x, y) <= 50);
+  const core = matteOf(S, S, (x, y) => radius(x, y) <= 45).alpha;
+  /** Board everywhere, with a brightness-only (equal RGB) offset on a 3 px band just outside the old outline. */
+  const ringed = (offset: number) => makeRaster(S, S, (x, y) => {
+    const [r, g, b] = boardAt(x, y);
+    const r0 = radius(x, y);
+    const o = r0 > 45 && r0 <= 48 ? offset : 0;
+    return [r + o, g + o, b + o];
+  });
+
+  it('flags a faint dark brightness-only ring left on the sticker outline', () => {
+    const witness = measureRemovalDraftDefects({ before, draft: ringed(-6), matte, core });
+    expect(witness.kinds).toContain('tonal-ring');
+    expect(witness.scores.tonalRingFraction).toBeGreaterThan(2 * witness.scores.tonalRingNullFraction);
+    expect(shouldEscalateRemoval(witness).reason).toMatch(/tonal ring/);
+  });
+
+  it('flags a faint bright ring the same way', () => {
+    expect(measureRemovalDraftDefects({ before, draft: ringed(6), matte, core }).kinds).toContain('tonal-ring');
+  });
+
+  it('keeps the clean fill clean although a box edge and crease cross the outline', () => {
+    const witness = measureRemovalDraftDefects({ before, draft: ringed(0), matte, core });
+    expect(witness.kinds).not.toContain('tonal-ring');
+    expect(witness.scores.tonalRingFraction).toBeLessThan(0.15);
+  });
+
+  it('keeps a clean fill clean when a crease runs diagonally through the old sticker', () => {
+    const creased = makeRaster(S, S, (x, y) => {
+      const [r, g, b] = boardAt(x, y);
+      const o = Math.abs(x - y - 4) <= 1 ? -20 : 0;
+      return [r + o, g + o, b + o];
+    });
+    const creasedBefore = makeRaster(S, S, (x, y) => (radius(x, y) <= 45 ? [205, 34, 36] : pixelOf(creased, x, y)));
+    expect(measureRemovalDraftDefects({ before: creasedBefore, draft: creased, matte, core }).kinds).not.toContain('tonal-ring');
+  });
+});

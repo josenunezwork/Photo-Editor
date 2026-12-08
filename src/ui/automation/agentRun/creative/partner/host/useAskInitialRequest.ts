@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 
-interface AskInitialRequest {
+export interface AskInitialRequest {
   readonly session: CreativePartnerCanvasSessionV1;
   readonly text: string;
   readonly draftGeneration: number;
@@ -60,6 +60,7 @@ export function useAskInitialRequest() {
 
   return {
     status, begin, cancel, settle, retire, editDraft,
+    owns: (request: AskInitialRequest) => owner.current.request === request,
     captureDraftGeneration: () => draftGeneration.current,
     ownsDraftGeneration: (generation: number) => draftGeneration.current === generation,
   };

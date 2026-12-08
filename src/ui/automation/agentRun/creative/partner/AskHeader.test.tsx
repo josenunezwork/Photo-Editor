@@ -6,6 +6,10 @@ import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creative
 import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
+import { ASK_AREA_COPY } from './area/askAreaCopy';
+import { resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 
 afterEach(() => { cleanup(); useAgentWorkspaceStore.setState({ sharedRowAvailable: false, askDockExpanded: true }); });
 
@@ -190,4 +194,22 @@ it('keeps the title and the name on one Meta line before and after the first req
   expect(screen.getByLabelText(ASK_COPY.source).className).toContain('truncate');
   expect(screen.getByLabelText(ASK_COPY.source).className).toContain('text-[11px]');
   expect(header().className).toContain('h-11');
+});
+
+describe('Ask area has one name', () => {
+  afterEach(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+  it('calls a selection, a reviewed area and a marked area by the chip\'s name', () => {
+    expect(ASK_COPY.selectedArea.toLowerCase()).toBe(ASK_AREA_COPY.thisArea.toLowerCase());
+    expect(ASK_COPY.reviewedArea).toBe(ASK_COPY.selectedArea);
+  });
+  it('names a point- or brush-marked area in the header instead of the whole photo', () => {
+    const doc = createBlankDocument(4, 2, 'Photo');
+    act(() => useEditorStore.setState({ document: doc }));
+    render(<AskHeader {...props()} />);
+    expect(screen.getByText(ASK_COPY.wholePhoto)).toBeTruthy();
+    const mask = new Float32Array(8); mask.fill(1, 0, 4);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 4, height: 2 }, mask));
+    expect(screen.getByText(ASK_COPY.selectedArea)).toBeTruthy();
+    expect(screen.queryByText(ASK_COPY.wholePhoto)).toBeNull();
+  });
 });

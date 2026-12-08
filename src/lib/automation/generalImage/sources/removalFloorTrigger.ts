@@ -18,7 +18,7 @@ import {
   measureSymmetricBoundarySeam,
 } from './generatedDraftSelection';
 import { measureOuterMarkInk, traceOuterMarkInk } from './outerMarkInk';
-import { fitSurroundPlane, labPlanes, measureBoundarySeam } from './removalWitnessKernel';
+import { fitSurroundPlane, labPlanes, measureBoundarySeam, measureOutlineTonalRing } from './removalWitnessKernel';
 
 const OUTER_RING_MIN_PAD = 2;
 const OUTER_RING_MAX_PAD = 20;
@@ -699,6 +699,8 @@ const WITNESS_SHADOW_MIN_RATIO = 0.45;
 const WITNESS_SHADOW_MAX_RATIO = 0.95;
 const WITNESS_SHADOW_MIN_FRACTION = 0.12;
 const WITNESS_SHADOW_MIN_PIXELS = 24;
+/** A 3x3 box high-pass keeps sqrt(8/9) of white pixel noise. */
+const WITNESS_HIGH_PASS_TO_PIXEL_STD = 1 / Math.sqrt(8 / 9);
 const CHAMFER_INF = 1 << 28;
 
 export type RemovalDraftDefectKind =
@@ -708,7 +710,8 @@ export type RemovalDraftDefectKind =
   | 'texture-collapse'
   | 'chroma-halo'
   | 'interior-smear'
-  | 'cast-shadow';
+  | 'cast-shadow'
+  | 'tonal-ring';
 
 export interface RemovalDraftDefectInput {
   readonly before: Raster;
@@ -752,6 +755,13 @@ export interface RemovalDraftDefectScores {
   readonly surroundPlaneSpread: number | null;
   /** Share of the 1-10 px exterior band that is a chroma-preserving partial darkening of the surround plane. */
   readonly castShadowFraction: number;
+  /**
+   * Share of mark-outline anchors whose thin band is darker (or brighter) than both sides in luma, the same share on
+   * a parallel null contour, and the flagged anchors' median depth in levels.
+   */
+  readonly tonalRingFraction: number;
+  readonly tonalRingNullFraction: number;
+  readonly tonalRingDepth: number;
 }
 
 export interface RemovalDraftDefectWitness {
@@ -856,7 +866,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     seamStep: 0, surroundStep: 0, interiorHighPassStd: null, surroundHighPassStd: null, textureRatio: null,
     invertedContour: null, chromaHaloFraction: 0, chromaHaloPixels: 0, labSeamStep: 0, labSeamFloor: 0,
     chromaSeamStep: 0, chromaSeamFloor: 0, coherentSeamStep: 0, interiorDeparture: null, surroundPlaneSpread: null,
-    castShadowFraction: 0,
+    castShadowFraction: 0, tonalRingFraction: 0, tonalRingNullFraction: 0, tonalRingDepth: 0,
   };
   if (
     maskPixels < WITNESS_MIN_MASK_PIXELS || maskPixels === n
@@ -1151,6 +1161,18 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
       && castShadowFraction >= 3 * ringFraction;
   }
 
+  // Thin brightness-only ring on the mark outline (a kept rim or contact shadow): the band against both sides,
+  // net of how often the texture rings on a parallel contour.
+  const coreMask = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) coreMask[i] = core[i]! >= 128 ? 1 : 0;
+  const coreOut = chamferDistance(coreMask, width, height);
+  const coreIn = chamferDistance(coreMask.map(v => (v ? 0 : 1)), width, height);
+  const signedDistance = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) signedDistance[i] = coreMask[i] ? -coreIn[i]! : coreOut[i]!;
+  const tonal = measureOutlineTonalRing({ luma: lumaDraft, signedDistance, width, height,
+    noiseStd: surroundHighPassStd === null ? 0 : surroundHighPassStd * WITNESS_HIGH_PASS_TO_PIXEL_STD });
+  const tonalTrough = tonal.troughFraction >= tonal.ridgeFraction;
+
   const kinds: RemovalDraftDefectKind[] = [];
   if (contour) kinds.push('contour');
   if (halo) kinds.push('halo');
@@ -1159,6 +1181,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
   if (chromaHalo) kinds.push('chroma-halo');
   if (interiorSmear) kinds.push('interior-smear');
   if (castShadow) kinds.push('cast-shadow');
+  if (tonal.ring) kinds.push('tonal-ring');
   const scores: RemovalDraftDefectScores = {
     maskPixels,
     maxInscribedRadius: round4(maxInscribedRadius),
@@ -1182,6 +1205,9 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     interiorDeparture: interiorDeparture === null ? null : round4(interiorDeparture),
     surroundPlaneSpread: surroundPlane === null ? null : round4(surroundPlane.spread),
     castShadowFraction: round4(castShadowFraction),
+    tonalRingFraction: round4(tonalTrough ? tonal.troughFraction : tonal.ridgeFraction),
+    tonalRingNullFraction: round4(tonalTrough ? tonal.nullTroughFraction : tonal.nullRidgeFraction),
+    tonalRingDepth: round4(tonal.depth),
   };
   return Object.freeze({ defect: kinds.length > 0, kinds: Object.freeze(kinds), scores: Object.freeze(scores) });
 }
@@ -1205,6 +1231,8 @@ export function shouldEscalateRemoval(
       case 'chroma-halo': return `chroma halo ${Math.round(s.chromaHaloFraction * 100)}% of a rim`;
       case 'interior-smear': return `interior smear ${s.interiorDeparture} L* vs plane spread ${s.surroundPlaneSpread}`;
       case 'cast-shadow': return `cast shadow ${Math.round(s.castShadowFraction * 100)}% of the exterior band`;
+      case 'tonal-ring': return `tonal ring ${Math.round(s.tonalRingFraction * 100)}% of the outline`
+        + ` (null ${Math.round(s.tonalRingNullFraction * 100)}%, depth ${s.tonalRingDepth})`;
       case 'texture-collapse':
         return `texture-collapse ${s.interiorHighPassStd} vs surround ${s.surroundHighPassStd}${s.thinRegion ? ' (thin region)' : ''}`;
     }

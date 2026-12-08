@@ -8,6 +8,7 @@ import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
+import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
 
 export interface AskComposerProps {
@@ -63,6 +64,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const openDocumentId = useEditorStore(state => state.document?.id ?? null);
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
+  // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
+  const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
   const attached = useStagedAskReference(attachDocumentId);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Reading an image's size is asynchronous; a send, a removal or another photo in the meantime wins over it.
@@ -182,7 +185,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       className="block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted"
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
-      placeholder={askComposerLabel(continuation)}
+      placeholder={areaQuestion ?? askComposerLabel(continuation)}
       onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}

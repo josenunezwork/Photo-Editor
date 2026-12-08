@@ -187,17 +187,29 @@ class FileOpenRefusal extends Error {}
 /** Multi-file opens pass a collector so every failed file lands in one application notice. */
 interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly onOpenFailure?: (error: unknown) => void;
+  /** Receives a file that opened as a smaller copy, so the batch notice can name it. */
+  readonly onOpenedSmallerCopy?: (fileName: string) => void;
 }
 
 /** Reported to a batch collector for a file no open route accepts. */
 class UnsupportedOpenFile extends Error {}
 
+/**
+ * A decode worker that went silent settles with `ImageDecodeStalledError`. Matched by
+ * name: a static import of the decode client would pull it into this boot chunk.
+ */
+function isStalledDecode(error: unknown): error is Error & { readonly fileName: string } {
+  return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
+}
+
 function openFailureReason(error: unknown): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
+  if (isStalledDecode(error)) return 'stalled';
   return error instanceof TextureLimitError ? 'too-large' : 'damaged';
 }
 
 function fileOpenFailure(error: unknown, fallback: string): string {
+  if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
   return fallback;
@@ -657,6 +669,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'image');
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
+          if (resized) options.onOpenedSmallerCopy?.(file.name);
           if (warning) {
             showToast(warning, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
@@ -3628,11 +3641,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     });
 
     let skipped = 0;
+    const smallerCopies: string[] = [];
 
     for (const { file, handle } of openable) {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
         onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error) }); },
+        onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
       if (isProjectArchiveFileCandidate(file)) {
         await openFileByMode(file, 'open', options, handle ?? undefined);
@@ -3651,7 +3666,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (failures.length > 0) {
-      showToast(openBatchFailureMessage(failures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      showToast(openBatchFailureMessage(failures, smallerCopies), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+    } else if (smallerCopies.length > 0) {
+      showToast(openBatchFailureMessage([], smallerCopies), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
     if (skipped > 0) {
       showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);

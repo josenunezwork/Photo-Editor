@@ -36,6 +36,7 @@ import {
 } from './replayAbReport';
 import type { FrozenSolverReplayHooks } from './rehearseFrozenSolver';
 import type { EvalTaskRunRecord } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const exec = promisify(execFile);
 const SELF = 'scripts/engine-eval/replayAb.ts';
@@ -713,7 +714,7 @@ export async function replayAb(args: readonly string[], signal: AbortSignal): Pr
   }
 }
 
-if (process.argv[1]?.endsWith('/replayAb.ts')) {
+if (isEntryModule(import.meta.url)) {
   const stop = new AbortController();
   const abort = () => stop.abort(new Error('Interrupted.'));
   process.once('SIGINT', abort);

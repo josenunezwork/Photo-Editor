@@ -74,10 +74,11 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
     render(<AskExperience {...props(zero)} />);
     expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
-    const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
-    expect(keep.disabled).toBe(true);
-    const status = within(bar()).getByText(ASK_COPY.samePhoto);
-    expect(keep.getAttribute('aria-describedby')).toBe(status.id);
+    // Nothing to keep: the bar shows no Keep (its seat stays, so the bar does not reflow) and says why in plain words.
+    expect(within(bar()).queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    expect((bar().querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(within(bar()).getByText(ASK_COPY.samePhoto)).not.toBeNull();
+    expect(ASK_COPY.samePhoto).toMatch(/back to how it was/u);
     // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
     const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
     expect(document.getElementById(panel.getAttribute('aria-describedby')!)!.textContent).toBe(ASK_COPY.samePhoto);
