@@ -350,7 +350,9 @@ export async function renderLayerSource(
       try {
         patch = await runSource(source, crop, bevelAlpha, bevelRing, stage);
         alpha = bevelAlpha;
-        nativeReplay = matchRing && patch.matchRingReplay
+        nativeReplay = matchRing && patch.componentLocalReplay
+          ? { kind: 'component-local', ...patch.componentLocalReplay }
+          : matchRing && patch.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && patch.deviceDonorReplay
             ? { kind: 'device-donor' }
@@ -363,7 +365,9 @@ export async function renderLayerSource(
       const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
       if (!edge.fitted.some(Boolean)) {
         patch = await runSource(source, crop, alpha, matte.band, stage);
-        nativeReplay = matchRing && patch.matchRingReplay
+        nativeReplay = matchRing && patch.componentLocalReplay
+          ? { kind: 'component-local', ...patch.componentLocalReplay }
+          : matchRing && patch.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && patch.deviceDonorReplay
             ? { kind: 'device-donor' }
@@ -414,7 +418,9 @@ export async function renderLayerSource(
         if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
           throw new RangeError('Edge Source returned a patch on a different grid.');
         }
-        nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
+        nativeReplay = matchRing && raw.componentLocalReplay && fallback.componentLocalReplay
+          ? { kind: 'component-local', ...raw.componentLocalReplay }
+          : matchRing && raw.matchRingReplay && fallback.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
             ? { kind: 'device-donor' }
@@ -476,6 +482,9 @@ export async function renderLayerSource(
     }
     if ('fill' in source && source.fill === 'match-ring' && patch.matchRingReplay) {
       nativeReplay = { kind: 'match-ring' };
+    }
+    if ('fill' in source && source.fill === 'match-ring' && patch.componentLocalReplay) {
+      nativeReplay = { kind: 'component-local', ...patch.componentLocalReplay };
     }
     if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
       nativeReplay = { kind: 'device-donor' };

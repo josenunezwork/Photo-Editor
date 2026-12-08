@@ -466,6 +466,9 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
     };
   }
   if (replay.kind === 'match-ring' || replay.kind === 'device-donor' || replay.kind === 'compression-repair') return { ...replay };
+  if (replay.kind === 'component-local') {
+    return { ...replay, excluded: { rect: { ...replay.excluded.rect }, mask: replay.excluded.mask.slice() } };
+  }
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },

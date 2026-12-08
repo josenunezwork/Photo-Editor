@@ -15,6 +15,7 @@ import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } f
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { replayContainAssetCrop, replayLocalMarkReplaceCrop } from './sources/assetSource';
+import { componentLocalFill } from './sources/componentLocalFill';
 import { renderGroundRatioReplay, renderNativeMatchRing } from './sources/layerSourceComposite';
 import { SourceUnavailableError } from './sources/types';
 import { renderBackgroundLayerSource } from './sources/opSource';
@@ -268,6 +269,27 @@ export function applyRetainedMaskedPatch(
       }
     }
     return { ...current, data };
+  }
+  if (replay?.kind === 'component-local' && !mapping && step.mask?.length === workingRoi.width * workingRoi.height
+    && (!limit || limit.length === nativeRoi.width * nativeRoi.height)
+    && (!permission || permission.length === current.width * current.height)) {
+    const cover = step.nativeProtection?.(nativeRoi, current);
+    if (step.nativeProtection && (!cover || cover.length !== nativeRoi.width * nativeRoi.height)) return current;
+    const alpha = project(step.mask).slice();
+    for (let i = 0; i < alpha.length; i += 1) {
+      const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
+      alpha[i] = cover?.[i] ? 0 : Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
+    }
+    if (!alpha.some(Boolean)) return current;
+    const healed = healComponentLocalNative(current, step.sourceSize, nativeRoi, alpha, cover ?? null, replay);
+    // A native mask that is no longer a set of specks, or a cluster without clean native source, keeps the
+    // upsampled preview patch below, exactly as before this replay existed.
+    if (healed) {
+      const composited = compositeDetailTransferPatch({
+        destination: current, roi: nativeRoi, alpha, patch: healed, workingSource: null, detail: 'none', inwardFeatherPx: 0,
+      }).raster;
+      return blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
+    }
   }
   const isAssetReplay = replay?.kind === 'surface-asset' || replay?.kind === 'flat-asset';
   const resolvedNative = (isAssetReplay || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
@@ -549,6 +571,64 @@ export function applyRetainedMaskedPatch(
     renderEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
   return blend(constrain(result), nativeRoi, nativeAlpha, limit);
+}
+
+/**
+ * Reruns `componentLocalFill` on native pixels under the native write alpha. Sources come from a native window
+ * covering every collar; the working-grid exclusion is projected onto it (protected parts and people grown by half a
+ * working pixel, so a rounded boundary never lends their colour) and native protection is added inside the ROI.
+ */
+function healComponentLocalNative(
+  current: RgbaImage, sourceSize: Size, nativeRoi: PixelRect, alpha: Uint8Array, cover: Uint8Array | null,
+  replay: Extract<LayerEdgeReplay, { kind: 'component-local' }>,
+): RgbaImage | null {
+  const sx = current.width / sourceSize.width, sy = current.height / sourceSize.height;
+  const { rect, mask } = replay.excluded;
+  if (!(sx > 1 || sy > 1) || mask.length !== rect.width * rect.height) return null;
+  const x0 = Math.max(0, Math.floor(rect.x * sx)), y0 = Math.max(0, Math.floor(rect.y * sy));
+  const x1 = Math.min(current.width, Math.ceil((rect.x + rect.width) * sx));
+  const y1 = Math.min(current.height, Math.ceil((rect.y + rect.height) * sy));
+  const window = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  if (nativeRoi.x < x0 || nativeRoi.y < y0 || nativeRoi.x + nativeRoi.width > x1 || nativeRoi.y + nativeRoi.height > y1) return null;
+  const { width, height } = window;
+  const excluded = new Uint8Array(width * height);
+  const other = new Uint8Array(width * height);
+  const columns = new Int32Array(width);
+  for (let x = 0; x < width; x++) columns[x] = Math.floor((x0 + x + 0.5) / sx) - rect.x;
+  for (let y = 0; y < height; y++) {
+    const py = Math.floor((y0 + y + 0.5) / sy) - rect.y;
+    if (py < 0 || py >= rect.height) continue;
+    for (let x = 0; x < width; x++) {
+      const px = columns[x]!;
+      if (px < 0 || px >= rect.width) continue;
+      const value = mask[py * rect.width + px]!;
+      if (value === 2) excluded[y * width + x] = 1;
+      else if (value) other[y * width + x] = 1;
+    }
+  }
+  const radius = Math.ceil(Math.max(sx, sy) / 2);
+  const rows = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!other[y * width + x]) continue;
+      for (let dx = Math.max(0, x - radius); dx <= Math.min(width - 1, x + radius); dx++) rows[y * width + dx] = 1;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!rows[y * width + x]) continue;
+      for (let dy = Math.max(0, y - radius); dy <= Math.min(height - 1, y + radius); dy++) excluded[dy * width + x] = 1;
+    }
+  }
+  if (cover) {
+    for (let i = 0; i < cover.length; i++) {
+      if (cover[i]) excluded[(nativeRoi.y - y0 + Math.floor(i / nativeRoi.width)) * width + nativeRoi.x - x0 + i % nativeRoi.width] = 1;
+    }
+  }
+  const fill = componentLocalFill({ width, height, data: sliceDestinationRoi(current, window) },
+    { ...nativeRoi, x: nativeRoi.x - x0, y: nativeRoi.y - y0 }, alpha,
+    { excludedFrame: excluded, seed: replay.seed, scale: Math.min(sx, sy) });
+  return fill ? { width: nativeRoi.width, height: nativeRoi.height, data: fill.crop.data } : null;
 }
 
 function nativeAdjustmentRoi(adjustment: GeneralImageRetainedMaskedAdjustment, { width, height }: Size): PixelRect {
