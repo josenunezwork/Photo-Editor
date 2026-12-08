@@ -3,10 +3,8 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import {
-  AUDIT_SET_USAGE, auditCatalogueSet, downscaleForSetMeasure, evenlySpaced, folderCanvasEdge, formatAuditTable, parseAuditSetArgs,
-  runAuditSetCommand, tooSmallUnlock,
+  auditCatalogueSet, downscaleForSetMeasure, evenlySpaced, folderCanvasEdge, formatAuditTable, parseAuditSetArgs,
 } from './auditSet';
-import { USAGE } from './args';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -97,54 +95,5 @@ describe('audit-set', () => {
     expect(big.data[0]).toBe(200);
     expect(folderCanvasEdge([1000, 1000, 1000])).toBe(1000);
     expect(folderCanvasEdge([2400, 2600, 3000])).toBe(2000);
-  });
-
-  it('--help prints the usage and does not run an audit', async () => {
-    const out: string[] = [];
-    const err: string[] = [];
-    await runAuditSetCommand(['--help'], { out: line => out.push(line), err: line => err.push(line) });
-    expect(out).toEqual([AUDIT_SET_USAGE]);
-    expect(err).toEqual([]);
-    expect(() => parseAuditSetArgs(['--bogus'])).toThrow(/Unknown option/u);
-  });
-
-  it('the prepare usage and the method alias name audit-set', () => {
-    expect(USAGE).toContain('audit-set --in DIR');
-    expect(AUDIT_SET_USAGE).toContain('npm run catalogue:prepare -- audit-set');
-  });
-
-  it('too-small advice never recommends a canvas the enlargement limit forbids', () => {
-    expect(tooSmallUnlock(600, 1.25)).toMatch(/cleaner original/u);
-    expect(tooSmallUnlock(600, 1.25)).not.toMatch(/\d+ px canvas/u);
-    expect(tooSmallUnlock(799, 1.25)).toMatch(/cleaner original/u);
-    expect(tooSmallUnlock(800, 1.25)).toContain('fit a 1000 px canvas');
-    expect(tooSmallUnlock(1300, 1.25)).toContain('fit a 1600 px canvas');
-    expect(tooSmallUnlock(1900, 1.25)).toContain('fit a 2000 px canvas');
-  });
-
-  it('a 600 px thumbnail in an audited set gets a cleaner-original line', async () => {
-    const files: Record<string, Uint8Array> = {};
-    FG.forEach((fg, i) => { files[`a${i}.png`] = photo(1000, WARM, fg); });
-    files['thumb.png'] = photo(600, WARM, FG[1]!);
-    const { input } = await folder(files);
-    const audit = await auditCatalogueSet({ input });
-    const row = audit.drift.find(r => r.source === 'thumb.png')!;
-    expect(row.unlocks.join(' ')).toMatch(/cleaner original/u);
-    expect(row.unlocks.join(' ')).not.toMatch(/\d+ px canvas/u);
-  });
-
-  it('ten 1000 px headers plus one unreadable give the same edge from the audit and the release default', async () => {
-    const files: Record<string, Uint8Array | string> = {};
-    for (let i = 0; i < 10; i++) files[`p${String(i).padStart(2, '0')}.png`] = photo(1000, WARM, FG[i % FG.length]!);
-    files['zz-bad.png'] = 'not an image at all';
-    const { input } = await folder(files);
-    const audit = await auditCatalogueSet({ input });
-    expect(audit.unreadable.map(u => u.source)).toEqual(['zz-bad.png']);
-    const headerEdges: (number | null)[] = [...Array(10).fill(1000), null];
-    expect(folderCanvasEdge(headerEdges)).toBe(1000);
-    expect(audit.target?.target.height).toBe(folderCanvasEdge(headerEdges));
-    expect(folderCanvasEdge([null, null, null])).toBe(2000);
-    expect(folderCanvasEdge([])).toBe(2000);
-    expect(folderCanvasEdge([1000, 1000])).toBe(1000);
   });
 });

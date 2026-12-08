@@ -7,8 +7,10 @@ else {
   try {
     const args = process.argv.slice(2);
     if (args[0] === 'audit-set') {
-      const { runAuditSetCommand } = await import('./auditSet');
-      await runAuditSetCommand(args.slice(1));
+      const { auditCatalogueSet, formatAuditTable, parseAuditSetArgs } = await import('./auditSet');
+      const audit = await auditCatalogueSet(parseAuditSetArgs(args.slice(1)));
+      console.error(formatAuditTable(audit));
+      console.log(JSON.stringify(audit, null, 2));
     } else if (args.includes('--program')) {
       const options = parseRoleCatalogueArgs(args);
       const result = await runCatalogue(options);
