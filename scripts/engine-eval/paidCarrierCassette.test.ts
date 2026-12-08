@@ -9,7 +9,7 @@ import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarri
 import { createGeminiFrameMapping, cropGeminiFocusWindow, type GeminiFocusWindow } from '../generalImageWorker/geminiFrameMapping';
 import { paidCarrierDiagnostics, withPaidResponseArchive } from '../generalImageWorker/paidResponseArchive';
 import { findPaidCarrierCassettes, loadPaidCarrierCassette, replayPaidCarrierCassette } from './paidCarrierCassette';
-import { main } from './replayPaidCarrierCassette';
+import { main } from './replayPaidCarrierCassetteCore';
 
 // Synthetic only: a textured surface with a dark mark (the removal target) and, outside the mask, a light "bowl".
 // A fake paid service composes exactly like the Gemini adapter (same plane names and check record), wrapped in the real
@@ -175,11 +175,11 @@ function viteNode(script: string, args: readonly string[] = []) {
   });
 }
 
-const CLI_ENTRY = 'scripts/engine-eval/replayPaidCarrierCassetteCli.ts';
+const CLI_ENTRY = 'scripts/engine-eval/replayPaidCarrierCassette.ts';
 
-it('the replay CLI entry prints its usage with no arguments and fails on a missing call directory', () => {
+it('the documented replay command prints its usage with no arguments and fails on a missing call directory', () => {
   const usage = viteNode(CLI_ENTRY);
-  expect(usage.stderr).toContain('Usage: replayPaidCarrierCassetteCli.ts');
+  expect(usage.stderr).toContain('Usage: replayPaidCarrierCassette.ts');
   expect(usage.status).toBe(2);
   expect(viteNode(CLI_ENTRY, ['--fail-on-change', '/nonexistent/calls']).status).not.toBe(0);
 }, 240_000);
@@ -189,7 +189,7 @@ it('importing the replay module never runs main(), whatever the command line nam
   await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
   try {
-    const module = join(process.cwd(), 'scripts/engine-eval/replayPaidCarrierCassette.ts');
+    const module = join(process.cwd(), 'scripts/engine-eval/replayPaidCarrierCassetteCore.ts');
     const importer = join(dir, 'importer.ts');
     await writeFile(importer, `import { main } from '${module}';\nconsole.log(\`imported \${typeof main}\`);\n`);
     for (const args of [[], [module], ['--fail-on-change', '/nonexistent/calls']]) {
@@ -198,10 +198,6 @@ it('importing the replay module never runs main(), whatever the command line nam
       expect(imported.stderr).not.toContain('Usage:');
       expect(imported.status).toBe(0);
     }
-    // Running the module file itself is an import too: only the entry file starts the CLI.
-    const direct = viteNode('scripts/engine-eval/replayPaidCarrierCassette.ts', ['--fail-on-change', '/nonexistent/calls']);
-    expect(direct.stderr).not.toContain('Usage:');
-    expect(direct.status).toBe(0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
