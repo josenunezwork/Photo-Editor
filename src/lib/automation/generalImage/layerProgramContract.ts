@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from './collection/collectionReferenceTypes';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from './localRepairInputTypes';
 import { GENERAL_IMAGE_REPAIR_ASSET_ID } from './repairInputTypes';
-import { BLEND_SPEC_OPERATORS, parseBlendSpec, sameBlendSpec } from './blendSpec';
+import { parseBlendSpec, sameBlendSpec } from './blendSpec';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -2013,6 +2013,8 @@ function sourceAdmitted(
 /** What a turn's schema offers its layers, so admission refuses what the schema never offered. */
 interface LayerOffer {
   readonly ops: readonly OperationKind[];
+  /** Adjust ops a reply may use: the schema's enum, plus the legacy ops that still parse when the turn is not narrowed. */
+  readonly adjustOps: readonly LayerProgramAdjustOp[];
   readonly scope: RepairFamilyScope | null;
   /** Repair and diff wires offer the inner ring (negative px); plan turns offer outward rings only. */
   readonly innerRings: boolean;
@@ -2022,6 +2024,7 @@ function layerOffer(context: GeneralImageLayerProgramContext): LayerOffer {
   // The wording gates (compression, glare, harmonize) live with the request, not this context: they stay admitted.
   return {
     ops: layerProgramOfferedOperations(context, OFFER_EVERY_OPERATION),
+    adjustOps: narrowedAdjustOps(context) ?? LAYER_PROGRAM_PARSED_ADJUST_OPS,
     scope: repairScope(context),
     innerRings: context.mode === 'repair' || context.mode === 'diff',
   };
@@ -2064,11 +2067,11 @@ function layersAdmitted(
   knownParts: ReadonlySet<PartId>,
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
-  offeredOps: readonly OperationKind[],
+  offer: LayerOffer,
   onRejection?: (reason: string) => void,
 ): boolean {
   const reject = (reason: string): false => { onRejection?.(reason); return false; };
-  const allowedAdjustOps = context.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_PARSED_ADJUST_OPS;
+  const allowedAdjustOps = offer.adjustOps;
   const seen = new Set<string>(priorIds);
   for (const layer of layers) {
     if (seen.has(layer.id)) return reject('duplicate replacement layer id');
@@ -2098,7 +2101,7 @@ function layersAdmitted(
         && 'part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')) {
         return reject('harmonize-appearance needs where on the object, not whole-photo or full-frame');
       }
-      if (!sourceAdmitted(layer.source, context, imageServicesAllowed, offeredOps)) {
+      if (!sourceAdmitted(layer.source, context, imageServicesAllowed, offer.ops)) {
         return reject(`source ${sourceRejectionKind(layer.source)} refused or unavailable for this layer`);
       }
     }
@@ -2415,10 +2418,10 @@ export function generalImageLayerProgramReplyAllowed(
     if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
     if (!layersOffered([...reply.pre, ...reply.post], offer, onRejection)) return false;
-    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
+    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
-    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer.ops,
+    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer,
       onRejection)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
     if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
@@ -2473,7 +2476,7 @@ export function generalImageLayerProgramReplyAllowed(
       || !groundCompositeFrameAdmitted([...pre, ...post], effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
     if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
-    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
+    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer, onRejection)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     return true;
   }
@@ -2492,7 +2495,7 @@ export function generalImageLayerProgramReplyAllowed(
     const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
     const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
     if (!layersOffered([...reply.upsertPre, ...reply.upsertPost], offer, onRejection)) return false;
-    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
+    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
@@ -2510,7 +2513,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
-      offer.ops, onRejection)) return false;
+      offer, onRejection)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.
@@ -2752,9 +2755,17 @@ interface RepairFamilyScope {
 }
 const EVERY_REPAIR_QUERY: readonly OfferedQueryKind[] = [...PLAN_QUERY_KINDS, 'sam-points', 'scattered-defects', 'attached-shadow', 'color-region'];
 const SURFACE_REPAIR_QUERIES: readonly OfferedQueryKind[] = ['find', 'auto-people', 'auto-hardware', 'person-selection'];
+/**
+ * The geometry family splits in two scopes: a frame-extension layer is refilled under the frame it keeps (admission
+ * refuses a reframe on it), and a repair of the reframe itself has no patch layer to fill. Other files read the family.
+ */
+type RepairScopeKey = Exclude<LayerProgramRepairFamily, 'geometry'> | 'extension' | 'reframe';
+const REPAIR_SCOPE_FAMILY: Readonly<Record<RepairScopeKey, LayerProgramRepairFamily>> = {
+  removal: 'removal', tone: 'tone', mark: 'mark', background: 'background', extension: 'geometry', reframe: 'geometry',
+};
 // Adjust layers and (when offered) generative sources stay in every family: any failing layer may be retoned with an
-// adjust touch-up or regenerated. Only a geometry repair may emit a reframe; the others send reframe:null.
-const REPAIR_FAMILY_SCOPES: Readonly<Record<LayerProgramRepairFamily, RepairFamilyScope>> = {
+// adjust touch-up or regenerated. Only a repair of the reframe may emit one; the others send reframe:null.
+const REPAIR_FAMILY_SCOPES: Readonly<Record<RepairScopeKey, RepairFamilyScope>> = {
   removal: { ops: ['remove-mark', 'remove-corner-mark'], sources: ['fill', 'inpaint'], queries: EVERY_REPAIR_QUERY, reframe: false },
   tone: {
     ops: ['adjust-tone-colour', 'recolor-surface', 'masked-tone', 'match-reference-look', 'repair-compression', 'repair-glare', 'harmonize-appearance'],
@@ -2765,13 +2776,14 @@ const REPAIR_FAMILY_SCOPES: Readonly<Record<LayerProgramRepairFamily, RepairFami
     ops: ['replace-background', 'cutout-background', 'ground-composite', 'studio-shadow', 'match-reference-look', 'harmonize-appearance'],
     sources: ['fill'], queries: SURFACE_REPAIR_QUERIES, reframe: false,
   },
-  geometry: { ops: [], sources: ['fill', 'inpaint'], queries: ['find'], reframe: true },
+  extension: { ops: [], sources: ['fill', 'inpaint'], queries: ['find'], reframe: false },
+  reframe: { ops: [], sources: [], queries: ['find'], reframe: true },
 };
 
-function repairLayerFamily(layer: Layer | undefined, program: LayerProgram, layerId: string): LayerProgramRepairFamily | null {
-  if (!layer) return program.reframe !== null && (layerId === 'reframe' || layerId === '__reframe__') ? 'geometry' : null;
+function repairLayerScope(layer: Layer | undefined, program: LayerProgram, layerId: string): RepairScopeKey | null {
+  if (!layer) return program.reframe !== null && (layerId === 'reframe' || layerId === '__reframe__') ? 'reframe' : null;
   if (layer.kind === 'adjust') return 'tone';
-  if (isFrameExtensionMatte(layer.where)) return 'geometry';
+  if (isFrameExtensionMatte(layer.where)) return 'extension';
   const source = layer.source;
   if ('fill' in source || 'inpaint' in source) return 'removal';
   if ('asset' in source) return 'mark';
@@ -2790,16 +2802,54 @@ function repairLayerFamily(layer: Layer | undefined, program: LayerProgram, laye
 export function layerProgramRepairFamilies(
   context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
 ): readonly LayerProgramRepairFamily[] | null {
+  const scopes = repairScopeKeys(context);
+  return scopes && [...new Set(scopes.map(scope => REPAIR_SCOPE_FAMILY[scope]))].sort();
+}
+
+function repairScopeKeys(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+): readonly RepairScopeKey[] | null {
   const program = context.currentProgram;
   if (context.mode !== 'repair' || !context.repair || !program) return null;
   const targets = context.repair.openFindings?.map(finding => finding.targetLayerId) ?? [context.repair.targetLayerId];
-  const families = new Set<LayerProgramRepairFamily>();
+  const scopes = new Set<RepairScopeKey>();
   for (const id of targets) {
-    const family = repairLayerFamily([...program.pre, ...program.post].find(layer => layer.id === id), program, id);
-    if (!family) return null;
-    families.add(family);
+    const scope = repairLayerScope([...program.pre, ...program.post].find(layer => layer.id === id), program, id);
+    if (!scope) return null;
+    scopes.add(scope);
   }
-  return [...families].sort();
+  return [...scopes];
+}
+
+/** Whether a repair turn may refill a frame-extension layer: an unscoped repair, or one whose targets include one. */
+export function layerProgramRepairOffersExtension(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+): boolean {
+  const scopes = repairScopeKeys(context);
+  return !scopes || scopes.includes('extension');
+}
+
+/**
+ * The adjust ops a scoped repair offers when none of its targets is a tone layer: the five tone ops (the touch-up every
+ * family keeps) plus any op the program being repaired already runs, so that layer can be re-emitted. Null means the
+ * turn's whole menu: plan, diff, point, tone and unscoped repairs. narrowAdjustSubset narrows any turn to the tone ops.
+ */
+function narrowedAdjustOps(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram' | 'narrowAdjustSubset'>>,
+): readonly LayerProgramAdjustOp[] | null {
+  if (context.narrowAdjustSubset) return LAYER_PROGRAM_TONE_ADJUST_OPS;
+  const families = layerProgramRepairFamilies(context);
+  if (!families || families.includes('tone')) return null;
+  const programOps = new Set<string>([...context.currentProgram?.pre ?? [], ...context.currentProgram?.post ?? []]
+    .flatMap(layer => layer.kind === 'adjust' ? [layer.node.type] : []));
+  return LAYER_PROGRAM_PARSED_ADJUST_OPS.filter(op => (LAYER_PROGRAM_TONE_ADJUST_OPS as readonly string[]).includes(op) || programOps.has(op));
+}
+
+/** The adjust ops one turn's schema and declarations offer; admission reads the same derivation. */
+export function layerProgramOfferedAdjustOps(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram' | 'narrowAdjustSubset'>>,
+): readonly LayerProgramAdjustOp[] {
+  return narrowedAdjustOps(context) ?? LAYER_PROGRAM_ADJUST_OPS;
 }
 
 /**
@@ -2825,9 +2875,9 @@ export function withoutPartSurfaceFacts(scene: LayerProgramWireScene): LayerProg
 }
 
 function repairScope(context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>): RepairFamilyScope | null {
-  const families = layerProgramRepairFamilies(context);
-  if (!families) return null;
-  const scopes = families.map(family => REPAIR_FAMILY_SCOPES[family]);
+  const keys = repairScopeKeys(context);
+  if (!keys) return null;
+  const scopes = keys.map(key => REPAIR_FAMILY_SCOPES[key]);
   return {
     ops: [...new Set(scopes.flatMap(scope => scope.ops))],
     sources: [...new Set(scopes.flatMap(scope => scope.sources))],
@@ -2977,8 +3027,7 @@ function adjustParamRuleSchema(rule: ScalarParamRule): Record<string, unknown> {
     : { type: rule.kind, minimum: rule.min, maximum: rule.max };
 }
 
-function buildAdjustNodeSchema(narrowAdjustSubset?: true, strict = false): Record<string, unknown> {
-  const ops = narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+function buildAdjustNodeSchema(ops: readonly LayerProgramAdjustOp[], strict = false): Record<string, unknown> {
   // Strict structured outputs forbid an open parameter bag, so name each operation's parameters exactly.
   if (strict) {
     return {
@@ -3016,12 +3065,6 @@ function buildAdjustNodeSchema(narrowAdjustSubset?: true, strict = false): Recor
   };
 }
 
-const BLEND_SPEC_SCHEMA: Record<string, unknown> = {
-  type: 'object',
-  additionalProperties: false,
-  properties: Object.fromEntries(BLEND_SPEC_OPERATORS.map(op => [op, { type: 'boolean', enum: [true] }])),
-};
-
 function buildLayerSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
@@ -3044,7 +3087,7 @@ function buildLayerSchema(
           kind: { type: 'string', enum: ['adjust'] },
           where: matteSchema,
           protect: { anyOf: [{ type: 'null' }, matteSchema] },
-          node: buildAdjustNodeSchema(context.narrowAdjustSubset, strict),
+          node: buildAdjustNodeSchema(layerProgramOfferedAdjustOps(context), strict),
         },
       },
       ...(patchOffered ? [{
@@ -3059,7 +3102,6 @@ function buildLayerSchema(
           over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
           source,
           detail: { type: 'string', enum: [...DETAIL_MODES] },
-          blend: { anyOf: [{ type: 'null' }, BLEND_SPEC_SCHEMA] },
         },
       }] : []),
     ],

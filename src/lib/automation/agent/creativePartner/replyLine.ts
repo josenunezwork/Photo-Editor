@@ -87,7 +87,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
   nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
   nearestCompositeEngine: 'Matching elements to a scene, adding shadows or blending cut-out edges needs the image engine.',
-  noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background” or Mark Area.',
+  noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background”, or use Point or Brush.',
   noFaceFound: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
   inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,

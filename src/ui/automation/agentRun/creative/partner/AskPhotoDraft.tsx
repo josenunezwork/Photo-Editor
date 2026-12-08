@@ -56,6 +56,8 @@ export function stripDraftBarTrailingPeriod(name: string): string {
  * "Pixelated, 45 px blocks", so the comma before an amount is inside that edit's name, not between edits.
  */
 const DRAFT_BAR_AMOUNT = /^[+−-]?\d+(?:\.\d+)?\s*(?:px blocks|px|%|EV|°)$/u;
+/** One edit whose amount ends in a word after its unit ("Pixelated, 96 px blocks"): short of room, the word goes first. */
+const DRAFT_BAR_AMOUNT_NOUN = /^(.+,\s*[+−-]?\d+(?:\.\d+)?\s*(?:px|%|EV|°))\s+[^\s,;]+$/u;
 
 export function askDraftBarReply(name: string, overflow: boolean): string {
   const clean = stripDraftBarTrailingPeriod(name);
@@ -65,7 +67,9 @@ export function askDraftBarReply(name: string, overflow: boolean): string {
     if (clauses.length > 0 && DRAFT_BAR_AMOUNT.test(part)) clauses[clauses.length - 1] += `, ${part}`;
     else clauses.push(part);
   }
-  return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : clean;
+  if (clauses.length > 1) return `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}`;
+  // Keep the number and its unit: "Pixelated, 96 px" reads right where "Pixelated, 96 …" lost the size.
+  return DRAFT_BAR_AMOUNT_NOUN.exec(clean)?.[1] ?? clean;
 }
 
 function useElementWidth(host: HTMLElement | null): number {
@@ -313,9 +317,9 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault(); release();
   };
-  const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
+  const status = keep.pending ? ASK_DRAFT_BAR_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
     : keep.samePhoto ? ASK_COPY.samePhoto : ASK_DRAFT_BAR_COPY.draft;
-  const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
+  const statusKind = keep.pending ? 'keeping' : keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
   const strengthWidth = layout.slider + 56 + (layout.percent ? 40 : 0);
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
   return createPortal(<section ref={sectionRef} tabIndex={-1} aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" data-automation-workspace-host="true"
@@ -333,7 +337,8 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
       <p id={statusId} className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>{status}</p>
-      {spotlight ? <div className="ml-auto shrink-0">
+      {/* While a Keep settles there is nothing to inspect at 1:1; its room goes to the draft's name. */}
+      {spotlight && !keep.pending ? <div className="ml-auto shrink-0">
         <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />
       </div> : null}
     </div>

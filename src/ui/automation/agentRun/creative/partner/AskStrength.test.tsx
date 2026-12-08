@@ -227,6 +227,20 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
   });
 
+  it('names a second Keep in the session as its draft bar did, not by the bare graph summary', async () => {
+    const view = await drafted();
+    const earlierKept: readonly AskMessage[] = [
+      { id: 'm0', role: 'user', text: 'blur this', requestOrdinal: 1, reply: 'Blurred, 18 px.', replyDrafted: true, unkept: false },
+      { id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 2, reply: 'Warmer, +48 %', replyDrafted: true, unkept: true },
+    ];
+    const rendered = render(<AskExperience {...props(view, { messages: earlierKept })} />);
+    expect(bar().querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer, +48 %');
+    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      strength: null, announcement: { id: 'kept-second', code: 'committed' } };
+    rendered.rerender(<AskExperience {...props(kept, { messages: earlierKept, keptUndo: { available: true, onUndo: vi.fn() } })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48 %');
+  });
+
   it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {
     const view = await drafted();
     const multiDraft: CreativeAssignmentViewV1 = {
