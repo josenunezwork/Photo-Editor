@@ -3,6 +3,15 @@ import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CropPair, NormRect, PixelRect, RankCropsFn, Raster, ResolvedMatte, RgbCrop } from './layerProgramTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Rect and matte helpers — Convert pixel rectangles and sample resolved mattes.
+//   2. Change atlas and rim sweep — Tile every changed component and sweep the subject rim for uncovered halos.
+//   3. Verification regions — Choose and pack the crop regions a verification turn inspects.
+//   4. Crop ranker — Rank before/after crops and cover review changes.
+//   5. Collateral facts and coverage feedback — Parse collateral boxes, cache subject masks and word the coverage feedback.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Rect and matte helpers ────────────────────────────────────────────
 const NORM_RECT_GRID = 10_000;
 
 /** Converts an integer pixel rectangle to a clamped `0..10000` `NormRect` (`left < right`, `top < bottom`). */
@@ -41,6 +50,7 @@ export function sampleResolvedMatteBuffer(
   return 0;
 }
 
+// ── 2. Change atlas and rim sweep ────────────────────────────────────────
 /**
  * Critic coverage for generative candidates (pure, CPU only): a change atlas of every changed component outside the views the
  * critic already holds, plus a bounded native sweep of the subject rim, where pre-existing halos sit that a diff cannot show.
@@ -255,6 +265,7 @@ export function generalImageCriticCoverage(input: GeneralImageCriticCoverageInpu
   return Object.freeze({ tiles, atlasPairs: Object.freeze(atlasPairs.map(rect => Object.freeze(rect))), sweepPairs: Object.freeze(sweepPairs.map(rect => Object.freeze(rect))), atlasDroppedTiles, componentsInViews, rimCoverageBefore, rimCoverageAfter: coverageOf(rim, covered) });
 }
 
+// ── 3. Verification regions ──────────────────────────────────────────────
 export const GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE = GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE;
 export const GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS = 10;
 export const GENERAL_IMAGE_VERIFICATION_MAX_REGIONS = 4;
@@ -436,6 +447,7 @@ export function packGeneralImageVerificationRegions(
   ];
 }
 
+// ── 4. Crop ranker ───────────────────────────────────────────────────────
 // --- Unified LayerProgram crop ranker (`rankCrops`) ---
 
 const RANK_MIN_NOISE_DELTA = 4;
@@ -1671,6 +1683,7 @@ export function differenceWindow(before: Raster, after: Raster, roi: PixelRect, 
 export const rankCrops: RankCropsFn = (before, after, mattes, k) =>
   rankCropsWithOptions(before, after, mattes, k);
 
+// ── 5. Collateral facts and coverage feedback ────────────────────────────
 export function generalImageCollateralFacts(summary: string): Readonly<{ strong: string; evidence: string }> {
   return { strong: generalImageCollateralSentence(summary, 'strong'), evidence: generalImageCollateralSentence(summary, 'evidence') };
 }

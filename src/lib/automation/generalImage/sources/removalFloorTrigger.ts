@@ -27,6 +27,17 @@ import {
   measureWorstLocalSeam,
 } from './removalWitnessKernel';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Floor trigger thresholds and types — Declare the thresholds, reasons and inputs of the removal floor trigger.
+//   2. Floor signal measurement — Measure mask geometry, surround periodicity and the floor signals.
+//   3. Floor trigger decision — Decide from the signals whether the removal floor trips.
+//   4. Draft defect witness types — Declare the witness thresholds and the draft defect shapes.
+//   5. Draft defect measurement — Measure seams, halos, smears and blotches on a removal draft.
+//   6. Local hotspots — Locate shadow and local defect hotspots in the draft.
+//   7. Escalation — Compare witnesses and decide whether a removal escalates.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Floor trigger thresholds and types ────────────────────────────────
 const OUTER_RING_MIN_PAD = 2;
 const OUTER_RING_MAX_PAD = 20;
 const MIN_MASK_PIXELS = 16;
@@ -97,6 +108,7 @@ export interface RemovalFloorTriggerDecision {
   readonly signals: RemovalFloorSignals;
 }
 
+// ── 2. Floor signal measurement ──────────────────────────────────────────
 function round4(value: number): number {
   return Number(value.toFixed(4));
 }
@@ -589,6 +601,7 @@ export function measureRemovalFloorSignals(input: RemovalFloorTriggerInput): Rem
   });
 }
 
+// ── 3. Floor trigger decision ────────────────────────────────────────────
 /**
  * Truth-free gate predicting whether local removal hits its irreducible structural floor
  * (occluded hardware, periodic vents/grilles, thick opaque marks over structure, or complex
@@ -668,6 +681,7 @@ export function evaluateRemovalFloorTrigger(input: RemovalFloorTriggerInput): Re
 // Deterministic defect witness on a local removal draft (truth-free, milliseconds).
 // ---------------------------------------------------------------------------
 
+// ── 4. Draft defect witness types ────────────────────────────────────────
 const WITNESS_MIN_MASK_PIXELS = 16;
 const WITNESS_BLOCK_PX = 16;
 const WITNESS_MIN_BLOCK_SAMPLES = 8;
@@ -868,6 +882,7 @@ export interface RemovalDraftDefectWitness {
   readonly localHotspots?: readonly RemovalDraftHotspot[];
 }
 
+// ── 5. Draft defect measurement ──────────────────────────────────────────
 /** Two-pass 3-4 chamfer distance (in pixels) from every pixel with `source[i] === 0` to the nearest source pixel. */
 function chamferDistance(source: Uint8Array, width: number, height: number): Float32Array {
   const d = new Int32Array(width * height);
@@ -1425,6 +1440,7 @@ function measureRemovalDraftDefectsIn(
     ...(localHotspots.length ? { localHotspots: Object.freeze(localHotspots) } : {}) });
 }
 
+// ── 6. Local hotspots ────────────────────────────────────────────────────
 type LabRaster = ReturnType<typeof labPlanes>;
 
 /** A partial, chroma-preserving darkening of a fitted surround plane (the cast-shadow pixel test). */
@@ -1681,6 +1697,7 @@ function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
   return spots;
 }
 
+// ── 7. Escalation ────────────────────────────────────────────────────────
 /**
  * Pairwise: draft `a` (measured on the same matte as `b`) carries a dark or bright blotch over at least 40% of its fill
  * and at least twice `b`'s share, and `b` is not a flat fill (texture collapse reads blotch-free by construction).
