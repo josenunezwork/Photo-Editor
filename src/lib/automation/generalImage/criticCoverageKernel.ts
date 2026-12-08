@@ -455,8 +455,9 @@ interface RankedCropCandidate {
   /** Priority tier (4 = outside-matte spill / skipped target, 3 = faint ghost, 2 = peak change / seam, 1 = protected detail, 0 = control). */
   readonly tier: number;
   readonly score: number;
-  /** Set only on candidates built from supplied hotspot boxes. */
+  /** Set only on candidates built from supplied hotspot boxes, with the box clipped to the frame. */
   readonly hotspot?: true;
+  readonly hotspotBox?: PixelRect;
 }
 
 function clampCropToTile(box: PixelRect, width: number, height: number, pad = MIN_MARGIN): PixelRect {
@@ -510,17 +511,46 @@ export function coverReviewChanges(
  * crops; `uncovered` lists what is still only visible in the overviews (bounding box and changed-pixel count per
  * capped tile, empty when nothing was dropped), for the caller to name in the review text. The re-tile branch (ranked
  * crops leave no room for full coverage) has no spare slot, so it only reports what its capped tiles dropped.
+ * A difference crop cut narrower than its ranked box (`uncutRoi`) counts as covering that box when tiles are chosen, so
+ * the cut never evicts another ranked crop; the columns it cut off are handled like a capped tile's remainder.
+ * Every supplied hotspot (ranked `hotspot` crops, wherever they rank, and `unshownHotspots`) ends either inside one
+ * returned crop or as an `uncovered` entry with its crop box, after the tile entries.
  */
 export function coverReviewChangesWithRemainder(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
 ): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  const chosen = coverSelection(before, after, ranked, limit, layerId);
+  const missed = unshownHotspots(before, after, suppliedHotspots(ranked), chosen.crops, chosen.uncovered);
+  return missed.length === 0 ? chosen : { crops: chosen.crops, uncovered: [...chosen.uncovered, ...missed.map(({ roi, changedPixels }) => ({ roi, changedPixels }))] };
+}
+
+/** The ranked box of a cut difference crop, which coverage counts as shown (its cut-off columns are reported apart). */
+const uncutView = (crop: CropPair): CropPair => {
+  const uncut = (crop as ReviewCropPair).uncutRoi;
+  return uncut ? { ...crop, roi: uncut } : crop;
+};
+const uncutBoxes = (crops: readonly CropPair[]): PixelRect[] =>
+  crops.flatMap(crop => (crop as ReviewCropPair).uncutRoi ?? []);
+
+function coverSelection(
+  before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
   if (limit < 1) return { crops: [], uncovered: [] };
   const preferred = ranked.slice(0, limit);
-  const occupied = occupiedChangeTiles(before, after, preferred, limit);
-  if (occupied.length === 0) return { crops: preferred, uncovered: [] };
+  const views = preferred.map(uncutView);
+  const occupied = occupiedChangeTiles(before, after, views, limit);
+  if (occupied.length === 0) {
+    const cut = uncutBoxes(preferred);
+    if (cut.length === 0) return { crops: preferred, uncovered: [] };
+    const extra = spareWindows(before, after, cut, preferred, limit - preferred.length, layerId, 0);
+    return { crops: [...preferred, ...extra.crops], uncovered: extra.uncovered };
+  }
   if (preferred.length + occupied.length <= limit) {
-    const coverage = coverageCrops(before, after, occupied, layerId, preferred);
-    const capped = occupied.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE);
+    const coverage = coverageCrops(before, after, occupied, layerId, views);
+    const capped = [
+      ...occupied.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE),
+      ...uncutBoxes(preferred),
+    ];
     if (capped.length === 0) return { crops: [...preferred, ...coverage], uncovered: [] };
     const extra = spareWindows(before, after, capped, [...preferred, ...coverage], limit - preferred.length - coverage.length, layerId, coverage.length);
     return { crops: [...preferred, ...coverage, ...extra.crops], uncovered: extra.uncovered };
@@ -539,34 +569,55 @@ export function coverReviewChangesWithRemainder(
   const keptHotspots = hotspots.slice(0, Math.max(0, limit - reserved.length - Number(keepControl) - 1));
   reserved.push(...keptHotspots);
   if (keepControl) reserved.push(control!);
-  const tiles = occupiedChangeTiles(before, after, reserved, limit - reserved.length);
-  const retiled = [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)];
+  const reservedViews = reserved.map(uncutView);
+  const tiles = occupiedChangeTiles(before, after, reservedViews, limit - reserved.length);
+  const retiled = [...reserved, ...coverageCrops(before, after, tiles, layerId, reservedViews)];
   // A re-tiled box over MAX_TILE was cut to its densest window: report the changed pixels it left out (no spare slots).
-  const capped = tiles.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE);
-  const dropped = droppedHotspots(before, after, hotspots.slice(keptHotspots.length), retiled);
-  if (capped.length === 0) return { crops: retiled, uncovered: dropped };
-  return { crops: retiled, uncovered: [...spareWindows(before, after, capped, retiled, 0, layerId, 0).uncovered, ...dropped] };
+  const capped = [...tiles.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE), ...uncutBoxes(reserved)];
+  if (capped.length === 0) return { crops: retiled, uncovered: [] };
+  return { crops: retiled, uncovered: spareWindows(before, after, capped, retiled, 0, layerId, 0).uncovered };
+}
+
+/** Every supplied hotspot the ranked crops carry (clipped box and padded crop box), first occurrence of each box. */
+function suppliedHotspots(ranked: readonly CropPair[]): Readonly<{ box: PixelRect; roi: PixelRect }>[] {
+  const seen = new Set<string>();
+  const out: Readonly<{ box: PixelRect; roi: PixelRect }>[] = [];
+  const add = (box: PixelRect, roi: PixelRect) => {
+    const key = `${box.x},${box.y},${box.width},${box.height}`;
+    if (!seen.has(key)) { seen.add(key); out.push({ box, roi }); }
+  };
+  for (const crop of ranked) {
+    const pair = crop as ReviewCropPair;
+    if (pair.hotspot === true) add(pair.hotspotBox ?? pair.roi, pair.uncutRoi ?? pair.roi);
+  }
+  for (const crop of ranked) for (const entry of (crop as ReviewCropPair).unshownHotspots ?? []) add(entry.box, entry.roi);
+  return out;
 }
 
 /**
- * Supplied-hotspot crops the re-tile could not keep and no shown crop contains: each crop box with its changed pixels
- * outside every shown crop (0 when the hotspot marks an unchanged defect).
+ * Supplied hotspots that no shown non-control crop contains and no `listed` entry already names: each with its padded
+ * crop box and the changed pixels inside it that no shown crop or listed entry covers (0 for an unchanged defect).
  */
-function droppedHotspots(before: Raster, after: Raster, hotspots: readonly CropPair[], shown: readonly CropPair[]): UncoveredChange[] {
+function unshownHotspots(
+  before: Raster, after: Raster, hotspots: readonly Readonly<{ box: PixelRect; roi: PixelRect }>[],
+  shown: readonly CropPair[], listed: readonly UncoveredChange[],
+): UnshownHotspot[] {
   if (hotspots.length === 0) return [];
   const { width, height } = after;
   const visible = shown.filter(crop => crop.reason !== 'control');
-  const covered = rasterize(visible.map(crop => crop.roi), width, height);
-  return hotspots.filter(crop => !visible.some(view => contains(view.roi, crop.roi))).map((crop): UncoveredChange => {
+  const missing = hotspots.filter(({ box }) => !visible.some(view => contains(view.roi, box)) && !listed.some(entry => contains(entry.roi, box)));
+  if (missing.length === 0) return [];
+  const covered = rasterize([...visible.map(crop => crop.roi), ...listed.map(entry => entry.roi)], width, height);
+  return missing.map(({ box, roi }): UnshownHotspot => {
     let changedPixels = 0;
-    for (let y = crop.roi.y; y < crop.roi.y + crop.roi.height; y++) {
-      for (let x = crop.roi.x; x < crop.roi.x + crop.roi.width; x++) {
+    for (let y = roi.y; y < roi.y + roi.height; y++) {
+      for (let x = roi.x; x < roi.x + roi.width; x++) {
         const i = y * width + x, o = i * 4;
         if (!covered[i] && (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
           || before.data[o + 2] !== after.data[o + 2] || before.data[o + 3] !== after.data[o + 3])) changedPixels++;
       }
     }
-    return { roi: { ...crop.roi }, changedPixels };
+    return { box: { ...box }, roi: { ...roi }, changedPixels };
   });
 }
 
@@ -1010,9 +1061,19 @@ export interface RankCropsOptions {
 
 /**
  * A ranked crop pair, optionally with the amplified before/after difference of the same native region; `hotspot`
- * marks a crop from a supplied hotspot box (present only when hotspots were supplied), so re-tiling keeps it.
+ * marks a crop from a supplied hotspot box (present only when hotspots were supplied), so re-tiling keeps it, and
+ * `hotspotBox` is that box clipped to the frame. A difference crop cut narrower keeps its ranked box in `uncutRoi`, so
+ * coverage counts the cut-off columns as this crop's and names them instead of re-tiling for them. The first crop
+ * carries `unshownHotspots`: supplied hotspots no returned crop contains (no slot, or wider than the difference
+ * window), each with its padded crop box; `coverReviewChangesWithRemainder` reads them from every ranked crop, so they
+ * survive a caller's `{ ...crop }` copies. All three are absent when no hotspots or difference view were asked for.
  */
-export type ReviewCropPair = CropPair & Readonly<{ difference?: RgbCrop; hotspot?: true }>;
+export type ReviewCropPair = CropPair & Readonly<{
+  difference?: RgbCrop; hotspot?: true; hotspotBox?: PixelRect; uncutRoi?: PixelRect; unshownHotspots?: readonly UnshownHotspot[];
+}>;
+
+/** A supplied hotspot no returned crop contains: its clipped box, its padded crop box and the changed pixels no crop shows. */
+export type UnshownHotspot = UncoveredChange & Readonly<{ box: PixelRect }>;
 
 /**
  * Widest crop that carries the difference panel: BEFORE | AFTER | DIFF side by side fit the 1024 px review edge
@@ -1059,7 +1120,8 @@ function hotspotCandidates(
     if (x1 <= x0 || y1 <= y0) return;
     const roi = clampCropToTile({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, width, height);
     const score = Number.isFinite(hotspot.score) ? hotspot.score! : 0;
-    out.push({ layerId: hotspot.layerId ?? layerForRoi(roi), roi, reason: hotspot.reason ?? 'peak-change', tier: 5, score, order, hotspot: true });
+    const hotspotBox = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    out.push({ layerId: hotspot.layerId ?? layerForRoi(roi), roi, reason: hotspot.reason ?? 'peak-change', tier: 5, score, order, hotspot: true, hotspotBox });
   });
   out.sort((a, b) => (b.score - a.score) || (a.order - b.order));
   return out.map(({ order: _order, ...candidate }) => candidate);
@@ -1550,37 +1612,58 @@ export function rankCropsWithOptions(
     score: Math.round(entry.score * 100) / 100,
     before: extractRgbCrop(before, entry.roi),
     after: extractRgbCrop(after, entry.roi),
-    ...(entry.hotspot ? { hotspot: true as const } : {}),
+    ...(entry.hotspot ? { hotspot: true as const, hotspotBox: entry.hotspotBox! } : {}),
   }));
   if (options.amplifiedDifference) {
     const top = pairs.findIndex(pair => pair.reason !== 'control');
     if (top >= 0) {
       const pair = pairs[top]!;
-      const roi = differenceWindow(before, after, pair.roi);
+      const roi = differenceWindow(before, after, pair.roi, pair.hotspotBox);
       const cut = roi === pair.roi ? pair : {
-        ...pair, roi, normRect: pixelRectToNormRect(roi, width, height), before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+        ...pair, roi, uncutRoi: pair.roi, normRect: pixelRectToNormRect(roi, width, height), before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
       };
       pairs[top] = Object.freeze({ ...cut, id: `${pair.id}-diff`, difference: renderAmplifiedDifference(cut.before, cut.after) });
     }
   }
+  // Hotspots without a slot (or wider than the difference window) are named on the first crop, never dropped silently.
+  const unshown = unshownHotspots(before, after, hotspots.map(cand => ({ box: cand.hotspotBox!, roi: cand.roi })), pairs, []);
+  if (unshown.length > 0 && pairs.length > 0) pairs[0] = Object.freeze({ ...pairs[0]!, unshownHotspots: Object.freeze(unshown) });
   return Object.freeze(pairs);
 }
 
 /**
  * `roi` itself when it is at most `GENERAL_IMAGE_REVIEW_DIFFERENCE_MAX_WIDTH` wide; otherwise a window of that width
- * and `roi`'s height centred on its densest changed pixels (`capCoverageBox`), or centred when nothing changed.
+ * and `roi`'s height centred on its densest changed pixels (`capCoverageBox`), or centred when nothing changed. With a
+ * `hotspot` box the window is then shifted the least distance that holds the whole box, or its centre when the box is
+ * wider than the window: density alone would show the edit and cut away the defect the caller measured.
+ * The change count reads only `roi` (a summed-area table of the crop, not the frame).
  */
-function differenceWindow(before: Raster, after: Raster, roi: PixelRect): PixelRect {
+export function differenceWindow(before: Raster, after: Raster, roi: PixelRect, hotspot?: PixelRect): PixelRect {
   const maxWidth = GENERAL_IMAGE_REVIEW_DIFFERENCE_MAX_WIDTH;
   if (roi.width <= maxWidth) return roi;
-  const integral = uncoveredChangeIntegral(before, after, []);
-  const stride = after.width + 1;
-  const changed = integral[(roi.y + roi.height) * stride + roi.x + roi.width]! - integral[roi.y * stride + roi.x + roi.width]!
-    - integral[(roi.y + roi.height) * stride + roi.x]! + integral[roi.y * stride + roi.x]!;
-  if (changed === 0) return { x: roi.x + Math.floor((roi.width - maxWidth) / 2), y: roi.y, width: maxWidth, height: roi.height };
-  // Keep the full window width and the crop's height for context, centred on the densest window's changed support.
-  const dense = capCoverageBox(roi, integral, after.width, maxWidth, roi.height);
-  const x = Math.max(roi.x, Math.min(roi.x + roi.width - maxWidth, Math.round(dense.x + dense.width / 2 - maxWidth / 2)));
+  const integral = new Int32Array((roi.width + 1) * (roi.height + 1));
+  const stride = roi.width + 1;
+  for (let row = 0; row < roi.height; row++) {
+    let rowSum = 0;
+    for (let column = 0, o = ((roi.y + row) * after.width + roi.x) * 4; column < roi.width; column++, o += 4) {
+      if (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
+        || before.data[o + 2] !== after.data[o + 2] || before.data[o + 3] !== after.data[o + 3]) rowSum++;
+      integral[(row + 1) * stride + column + 1] = integral[row * stride + column + 1]! + rowSum;
+    }
+  }
+  let x: number;
+  if (integral[roi.height * stride + roi.width] === 0) x = roi.x + Math.floor((roi.width - maxWidth) / 2);
+  else {
+    // Keep the full window width and the crop's height for context, centred on the densest window's changed support.
+    const dense = capCoverageBox({ x: 0, y: 0, width: roi.width, height: roi.height }, integral, roi.width, maxWidth, roi.height);
+    x = Math.max(roi.x, Math.min(roi.x + roi.width - maxWidth, Math.round(roi.x + dense.x + dense.width / 2 - maxWidth / 2)));
+  }
+  if (hotspot) {
+    const [low, high] = hotspot.width <= maxWidth
+      ? [hotspot.x + hotspot.width - maxWidth, hotspot.x]
+      : [Math.floor(hotspot.x + hotspot.width / 2) - maxWidth + 1, Math.floor(hotspot.x + hotspot.width / 2)];
+    x = Math.max(roi.x, Math.min(roi.x + roi.width - maxWidth, Math.max(low, Math.min(high, x))));
+  }
   return { x, y: roi.y, width: maxWidth, height: roi.height };
 }
 

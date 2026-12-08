@@ -29,6 +29,7 @@ import {
 } from '@/lib/automation/generalImage/compositeGenerativeGrounding';
 import { renderFeatheredSourceTiles, sliceLayerSourceMask } from '@/lib/automation/generalImage/layerSourceTiling';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { compressionRepairNativeRoi, compressionRepairNativeWindow } from '@/lib/automation/generalImage/compressionRepair';
 import { NATIVE_ROI_MAX_CONTEXT_PAD_PX, padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
 
 interface ProgramWorkerSources {
@@ -190,6 +191,28 @@ function namesPositiveMattePart(where: MatteExpr, name: string, pick: number | n
   if ('intersect' in where) return where.intersect.some(child => namesPositiveMattePart(child, name, pick));
   if ('minus' in where) return namesPositiveMattePart(where.minus[0], name, pick);
   return false;
+}
+
+/**
+ * Whether the stage still holds the source's own working pixels under everything the native compression repair reads
+ * for `roi` (its native window, mapped back to the working grid). The native reader returns the source photo, so after
+ * an earlier layer wrote there the preview would measure pixels Keep no longer has.
+ */
+export function stageUneditedUnderNativeRepair(
+  photo: Raster, original: Uint8Array, roi: PixelRect, native: Size | undefined,
+): boolean {
+  if (photo.data === original || !native) return true;
+  if (photo.data.length !== original.length) return false;
+  const window = compressionRepairNativeWindow(compressionRepairNativeRoi(roi, photo, native), native);
+  const x0 = Math.max(0, Math.floor((window.x * photo.width) / native.width));
+  const y0 = Math.max(0, Math.floor((window.y * photo.height) / native.height));
+  const x1 = Math.min(photo.width, Math.ceil(((window.x + window.width) * photo.width) / native.width));
+  const y1 = Math.min(photo.height, Math.ceil(((window.y + window.height) * photo.height) / native.height));
+  for (let y = y0; y < y1; y += 1) {
+    const from = (y * photo.width + x0) * 4, to = (y * photo.width + x1) * 4;
+    for (let i = from; i < to; i += 1) if (photo.data[i] !== original[i]) return false;
+  }
+  return true;
 }
 
 const DONOR_COMPETING_MARK_KINDS = ['text', 'mark', 'label', 'logo'] as const;
@@ -909,8 +932,11 @@ function workerSourcesForStage(
       nativeSize: stage?.frame?.requestedSize ?? nativeSize,
       fullPhoto: photo,
       signal,
-      // The working grid must be the photo's own grid scaled, so a reframed stage never reads native pixels.
+      // The working grid must be the photo's own grid scaled, so a reframed stage never reads native pixels; and the
+      // native photo must still be what the stage shows there, so a repair after an edit is measured where Keep makes it.
       ...(input.readNativeRoi && !stage?.frame && photo.width === source.width && photo.height === source.height
+        && (!('op' in src) || src.op !== 'repair-compression'
+          || stageUneditedUnderNativeRepair(photo, workingBytes, crop.roi, nativeSize))
         ? { readNativeRoi: input.readNativeRoi } : {}),
       resolveAsset: resolveAssetForSource,
       ...(markReplace ? { markReplace } : {}),

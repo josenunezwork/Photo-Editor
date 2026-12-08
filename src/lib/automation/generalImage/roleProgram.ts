@@ -1701,13 +1701,16 @@ export function compileRoleProgramToLayerProgram(
     }
   }
 
-  // `absentIsClean` is set for the `where` of an optional layer and for every subtrahend of a `minus`: a role with
-  // no candidate part on this photo is then a clean absence rather than an incompatible parameter, even in strict
-  // project mode.
+  // `absentIsClean` is set for the `where` of an optional layer, for every subtrahend of a `minus` and for a layer's
+  // `protect`: a role with no candidate part on this photo is then a clean absence rather than an incompatible
+  // parameter, even in strict project mode. `subtractive` marks the last two: the region is removed from (or kept
+  // out of) the edit, so an absence there only means nothing to subtract or protect. Under a `not` that reading
+  // inverts (the complement of an absent region is the whole frame), so a subtractive absence there stays a hold.
   const compileExpr = (
     expr: RoleMatteExpr,
     optional: boolean,
     absentIsClean = false,
+    subtractive = false,
   ): { readonly matte: MatteExpr | null; readonly missing: RoleName[] } => {
     if ('part' in expr) {
       if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
@@ -1757,7 +1760,7 @@ export function compileRoleProgramToLayerProgram(
       return { matte: { part: bound }, missing: [] };
     }
     if ('union' in expr) {
-      const compiled = expr.union.map(item => compileExpr(item, optional, absentIsClean));
+      const compiled = expr.union.map(item => compileExpr(item, optional, absentIsClean, subtractive));
       const present = compiled.map(c => c.matte).filter((m): m is MatteExpr => m !== null);
       if (present.length === 0) {
         return { matte: null, missing: compiled.flatMap(c => c.missing) };
@@ -1768,30 +1771,30 @@ export function compileRoleProgramToLayerProgram(
       };
     }
     if ('intersect' in expr) {
-      const compiled = expr.intersect.map(item => compileExpr(item, optional, absentIsClean));
+      const compiled = expr.intersect.map(item => compileExpr(item, optional, absentIsClean, subtractive));
       const missing = compiled.flatMap(c => c.missing);
       if (compiled.some(c => c.matte === null)) return { matte: null, missing };
       const list = compiled.map(c => c.matte!);
       return { matte: list.length === 1 ? list[0]! : { intersect: list }, missing: [] };
     }
     if ('minus' in expr) {
-      const left = compileExpr(expr.minus[0], optional, absentIsClean);
+      const left = compileExpr(expr.minus[0], optional, absentIsClean, subtractive);
       if (!left.matte) return left;
       // Subtracting an absent region is a no-op (the minuend's matte is returned unchanged), so an absent role
       // anywhere in subtrahend position is a clean absence for every layer, not only optional ones.
-      const right = compileExpr(expr.minus[1], true, true);
+      const right = compileExpr(expr.minus[1], true, true, true);
       if (!right.matte) return { matte: left.matte, missing: [] };
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
     if ('ring' in expr) {
-      const inner = compileExpr(expr.ring, optional, absentIsClean);
+      const inner = compileExpr(expr.ring, optional, absentIsClean, subtractive);
       return inner.matte ? { matte: { ring: inner.matte, px: expr.px }, missing: [] } : inner;
     }
     if ('holesOf' in expr) {
-      const inner = compileExpr(expr.holesOf, optional, absentIsClean);
+      const inner = compileExpr(expr.holesOf, optional, absentIsClean, subtractive);
       return inner.matte ? { matte: { holesOf: inner.matte }, missing: [] } : inner;
     }
-    const inner = compileExpr(expr.not, optional, absentIsClean);
+    const inner = subtractive ? compileExpr(expr.not, optional) : compileExpr(expr.not, optional, absentIsClean);
     return inner.matte ? { matte: { not: inner.matte }, missing: [] } : inner;
   };
 
@@ -1816,7 +1819,9 @@ export function compileRoleProgramToLayerProgram(
         }
         continue;
       }
-      const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true) : { matte: null, missing: [] };
+      // `protect` is kept out of the edit exactly like a subtrahend: an absent role in it has nothing to protect on this
+      // photo, and a null matte leaves only the fail-closed person term (`missing` is always empty here).
+      const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true, true, true) : { matte: null, missing: [] };
       const protect = withFailClosedPersonProtection(protectCompiled.matte ?? undefined);
 
       if (roleLayer.kind === 'adjust') {

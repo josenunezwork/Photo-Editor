@@ -414,6 +414,31 @@ export interface ComponentLocalReplay {
   readonly excluded: Readonly<{ rect: PixelRect; mask: Uint8Array }>;
 }
 
+/** What native Keep reported for a guided-patch replay: healed on native pixels, or why it kept the resampled patch. */
+export interface GuidedPatchKeepOutcome {
+  readonly healed: boolean;
+  /** Why the native heal declined (for example the fill's hole or window cap); absent when it healed. */
+  readonly reason?: string;
+  readonly scale: number;
+  /** Native hole pixels the heal was asked to resynthesize. */
+  readonly holePixels: number;
+  readonly milliseconds: number;
+}
+
+/**
+ * What Keep needs to rerun `guidedPatchFill` on the native grid for a guided-patch winner: the working-grid hole it
+ * resynthesized, its seed, and the frame-grid source exclusion within collar reach of the hole.
+ */
+export interface GuidedPatchReplay {
+  readonly seed: number;
+  /** ROI-sized on the working grid; non-zero marks a pixel the preview resynthesized. */
+  readonly hole: Uint8Array;
+  /** Mask value 2 is the mark, 1 any other excluded pixel (protected part, person). `rect` is on the working frame grid. */
+  readonly excluded: Readonly<{ rect: PixelRect; mask: Uint8Array }>;
+  /** Optional observer for each native Keep outcome. */
+  readonly report?: (outcome: GuidedPatchKeepOutcome) => void;
+}
+
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
@@ -511,7 +536,12 @@ export type StandardLayerEdgeReplay =
    * Scattered specks healed per cluster from their own collar; Keep reruns `componentLocalFill` on native pixels.
    * `declined` is the replay Keep uses when the native heal declines (the matte-edge replay on an edge matte).
    */
-  | Readonly<{ kind: 'component-local'; declined?: StandardLayerEdgeReplay } & ComponentLocalReplay>;
+  | Readonly<{ kind: 'component-local'; declined?: StandardLayerEdgeReplay } & ComponentLocalReplay>
+  /**
+   * A guided-patch winner (LaMa's shading plus surround grain): Keep reruns `guidedPatchFill` against the native
+   * surround inside the native hole, and keeps the resampled patch when the native fill declines.
+   */
+  | Readonly<{ kind: 'guided-patch' } & GuidedPatchReplay>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';

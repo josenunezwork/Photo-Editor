@@ -483,7 +483,11 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
   ].join('\n');
 }
 
-async function executeTiledExperiment(
+/** Refusal for a donor or remove-mark request that would need host tiles; the wire caps make it unreachable today. */
+export const TILED_MEASURED_SOURCE_REFUSAL = 'This source is checked on one whole solve and does not run in tiles.';
+
+/** Exported for the tiled-measurement guard test only. */
+export async function executeTiledExperiment(
   kind: GeneralImageLayerSourceRequest['kind'],
   request: GeneralImageExperimentRequest,
   runner: GeneralImageComputeRunner,
@@ -491,6 +495,11 @@ async function executeTiledExperiment(
 ): ReturnType<GeneralImageComputeRunner['experiment']> {
   const [source, ...masks] = request.assets;
   if (!source || !layerSourceNeedsTiles(source, request.assets.length)) return runner.experiment(request, signal);
+  // Donor and remove-mark send one source and one same-size mask, and every wire asset is capped at maxPixels, so
+  // neither needs tiles (2 x maxPixels == maxTotalPixels). Their admission reads per-solve measurements
+  // (removalMethod, donorApplied, donorVerified, donorPhaseChecked) that an assembly of tiles does not report, so a
+  // future path that does reach here is refused rather than judged on missing fields.
+  if (kind === 'donor' || kind === 'remove-mark') throw new Error(TILED_MEASURED_SOURCE_REFUSAL);
   const sourceData = decodeGeneralImagePixels(source);
   if (!sourceData) throw new Error('Invalid tile source.');
   const raster = { width: source.width, height: source.height, data: sourceData };
