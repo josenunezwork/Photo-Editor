@@ -196,3 +196,29 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   } catch { promotedFinalComposite = false; return false; }
   finally { signal.removeEventListener('abort', abort); controller.abort(); pool.release(lease); pool.dispose(); if (!promotedFinalComposite) renderer.invalidate(); }
 }
+
+/**
+ * Proves a kept “lift this” / “duplicate this” on the GPU readbacks of the installed layers, against the photo layer
+ * read before the Keep and the accepted mark (straight sRGB RGBA, top-left rows). Where the mark covers at least half
+ * a pixel the new layer holds exactly the photo layer's pixel; everywhere else it is fully transparent. A copy leaves
+ * the photo layer exactly as it was; a lift clears it to alpha 0 where the new layer holds the pixel, so on every
+ * pixel the two alphas add back to the original and the composite is unchanged.
+ */
+export function proveCreativePartnerKeptLayerFromAreaV1(input: Readonly<{
+  before: Uint8Array; layer: Uint8Array; remaining: Uint8Array; mask: Uint8Array; cut: boolean;
+}>): boolean {
+  const { before, layer, remaining, mask, cut } = input;
+  if (before.length !== mask.length * 4 || layer.length !== before.length || remaining.length !== before.length) return false;
+  for (let pixel = 0; pixel < mask.length; pixel += 1) {
+    const offset = pixel * 4;
+    const inside = mask[pixel]! >= 128;
+    const alpha = before[offset + 3]!, layerAlpha = layer[offset + 3]!, remainingAlpha = remaining[offset + 3]!;
+    if (layerAlpha !== (inside ? alpha : 0)) return false;
+    if (cut ? layerAlpha + remainingAlpha !== alpha || remainingAlpha !== (inside ? 0 : alpha) : remainingAlpha !== alpha) return false;
+    for (let channel = 0; channel < 3; channel += 1) {
+      if (layerAlpha > 0 && layer[offset + channel] !== before[offset + channel]) return false;
+      if (remainingAlpha > 0 && remaining[offset + channel] !== before[offset + channel]) return false;
+    }
+  }
+  return true;
+}

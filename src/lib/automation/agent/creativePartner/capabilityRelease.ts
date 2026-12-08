@@ -241,7 +241,12 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
     : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
-  if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
+  // A new layer from the marked area is drafted only on the device, only in a marked area, and alone: its Keep is
+  // its own single-command History transaction (`creativePartnerLayerFromArea.ts`).
+  const layerFromArea = operation.kind === 'layer-from-area';
+  if (layerFromArea && (!localNative || scope.kind !== 'region' || graph.protection !== null
+    || activeOperations.some(op => op.kind !== 'layer-from-area'))) return 'guided';
+  if ((!operations.includes(operation.kind) && !privateOperation && !layerFromArea) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
   if (operation.kind === 'mark-removal' && (graph.regions.length > 0 || activeOperations.some(op => op.kind !== 'mark-removal'))) return 'guided';
   // Denoise, product framing/shadow and geometry commit through distinct single-command History transactions.
   if (operation.kind === 'denoise' && activeOperations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';

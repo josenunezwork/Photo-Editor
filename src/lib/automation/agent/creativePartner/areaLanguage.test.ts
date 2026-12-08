@@ -158,7 +158,8 @@ describe('refusals name what works where the request was asked', () => {
 // an on-device route (a regional draft, a recolour or background edit of the marked subject, or the repair inside the
 // mark, which may still refuse a busy backdrop). Read by this layer alone, before this lane: 11 of 30 (rows 1, 2, 4,
 // 6–11, 21, 27; rows 5, 13, 28 and 30 worked in the app only because the UI stripped “here” first). After a-asklang: 18 of 30;
-// with “crop to this” reading the mark's bounding box (lane askarea3): 19 of 30.
+// with “crop to this” reading the mark's bounding box (lane askarea3): 19 of 30; with a new layer from the area
+// (“duplicate this”, “cut this out to its own layer”, lane arealayer): 21 of 30.
 const TRUTH_TABLE = [
   'remove this', 'erase the sticker', 'replace this with a plant', 'make this brighter', 'make this part darker', 'make this warmer',
   'sharpen this', 'blur this', 'change its colour to red', 'make this more colourful', 'make this black and white',
@@ -173,8 +174,8 @@ it('counts the truth-table requests Ask serves on device inside a marked area', 
   expect(served).toEqual([
     'remove this', 'erase the sticker', 'make this brighter', 'make this part darker', 'make this warmer', 'sharpen this', 'blur this',
     'change its colour to red', 'make this more colourful', 'make this black and white', 'whiten the background behind it',
-    'fix the glare here', 'remove the dust', 'remove the scratch', 'blur the face', 'make the sky bluer', 'lift the shadows here',
-    'crop to this', 'more contrast here',
+    'fix the glare here', 'remove the dust', 'remove the scratch', 'duplicate this', 'blur the face', 'cut this out to its own layer',
+    'make the sky bluer', 'lift the shadows here', 'crop to this', 'more contrast here',
   ]);
 });
 

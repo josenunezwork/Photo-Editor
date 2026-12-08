@@ -1,0 +1,9 @@
+{
+  "lane": "arealayer",
+  "files": [
+    "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+    "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Both files only gain a new operation kind, layer-from-area: one appended field-range row (after every existing kind, so the canonical rank and order of every existing kind is unchanged) and one entry in the non-adjustment list. No existing kind's range, mapping or order changed, and no saved Look can hold a layer-from-area operation because none could be produced before this change, so every saved Look validates and maps to the same nodes."
+}
