@@ -48,6 +48,7 @@ import { buildTier0SceneModel } from './sceneModelBuilder';
 import {
   compileRoleProgramToLayerProgram,
   digestRoleProgram,
+  partToSymbolicRole,
 } from './roleProgram';
 import {
   detectCatalogueOutliers,
@@ -843,8 +844,14 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   if (input.strictProjectMethod) {
     // An optional layer whose roles are simply absent is a clean no-op, unless a mark was detected on this photo
     // and still did not bind to the layer that names it.
+    // A mark counts as detected for any mark part the role binder or the mark renderer recognises, or when a learned
+    // brand mark was found but not rasterised into the atlas (`logos: 'remove'` methods pass no mask).
+    const markDetected = Boolean(input.learnedBrandMark) || atlas.listParts().some(id => {
+      const role = partToSymbolicRole(id, atlas.getPartMeta?.({ part: id })?.kind);
+      return role === 'corner-marks' || role === 'learned-brand-marks' || isCatalogueMarkPart(id, atlas);
+    });
     const absent = new Set(compiled.absentOptionalLayerIds ?? []);
-    const cleanlySkipped = (layerId: string) => absent.has(layerId) && !(cornerMarksDetected > 0
+    const cleanlySkipped = (layerId: string) => absent.has(layerId) && !(markDetected
       && [...input.template.pre, ...input.template.post].some(layer => layer.id === layerId && roleWhereNamesMark(layer.where)));
     const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
       ...compiled.skippedOptionalLayerIds.filter(layerId => !cleanlySkipped(layerId))];
@@ -876,8 +883,10 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   }
 
   // A strict compound method is checked per stage: `pre` on the source grid, `post` on the output grid.
+  // Decided from the saved template, not the compiled program, so cleanly skipped optional layers do not turn a
+  // compound method into a single-stage one on clean photos.
   const compound = input.strictProjectMethod === true && compiled.program.reframe !== null
-    && compiled.program.pre.length + compiled.program.post.length > 0;
+    && input.template.pre.length + input.template.post.length > 0;
   let stageDeltas = compound ? { pre: 0, post: 0 } : null;
 
   // Fail-closed person protection: hold before mutating pixels when a person is detected.

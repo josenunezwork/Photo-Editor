@@ -1579,6 +1579,9 @@ export function compileRoleProgramToLayerProgram(
   const incompatibleParameters: string[] = [];
   const skippedOptionalLayerIds: string[] = [];
   const absentOptionalLayerIds: string[] = [];
+  // Counts every ambiguous-role hit, including repeats of a role already in `ambiguousRoles`, so each layer can tell
+  // whether its own `where` met an ambiguous role.
+  let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
 
   const ensureQuery = (query: NamedPartQuery) => {
@@ -1722,6 +1725,7 @@ export function compileRoleProgramToLayerProgram(
         if (effectiveCorners.length > 1) {
           if (selection === 'one') {
             ambiguousRoles.add('corner-marks');
+            ambiguousHits++;
             return { matte: null, missing: optional ? [] : ['corner-marks'] };
           }
           boundRoles['corner-marks'] = effectiveCorners[0]!;
@@ -1737,6 +1741,7 @@ export function compileRoleProgramToLayerProgram(
           // Never widen a single picked margin caption into a union of all captions unless explicitly marked `selection: 'all'`.
           if (selection !== 'all') {
             ambiguousRoles.add('margin-text');
+            ambiguousHits++;
             return { matte: null, missing: optional ? [] : ['margin-text'] };
           }
           boundRoles['margin-text'] = effectiveMargins[0]!;
@@ -1771,7 +1776,7 @@ export function compileRoleProgramToLayerProgram(
     if ('minus' in expr) {
       const left = compileExpr(expr.minus[0], optional, absentIsClean);
       if (!left.matte) return left;
-      const right = compileExpr(expr.minus[1], true);
+      const right = compileExpr(expr.minus[1], true, absentIsClean);
       if (!right.matte) return { matte: left.matte, missing: [] };
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
@@ -1794,13 +1799,13 @@ export function compileRoleProgramToLayerProgram(
       const optional = roleLayer.optional === true;
       const strictOptional = optional && context.strictRoleBinding === true;
       const incompatibleBefore = incompatibleParameters.length;
-      const ambiguousBefore = ambiguousRoles.size;
+      const ambiguousBefore = ambiguousHits;
       const whereCompiled = compileExpr(roleLayer.where, optional, strictOptional);
       if (!whereCompiled.matte) {
         if (optional) {
           skippedOptionalLayerIds.push(roleLayer.id);
           // Nothing ambiguous or incompatible was met: every role the layer names is simply absent on this photo.
-          if (strictOptional && incompatibleParameters.length === incompatibleBefore && ambiguousRoles.size === ambiguousBefore) {
+          if (strictOptional && incompatibleParameters.length === incompatibleBefore && ambiguousHits === ambiguousBefore) {
             absentOptionalLayerIds.push(roleLayer.id);
           }
         } else {
