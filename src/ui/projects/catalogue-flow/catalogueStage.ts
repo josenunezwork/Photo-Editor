@@ -202,3 +202,17 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
 export function catalogueBandShown(stage: CatalogueStage): boolean {
   return stage.headline.length > 0;
 }
+
+/** The band's action is an export: the header's own Export Photos… would be a second way in. */
+export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
+  return catalogueBandShown(stage) && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed');
+}
+
+/**
+ * The band owns the page's one filled primary when its action is an export or Keep All Ready; otherwise the
+ * header's Make These Consistent keeps it. Stop, Review, Apply and Show suggestion stay tinted, so the two
+ * never both fill. The band and the header both read this, so they cannot drift apart.
+ */
+export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
+  return catalogueBandOffersExport(stage) || (catalogueBandShown(stage) && stage.primary?.kind === 'keep-ready');
+}

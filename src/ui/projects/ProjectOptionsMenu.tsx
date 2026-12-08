@@ -41,7 +41,7 @@ const ICON = 'h-4 w-4 shrink-0';
 /** The 16 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
 const ACTION_ICONS: Record<string, LucideIcon> = {
   'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
-  'add-folder': FolderPlus, export: Download, 'saved-context': History,
+  'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
   'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'recipe-history': Repeat,
 };
 
