@@ -1,4 +1,4 @@
-# ADR draft (areaops): Ask may pixelate a marked area on the device
+# ADR 0230 — ADR draft (areaops): Ask may pixelate a marked area on the device
 
 Status: draft, proposed by the areaops lane under the owner's delegation of product decisions. The integrator numbers it.
 
