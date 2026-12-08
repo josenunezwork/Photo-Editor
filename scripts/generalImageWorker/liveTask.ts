@@ -40,6 +40,7 @@ import {
   assertCaptureDevelopmentPath, createFrozenReplayRecorder, engineRevisionStamp, layerProgramContractDigest,
   LIVE_TASK_CAPTURE_RUN_KEY, writeLiveTaskReplayCapture, type FrozenReplayRecorder,
 } from '../engine-eval/frozenCapture';
+import { captureCliModelTurns, type LiveModelOutput } from './liveTaskModelOutputs';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
@@ -257,7 +258,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   if (!generalImagePlannerUsesCli(planner.plannerProvider) && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) throw new Error('An API planner needs its key in the environment; a CLI planner needs none.');
   await mkdir(options.out, { recursive: true });
   // The timeline clock starts now; steps before the task (status, warmup) have negative times.
-  const timeline: LiveTimelineEvent[] = [], providerOutputs: { startMs: number; previews: string[]; text: string }[] = [];
+  const timeline: LiveTimelineEvent[] = [], providerOutputs: (LiveModelOutput | { startMs: number; previews: string[]; text: string })[] = [];
   const diagnostics = { evidence: [] as unknown[], images: 0 };
   let timelineZero = Date.now();
   const ms = (): number => Date.now() - timelineZero;
@@ -332,6 +333,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       return result;
     } catch (error) { timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), error: error instanceof Error ? error.name : 'other' }); throw error; }
   };
+  // A CLI planner or critic makes no HTTP call to read, so its turns are captured at the backend boundary.
+  captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[]);
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
   const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
