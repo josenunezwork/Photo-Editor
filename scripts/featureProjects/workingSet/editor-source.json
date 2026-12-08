@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ab31a95ad67ce7d4730ce358a1057177395fce63",
-  "editorRevision": "ab31a95ad67ce7d4730ce358a1057177395fce63",
+  "qualifiedBase": "9e186b679f8ce59acddafad9e11616cc569422ba",
+  "editorRevision": "9e186b679f8ce59acddafad9e11616cc569422ba",
   "files": [
     {
       "path": "index.html",
@@ -10936,8 +10936,13 @@
     },
     {
       "path": "src/tools/paint/heal.ts",
-      "sha256": "37b99268a58eb32d763cf032e03f022a3ac34c71f7f686378b9629d6078e94c4",
-      "bytes": 10328
+      "sha256": "1d49cbeb81bdcb5345275b5fa6ba8980e4bdee7fe1a26e0e952886c499d86f7a",
+      "bytes": 11175
+    },
+    {
+      "path": "src/tools/paint/healMembraneMultigrid.ts",
+      "sha256": "896ba84c3babac45ee20bbbb5eee868ae9d978a252b0937cf4c95366cde18fd0",
+      "bytes": 7569
     },
     {
       "path": "src/tools/paint/liquify.ts",
@@ -13581,8 +13586,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "b4a4801a8e5cf44c7e2edadf9b1a7665646989348e1c033822f041503c0c23ff",
-      "bytes": 14615
+      "sha256": "8ae7cc3e48e5052d26795c2a4e5de0ad0e88f4be07ef4535f569cd36b64a277d",
+      "bytes": 14817
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -13661,8 +13666,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "bd3c8c0c2b8693a37a816b906879a32ac1a59d517ff758a4e7027642f06d55cd",
-      "bytes": 335866
+      "sha256": "5dcc64b1f886bcf0fcd7a0aabbd5a15871a5c424e01921fcc4c39e158bbc4362",
+      "bytes": 336487
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -14016,8 +14021,13 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/healStroke.ts",
-      "sha256": "2d469a2da9c82085864fa03dbdf5a139f784ca1669b432df5d1a115f32395946",
-      "bytes": 4399
+      "sha256": "799eab10dc071e1d502a84f5ce7c358d96b81b511dc28b0c10bdd2531486a355",
+      "bytes": 5445
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/healStrokePixels.ts",
+      "sha256": "7cff18988c091506a584c09d7c716aaccb370499de64ae40ae32c0ad0fb66197",
+      "bytes": 6082
     },
     {
       "path": "src/ui/canvas/pixelOps/localSegmentationRemoveBackground.ts",
