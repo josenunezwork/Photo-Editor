@@ -12,6 +12,7 @@ vi.mock('@/ui/primitives', () => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => canvasActionsMock.current,
+  useCanvasActionsView: () => canvasActionsMock.current,
 }));
 vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,

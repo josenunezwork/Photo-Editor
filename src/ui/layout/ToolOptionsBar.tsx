@@ -156,9 +156,10 @@ export function ToolOptionsBar() {
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
-  // Narrowed to `.zoom`: the pan path replaces the viewport object on every
-  // pointermove, and this bar only ever reads the zoom factor.
-  const zoom = useEditorStore((state) => state.viewport.zoom);
+  // Narrowed to `.zoom`, and only while the Zoom or Hand controls show it: the
+  // pan path replaces the viewport object on every pointermove, and a zoom step
+  // with any other tool re-rendered the whole bar for a value it does not draw.
+  const zoom = useEditorStore((state) => (state.activeTool === 'zoom' || state.activeTool === 'hand' ? state.viewport.zoom : 0));
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore(paintForegroundColor);

@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
@@ -35,7 +35,7 @@ function scrollBehavior(): ScrollBehavior {
 }
 
 export function DocumentTabStrip() {
-  const actions = useCanvasActions();
+  const actions = useCanvasActionsView();
   const recovery = useDocumentTabRecovery();
   const navigator = useDocumentNavigatorLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;

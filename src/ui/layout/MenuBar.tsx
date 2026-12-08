@@ -44,6 +44,7 @@ import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActio
 import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
+  toolHidesContextualActionBar,
 } from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
 import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
@@ -492,7 +493,8 @@ export function MenuBar() {
   const fileCopyRequest = useProjectDocumentLinkStore(state => state.fileCopyRequest);
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
-  const activeTool = useEditorStore((state) => state.activeTool);
+  // A boolean, not the tool: the menu bar must not re-render on every tool switch.
+  const activeToolHidesActionBar = useEditorStore((state) => toolHidesContextualActionBar(state.activeTool));
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
@@ -3968,7 +3970,7 @@ export function MenuBar() {
     newestChangeLabel, selectionCoversCanvas,
   ]);
   const contextualActionBarVisible = contextualActionBarVisibilityMeta({
-    activeTool,
+    activeToolHidesBar: activeToolHidesActionBar,
     commandCenterOpen: commandPaletteOpen,
     experienceMode,
     hasDocument,

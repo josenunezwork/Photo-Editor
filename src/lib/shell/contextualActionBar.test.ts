@@ -10,6 +10,7 @@ import {
   contextualActionBarMoreActionsMeta,
   contextualActionBarSuggestionCountLabel,
   contextualActionBarVisibilityMeta,
+  toolHidesContextualActionBar,
   contextualActionBarAskMeta,
   contextualActionBarSuggestionSlots,
   contextualPreviewPreset,
@@ -20,7 +21,7 @@ import {
 } from './contextualActionBar';
 
 const visibleInput: ContextualActionBarVisibilityInput = {
-  activeTool: 'move',
+  activeToolHidesBar: toolHidesContextualActionBar('move'),
   commandCenterOpen: false,
   experienceMode: 'essentials',
   hasDocument: true,
@@ -49,7 +50,7 @@ function suggestion(id: string, title: string, rationale: string, shortcut?: str
 describe('contextualActionBarVisibilityMeta', () => {
   it('shows the bar for Essentials documents with suggestions outside direct-manipulation tools', () => {
     expect(contextualActionBarVisibilityMeta(visibleInput)).toEqual({ hiddenReason: null, visible: true });
-    expect(contextualActionBarVisibilityMeta({ ...visibleInput, activeTool: 'text' }).visible).toBe(true);
+    expect(contextualActionBarVisibilityMeta({ ...visibleInput, activeToolHidesBar: toolHidesContextualActionBar('text') }).visible).toBe(true);
   });
 
   it('hides the bar outside Essentials or without a document', () => {
@@ -65,8 +66,8 @@ describe('contextualActionBarVisibilityMeta', () => {
 
   it('hides the bar in Zen mode and while crop or transform owns the canvas', () => {
     expect(contextualActionBarVisibilityMeta({ ...visibleInput, zenMode: true }).hiddenReason).toBe('zen-mode');
-    expect(contextualActionBarVisibilityMeta({ ...visibleInput, activeTool: 'crop' }).hiddenReason).toBe('direct-manipulation');
-    expect(contextualActionBarVisibilityMeta({ ...visibleInput, activeTool: 'transform' }).hiddenReason).toBe('direct-manipulation');
+    expect(contextualActionBarVisibilityMeta({ ...visibleInput, activeToolHidesBar: toolHidesContextualActionBar('crop') }).hiddenReason).toBe('direct-manipulation');
+    expect(contextualActionBarVisibilityMeta({ ...visibleInput, activeToolHidesBar: toolHidesContextualActionBar('transform') }).hiddenReason).toBe('direct-manipulation');
   });
 
   it('gets out of the way while the command center is open', () => {

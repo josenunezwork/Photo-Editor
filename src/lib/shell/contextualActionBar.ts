@@ -60,7 +60,8 @@ export type ContextualActionBarHiddenReason =
   | 'zen-mode';
 
 export interface ContextualActionBarVisibilityInput {
-  activeTool: ToolId;
+  /** `toolHidesContextualActionBar(activeTool)`; a boolean so a store selector can read it without a re-render per tool switch. */
+  activeToolHidesBar: boolean;
   commandCenterOpen: boolean;
   experienceMode: ExperienceMode;
   hasDocument: boolean;
@@ -174,6 +175,11 @@ export function contextualActionBarSuggestionCountLabel(suggestionCount: number)
   return countNoun(suggestionCount, 'next action');
 }
 
+/** Direct-manipulation tools (crop, transform, ...) keep the canvas clear of the suggestion bar. */
+export function toolHidesContextualActionBar(tool: ToolId): boolean {
+  return toolHasFamily(tool, 'direct-manipulation');
+}
+
 export function contextualActionBarVisibilityMeta(
   input: ContextualActionBarVisibilityInput,
 ): ContextualActionBarVisibilityMeta {
@@ -187,7 +193,7 @@ export function contextualActionBarVisibilityMeta(
     hiddenReason = 'zen-mode';
   } else if (input.commandCenterOpen) {
     hiddenReason = 'command-center';
-  } else if (toolHasFamily(input.activeTool, 'direct-manipulation')) {
+  } else if (input.activeToolHidesBar) {
     hiddenReason = 'direct-manipulation';
   } else if (!Number.isFinite(input.suggestionCount) || input.suggestionCount <= 0) {
     hiddenReason = 'no-suggestions';

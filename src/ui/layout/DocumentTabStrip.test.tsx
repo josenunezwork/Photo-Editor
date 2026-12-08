@@ -125,7 +125,7 @@ const GatewayPublisher = forwardRef<GatewayPublisherHandle, {
   commands: AgentCanvasGatewayCommands;
   initialState: GatewayState;
 }>(function GatewayPublisher({ commands, initialState }, ref) {
-  const { setActions } = useCanvasActionsRegistry();
+  const { setActions, publishActionsView } = useCanvasActionsRegistry();
   const [state, setState] = useState(initialState);
 
   useImperativeHandle(ref, () => ({
@@ -135,13 +135,14 @@ const GatewayPublisher = forwardRef<GatewayPublisherHandle, {
     ...state,
     commands,
     register: setActions,
+    publishView: publishActionsView,
   });
 
   return null;
 });
 
-// Keep the strip isolated from the publisher's local rerender. Context must
-// propagate a fresh identity for this sibling to paint the next gateway state.
+// Keep the strip isolated from the publisher's local rerender. The gateway's
+// view announcement must reach this sibling for it to paint the next state.
 const MemoizedDocumentTabStrip = memo(DocumentTabStrip);
 
 function gatewayTab(summary: DocumentTabSummary): DocumentTabSession {
