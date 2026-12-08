@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointPick } from './askAreaHideCover';
+import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 
 /** A 40 × 20 photo whose Point pick took a plate's paper (x 10..29, y 5..14) but not two letters cut into it. */
 function platePick(): Float32Array {
@@ -40,5 +42,18 @@ describe('Point mark cover for hide requests', () => {
     expect(isAskAreaPointPick(pick)).toBe(true);
     expect(isAskAreaPointPick(platePick())).toBe(false);
     expect(isAskAreaPointPick(null)).toBe(false);
+  });
+
+  it('shows the pick until a hide request edits its cover, and the pick again after a request that does not', () => {
+    const pick = noteAskAreaPointPick(platePick());
+    const { result } = renderHook(() => useAskAreaShownMask(pick, 40, 20));
+    expect(result.current).toBe(pick);
+    act(() => noteAskAreaPointEdit(pick, true));
+    expect(result.current).toBe(askAreaHideCoverMask(pick, 40, 20));
+    act(() => noteAskAreaPointEdit(pick, false));
+    expect(result.current).toBe(pick);
+    // Another mark is never shown as a cover.
+    const brushed = platePick();
+    expect(renderHook(() => useAskAreaShownMask(brushed, 40, 20)).result.current).toBe(brushed);
   });
 });

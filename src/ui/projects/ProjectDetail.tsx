@@ -484,7 +484,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const openMethods = useCallback(() => {
     const closedRun = takeClosedProjectMethodRun(project.id);
     const activeRun = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
-    setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun });
+    setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun, makeConsistent: true });
   }, [project.id, setMethodsOpen]);
   useEffect(() => {
     const openRequestedMethods = () => {
@@ -2371,19 +2371,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onMakeConsistent={ids => {
           rememberDialogOpener(catalogueTriggerRef.current);
           setCatalogueProjectId(null);
-          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids });
+          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids, makeConsistent: true });
         }} /></Suspense> : null}
       {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({
           reviewJobId: jobId,
           targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
+          ...(methodsOpen.makeConsistent ? { makeConsistent: true as const } : {}),
         })}
         onSelectPhotos={ids => {
           tileCull.cancelFocus();
@@ -2897,7 +2898,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
               if (opener) rememberDialogOpener(opener);
-              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
+              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}

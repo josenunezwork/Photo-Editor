@@ -24,7 +24,7 @@ import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { askAreaHideCoverMask, isAskAreaPointPick } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
+import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -1213,6 +1213,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const pointMask = hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)
           && editWords.some(readsCreativeAssignmentAreaHideV1)
           ? askAreaHideCoverMask(activeAskArea.featheredMask!, request.attempt.source.width, request.attempt.source.height) : null;
+        if (hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)) noteAskAreaPointEdit(activeAskArea.featheredMask!, pointMask !== null);
         const markedMask = hasMarkedAskArea ? pointMask ?? activeAskArea.featheredMask : selection?.data;
         if (selection && request.scope.kind === 'whole-photo' && !adoptMarked) return refused('needs-target');
         if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
