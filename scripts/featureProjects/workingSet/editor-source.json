@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2c7af5552377ee00b5bc0056ac407b78e8c4ebf3",
-  "editorRevision": "2c7af5552377ee00b5bc0056ac407b78e8c4ebf3",
+  "qualifiedBase": "15c8c1377969ca9a6ee0638c468c86eeed8ec76e",
+  "editorRevision": "15c8c1377969ca9a6ee0638c468c86eeed8ec76e",
   "files": [
     {
       "path": "index.html",
@@ -5616,8 +5616,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "e0bb7af5e0b94fb21ffc6ef08d20c0199510d107b01978e513c4f6f064871da3",
-      "bytes": 28725
+      "sha256": "51dcaba135fb9465ea6e8db90f7a9d57e849473367f9c2e33c81f3d2c711404c",
+      "bytes": 29706
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5711,8 +5711,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "abab7f8003055944e31357135a7fa154b9fd399b43e355f9755955c29d0e7684",
-      "bytes": 50866
+      "sha256": "41832c311094f1dafbad429bc70e0635eca859d9140a53f8a82c9b621e956202",
+      "bytes": 51143
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "e6807b3b7bd5914ab5ae9c5f573ca81bb7c6a9855e5e4382706ee9d60f6fc617",
-      "bytes": 56208
+      "sha256": "3da2ee36ee31f802bb356b5d74a91beff91abf3680d0386ad30ae24b607b255c",
+      "bytes": 62134
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -6461,8 +6461,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
-      "sha256": "81181d25125ac46df4262e9f0c3467fd659fcd8a19d43eb973ce389055fc0963",
-      "bytes": 9806
+      "sha256": "407e91eaaf7ad83c2491fd03bf83d2c2d265adcde3d7a346b96a74a2a52bc868",
+      "bytes": 12994
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
@@ -6496,8 +6496,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "8c452cd8338096ccd8afd303d77926e68a5d86446afbde9b3b6a5caf0e02a62d",
-      "bytes": 33781
+      "sha256": "7e722aff4fe0f3170a681224550fe78885bf7aeb1271c74b4b0e75cd53aa03cb",
+      "bytes": 35161
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
