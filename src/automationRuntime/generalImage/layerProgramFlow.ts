@@ -1753,10 +1753,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const locatesTargetByNearbyContent = /\b(?:behind|beside|in front of|next to|around|under|above|near)\s+(?:the|a|an)\b/iu.test(goal);
   const requireGenerativeProtection = removesContent && (namesSomethingToKeep || locatesTargetByNearbyContent);
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
-  // Refused paid dispatch gates this task, for the repair turn's failure brief (failureBrief.ts reads admitted and gate only).
-  const refusedPaidGates: FailureBriefTraceEvent[] = [];
+  // Refused paid dispatch gates this task with the layer each was for, for the repair turn's failure brief
+  // (failureBrief.ts reads admitted and gate only; the layer id scopes the gate to the turn's layers).
+  const refusedPaidGates: Readonly<{ layerId: string; event: FailureBriefTraceEvent }>[] = [];
   const traceRegionalRepair = (event: RegionalRepairTraceEvent) => {
-    if (!event.admitted && event.gate !== null) refusedPaidGates.push(Object.freeze({ admitted: false, gate: event.gate }));
+    if (!event.admitted && event.gate !== null) {
+      refusedPaidGates.push(Object.freeze({ layerId: event.layerId, event: Object.freeze({ admitted: false, gate: event.gate }) }));
+    }
     input.onRegionalRepairTrace?.(event);
   };
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
@@ -5704,8 +5707,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const freeAttemptMade = [...findings.tried(repairDoubt)].some(rung => rung !== step.rung && !isPaidRepairRung(rung));
     const regionalOffered = !assessTogether && freeAttemptMade
       && regionalRepairOffered(currentProgram, [step.layerId], repairDraft);
-    // What already failed on this task; empty (and omitted) until an attempt or paid gate has failed.
-    const failureBrief = buildRepairFailureBrief(currentProgram.attempts, refusedPaidGates, openDoubts(verdict, currentProgram));
+    // What already failed on the layers this turn repairs (a grouped turn: its group); empty (and omitted) until an
+    // attempt or paid gate there maps to a code. Paid gates count only when the turn offers a generative source.
+    // In scope: a repaired layer, a layer it sits over (its lineage), or a layer sitting over it; never a sibling.
+    const briefLineages = (assessTogether ? openFindings.map(finding => finding.targetLayerId) : [step.layerId])
+      .map(id => repairLayerLineage(currentProgram, id));
+    const inBriefScope = (layerId: string) => {
+      const own = repairLayerLineage(currentProgram, layerId);
+      const self = own.values().next().value;
+      return briefLineages.some(lineage => (self !== undefined && lineage.has(self)) || own.has(lineage.values().next().value!));
+    };
+    const failureBrief = buildRepairFailureBrief(
+      currentProgram.attempts.filter(attempt => inBriefScope(attempt.layerId)),
+      regionalOffered ? refusedPaidGates.filter(gate => inBriefScope(gate.layerId)).map(gate => gate.event) : [],
+      openDoubts(verdict, currentProgram).filter(doubt => inBriefScope(doubt.layerId)));
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,
