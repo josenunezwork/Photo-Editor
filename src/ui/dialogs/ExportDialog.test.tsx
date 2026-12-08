@@ -2312,7 +2312,7 @@ describe('Export for Web in Essentials', () => {
       ['spinbutton', 'Height'], ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
     ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
     // One file: the footer names it alone and the primary says Export, never the counts.
-    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export');
+    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');
     expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
     const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
     expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));

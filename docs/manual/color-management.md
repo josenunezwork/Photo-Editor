@@ -388,7 +388,7 @@ photo opens without a notice, because nothing visible changed). This includes or
 sRGB files: the profile still appears in document colour information, without interrupting
 you with a conversion notice. For a different embedded profile, the notice reads:
 
-> This photo’s colours (`<profile name>`) were converted to sRGB for editing.
+> This photo’s colors (`<profile name>`) were converted to sRGB for editing.
 
 After that point the profile bytes are **provenance about pixels that no longer
 live in that space**. They are not used to render, convert, or proof anything.

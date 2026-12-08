@@ -98,10 +98,10 @@ export const exportSelectedCount = (selected: number, queued: number) =>
 export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'Selected File');
 export const exportSelectedFileSummary = (selected: number, queued: number, fileName: string | null) =>
   exportSelectedCount(selected, queued) + (selected === 1 && fileName ? ' · ' + fileName : '');
-// The simple form with one file says only its name and **Export**; any other count, or the full form, keeps the counts.
+// The simple form with one file says only its name and **Export Image**; any other count, or the full form, keeps the counts.
 const exportSimpleSingle = (simple: boolean, selected: number, queued: number) => simple && selected === 1 && queued === 1;
 export const exportPrimaryActionLabel = (simple: boolean, selected: number, queued: number) =>
-  exportSimpleSingle(simple, selected, queued) ? 'Export' : exportSelectedActionLabel(selected);
+  exportSimpleSingle(simple, selected, queued) ? 'Export Image' : exportSelectedActionLabel(selected);
 export const exportFooterSummary = (simple: boolean, selected: number, queued: number, fileName: string | null) =>
   exportSimpleSingle(simple, selected, queued) && fileName ? fileName : exportSelectedFileSummary(selected, queued, fileName);
 export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();

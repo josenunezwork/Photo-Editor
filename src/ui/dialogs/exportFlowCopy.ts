@@ -23,7 +23,7 @@ export const EXPORT_FLOW_COPY = {
   stripLocation: 'Strip location',
   stripAll: 'Strip all',
   privacy: 'Source location, camera details and timestamps are never copied. Only the authorship fields below can be kept.',
-  color: 'Colour: sRGB for screens and the web. The original colour profile is not copied.',
+  color: 'Color: sRGB for screens and the web. The original color profile is not copied.',
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
 };

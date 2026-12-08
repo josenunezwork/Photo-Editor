@@ -917,12 +917,12 @@ describe('layerGroupCompositingContextActionMeta', () => {
 describe('layer panel footer action metadata', () => {
   it('describes document creation actions and no-document recovery', () => {
     expect(layerPanelFooterActionMeta('add-layer', { activeLayer: null, hasDocument: true })).toEqual({
-      ariaLabel: 'Add raster layer',
-      tooltip: 'Add a new raster layer to the document',
+      ariaLabel: 'New layer',
+      tooltip: 'New layer',
     });
     expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: true })).toEqual({
-      ariaLabel: 'Add pass-through layer group',
-      tooltip: 'Add a new pass-through group to organize layers',
+      ariaLabel: 'New group',
+      tooltip: 'New group',
     });
     expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false })).toEqual({
       ariaLabel: 'Open or create a document to add a group',
@@ -936,8 +936,8 @@ describe('layer panel footer action metadata', () => {
       hasDocument: true,
       newLayerParent: { name: 'Retouch group', type: 'group' },
     })).toEqual({
-      ariaLabel: 'Add raster layer',
-      tooltip: 'Add a new raster layer inside Retouch group',
+      ariaLabel: 'New layer in Retouch group',
+      tooltip: 'New layer in Retouch group',
     });
   });
 
@@ -947,8 +947,8 @@ describe('layer panel footer action metadata', () => {
       hasDocument: true,
       newLayerParent: null,
     })).toEqual({
-      ariaLabel: 'Add raster layer',
-      tooltip: 'Add a new raster layer to the document',
+      ariaLabel: 'New layer',
+      tooltip: 'New layer',
     });
     expect(layerPanelFooterActionMeta('add-layer', {
       activeLayer: null,
@@ -975,7 +975,7 @@ describe('layer panel footer action metadata', () => {
     });
     expect(layerPanelFooterActionMeta('add-mask', { activeLayer: { hasMask: false, name: 'Portrait' }, hasDocument: true })).toEqual({
       ariaLabel: 'Add layer mask to Portrait',
-      tooltip: 'Add a white, black, or selection mask to Portrait',
+      tooltip: 'Add layer mask to Portrait',
     });
   });
 
@@ -984,19 +984,19 @@ describe('layer panel footer action metadata', () => {
 
     expect(layerPanelFooterActionMeta('duplicate', { activeLayer, hasDocument: true })).toEqual({
       ariaLabel: 'Duplicate layer Retouch',
-      tooltip: 'Duplicate Retouch',
+      tooltip: 'Duplicate layer Retouch',
     });
     expect(layerPanelFooterActionMeta('delete', { activeLayer, hasDocument: true })).toEqual({
       ariaLabel: 'Delete layer Retouch',
-      tooltip: 'Delete Retouch',
+      tooltip: 'Delete layer Retouch',
     });
     expect(layerPanelFooterActionMeta('move-up', { activeLayer, hasDocument: true })).toEqual({
       ariaLabel: 'Move layer Retouch up',
-      tooltip: 'Move Retouch one step up',
+      tooltip: 'Move layer Retouch up',
     });
     expect(layerPanelFooterActionMeta('move-down', { activeLayer, hasDocument: true })).toEqual({
       ariaLabel: 'Move layer Retouch down',
-      tooltip: 'Move Retouch one step down',
+      tooltip: 'Move layer Retouch down',
     });
   });
 

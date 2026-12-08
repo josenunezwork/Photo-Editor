@@ -722,7 +722,7 @@ describe('LayersPanel document and row presentation', () => {
     // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
     // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
     // trigger nests its stand-in span around its button and would count twice.
-    const footer = screen.getByRole('button', { name: 'Add raster layer' }).closest('div.justify-between');
+    const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
     expect(footer, 'the footer is still findable from its first button').not.toBeNull();
 
     const groups = Array.from((footer as HTMLElement).children);
@@ -1845,7 +1845,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     expect(screen.queryByRole('row', { name: 'Group Child' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Add raster layer' }));
+    await user.click(screen.getByRole('button', { name: /^New layer/ }));
 
     const added = layerById(useEditorStore.getState().document?.activeLayerId ?? '');
     expect(added.parentId).toBe(group.id);
@@ -1863,9 +1863,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     useEditorStore.getState().setActiveLayer(group.id);
     renderPanel();
 
-    fireEvent.pointerMove(screen.getByRole('button', { name: 'Add raster layer' }));
+    fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Add a new raster layer inside Retouch Group');
+    expect(tooltip.textContent).toContain('New layer in Retouch Group');
   });
 
   it('opens a closed destination group when a row is dropped inside it', async () => {

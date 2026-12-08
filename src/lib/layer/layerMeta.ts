@@ -786,15 +786,15 @@ export function layerPanelFooterActionMeta(
     }
 
     if (newLayerParent && newLayerParent.type === 'group') {
-      return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer inside ' + newLayerParent.name };
+      return { ariaLabel: 'New layer in ' + newLayerParent.name, tooltip: 'New layer in ' + newLayerParent.name };
     }
 
-    return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' };
+    return { ariaLabel: 'New layer', tooltip: 'New layer' };
   }
 
   if (action === 'add-group') {
     return hasDocument
-      ? { ariaLabel: 'Add pass-through layer group', tooltip: 'Add a new pass-through group to organize layers' }
+      ? { ariaLabel: 'New group', tooltip: 'New group' }
       : { ariaLabel: 'Open or create a document to add a group', tooltip: 'Open or create a document to add a group' };
   }
 
@@ -816,7 +816,7 @@ export function layerPanelFooterActionMeta(
 
     return {
       ariaLabel: 'Add layer mask to ' + activeLayer.name,
-      tooltip: 'Add a white, black, or selection mask to ' + activeLayer.name,
+      tooltip: 'Add layer mask to ' + activeLayer.name,
     };
   }
 
@@ -837,26 +837,26 @@ export function layerPanelFooterActionMeta(
   if (action === 'duplicate') {
     return {
       ariaLabel: 'Duplicate layer ' + activeLayer.name,
-      tooltip: 'Duplicate ' + activeLayer.name,
+      tooltip: 'Duplicate layer ' + activeLayer.name,
     };
   }
 
   if (action === 'delete') {
     return {
       ariaLabel: 'Delete layer ' + activeLayer.name,
-      tooltip: 'Delete ' + activeLayer.name,
+      tooltip: 'Delete layer ' + activeLayer.name,
     };
   }
 
   if (action === 'move-down') {
     return {
       ariaLabel: 'Move layer ' + activeLayer.name + ' down',
-      tooltip: 'Move ' + activeLayer.name + ' one step down',
+      tooltip: 'Move layer ' + activeLayer.name + ' down',
     };
   }
 
   return {
     ariaLabel: 'Move layer ' + activeLayer.name + ' up',
-    tooltip: 'Move ' + activeLayer.name + ' one step up',
+    tooltip: 'Move layer ' + activeLayer.name + ' up',
   };
 }

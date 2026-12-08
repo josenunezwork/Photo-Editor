@@ -234,7 +234,7 @@ applied result match exactly.
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (0.5, −1…1), Radius (0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main (0), Edge (0), Zoom (0), each −1…1 |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and colour fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (each −100…100), Red Fringe, Blue Fringe (each −10…10) |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (each −100…100), Red Fringe, Blue Fringe (each −10…10) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
 | Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (6 px), Mode (Radial / Linear), Angle (0°) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (6, 3…24), Angle (0°) |
@@ -271,7 +271,7 @@ Practical consequences:
   requires an open document. The separate **Smooth Fill** and **Remove Red-eye** commands require an
   unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
-  own controls, seeded with the shipped defaults, a **Reset to defaults** button, and a live
+  own controls, seeded with the shipped defaults, a **Reset to Defaults** button, and a live
   preview of the History entry it will create. Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
