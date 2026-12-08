@@ -349,6 +349,34 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     }
   });
 
+  it('keeps a selection as an outline once an edit is kept under it, so the wash never tints the kept result; a new selection washes again', () => {
+    const w = 40;
+    const h = 30;
+    const box = (x0: number) => {
+      const raw = new Float32Array(w * h);
+      for (let y = 10; y < 20; y += 1) for (let x = x0; x < x0 + 10; x += 1) raw[y * w + x] = 1;
+      return createSelectionFromMask(w, h, raw);
+    };
+    const doc = { ...createBlankDocument(w, h, 'Product'), selection: box(10) };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => useEditorStore.getState().setDocument(doc));
+    render(<AskAreaCanvasOverlay active />);
+    const wash = () => workspace.querySelector('[data-ask-area-wash]')?.getAttribute('data-ask-area-wash');
+    expect(wash()).toBe('true');
+    // A kept “lift this” publishes the next revision with the same selection.
+    const kept = { ...doc, revision: doc.revision + 1, layers: [...doc.layers] };
+    act(() => useEditorStore.getState().setDocument(kept));
+    expect(wash()).toBe('outline');
+    act(() => useEditorStore.getState().setDocument({ ...kept, selection: box(22) }));
+    expect(wash()).toBe('true');
+  });
+
   it('marks a box from the keyboard: arrows place and move it, Shift+arrows resize it, Enter marks it', () => {
     const w = 100;
     const h = 50;
