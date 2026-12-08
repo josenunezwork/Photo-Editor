@@ -56,7 +56,7 @@ import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
+import { decideOnePhoto, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
@@ -1340,8 +1340,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     onSetAside={(fixed, kind) => {
       // A Ready card leaves Keep All Ready; an eligible check also gets the one-photo delivery decision it stands for.
       if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) groupDecisions.store.setGroupDecision(captureGroupDecision(jobId,
-        'fix-this-photo', kind === 'original' ? 'original' : 'omit', [{ ordinal: fixed.ordinal, documentRefId: fixed.documentRefId, recordedHead: fixed.recordedHead }]));
+      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
     }} />;
 
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));

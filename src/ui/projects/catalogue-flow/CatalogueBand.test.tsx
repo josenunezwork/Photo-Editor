@@ -124,3 +124,32 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(spy.onDismissNewPhotos).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CatalogueBand: Keep All Ready and checks on the page', () => {
+  const readyRun: ProjectWaiting = { ...ready, readyCount: 8 };
+  function keepHandlers() { return { ...handlers(), onKeepReady: vi.fn(), onStopKeep: vi.fn() }; }
+
+  it('keeps all ready from the one primary, with Review and the checks link beside it', () => {
+    const spy = keepHandlers();
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, secondaryWaiting: checks, canKeepReady: true })} details={{}} handlers={spy} />);
+    expect(document.querySelectorAll('[data-catalogue-band-primary]')).toHaveLength(1);
+    const keep = screen.getByRole('button', { name: COPY.keepAllReady(8) });
+    fireEvent.click(keep);
+    expect(spy.onKeepReady).toHaveBeenCalledWith('run', keep);
+    expect(spy.onOpenWaiting).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(spy.onOpenWaiting.mock.calls[0]![0]).toEqual(ready.destination);
+    fireEvent.click(screen.getByRole('button', { name: COPY.openChecks(checks.label) }));
+    expect(spy.onOpenWaiting.mock.calls[1]![0]).toEqual(checks.destination);
+    expect(screen.getByRole('region', { name: `${COPY.region}: ${ready.label} · ${checks.label}` })).toBeTruthy();
+  });
+
+  it('shows the running Keep with its Stop, and follows the page’s busy state', () => {
+    const spy = keepHandlers();
+    const view = render(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true, keeping: { done: 2, total: 8, stopping: false } })} details={{}} handlers={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.stopKeep }));
+    expect(spy.onStopKeep).toHaveBeenCalledTimes(1);
+    view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true })} details={{}} handlers={spy} primaryDisabled />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keepAllReady(8) }).disabled).toBe(true);
+  });
+});

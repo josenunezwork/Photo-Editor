@@ -122,9 +122,10 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       const saved = loadHolds(project, id);
       if (saved.ok && saved.holds.size) holdsByJobId.set(id, saved.holds);
     }
-    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project, holdsByJobId);
+    // A check the person settled (Use the original, Leave it out, a saved fix) is no longer waiting, as on its tile.
+    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project, holdsByJobId, fixedPhotoIds);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays stay stable.
-  }, [holdRevision, jobsKey, looks, project, review, reviewReady]);
+  }, [fixedPhotoIds, holdRevision, jobsKey, looks, project, review, reviewReady]);
   const reviewWaiting = reviewSelection?.waiting ?? null;
   const staleWaiting = looks && projectStaleLookWaiting(looks);
   const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';
