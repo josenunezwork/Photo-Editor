@@ -2013,6 +2013,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     quickMaskStrokeRef,
     selectedGuideId,
     setCropHoverTarget,
+    setTransformHoverCursor,
+    transformHoverCursor,
     setGuideDraft,
     setInteraction,
     setIsPanning,
@@ -6444,6 +6446,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       : null;
 
     setCropHoverTarget((current) => (current === cropTarget ? current : cropTarget));
+    // Idle Free Transform names what a press here would do: resize, rotate,
+    // move, or nothing. Same hit test as the press, so the two cannot disagree.
+    const transformHoverLayer = activeTool === 'transform' && !interaction && document ? activeRasterLayer(document) : null;
+    const transformHover = transformHoverLayer
+      ? (() => {
+          const corners = transformCorners(transformHoverLayer);
+          return cursorClassForTransformHandle(hitTransformHandle(corners, docPoint, viewport.zoom), corners) ?? 'cursor-default';
+        })()
+      : null;
+    setTransformHoverCursor((current) => (current === transformHover ? current : transformHover));
 
     if (activeTool === 'wand' && toolOptions.wandPreview && event.pointerType !== 'touch') {
       if (
@@ -6542,7 +6554,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
       }
 
-      const rawOffset = { x: move.offset.x + dx, y: move.offset.y + dy };
+      // A dragged layer lands on whole document pixels at every zoom, so its
+      // pixels are not resampled soft and Position shows whole numbers. A
+      // Shift-locked axis keeps the exact value it started with.
+      const rawOffset = {
+        x: lockHorizontalPosition ? move.offset.x : Math.round(move.offset.x + dx),
+        y: lockVerticalPosition ? move.offset.y : Math.round(move.offset.y + dy),
+      };
       const movingLayer = findLayerById(move.before.layers, move.layerId) ?? null;
       let nextOffset = rawOffset;
 
@@ -7397,6 +7415,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // A layer drag in flight: Escape puts the layer back and the release
+      // that follows finds no drag to commit.
+      const liveMove = moveRef.current;
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveMove) {
+        moveRef.current = null;
+        restoreDragStartDocument(liveMove.before);
+        const moveContainer = containerRef.current;
+        if (moveContainer?.hasPointerCapture(liveMove.pointerId)) moveContainer.releasePointerCapture(liveMove.pointerId);
+        dirtyRef.current = true;
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
         if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
           circleItRingRef.current?.onRingCleared();
@@ -7619,7 +7650,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
@@ -7643,14 +7674,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
-  const activeTransformCursorClass = interaction?.type === 'transform' && interaction.startCorners
-    ? cursorClassForTransformHandle(
-        interaction.mode === 'corner' || interaction.mode === 'edge'
-          ? { kind: interaction.mode, index: interaction.handleIndex ?? 0 }
-          : interaction.mode === 'quad-move' ? { kind: 'body', index: 0 } : null,
-      )
-    : null;
-  const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass;
+  const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'
+    ? 'cursor-transform-rotate'
+    : interaction?.type === 'transform' && interaction.startCorners
+      ? cursorClassForTransformHandle(
+          interaction.mode === 'corner' || interaction.mode === 'edge'
+            ? { kind: interaction.mode, index: interaction.handleIndex ?? 0 }
+            : interaction.mode === 'quad-move' ? { kind: 'body', index: 0 } : null,
+          interaction.startCorners,
+        )
+      : null;
+  const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
+    ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null);
   const activeSelectionCursorClass = selectionCursorClass({
     activeTool,
     defaultMode: toolOptions.selectionMode,
@@ -7682,6 +7717,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
                   ? 'cursor-zoom-tool'
                   : activeTool === 'picker'
                     ? 'cursor-picker-tool'
+                    : activeTool === 'text'
+                      ? 'cursor-text'
                     : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge' || activeTool === 'liquify' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket' || activeTool === 'pen' || activeTool === 'shape'
                       ? 'cursor-crosshair'
                       : 'cursor-default';
@@ -7691,9 +7728,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushCursorRef.current = null;
     lastCursorRef.current = null;
     setCropHoverTarget(null);
+    setTransformHoverCursor(null);
     setCursor(null);
     hideWandPreview();
-  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor, straightPaintGesture]);
+  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;

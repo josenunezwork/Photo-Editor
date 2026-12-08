@@ -86,14 +86,18 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     expect(body.slice(fence, transaction)).not.toMatch(/\bawait\b/);
   });
 
-  it('keeps the readback on this thread and transfers only a dedicated copy', async () => {
-    // The original readback is the rollback oracle the transaction verifies against. Transferring
-    // its buffer would detach it, and the rollback check would then compare against nothing.
+  it('transfers the readback itself and proves rollback on the GPU, not from a CPU duplicate', async () => {
+    // The transaction once verified rollback against the original CPU readback, so the worker got
+    // a dedicated copy. Rollback is now proven bit-exact on the GPU against the backup snapshot
+    // (`verifyRollback`), which made that duplicate a never-read copy of the whole layer on the
+    // main thread. The readback's buffer is transferred, so it is detached here: offering it as
+    // `original` would compare against nothing, and dropping `verifyRollback` would leave no proof.
     const body = runWholeLayerPixelOpBody(await canvasSource());
-    expect(body).toContain('staged.original = sourcePixels;');
-    expect(body).toContain('staged.copy = new Uint8ClampedArray(sourcePixels.data.buffer.slice(0));');
-    expect(body).toContain('pixels: copy,');
-    expect(body).toContain('original: sourcePixels,');
+    expect(body).toContain('staged.original = stageWholeLayerReadbackForWorker(sourcePixels);');
+    expect(body).not.toMatch(/\.buffer\.slice\(/);
+    expect(body).toContain('pixels: sourcePixels.pixels,');
+    expect(body).toContain('original: null,');
+    expect(body).toContain('verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),');
   });
 
   it('aborts an in-flight job the moment its document stops being current', async () => {
@@ -154,7 +158,7 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     // reports 'info', matching the worker's own `kind: 'cancelled'` outcome.
     const flag = body.indexOf('let cancelledBeforeAdmission = false;');
     const honoured = body.indexOf('if (cancelledBeforeAdmission) {');
-    const noOpBlock = body.indexOf('if (noOpReason || !sourcePixels || !copy) {');
+    const noOpBlock = body.indexOf('if (noOpReason || !sourcePixels) {');
     expect(flag, 'the pre-admission cancel flag must exist').toBeGreaterThan(-1);
     expect(honoured, 'the continuation must honour the flag').toBeGreaterThan(flag);
     expect(noOpBlock, 'it must be honoured before the read-failure branch').toBeGreaterThan(honoured);

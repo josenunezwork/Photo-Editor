@@ -202,3 +202,23 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
     expect(source).toContain('pointer-events-auto h-8 rounded');
   });
 });
+
+describe('the whole-layer filter readback in CanvasView', () => {
+  it.each([
+    ['runWholeLayerPixelOp', 'const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions = useMemo('],
+    ['matchColorToBelow', 'const matchColorToBelow = useCallback(', 'const pasteImageFromClipboard = useCallback('],
+  ])('%s hands the readback to the worker without duplicating the layer on the main thread', (_name, start, end) => {
+    // A `buffer.slice(0)` here is a synchronous copy of the whole layer (192 MB at 48 MP) before the
+    // worker starts, kept alive until the filter ends. The duplicate was never read: both callers
+    // pass `verifyRollback`, so the transaction proves rollback on the GPU against the backup.
+    const body = sliceBetween(start, end);
+    expect(body).not.toMatch(/\.buffer\.slice\(/);
+    expect(body).toContain('stageWholeLayerReadbackForWorker(');
+    // The transferred readback is detached, so it must not be offered as the CPU rollback oracle…
+    expect(body).toContain('original: null,');
+    // …which is only sound while the GPU rollback check is supplied.
+    expect(body).toContain('verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),');
+    // And the reply's size is checked against the recorded length, not the emptied view.
+    expect(body).not.toMatch(/Pixels\.data\.byteLength/);
+  });
+});

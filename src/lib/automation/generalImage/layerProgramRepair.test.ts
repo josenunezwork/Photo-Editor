@@ -813,8 +813,14 @@ describe('detector-scoped image service fallback', () => {
     expect(result!.retainedPatches.at(-1)!.nativeRoi!.writes[protectedPixel]).toBe(0);
   });
 
-  it.each(['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop'] as const)(
-    'keeps the renderer and image service bound to the detector fence (%s)', async mode => {
+  // Acceptance is deterministic on the source witness; a ranker is advisory (a rejecting one no longer vetoes). Each
+  // guard mode also runs without a ranker, the CLI/batch path that now reaches the paid call.
+  const surgeryModes = ['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop'] as const;
+  it.each([
+    ...surgeryModes.map(mode => [mode, true] as const),
+    ...surgeryModes.filter(mode => mode !== 'reject-position-bias').map(mode => [mode, false] as const),
+  ])(
+    'keeps the renderer and image service bound to the detector fence (%s, ranker %s)', async (mode, ranked) => {
       const { source, truth, draft, atlas, program, size, mask, pixel } = removalDraft();
       const protectedPixel = pixel(39, 20);
       const translucentPixel = pixel(43, 19);
@@ -886,7 +892,7 @@ describe('detector-scoped image service fallback', () => {
           return true;
         },
         resolvePersonMask: () => people,
-        steerEpoch: 0, signal: abort.signal, isSteerEpochCurrent: () => true, rankLayerCandidates: rank,
+        steerEpoch: 0, signal: abort.signal, isSteerEpochCurrent: () => true, ...(ranked ? { rankLayerCandidates: rank } : {}),
         review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
         scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null, markRemoval: true,
           corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
@@ -906,14 +912,15 @@ describe('detector-scoped image service fallback', () => {
         const result = await run();
         expect(detectorRuns).toBeGreaterThan(0);
         expect(triggered).toBeGreaterThan(0);
-        const sent = mode === 'accept' || mode === 'reject-position-bias' || mode === 'stop';
+        const accepted = mode === 'accept' || mode === 'reject-position-bias';
+        const sent = accepted || mode === 'stop';
         expect(service).toHaveBeenCalledTimes(Number(sent));
-        expect(rank).toHaveBeenCalledTimes(mode === 'accept' || mode === 'reject-position-bias' ? 2 : 0);
-        expect(arrivals).toHaveLength(mode === 'accept' ? 2 : 1);
-        expect(result.status).toBe(mode === 'stop' ? 'aborted' : mode === 'accept' ? 'completed' : 'cannot-meet');
+        expect(rank).toHaveBeenCalledTimes(accepted && ranked ? 2 : 0);
+        expect(arrivals).toHaveLength(accepted ? 2 : 1);
+        expect(result.status).toBe(mode === 'stop' ? 'aborted' : accepted ? 'completed' : 'cannot-meet');
         const first = arrivals[0]!;
         const last = arrivals.at(-1)!;
-        if (mode !== 'accept') {
+        if (!accepted) {
           expect(last).toBe(first);
           if (mode !== 'stop') {
             expect(result).toMatchObject({
@@ -925,6 +932,8 @@ describe('detector-scoped image service fallback', () => {
         }
         const attempt = result.program?.attempts.at(-1);
         expect(attempt).toMatchObject({ rung: surgeryModule.PAID_SURGICAL_REPAIR_RUNG, outcome: 'applied' });
+        expect(attempt?.reason).toBe(!ranked ? undefined
+          : mode === 'accept' ? 'ranker preferred the repair' : 'ranker did not prefer the repair');
         expect(rank.mock.calls.every(([request]) => request.amplifiedDifference?.data.some((value, i) => i % 4 !== 3 && value > 0)))
           .toBe(true);
         const paid = last.retainedPatches.at(-1)!.nativeRoi!;
