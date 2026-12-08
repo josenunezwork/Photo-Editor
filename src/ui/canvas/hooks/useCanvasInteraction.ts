@@ -191,8 +191,9 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
+import { bucketFillCoverage, bucketFillCoverageToFullBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
-  coverageFromSelection,
   eraseCoverageForTarget,
   hasVisibleAlpha,
   samplePixels,
@@ -207,7 +208,6 @@ import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // runtime of its own — rather than being written twice.
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
-  coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
   drawableMatchesBackup,
@@ -3816,63 +3816,26 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [selectionSourceCacheRef],
   );
 
-  const runBucketFill = useCallback(
-    function fill(docPoint: LocalPoint) {
-      if (deferSelectionMath(() => fill(docPoint))) return;
-      const { fuzzySelect, selectByColor } = wandSelectionMathIfLoaded()!;
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
-
-      if (!compositor || !currentDocument || !target) {
-        return;
-      }
-
-      const sourceIsDocument = toolOptions.bucketSampleMerged;
-      const sourceCache = getSelectionSourceCache();
-      const sourcePixels = sourceIsDocument
-        ? sourceCache.readCompositeSync(compositor, currentDocument).pixels
-        : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
-
-      if (!sourcePixels) {
-        return;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
-      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
-
-      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
-        return;
-      }
-
-      const pixelBuffer: ExportPixelBuffer = sourcePixels;
-      const region = toolOptions.bucketContiguous
-        ? fuzzySelect(pixelBuffer, sx, sy, {
-            threshold: toolOptions.bucketThreshold,
-            criterion: toolOptions.bucketCriterion,
-            antialias: toolOptions.bucketAntialias,
-            diagonal: toolOptions.bucketDiagonal,
-          })
-        : selectByColor(pixelBuffer, sy * sourcePixels.width + sx, {
-            threshold: toolOptions.bucketThreshold,
-            criterion: toolOptions.bucketCriterion,
-            antialias: toolOptions.bucketAntialias,
-          });
-      const coverage = coverageFromSelection(target, region, currentDocument.selection, sourceIsDocument);
-
-      if (toolOptions.fillOpacity <= 0 || !coverage.some((value) => value > 0)) {
-        return;
-      }
+  const commitBucketFill = useCallback(
+    (target: DrawableTarget, region: Selection, documentSelection: Selection | null, regionIsDocumentSized: boolean) => {
+      if (toolOptions.fillOpacity <= 0) return;
+      const coverage = bucketFillCoverage(target, region, documentSelection, regionIsDocumentSized);
+      if (!coverage) return;
 
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
-      applyCoverage(target, coverage, false, 'normal', toolOptions.fillOpacity / 100);
+      // A layer composites only the filled rectangle from the backup. A mask
+      // keeps the whole-drawable pass: its region pass skips one rounding step
+      // and would not give the same mask bytes.
+      if (target.kind === 'layer') {
+        applyCoverageRegion(target, backupId, coverage.rect, coverage.bytes, false, 'normal', toolOptions.fillOpacity / 100);
+      } else {
+        applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
+      }
       // The coverage composite is a float pass over the live RGBA16F drawable,
       // so texels the fill did not cover keep their exact values and the filled
       // region's tile pair fully describes the edit.
-      const fillRect = coverageBytesDirtyRect(coverage, target.width, target.height);
-      const plan = planTileHistory(target, backupId, fillRect ? regionTileRects(fillRect, target.width, target.height) : []);
+      const plan = planTileHistory(target, backupId, regionTileRects(coverage.dirtyRect, target.width, target.height));
 
       if (plan.status === 'no-op') {
         useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
@@ -3897,7 +3860,124 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, deferSelectionMath, getDrawableTarget, getSelectionSourceCache, planTileHistory, restoreTarget, toolOptions],
+    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, planTileHistory, restoreTarget, toolOptions.fillOpacity],
+  );
+
+  // One fill at a time, in click order: a click made while an earlier fill is
+  // still being computed waits for it, then runs against the result. The queued
+  // click uses the latest render's fill so it sees that result's document.
+  const bucketFillQueueRef = useRef({ pending: 0, chain: Promise.resolve() });
+  const bucketFillMountedRef = useRef(true);
+  useEffect(() => {
+    bucketFillMountedRef.current = true;
+    return () => { bucketFillMountedRef.current = false; };
+  }, []);
+
+  const latestDrawableTargetRef = useRef(getDrawableTarget);
+  latestDrawableTargetRef.current = getDrawableTarget;
+
+  const startBucketFill = useCallback(
+    (docPoint: LocalPoint): Promise<void> | undefined => {
+      const { computeWandSelection } = wandSelectionMathIfLoaded()!;
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+
+      if (!compositor || !currentDocument || !target) {
+        return undefined;
+      }
+
+      const sourceIsDocument = toolOptions.bucketSampleMerged;
+      const sourceCache = getSelectionSourceCache();
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
+      const samplePoint = (width: number, height: number) => (
+        sx < 0 || sy < 0 || sx >= width || sy >= height ? null : { x: sx, y: sy }
+      );
+      const options: WandSelectOptions = {
+        threshold: toolOptions.bucketThreshold,
+        criterion: toolOptions.bucketCriterion,
+        antialias: toolOptions.bucketAntialias,
+        diagonal: toolOptions.bucketDiagonal,
+        contiguous: toolOptions.bucketContiguous,
+      };
+
+      const fillOnMainThread = () => {
+        const sourcePixels = sourceIsDocument
+          ? sourceCache.readCompositeSync(compositor, currentDocument).pixels
+          : sourceCache.readLayerSync(compositor, target.layer)?.pixels ?? null;
+        const sample = sourcePixels && samplePoint(sourcePixels.width, sourcePixels.height);
+        if (!sourcePixels || !sample) return;
+        const pixelBuffer: ExportPixelBuffer = sourcePixels;
+        commitBucketFill(target, computeWandSelection(pixelBuffer, sample.x, sample.y, options), currentDocument.selection, sourceIsDocument);
+      };
+
+      const sourcePixelCount = sourceIsDocument
+        ? currentDocument.width * currentDocument.height
+        : target.width * target.height;
+      if (sourcePixelCount <= WAND_WORKER_PIXEL_THRESHOLD || !resolveWandWorkerHost) {
+        fillOnMainThread();
+        return undefined;
+      }
+
+      const isStale = () => !bucketFillMountedRef.current
+        || compositorRef.current !== compositor
+        || useEditorStore.getState().document !== currentDocument;
+      return computeBucketFillRegion({
+        compositor,
+        document: currentDocument,
+        layer: sourceIsDocument ? null : target.layer,
+        sourceCache,
+        samplePoint,
+        options,
+        resolveWorkerHost: resolveWandWorkerHost,
+        computeOnMainThread: computeWandSelection,
+        isStale,
+      }).then((outcome) => {
+        if (outcome.kind === 'dropped') return;
+        // The edit target can move between pixels and mask without a new document.
+        const liveTarget = latestDrawableTargetRef.current();
+        if (
+          isStale()
+          || !liveTarget
+          || liveTarget.layer.id !== target.layer.id
+          || liveTarget.kind !== target.kind
+          || liveTarget.width !== target.width
+          || liveTarget.height !== target.height
+        ) {
+          return;
+        }
+        if (outcome.kind === 'unwitnessed') {
+          fillOnMainThread();
+          return;
+        }
+        commitBucketFill(target, outcome.region, currentDocument.selection, sourceIsDocument);
+      });
+    },
+    [commitBucketFill, compositorRef, getDrawableTarget, getSelectionSourceCache, resolveWandWorkerHost, toolOptions.bucketAntialias, toolOptions.bucketContiguous, toolOptions.bucketCriterion, toolOptions.bucketDiagonal, toolOptions.bucketSampleMerged, toolOptions.bucketThreshold],
+  );
+  const latestStartBucketFillRef = useRef(startBucketFill);
+  latestStartBucketFillRef.current = startBucketFill;
+
+  const runBucketFill = useCallback(
+    function fill(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => fill(docPoint))) return;
+      const queue = bucketFillQueueRef.current;
+      // A failed fill is reported like any uncaught error and must not block
+      // the clicks queued behind it.
+      const settle = (work: Promise<void>) => {
+        queue.pending += 1;
+        queue.chain = work.catch((error: unknown) => { globalThis.reportError?.(error); }).finally(() => { queue.pending -= 1; });
+      };
+      if (queue.pending > 0) {
+        settle(queue.chain.then(() => (bucketFillMountedRef.current ? latestStartBucketFillRef.current(docPoint) : undefined)));
+        return;
+      }
+      const work = startBucketFill(docPoint);
+      if (work) settle(work);
+    },
+    [deferSelectionMath, startBucketFill],
   );
 
   /**
