@@ -116,10 +116,8 @@ function layerReferencesPart(layer: Layer, partId: PartId): boolean {
   return exprReferencesPart(layer.where, partId) || (layer.protect !== undefined && exprReferencesPart(layer.protect, partId));
 }
 
-/** The part a query looks inside or measures from; a query whose scope could not be grounded is skipped. */
 function queryScope(query: PartQuery): PartRef | undefined {
-  return 'within' in query ? query.within : 'inside' in query ? query.inside
-    : 'surface' in query ? query.surface : 'of' in query ? query.of : undefined;
+  return 'within' in query ? query.within : 'inside' in query ? query.inside : undefined;
 }
 
 /** Admit only noun edits and the corresponding reference renames, keeping the original program as the write authority. */
@@ -187,10 +185,6 @@ function queryNoun(query: PartQuery): string {
     case 'interior-holes': return 'interior openings';
     case 'person-selection': return 'selected area';
     case 'capability-mask': return query.capabilityId;
-    case 'sam-points': return query.label ?? 'clicked area';
-    case 'scattered-defects': return 'small specks';
-    case 'attached-shadow': return 'attached shadow';
-    case 'color-region': return 'matching colour';
   }
 }
 
@@ -278,7 +272,7 @@ export async function groundLayerProgramQueries(
       && ('inpaint' in soleTarget.source || ('op' in soleTarget.source
         && ['remove-mark', 'remove-corner-mark'].includes(soleTarget.source.op)))
       && isRemovalRequest(layerGoal ?? intent ?? '');
-    const removalTarget = (entry.query.kind === 'find' || entry.query.kind === 'sam-points') && !program.reframe && targets.some(layer => layer.kind === 'patch'
+    const removalTarget = entry.query.kind === 'find' && !program.reframe && targets.some(layer => layer.kind === 'patch'
       && !layer.over && ('inpaint' in layer.source || ('op' in layer.source
         && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))));
     const scope = queryScope(entry.query);
@@ -426,11 +420,6 @@ export function applyGroundingReference(program: LayerProgram, queryId: PartId, 
       const query = entry.query;
       if (query.kind === 'find' && query.within) return { ...entry, query: { ...query, within: replaceRef(query.within) } };
       if ('inside' in query) return { ...entry, query: { ...query, inside: replaceRef(query.inside) } };
-      if ((query.kind === 'sam-points' || query.kind === 'color-region') && query.within) {
-        return { ...entry, query: { ...query, within: replaceRef(query.within) } };
-      }
-      if (query.kind === 'scattered-defects' && query.surface) return { ...entry, query: { ...query, surface: replaceRef(query.surface) } };
-      if (query.kind === 'attached-shadow') return { ...entry, query: { ...query, of: replaceRef(query.of) } };
       return entry;
     })),
     pre: Object.freeze(program.pre.map(rewriteLayer)),

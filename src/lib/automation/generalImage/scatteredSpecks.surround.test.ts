@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectScatteredSpecks, fillSpeckSizedSurfaceHoles, findSmallDefects } from './scatteredSpecks';
+import { detectScatteredSpecks, fillSpeckSizedSurfaceHoles, findSmallDefects, type ScatteredSpeckTrace } from './scatteredSpecks';
 
 // Synthetic surfaces only. Crumbs whose brightness matches the table but whose colour does not, crumbs cut by the
 // photo's own edge, a protected object carrying a highlight at its edge, and clean wood grain and woven fabric that
@@ -224,5 +224,44 @@ describe('small defects without a noun', () => {
     const result = findSmallDefects({ source: { width: W, height: H, data }, within });
     const alpha = result.status === 'found' ? result.alpha : new Uint8Array(W * H);
     for (let i = 0; i < alpha.length; i++) if (!within[i]) expect(alpha[i]).toBe(0);
+  });
+});
+
+describe('the late passes (second sign, rim+shadow pairs) stay out of every fixture above', () => {
+  const traced = (data: Uint8Array, allowed = all()) => {
+    const trace: ScatteredSpeckTrace = { secondSign: 0, pairs: 0 };
+    detectScatteredSpecks({ source: { width: W, height: H, data }, allowed, polarity: null, plural: true, trace });
+    return trace;
+  };
+  const none = { secondSign: 0, pairs: 0 };
+
+  it('isoluminant crumbs, the clean laminate and the frame-edge fixture', () => {
+    expect(traced(chromaCrumbs().data)).toEqual(none);
+    expect(traced(chromaCrumbs(9).data)).toEqual(none);
+    expect(traced(laminate(3))).toEqual(none);
+    const { data, mug } = (() => {
+      const d = laminate(5);
+      const m = new Uint8Array(W * H);
+      for (const i of disc(150, 110, 30)) { m[i] = 1; paint(d, [i], [108, 128, 78]); }
+      for (const c of [disc(0, 60, 3), disc(80, 120, 2.5), disc(180, 110, 3)]) paint(d, c, [74, 62, 54]);
+      return { data: d, mug: m };
+    })();
+    expect(traced(data, Uint8Array.from(mug, v => (v ? 0 : 1)))).toEqual(none);
+  });
+
+  it.each([1, 2, 3])('wood grain and woven fabric (seed %i)', seed => {
+    expect(traced(woodGrain(seed))).toEqual(none);
+    expect(traced(wovenFabric(seed))).toEqual(none);
+  });
+
+  it('findSmallDefects on the plate fixture', () => {
+    const { data, crumbs } = chromaCrumbs(9);
+    const surface = all();
+    for (const c of crumbs) for (const i of c) surface[i] = 0;
+    const protect = new Uint8Array(W * H);
+    for (const i of disc(300, 200, 24)) { protect[i] = 1; paint(data, [i], [230, 230, 232]); }
+    const trace: ScatteredSpeckTrace = { secondSign: 0, pairs: 0 };
+    findSmallDefects({ source: { width: W, height: H, data }, surface, protect, trace });
+    expect(trace).toEqual(none);
   });
 });

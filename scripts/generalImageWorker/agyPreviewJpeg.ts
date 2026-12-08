@@ -14,8 +14,8 @@ const PHOTO_MIN_DISTINCT_COLOURS = 2048;
 /** The JPEG must be clearly smaller, otherwise the PNG is kept. */
 const MAX_JPEG_TO_PNG_RATIO = 0.7;
 const PHOTO_ROLES = new Set(['source', 'candidate', 'reference']);
-/** Plain photo views only; numbered-part, target, coverage and difference renders carry hard-edged marks and stay PNG. */
-const PLAIN_PHOTO_ASSET_ID = /^(source|candidate(-\d+)?|overview-(before|after)|crop-\d+|original-region|working-parent|[\w-]+-(before|after))$/;
+/** Plain photo views only (including the repair turn's `candidate-draft` overview); numbered-part, target, coverage, repair-strip and difference renders carry hard-edged marks and stay PNG. */
+const PLAIN_PHOTO_ASSET_ID = /^(source|candidate(-\d+|-draft)?|overview-(before|after)|crop-\d+|original-region|working-parent|[\w-]+-(before|after))$/;
 
 export interface AgyPreviewImage {
   readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
