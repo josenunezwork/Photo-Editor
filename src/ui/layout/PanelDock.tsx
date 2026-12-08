@@ -17,6 +17,7 @@ import {
   Children,
   cloneElement,
   isValidElement,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -69,16 +70,28 @@ import {
   type PanelDockBadgeMeta,
   type PanelDockPanelId,
 } from '@/lib/shell/panelDock';
-import { ColorPanel } from '@/ui/panels/ColorPanel';
-import { HistoryPanel } from '@/ui/panels/HistoryPanel';
-import { LayersPanel } from '@/ui/panels/LayersPanel';
-import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
+import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
+import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
+import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
+import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
 import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
-import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
-import { ScopesPanel } from '@/ui/panels/ScopesPanel';
+import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
+import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
 import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
 import { DockPanelBoundary } from './DockPanelBoundary';
+
+// The dock re-renders for its own badges and labels (layer, history and colour
+// counts, the active panel), and every mounted panel used to re-render with it:
+// ~2,000 renders for a colour pick. Each panel reads its own store slices, so
+// it is memoised here and re-renders only for what it shows.
+const ColorPanel = memo(ColorPanelBody);
+const HistoryPanel = memo(HistoryPanelBody);
+const LayersPanel = memo(LayersPanelBody);
+const NavigatorPanel = memo(NavigatorPanelBody);
+const PropertiesPanel = memo(PropertiesPanelBody);
+const ChannelsPanel = memo(ChannelsPanelBody);
+const ScopesPanel = memo(ScopesPanelBody);
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
