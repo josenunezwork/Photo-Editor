@@ -47,10 +47,6 @@ export interface AskKeepOptions {
 }
 
 /**
- * The one Keep gesture's state and action, lifted out of the decision slot so that a second control (MAGIC1's bar over
- * the photo) is the same action with the same enablement rather than a copy that can drift.
- */
-/**
  * "Undo that" on a draft keeps the draft's operations and sets each amount to zero, so the photo shows as it was while
  * the runtime still offers its Keep. Such a draft has nothing to keep. A kind with no amount field never counts as zero.
  */
@@ -64,6 +60,10 @@ function draftChangesNothing(view: CreativeAssignmentViewV1): boolean {
   });
 }
 
+/**
+ * The one Keep gesture's state and action, lifted out of the decision slot so that a second control (MAGIC1's bar over
+ * the photo) is the same action with the same enablement rather than a copy that can drift.
+ */
 export function useAskKeep({ view, onKeep, progressing, comparing = false }: AskKeepOptions): AskKeepControl {
   const pendingRef = useRef<string | null>(null);
   const [pendingReview, setPendingReview] = useState<string | null>(null);

@@ -56,7 +56,6 @@ import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2';
 const ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
-/** The phases in which a request is being worked on, so Ask narrates them under the request. */
 /** How long a working line stays before the next replaces it. On the device three stages pass in under 100 ms. */
 const ASK_WORKING_LINE_HOLD_MS = 400;
 
@@ -80,6 +79,7 @@ function useHeldWorkingLine(line: string | null): string | null {
   return line === null ? null : shown ?? line;
 }
 
+/** The phases in which a request is being worked on, so Ask narrates them under the request. */
 const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['interpreting', 'proposing', 'rendering', 'evaluating', 'pause-requested', 'stopping'];
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
