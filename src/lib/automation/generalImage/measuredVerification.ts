@@ -1,5 +1,7 @@
 import { isStructuralRemovalFill } from './structuralRemovalFill';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type {
+  AdjustmentNodeValue,
   Check,
   Doubt,
   GroundedMarkTarget,
@@ -61,6 +63,16 @@ const EFFECT_PIXEL_DELTA_MIN = 3;
 const EFFECT_MIN_CHANGED_FRACTION = 0.005;
 export const COMPRESSION_CLEAN_NOTE = 'No JPEG compression artefacts were measured on the full-size photo, so the clean-up left it unchanged.';
 export const GLARE_CLEAN_NOTE = 'No glare or reflection was measured there, so the glare repair left it unchanged.';
+const SPATIAL_ADJUST_NOUNS: Readonly<Partial<Record<AdjustmentNodeValue['type'], string>>> = {
+  'gaussian-blur': 'blur',
+  'unsharp-mask': 'sharpening',
+  sharpen: 'sharpening',
+  clarity: 'clarity change',
+};
+/** Said of a spatial adjust that changes the photo at full size but is too fine to show on the smaller draft. */
+export function fineSpatialAdjustNote(type: AdjustmentNodeValue['type']): string {
+  return `This ${SPATIAL_ADJUST_NOUNS[type] ?? 'adjustment'} is finer than the draft can show; it applies at full size.`;
+}
 const MARGIN_FRACTION_TOLERANCE = 0.035;
 const MARGIN_PIXEL_TOLERANCE_MIN = 4;
 const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = {
@@ -897,6 +909,30 @@ function expectedUpscaleSize(
   return null;
 }
 
+function draftSpatialScale(draft: Pick<Raster, 'width' | 'height'>, native: ProgramMeasuredVerificationInput['nativeSourceSize']): number {
+  if (!native || native.width < 1 || native.height < 1) return 1;
+  const ratio = Math.min(draft.width / native.width, draft.height / native.height);
+  return ratio > 0 && ratio < 1 ? ratio : 1;
+}
+
+/**
+ * The node type when a spatial adjust left the draft unchanged only because the draft is smaller than the photo:
+ * the same node at full-size radii changes the same draft pixels under the same matte, so the edit is real at Keep.
+ */
+function actsOnlyAtFullSize(layer: Layer, draft: Raster, matte: ResolvedMatte, scale: number): AdjustmentNodeValue['type'] | null {
+  if (scale >= 1 || layer.kind !== 'adjust' || !SPATIAL_ADJUST_NOUNS[layer.node.type]) return null;
+  // Resolved mattes carry alpha either for their ROI or for the whole grid.
+  const roi = matte.alpha.length === draft.width * draft.height
+    ? { x: 0, y: 0, width: draft.width, height: draft.height } : matte.roi;
+  try {
+    const full = applyAdjustmentNodeToRaster(draft, roi, matte.alpha, layer.node);
+    return measureLayerEffectPresent(draft, full, matte).changedPixels > 0 ? layer.node.type : null;
+  } catch {
+    // A matte the adjust cannot draw keeps the plain no-op verdict.
+    return null;
+  }
+}
+
 /**
  * Evaluates all deterministic host checks derived from a `LayerProgram` at $0 before any visual model review.
  * Keyed strictly by `deriveProgramChecks(program)` — never by goal text regexes.
@@ -1033,6 +1069,8 @@ export function evaluateProgramMeasuredChecks(
 
   // 3. Per-layer effect-present check (catches zero-change no-ops and skipped-target mattes on both `pre` and `post`).
   const layerEffects: Record<string, LayerEffectMeasurement> = {};
+  // The runner draws spatial adjusts at this scale on a draft smaller than the photo (layerProgramRunner `spatialScale`).
+  const draftScale = draftSpatialScale(before, input.nativeSourceSize);
   const checkLayerEffects = (
     stageBefore: Raster,
     stageAfter: Raster,
@@ -1095,6 +1133,16 @@ export function evaluateProgramMeasuredChecks(
         const skipped = entry.matte.reliable
           ? (effect.changedPixels === 0 || effect.changedFraction < EFFECT_MIN_CHANGED_FRACTION)
           : effect.changedPixels === 0;
+        // Zero change from a spatial adjust on a smaller draft is not a skipped edit when full-size radii would act.
+        const fineAdjust = effect.mattePixels > 0 && effect.changedPixels === 0
+          ? actsOnlyAtFullSize(layer, stageBefore, entry.matte, draftScale) : null;
+        if (fineAdjust) {
+          markFail(checkId, {
+            layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null, from: 'measured', gating: false,
+            actionable: false, note: fineSpatialAdjustNote(fineAdjust),
+          });
+          continue;
+        }
         if (effect.mattePixels > 0 && skipped) {
           markFail(checkId, {
             layerId: layer.id,

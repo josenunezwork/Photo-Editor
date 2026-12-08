@@ -145,6 +145,24 @@ describe('repair family scope replay', () => {
     expect(Object.keys(counts).sort()).toEqual(['background', 'geometry', 'mark', 'removal', 'tone', 'unscoped']);
   });
 
+  // tl10-offertrim: the geometry family's extension and reframe repairs get only their own guidance and adjust menu.
+  it('names the extension hint on an extension repair and not on a crop repair', () => {
+    const hint = 'keep where={part:"frame-extension"}';
+    expect(prepareGeneralImageModelContract(request(context(layers.extension), false), true).instructions).toContain(hint);
+    expect(prepareGeneralImageModelContract(request(context('reframe'), false), true).instructions).not.toContain(hint);
+    // An unscoped repair keeps the whole guidance.
+    expect(prepareGeneralImageModelContract(request(context(layers.generative), true), true).instructions).toContain(hint);
+  });
+
+  it('declares the five tone adjust ops on a removal repair and every op on a tone repair', () => {
+    const declared = (target: Case['target']) => {
+      const declarations = prepareGeneralImageModelContract(request(context(target), false), true).declarations!;
+      return Object.keys((JSON.parse(declarations.slice(declarations.indexOf('{'))) as { adjustParams: object }).adjustParams);
+    };
+    expect(declared(layers.inpaint)).toEqual(['exposure', 'brightness-contrast', 'shadows-highlights', 'color-temperature', 'vibrance']);
+    expect(declared(layers.tone)).toHaveLength(15);
+  });
+
   it('names the finding strip only when the turn attaches it', () => {
     const ctx = context(layers.inpaint);
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
