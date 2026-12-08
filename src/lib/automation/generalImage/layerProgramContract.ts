@@ -267,6 +267,14 @@ export interface LayerProgramWirePart {
   readonly box: NormRect;
   readonly reliable: boolean;
   readonly surfaceKind?: string;
+  /** Measured mean luma 0..255 of the part (read-only fact for tone and exposure deltas); absent on kinds where a mean means nothing. */
+  readonly luma?: number;
+  /** Measured mean RGB of the part; present exactly when `luma` is. */
+  readonly rgb?: Rgb;
+  /** Present only when the scene model measured a repeating texture (a flat fill cannot match it). */
+  readonly periodic?: true;
+  /** Present only when the scene model measured specular reflections. */
+  readonly reflective?: true;
 }
 
 export interface LayerProgramWireQualifiedMethod {
@@ -1173,12 +1181,18 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   const seenPicks = new Set<number>();
   const parts: LayerProgramWirePart[] = [];
   for (const item of rawParts) {
-    const p = readExactDataRecord(item, { required: ['id', 'kind', 'label', 'box', 'reliable'], optional: ['pick', 'surfaceKind'] });
+    const p = readExactDataRecord(item, {
+      required: ['id', 'kind', 'label', 'box', 'reliable'], optional: ['pick', 'surfaceKind', 'luma', 'rgb', 'periodic', 'reflective'],
+    });
     const box = p ? parseNormRect(p.box) : null;
     if (!p || !safeId(p.id) || seenIds.has(p.id) || !nonEmptyText(p.kind, 48) || !nonEmptyText(p.label, 120)
       || !box || typeof p.reliable !== 'boolean') return null;
     if (p.pick !== undefined && (!safeInt(p.pick, 1, LIMIT.maxSceneParts) || seenPicks.has(p.pick))) return null;
     if (p.surfaceKind !== undefined && !nonEmptyText(p.surfaceKind, 48)) return null;
+    const rgb = p.rgb === undefined ? null : parseRgb(p.rgb);
+    if ((p.luma === undefined) !== (p.rgb === undefined) || (p.luma !== undefined && !safeInt(p.luma, 0, 255))
+      || (p.rgb !== undefined && !rgb)) return null;
+    if ((p.periodic !== undefined && p.periodic !== true) || (p.reflective !== undefined && p.reflective !== true)) return null;
     seenIds.add(p.id);
     if (typeof p.pick === 'number') seenPicks.add(p.pick);
     parts.push(Object.freeze({
@@ -1189,6 +1203,9 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
       box,
       reliable: p.reliable,
       ...(typeof p.surfaceKind === 'string' ? { surfaceKind: p.surfaceKind } : {}),
+      ...(typeof p.luma === 'number' && rgb ? { luma: p.luma, rgb } : {}),
+      ...(p.periodic === true ? { periodic: true as const } : {}),
+      ...(p.reflective === true ? { reflective: true as const } : {}),
     }));
   }
 
@@ -2410,6 +2427,28 @@ export function layerProgramRepairFamilies(
     families.add(family);
   }
   return [...families].sort();
+}
+
+/**
+ * Whether a turn's planner gets the parts' measured surface facts (`luma`, `rgb`, `periodic`, `reflective`): plan, diff
+ * and repair turns that can retone. A point turn (no operations menu) and a repair scoped only to removal, mark or
+ * geometry (no tone source) get the scene without them, byte-identical to a scene that never carried them.
+ */
+export function layerProgramTurnUsesSurfaceFacts(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+): boolean {
+  if (context.mode !== 'plan' && context.mode !== 'diff' && context.mode !== 'repair') return false;
+  const families = layerProgramRepairFamilies(context);
+  return !families || families.some(family => family === 'tone' || family === 'background');
+}
+
+const hasSurfaceFacts = (part: LayerProgramWirePart): boolean =>
+  part.luma !== undefined || part.rgb !== undefined || part.periodic !== undefined || part.reflective !== undefined;
+
+/** The scene with every part's surface facts dropped (the same object when no part carries any). */
+export function withoutPartSurfaceFacts(scene: LayerProgramWireScene): LayerProgramWireScene {
+  if (!scene.parts.some(hasSurfaceFacts)) return scene;
+  return { ...scene, parts: scene.parts.map(({ luma: _luma, rgb: _rgb, periodic: _periodic, reflective: _reflective, ...part }) => part) };
 }
 
 function repairScope(context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>): RepairFamilyScope | null {

@@ -23,8 +23,10 @@ const scene: LayerProgramWireScene = {
   inpaintLamaAvailable: true,
   generativeEditAvailable: true,
   parts: [
-    { pick: 1, id: 'subject', kind: 'product', label: 'Tan locker', box: { left: 1500, top: 1250, right: 6500, bottom: 8750 }, reliable: true },
-    { pick: 2, id: 'backdrop', kind: 'backdrop', label: 'White studio backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
+    { pick: 1, id: 'subject', kind: 'product', label: 'Tan locker', box: { left: 1500, top: 1250, right: 6500, bottom: 8750 }, reliable: true,
+      luma: 152, rgb: [189, 150, 104], periodic: true },
+    { pick: 2, id: 'backdrop', kind: 'backdrop', label: 'White studio backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true,
+      luma: 238, rgb: [240, 239, 236] },
     { pick: 3, id: 'corner_bottom_right', kind: 'mark', label: 'Corner badge', box: { left: 7800, top: 8200, right: 9800, bottom: 9800 }, reliable: true },
   ],
 };
@@ -212,11 +214,11 @@ describe('LayerProgram operations offer', () => {
 // hue-saturation and color-balance declarations (+497 B) and their one-line guidance, minus sepia, posterize, threshold,
 // invert-perceptual and the adjust-tone-colour patch op (schema -582 B, menu -188 B): net -113 to -760 B per turn.
 const PINNED = {
-  plan: { total: 23664, schema: 15576, declarations: 2522, metadata: 2752 },
-  'plan-narrow': { total: 21574, schema: 15445, declarations: 723, metadata: 2752 },
+  plan: { total: 23812, schema: 15576, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 21722, schema: 15445, declarations: 723, metadata: 2830 },
   repair: { total: 14709, schema: 8624, declarations: 2522, metadata: 2013 },
   'repair-findings': { total: 15376, schema: 8812, declarations: 2522, metadata: 2188 },
-  diff: { total: 23693, schema: 15725, declarations: 2522, metadata: 3250 },
+  diff: { total: 23881, schema: 15725, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -224,4 +226,10 @@ const PINNED = {
 // tl3-repairscope (main 2c82723ac: repair 22650, repair-findings 23294; plan and diff unchanged): a repair turn offers only
 // its target family's sources, queries and (for geometry only) reframe, in the schema and the operations menu. A target
 // with no family (a generative patch) keeps the whole menu: `unscoped` is that turn with one more layer in its program.
-const FAMILY_PINNED = { removal: 14709, tone: 13912, mark: 15853, background: 16076, geometry: 15309, unscoped: 22778 };
+const FAMILY_PINNED = { removal: 14709, tone: 14100, mark: 15853, background: 16264, geometry: 15309, unscoped: 22966 };
+
+// tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
+// 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
+// carries none): +45 B and +33 B of scene metadata, +110 B for the one-sentence hint, -40 B cut from the plan copy
+// ("(no GoalSpec or checklists)", "in one turn"). Plan +148, diff and the retoning repairs +188. Removal, mark and
+// geometry repairs, point and review send no facts and stay byte-identical.

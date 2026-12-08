@@ -47,8 +47,9 @@ describe('provider-neutral admitted model contract', () => {
     const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
+    // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('032dd11fc3c2c3ecf50c270b1093f02e2d99b2642a257b124dd69527da1c9bff');
+      .toBe('aff882d667a9ac3caa18acacdc7969288328f6b4f2354d5f9e8eed2d7469a5da');
     expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('b107e5b303770a708f3d722b126db85b98ecd02f987e24560449243f7cb6d635');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
     // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.

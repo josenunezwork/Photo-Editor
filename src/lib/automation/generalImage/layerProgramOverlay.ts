@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID, type LayerProgramPointCandidate, 
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from './operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from './pixels';
 import type { ReviewGroundingTarget } from './layerProgramTypes';
-import type { SceneModel } from './sceneModelTypes';
+import type { SceneModel, SceneSurfaceDescriptor } from './sceneModelTypes';
 import type { GeneralImagePreview } from './types';
 
 export { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID } from './layerProgramContract';
@@ -256,6 +256,30 @@ export function renderNumberedPartsOverlayRaster(
   return Object.freeze({ width, height, data: out });
 }
 
+/**
+ * Part kinds whose measured mean colour is not a tone target: small printed content (the mean mixes ink and ground) and
+ * see-through parts (the mean is whatever lies behind). They carry no surface facts; nor does a transparent surface.
+ */
+const SURFACE_FACTLESS_KINDS: ReadonlySet<string> = new Set(['text', 'mark', 'label', 'logo', 'interior-hole', 'glass-pane']);
+
+/**
+ * Compact read-only facts the scene model measured on one part, for the planner's tone and exposure numbers: `luma`
+ * (0..255 integer) and `rgb` (mean), plus `periodic` / `reflective` only when set, so plain parts pay nothing for them.
+ */
+export function wirePartSurfaceFacts(
+  kind: string,
+  surface: SceneSurfaceDescriptor,
+): Pick<LayerProgramWirePart, 'luma' | 'rgb' | 'periodic' | 'reflective'> {
+  if (SURFACE_FACTLESS_KINDS.has(kind) || surface.kind === 'transparent') return {};
+  const byte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+  return {
+    luma: byte(surface.meanLuma),
+    rgb: Object.freeze([byte(surface.dominantRgb[0]), byte(surface.dominantRgb[1]), byte(surface.dominantRgb[2])] as const),
+    ...(surface.periodicity.isPeriodic ? { periodic: true as const } : {}),
+    ...(surface.reflectivity.isReflective ? { reflective: true as const } : {}),
+  };
+}
+
 /** Projects a `SceneModel`'s current numbered parts (Tier-0 + lazily grounded Tier-1) into wire parts. */
 export function buildWirePartsFromSceneModel(sceneModel: SceneModel): readonly LayerProgramWirePart[] {
   return Object.freeze(
@@ -273,6 +297,7 @@ export function buildWirePartsFromSceneModel(sceneModel: SceneModel): readonly L
         }),
         reliable: !part.unreliable,
         surfaceKind: part.surface.kind,
+        ...wirePartSurfaceFacts(part.kind, part.surface),
       }),
     ),
   );
