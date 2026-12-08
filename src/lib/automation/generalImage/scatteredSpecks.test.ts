@@ -11,6 +11,7 @@ describe('scattered small-defect routing', () => {
     ['bread crumbs', 'crumbs', null],
     ['the dust on the lens', 'dust', 'lens'],
     ['dust specks', 'dust', null],
+    ['dust spots', 'dust', null],
     ['specks', 'specks', null],
     ['tiny white specks on the counter', 'specks', 'counter'],
     ['lint on the sweater', 'lint', 'sweater'],
@@ -29,7 +30,7 @@ describe('scattered small-defect routing', () => {
 
   it.each([
     'mug', 'green mug', 'white charging cable and its plugs', 'logo', 'watermark', 'dust jacket', 'dustpan', 'crumb cake',
-    'scratches', 'stain', 'person', 'dust bag on the shelf', 'plate with crumbs',
+    'scratches', 'dust spot', 'stain', 'person', 'dust bag on the shelf', 'plate with crumbs',
   ])('keeps %j on the ordinary detector', noun => {
     expect(scatteredDefectRoute(noun)).toBeNull();
   });

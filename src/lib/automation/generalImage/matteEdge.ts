@@ -465,7 +465,7 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
       ...(replay.box ? { box: { ...replay.box } } : {}),
     };
   }
-  if (replay.kind === 'match-ring' || replay.kind === 'device-donor') return { ...replay };
+  if (replay.kind === 'match-ring' || replay.kind === 'device-donor' || replay.kind === 'compression-repair') return { ...replay };
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },

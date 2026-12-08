@@ -1407,10 +1407,13 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     const upscaleReframe = resolveProgramUpscaler(options.upscale);
+    // Bound once the native reader exists below; a Source run before then reads no native pixels.
+    let readNativeSourceRoi = null as ((roi: PixelRect) => Promise<Uint8Array | null>) | null;
     const runSourceFn = options.layerProgramHooks?.runSource ?? createGeneralImageProgramWorkerSources(worker, {
       source,
       workingBytes,
       nativeSize,
+      readNativeRoi: roi => readNativeSourceRoi?.(roi) ?? Promise.resolve(null),
       assets: captured.assets,
       layerSources: status.layerSources ?? [],
       sceneModel: activeSession.sceneModel,
@@ -1652,6 +1655,9 @@ export function createGeneralImageProgramTask<RequestToken>(
             },
           } : {}),
         } : undefined;
+    if (nativeMarkRead && nativeMarkRead.size.width === nativeSize.width && nativeMarkRead.size.height === nativeSize.height) {
+      readNativeSourceRoi = roi => readNativeWindow(nativeMarkRead, roi, signal);
+    }
     const groundQueryFn: PartQueryResolver = options.layerProgramHooks?.groundQuery
       ?? (activeSession.sceneModel
         ? createSceneModelQueryResolver(activeSession.sceneModel, nativeMarkRead)
