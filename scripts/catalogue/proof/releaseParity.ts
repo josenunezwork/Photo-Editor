@@ -5,7 +5,7 @@ import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '../../../tests/ru
 import { batchInput, batchRead, refuseHeldOutPath } from '../batchJournal';
 import { canonical, hash } from '../identity';
 import type { MethodRunRow } from '../methodRun';
-import { combineReleaseReport, releaseFallbackEdge, releaseShorterEdge } from '../release';
+import { combineReleaseReport, releaseFallbackEdge, releaseLongEdge } from '../release';
 import type { ImageRow } from '../report';
 
 // This proof reads registered development filenames only; the folder commands see staging copies.
@@ -52,7 +52,7 @@ const names = [
 await mkdir(root);
 const input = join(root, 'input'); await mkdir(input);
 const sourceRecords: { source: string; original: string; sha256: string }[] = [];
-const shorterEdges: (number | null)[] = [];
+const longEdges: (number | null)[] = [];
 try {
   for (const group of names) for (const name of group.names) {
     let original = refuseHeldOutPath(join(smb, group.folder, name));
@@ -61,7 +61,7 @@ try {
     const source = group.folder + '--' + name;
     await copyFile(await batchInput(original), join(input, source));
     sourceRecords.push({ source, original: relative(smb, original), sha256: hash(bytes) });
-    shorterEdges.push(releaseShorterEdge(bytes));
+    longEdges.push(releaseLongEdge(bytes));
   }
   if (sourceRecords.length !== 142) throw new Error('Expected exactly 142 development originals.');
 
@@ -77,7 +77,7 @@ try {
   const work = join(root, 'manual'); await mkdir(work);
   const files = sourceRecords.map(record => record.source).sort();
   // The documented hand route sizes its Look the way the command's default does.
-  const edge = releaseFallbackEdge(shorterEdges);
+  const edge = releaseFallbackEdge(longEdges);
   await writeFile(join(work, 'listings.json'), JSON.stringify({
     listings: files.map((path, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path }] })),
   }, null, 2));

@@ -1,0 +1,99 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import {
+  auditCatalogueSet, downscaleForSetMeasure, evenlySpaced, folderCanvasEdge, formatAuditTable, parseAuditSetArgs,
+} from './auditSet';
+
+const roots: string[] = [];
+afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+
+type Rgb = readonly [number, number, number];
+/** A flat backdrop with one product rectangle; `top` is its top margin in pixels. */
+function photo(size: number, bg: Rgb, fg: Rgb, top = Math.round(size * 0.1)) {
+  const data = new Uint8Array(size * size * 4);
+  const left = Math.round(size * 0.3);
+  const right = size - left;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const inside = x >= left && x < right && y >= top && y < size - top;
+    const c = inside ? fg : bg;
+    const p = (y * size + x) * 4;
+    data[p] = c[0]; data[p + 1] = c[1]; data[p + 2] = c[2]; data[p + 3] = 255;
+  }
+  return encodeRgba8Png({ width: size, height: size, data });
+}
+
+async function folder(files: Record<string, Uint8Array | string>) {
+  await mkdir('.tmp', { recursive: true });
+  const root = resolve(await mkdtemp('.tmp/audit-set-test-')); roots.push(root);
+  const input = join(root, 'input'); await mkdir(input);
+  for (const [name, bytes] of Object.entries(files)) await writeFile(join(input, name), bytes);
+  return { root, input };
+}
+
+const WARM: Rgb = [0xf4, 0xf2, 0xee];
+const FG: readonly Rgb[] = [[40, 90, 160], [180, 60, 50], [60, 140, 70], [200, 150, 30], [120, 50, 140]];
+
+describe('audit-set', () => {
+  it('derives the target from samples and lists drift rows with reasons and $0 unlocks', async () => {
+    const files: Record<string, Uint8Array> = {};
+    FG.forEach((fg, i) => { files[`a${i}.png`] = photo(1000, WARM, fg); });
+    files['odd-backdrop.png'] = photo(1000, [40, 70, 120], FG[0]!);
+    files['tiny.png'] = photo(320, WARM, FG[1]!);
+    const { root, input } = await folder(files);
+    const audit = await auditCatalogueSet({ input, out: join(root, 'out') });
+
+    expect(audit).toMatchObject({ schema: 'catalogue-set-audit-v1', count: 7, measured: 7, providerSpend: 0, providerRequests: 0 });
+    expect(audit.target?.target).toMatchObject({ width: 1000, height: 1000, background: '#f4f2ee', whenTooSmall: 'keep-size' });
+    const byName = Object.fromEntries(audit.drift.map(row => [row.source, row]));
+    expect(byName['odd-backdrop.png']!.reasons.join(' ')).toContain('backdrop differs');
+    expect(byName['odd-backdrop.png']!.unlocks[0]).toContain('Recolour the backdrop');
+    expect(byName['tiny.png']!.reasons.join(' ')).toContain('source long edge 320 px');
+    expect(byName['a0.png']).toBeUndefined();
+    expect(audit.setSummary.schema).toBe('catalogue-set-metrics-v1');
+    expect(audit.setSummary.count).toBe(7);
+    expect(JSON.parse(await readFile(join(root, 'out/set-audit.json'), 'utf8'))).toEqual(JSON.parse(JSON.stringify(audit)));
+    expect(formatAuditTable(audit)).toMatch(/odd-backdrop\.png \| backdrop differs/u);
+  });
+
+  it('measures at most --limit rows but still checks every header for size drift', async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 9; i++) files[`p${String(i).padStart(2, '0')}.png`] = photo(1000, WARM, FG[i % 5]!);
+    files['p09.png'] = photo(300, WARM, FG[0]!);
+    const { input } = await folder(files);
+    const audit = await auditCatalogueSet({ input, limit: 5 });
+    expect(audit).toMatchObject({ count: 10, measured: 5 });
+    expect(audit.notes.join(' ')).toContain('Measured 5 of 10');
+    expect(audit.drift.map(row => row.source)).toContain('p09.png');
+  });
+
+  it('says so instead of deriving a target from fewer than three measurable photos', async () => {
+    const { input } = await folder({ 'a.png': photo(800, WARM, FG[0]!), 'b.png': photo(800, WARM, FG[1]!), 'c.jpg': 'not an image' });
+    const audit = await auditCatalogueSet({ input });
+    expect(audit.target).toBeNull();
+    expect(audit.unreadable.map(row => row.source)).toEqual(['c.jpg']);
+    expect(audit.notes.join(' ')).toContain('3 are needed');
+  });
+
+  it('refuses held-out and fixture paths and bad arguments', async () => {
+    await expect(auditCatalogueSet({ input: '/tmp/heldout-photos' })).rejects.toThrow(/held-out/u);
+    await expect(auditCatalogueSet({ input: 'tests/fixtures/photos' })).rejects.toThrow(/fixture/u);
+    const { input } = await folder({ 'a.png': photo(600, WARM, FG[0]!) });
+    await expect(auditCatalogueSet({ input, out: join(input, 'inside') })).rejects.toThrow(/separate/u);
+    await expect(auditCatalogueSet({ input, limit: 2 })).rejects.toThrow(/--limit/u);
+    expect(() => parseAuditSetArgs(['--bogus', '1'])).toThrow(/Unknown option/u);
+    expect(() => parseAuditSetArgs([])).toThrow(/--in is required/u);
+    expect(parseAuditSetArgs(['--in', 'x', '--limit', '7'])).toEqual({ input: 'x', limit: 7 });
+  });
+
+  it('helpers: even spacing, box downscale and the shared canvas rule', () => {
+    expect(evenlySpaced([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 4)).toEqual([1, 4, 7, 10]);
+    expect(evenlySpaced([1, 2], 5)).toEqual([1, 2]);
+    const big = downscaleForSetMeasure(2048, 1024, new Uint8Array(2048 * 1024 * 4).fill(200));
+    expect(big).toMatchObject({ width: 512, height: 256 });
+    expect(big.data[0]).toBe(200);
+    expect(folderCanvasEdge([1000, 1000, 1000])).toBe(1000);
+    expect(folderCanvasEdge([2400, 2600, 3000])).toBe(2000);
+  });
+});

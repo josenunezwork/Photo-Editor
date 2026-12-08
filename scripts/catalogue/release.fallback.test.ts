@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import type { ImageRow } from './report';
-import { releaseFallbackEdge, releaseShorterEdge, runCatalogueRelease } from './release';
+import { measureCatalogueSetRow } from '@/lib/automation/generalImage/catalogueSetSummary';
+import { deriveSetTarget } from './deriveSetTarget';
+import { releaseFallbackEdge, releaseLongEdge, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -39,16 +41,22 @@ async function release(files: Record<string, Uint8Array | string>) {
 }
 
 describe('catalogue release fallback Look', () => {
-  it('keeps 2000 when the median original reaches it within 1.25x or a size is unknown, else fits the median', () => {
+  it('derives the edge with the set-target rule from long edges; an unknown size or an empty folder keeps 2000', () => {
     expect(releaseFallbackEdge([])).toBe(2000);
     expect(releaseFallbackEdge([1000, 1000, null])).toBe(2000);
-    expect(releaseFallbackEdge([3000, 2400, 1600])).toBe(2000);
+    expect(releaseFallbackEdge([3000, 2400, 2000])).toBe(2000);
     expect(releaseFallbackEdge([1000, 1000, 1000, 1000, 1000])).toBe(1000);
-    expect(releaseFallbackEdge([1000, 1500, 1500, 4000])).toBe(1200);
-    expect(releaseFallbackEdge([1550, 1700])).toBe(1200);
+    expect(releaseFallbackEdge([1300, 1500, 1500, 4000])).toBe(1200);
     expect(releaseFallbackEdge([640])).toBe(1000);
-    expect(releaseShorterEdge(whitePng(1000, 800))).toBe(800);
-    expect(releaseShorterEdge(new TextEncoder().encode('not an image'))).toBeNull();
+    expect(releaseLongEdge(whitePng(1000, 800))).toBe(1000);
+    expect(releaseLongEdge(new TextEncoder().encode('not an image'))).toBeNull();
+  });
+  it('is the same edge deriveSetTarget gives a measured set over those long edges', () => {
+    const white = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
+    const rows = [0, 1, 2].map(i => measureCatalogueSetRow({ photoId: `r${i}`, raster: white }));
+    for (const edges of [[1000, 1500, 1500, 4000], [1600, 1700, 1800], [900, 950, 5000]]) {
+      expect(releaseFallbackEdge(edges)).toBe(deriveSetTarget(rows, { folderLongEdges: edges }).target.height);
+    }
   });
   it('sizes both stages to a folder of 1000 px originals and lets Method learn from every original', async () => {
     const files = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map(name => [name + '.png', whitePng(1000, 1000)]));
