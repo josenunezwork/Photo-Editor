@@ -10,6 +10,7 @@ import {
   inspectProjectedClearance,
   normRectToCropRect,
 } from '@/lib/automation/generalImage/assetPlacement';
+import { cylinderWrapBounds, detectCylindricalSurface, fitArtworkOnCylinder } from '@/lib/automation/generalImage/cylinderSurface';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import {
@@ -951,6 +952,38 @@ function renderMarkOnFlatSurface(
   );
 }
 
+/**
+ * Wraps the artwork around a detected cylindrical part (bottle, mug, can) with the planar path's
+ * surface light, relief and finish. Returns null when the part is not clearly cylindrical or the
+ * wrap would touch a protected pixel, so the caller keeps its planar placement.
+ */
+function renderAssetOnCylinder(
+  rgbCrop: RgbCrop,
+  alpha: Uint8Array,
+  asset: RgbaImage,
+  box: PixelRect,
+  fit: 'contain' | 'mark',
+  finish: 'print' | 'decal',
+  insetPx: number,
+  targetRect: PixelRect | null,
+): { readonly data: Uint8Array; readonly corners: QuadCorners } | null {
+  const cylinder = detectCylindricalSurface(rgbCrop, alpha, box);
+  if (!cylinder) return null;
+  const target = targetRect ?? (fit === 'mark' ? computeDefaultMarkTargetRect(box, asset) : null);
+  const wrap = fitArtworkOnCylinder(cylinder, asset, { insetPx, targetRect: target });
+  if (!wrap) return null;
+  const bounds = cylinderWrapBounds(cylinder, wrap);
+  const corners: QuadCorners = [
+    { x: bounds.x0, y: bounds.y0 }, { x: bounds.x1, y: bounds.y0 },
+    { x: bounds.x1, y: bounds.y1 }, { x: bounds.x0, y: bounds.y1 },
+  ];
+  const painted = paintBrandMark(rgbCrop, asset, { kind: 'surface-cylinder', cylinder, wrap }, {
+    allowed: alpha,
+    surface: { finish, panel: localSurfacePanelBox(corners, box) },
+  });
+  return painted ? { data: painted.data, corners } : null;
+}
+
 function resolveExplicitTargetRect(box: NormRect, photoSize: Size, crop: PixelRect, part: PixelRect | null): PixelRect {
   // The runner pads the crop for ring samples. That padding is outside the placement target.
   const extent = part && { ...part, x: crop.x + part.x, y: crop.y + part.y };
@@ -983,6 +1016,15 @@ export function replayContainAssetCrop(input: {
   const targetRect = input.box ? resolveExplicitTargetRect(input.box, photoSize, rgbCrop.roi, box) : null;
   if (!box) return null;
   if (fit === 'contain' || fit === 'mark') {
+    const wrapped = renderAssetOnCylinder(rgbCrop, alpha, asset, box, fit, finish, insetPx, targetRect);
+    if (wrapped) {
+      return clampCropToMatte(
+        rgbCrop,
+        { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: wrapped.data },
+        alpha,
+        { preserveAlpha: true, linearBlend: true },
+      );
+    }
     const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
     const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
     const panel = mattePanel ?? imagePanel;
@@ -1166,6 +1208,22 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
 
     if (source.fit === 'contain' || source.fit === 'mark') {
       const finish = source.finish ?? 'print';
+      const wrapped = renderAssetOnCylinder(rgbCrop, alpha, asset, box, source.fit, finish, 2, targetRect);
+      if (wrapped) {
+        const placedBox = placedQuadNormRect(wrapped.corners, rgbCrop.roi, photoSize);
+        return {
+          ...rgbCrop,
+          data: wrapped.data,
+          surfaceAsset: {
+            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+            ...(source.fit === 'mark' ? { fit: 'mark' as const } : {}),
+            ...(source.box ? { box: { ...source.box } } : {}),
+            ...(placedBox ? { placedBox } : {}),
+            finish,
+            insetPx: 2,
+          },
+        };
+      }
       const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
       const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
       const panel = mattePanel ?? imagePanel;
