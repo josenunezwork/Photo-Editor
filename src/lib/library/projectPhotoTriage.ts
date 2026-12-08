@@ -22,7 +22,7 @@ export const PHOTO_TRIAGE_COPY = {
   faceUnavailable: (count: number) => `Face detection was unavailable for ${countNoun(count, 'photo')}; they were excluded from portrait ranking`,
   portraitLimit: 'Portrait detection is unavailable, so this ranks all included photos.',
   unavailable: (count: number) => `${countNoun(count, 'photo')} could not be measured and were excluded.`,
-  soft: 'Possible soft focus', noise: 'Possible noise', cast: 'Possible colour cast',
+  soft: 'Possible soft focus', noise: 'Possible noise', cast: 'Possible color cast',
   exposureReason: (e: PhotoMeasurements['exposure']) => `${(e.highlightsClipped * 100).toFixed(1)}% highlights clipped · ${(e.shadowsClipped * 100).toFixed(1)}% shadows clipped`,
   duplicate: (title: string) => `Near-duplicate of ${title}`,
   score: (score: number) => `Quality score ${score.toFixed(1)} / 100`,

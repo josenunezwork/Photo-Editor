@@ -7,7 +7,7 @@ export const FIRST_RUN_EMPTY_COPY = Object.freeze({
   addingPhotos: 'Finish adding files before adding more',
   editorStarting: 'Wait for the editor to finish opening',
   propertiesPhotoTitle: 'Choose a photo',
-  propertiesPhotoBody: 'Open a photo or try a sample to adjust its light, colour and effects.',
+  propertiesPhotoBody: 'Open a photo or try a sample to adjust its light, color and effects.',
   propertiesLayerTitle: 'Choose a layer',
   propertiesLayerBody: 'Select a layer in Layers to see its settings, or add one below.',
   layersPhotoBody: 'Open a photo to see its layers. Layers let you edit parts of an image separately.',

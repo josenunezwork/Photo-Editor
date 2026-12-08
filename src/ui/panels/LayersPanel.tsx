@@ -1445,13 +1445,13 @@ export function LayersPanel() {
   const duplicateLayerMeta = selectionCount > 1
     ? {
         ariaLabel: 'Duplicate ' + selectionCount.toString() + ' selected layers',
-        tooltip: 'Duplicate ' + selectionCount.toString() + ' selected layers in one step',
+        tooltip: 'Duplicate ' + selectionCount.toString() + ' selected layers',
       }
     : layerPanelFooterActionMeta('duplicate', footerActionContext);
   const deleteLayerMeta = selectionCount > 1
     ? {
         ariaLabel: 'Delete ' + selectionCount.toString() + ' selected layers',
-        tooltip: 'Delete ' + selectionCount.toString() + ' selected layers in one step',
+        tooltip: 'Delete ' + selectionCount.toString() + ' selected layers',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
   const moveSiblings = document?.layers.filter(layer => layer.parentId === activeLayer?.parentId) ?? [];
@@ -3032,7 +3032,7 @@ function LayerRow({
   const batchVisibilityMeta = selected && selectedLayerCount > 1
     ? {
         ariaLabel: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers',
-        tooltip: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers in one step',
+        tooltip: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers',
       }
     : visibilityMeta;
   const targetMeta = layerTargetActionMeta(layer, pixelActive);

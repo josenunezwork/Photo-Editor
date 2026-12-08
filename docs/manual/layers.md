@@ -214,7 +214,7 @@ available for review); **Cancel** leaves the stack as it was. Existing immediate
 and shortcuts remain available. If filters hide the structure, use **Clear Filters to Organize**
 before reviewing it. A changed selection or document requires a fresh review.
 
-- **Add raster layer** (plus icon) — adds an empty raster layer immediately.
+- **New layer** (plus icon) — adds an empty raster layer immediately.
 - **Group Options** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
 - **Duplicate layer** (copy icon).

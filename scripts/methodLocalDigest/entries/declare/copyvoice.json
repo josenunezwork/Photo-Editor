@@ -1,0 +1,1 @@
+{ "lane": "copyvoice", "files": ["src/lib/image/open.ts"], "kind": "equivalent", "reason": "One user-visible notice string changed spelling (colours to colors); no decode, colour conversion or pixel path changed, so no saved Look output or hold can differ." }

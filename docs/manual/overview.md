@@ -25,7 +25,7 @@ Two things it is not:
 - It is not a cloud service. See the next section.
 
 The **Help ▸ About GIMPshop Web** dialog shows the running version and build SHA, and describes the
-app as a "Client-side, WebGL2 photo editor".
+app as a "A photo editor that runs in your browser".
 
 ## Everything happens on your device
 
