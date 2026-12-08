@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d9d09b51b7ce7c3fa904731969c0ada1d238a254",
-  "editorRevision": "d9d09b51b7ce7c3fa904731969c0ada1d238a254",
+  "qualifiedBase": "04f80b197693888e517e293c192e12a1b9dbbaa1",
+  "editorRevision": "04f80b197693888e517e293c192e12a1b9dbbaa1",
   "files": [
     {
       "path": "index.html",
@@ -5288,6 +5288,11 @@
       "path": "src/lib/automation/generalImage/collection/collectionTypes.ts",
       "sha256": "e37a4062ff252277467fa5e638c0b5dc0c06b5e0b46aaa6d578c63f6ab953adb",
       "bytes": 12349
+    },
+    {
+      "path": "src/lib/automation/generalImage/colorRegionQuery.ts",
+      "sha256": "cfbba32e451237f61bcd7583d1ba7ebcb5d4f52acee8ca9077f59cdc1f620dfc",
+      "bytes": 7132
     },
     {
       "path": "src/lib/automation/generalImage/compositeGenerativeGrounding.ts",
@@ -18251,8 +18256,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "a2228cdf7494a815d28a8a24e6831bc2a721fe4017f6798c8cd3f62785a70768",
-      "bytes": 148888
+      "sha256": "bf3e629cb5e2247b2b4642f58747e7e9cd3f565078a590facea5ba4e48b4c085",
+      "bytes": 149173
     }
   ]
 }
