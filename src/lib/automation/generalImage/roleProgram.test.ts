@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import type { LayerProgramWireScene } from './layerProgramContract';
+import { generalImageLayerProgramReplyAllowed, parseLayerProgram, type LayerProgramWireScene } from './layerProgramContract';
+import { applyLayerProgramDiff } from './layerProgramRepair';
 import type { LayerProgram, PartAtlas, PartQuery } from './layerProgramTypes';
 import {
   assertReadOnlyMethodV1ToV5,
@@ -12,6 +13,7 @@ import {
   isLegacyReadOnlyMethodSchema,
   parseRoleProgram,
 } from './roleProgram';
+import { createLocalStorageProgramMemoryStore } from './roleProgramMemory';
 import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 
 function mockAtlas(parts: readonly string[]): PartAtlas {
@@ -322,5 +324,154 @@ describe('generalizing kept query ids', () => {
     // An unscoped speck search is photo-specific as well: RoleQuery has no form to re-ground it.
     expect(generalize({ kind: 'scattered-defects' })).toBeNull();
     expect(generalize({ kind: 'scattered-defects', near })).toBeNull();
+  });
+});
+
+describe('photo-specific queries scoping another query (review round 1)', () => {
+  const SHA_1 = '1'.repeat(64);
+  const SHA_2 = '2'.repeat(64);
+  const makeScene = (): LayerProgramWireScene => ({
+    native: { width: 1200, height: 1200 },
+    working: { width: 512, height: 512 },
+    backdrop: 'plain',
+    subject: { x: 80, y: 60, width: 340, height: 390 },
+    tilt: null,
+    corners: [],
+    logoReference: false,
+    upscale: false,
+    parts: [
+      { pick: 1, id: 'product', kind: 'product', label: 'Product', box: { left: 1500, top: 1200, right: 8200, bottom: 8800 }, reliable: true },
+      { pick: 2, id: 'backdrop', kind: 'backdrop', label: 'Backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
+      { pick: 3, id: 'corner-mark:top-right', kind: 'logo', label: 'Corner badge', box: { left: 7800, top: 400, right: 9600, bottom: 1800 }, reliable: true },
+    ],
+  });
+  const near = { left: 4000, top: 4000, right: 6000, bottom: 6000 };
+  const photoSpecificKinds: readonly PartQuery[] = [
+    { kind: 'sam-points', foreground: [[5000, 5000]], background: [[2000, 2000]] },
+    { kind: 'color-region', seed: [5000, 5000], near },
+    { kind: 'scattered-defects', surface: { pick: 1 }, near },
+    { kind: 'attached-shadow', of: { pick: 1 } },
+  ];
+  const legitimateProgram: LayerProgram = {
+    programId: 'lp-legit',
+    sourceSha256: SHA_1,
+    steerEpoch: 0,
+    intent: [{ id: 'i-1', say: 'Remove letters.', layerId: 'l-mark' }],
+    queries: [{ id: 'submark', query: { kind: 'find', noun: 'letters', count: 'all', within: { pick: 3 } } }],
+    pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'submark' }, source: { fill: 'match-ring' }, detail: 'none' }],
+    reframe: null,
+    post: [],
+    attempts: [],
+  };
+
+  it('does not reinforce a stored recipe from a find scoped inside clicks, a seed colour, specks or a shadow', async () => {
+    const scene = makeScene();
+    const backing = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: (k: string, v: string) => { backing.set(k, v); },
+    };
+    const store = createLocalStorageProgramMemoryStore('mem.key', storage);
+    const seeded = await store.admitKeptProgram({
+      program: legitimateProgram, scene, goal: 'Remove letters.', keptByPerson: true, measuredChecksPassed: true, nowMs: 1000,
+    });
+    expect(seeded.status).toBe('admitted');
+    const rawBefore = backing.get('mem.key');
+
+    // A repair turn may offer this shape today.
+    const repairReply = {
+        kind: 'layer-program-repair',
+        targetLayerId: 'l-mark',
+        queries: [
+          { id: 'logo', query: { kind: 'sam-points', foreground: [[5000, 5000]], background: [[2000, 2000]] } },
+          { id: 'submark', query: { kind: 'find', noun: 'letters', count: 'all', within: { part: 'logo' } } },
+        ],
+        replacementLayers: [
+          { id: 'l-mark', kind: 'patch', where: { part: 'submark' }, source: { fill: 'match-ring' }, detail: 'none' },
+        ],
+        reframe: null,
+        summary: 'Click the center decal and find its letters.',
+      } as const;
+    expect(generalImageLayerProgramReplyAllowed(
+      repairReply,
+      {
+        mode: 'repair',
+        scene,
+        refusedRungs: [],
+        currentProgram: { ...legitimateProgram, sourceSha256: SHA_2 },
+        repair: {
+          targetLayerId: 'l-mark',
+          doubt: { layerId: 'l-mark', primitive: 'edit-effect', about: 'where', box: near, from: 'review', gating: true, note: 'Missed center decal.' },
+          triedRungs: [],
+          frozenLayerIds: [],
+          replayLayerIds: [],
+        },
+      },
+      false,
+    )).toBe(true);
+
+    for (const photoQuery of photoSpecificKinds) {
+      for (const scope of ['find', 'auto-hardware'] as const) {
+        const scoped: PartQuery = scope === 'find'
+          ? { kind: 'find', noun: 'letters', count: 'all', within: { part: 'logo' } }
+          : { kind: 'auto-hardware', inside: { part: 'logo' } };
+        const program = parseLayerProgram({
+          programId: 'lp-photo2-clicks',
+          sourceSha256: SHA_2,
+          steerEpoch: 1,
+          intent: [{ id: 'i-1', say: 'Remove center decal letters.', layerId: 'l-mark' }],
+          queries: [{ id: 'logo', query: photoQuery }, { id: 'submark', query: scoped }],
+          pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'submark' }, source: { fill: 'match-ring' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          attempts: [],
+        });
+        expect(program).not.toBeNull();
+        if (!program) continue;
+        expect(generalizeLayerProgramToRoleProgram({ program, scene, goal: 'Remove center decal letters.' }), `${photoQuery.kind} via ${scope}`).toBeNull();
+        const admit = await store.admitKeptProgram({
+          program, scene, goal: 'Remove center decal letters.', keptByPerson: true, measuredChecksPassed: true, nowMs: 9000,
+        });
+        expect(admit.status, `${photoQuery.kind} via ${scope}`).toBe('rejected');
+        expect(backing.get('mem.key')).toBe(rawBefore);
+      }
+    }
+  });
+
+  it('does not generalize when a diff puts the scoped query before the clicks it scopes', () => {
+    const scene = makeScene();
+    const afterDiff = applyLayerProgramDiff(
+      { ...legitimateProgram, sourceSha256: SHA_2, queries: [{ id: 'submark', query: { kind: 'find', noun: 'letters', count: 'all' } }] },
+      {
+        kind: 'layer-program-diff',
+        intent: [],
+        queries: [
+          { id: 'logo', query: { kind: 'sam-points', foreground: [[5000, 5000]], background: [[2000, 2000]] } },
+          { id: 'submark', query: { kind: 'find', noun: 'letters', count: 'all', within: { part: 'logo' } } },
+        ],
+        removeLayerIds: [],
+        upsertPre: [],
+        reframe: null,
+        keepReframe: true,
+        upsertPost: [],
+        summary: 'Scope letters to clicked decal.',
+      },
+      1,
+    );
+    expect(afterDiff.queries.map(q => q.id)).toEqual(['submark', 'logo']);
+    expect(generalizeLayerProgramToRoleProgram({ program: afterDiff, scene, goal: 'Remove center decal letters.' })).toBeNull();
+  });
+
+  it('still lifts a find scoped inside an earlier find with a role-word id', () => {
+    const scene = makeScene();
+    const logoFind: PartQuery = { kind: 'find', noun: 'decal', count: 'one' };
+    const scoped: PartQuery = { kind: 'find', noun: 'letters', count: 'all', within: { part: 'logo' } };
+    const program: LayerProgram = {
+      ...legitimateProgram,
+      queries: [{ id: 'logo', query: logoFind }, { id: 'submark', query: scoped }],
+    };
+    const role = generalizeLayerProgramToRoleProgram({ program, scene, goal: 'Remove letters.' });
+    expect(role).not.toBeNull();
+    expect(JSON.stringify(role)).toContain('"within":{"part":"logo"}');
   });
 });

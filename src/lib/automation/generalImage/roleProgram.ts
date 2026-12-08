@@ -1244,6 +1244,12 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
           : { role: ref.role, ...(ref.selection !== undefined ? { selection: ref.selection } : {}) })
       : { part: ref.part };
 
+  // A reference to one of this program's own queries resolves only to what that query lifted to. It never falls
+  // through to a scene part or a role word with the same id: `{ part: 'logo' }` naming clicks is not the logo role.
+  // Ids are collected up front because a diff or repair can list a query before the query it is scoped by.
+  const declaredQueryIds = new Set<PartId>(program.queries.map(entry => entry.id));
+  const autoPeopleQueryIds = new Set<PartId>();
+
   const mapPartRef = (ref: PartRef, liftedQueryIds: ReadonlySet<PartId>): RoleRef | null => {
     if ('pick' in ref) {
       const mapped = pickToRole.get(ref.pick);
@@ -1255,6 +1261,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       return cloneRoleRef(mapped);
     }
     if (singleProductPartIds.has(ref.part)) return null;
+    if (declaredQueryIds.has(ref.part) && !liftedQueryIds.has(ref.part) && !autoPeopleQueryIds.has(ref.part)) return null;
     const known = partToRole.get(ref.part);
     if (known) return cloneRoleRef(known);
     if (liftedQueryIds.has(ref.part)) return { part: ref.part };
@@ -1288,6 +1295,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
         continue;
       case 'auto-people':
         partToRole.set(entry.id, { role: 'person' });
+        autoPeopleQueryIds.add(entry.id);
         continue;
       case 'auto-hardware':
       case 'interior-holes': {
