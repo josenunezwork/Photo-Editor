@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d232c038d1afc310078584756c0d8a38a4d6d1d7",
-  "editorRevision": "d232c038d1afc310078584756c0d8a38a4d6d1d7",
+  "qualifiedBase": "b05020c45dd4ff995719f02bd06bfbbccfbc172b",
+  "editorRevision": "b05020c45dd4ff995719f02bd06bfbbccfbc172b",
   "files": [
     {
       "path": "index.html",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "2bc674334badce3fd8d7ff39e3ec08ad18153e2811a781f27f6e07569b27a57c",
-      "bytes": 161564
+      "sha256": "b6f65dedfeaae07e5cb788b68b0cf929631cfb77dfc04b963a7e59defdb52e5d",
+      "bytes": 162396
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "785e2c3e7d0403012a7ef8c107bbb896c8344cf22cc1ac7b163394b580ded1de",
-      "bytes": 335968
+      "sha256": "6bc8c11310d6738420cbfc923f24a3cb378d36e2fcad28015f5d70f0c7b53c4e",
+      "bytes": 338773
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
