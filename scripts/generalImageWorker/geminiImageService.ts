@@ -448,12 +448,6 @@ export function focusWindowHasEnoughExteriorAnchors(
 }
 
 /**
- * Selects the full-frame or focus-window carrier and effective size ('1K' | '2K').
- * Under imageSize 'auto', uses '2K' (2528x1696) whenever the padded focus crop or unmasked frame has
- * max(width, height) > 1024 or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K'
- * otherwise. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
- */
-/**
  * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected; cropped to the focus
  * window when there is one. A soft zone that does not match the source grid is refused before anything is sent.
  */
@@ -474,6 +468,12 @@ function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null)
   return { core, protectedPixels };
 }
 
+/**
+ * Selects the full-frame or focus-window carrier and effective size ('1K' | '2K').
+ * Under imageSize 'auto', uses '2K' (2528x1696) whenever the padded focus crop or unmasked frame has
+ * max(width, height) > 1024 or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K'
+ * otherwise. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
+ */
 export function selectGeminiFullFramePlan(
   width: number,
   height: number,

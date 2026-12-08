@@ -49,6 +49,16 @@ import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbou
 import { auditPaidNeighbours, paidNeighbourIds } from './paidNeighbourAttacks';
 import { runPaidPipelineDryRun } from './paidPipelineDryRun';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Check ids, results and paths — Check ids, result shapes, subset ids, the development-path guard, Python resolution and timing.
+//   2. Receipt evaluation — Insertion, damage-repair and blocked-verdict receipt checks.
+//   3. Subset and turn-1 checks — Insertion and damage subsets and the turn-1 local-first and crop-hold check.
+//   4. Worker and paid-carrier check — The Python exec driver, boundary measures and the worker plus paid-carrier check.
+//   5. Typecheck, cassette and ratchet checks — Scripts typecheck, cassette replay, the paid dry run and the live guard ratchet.
+//   6. Runner — Runs the selected checks within the budget and summarises them.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Check ids, results and paths ──────────────────────────────────────────
 const exec = promisify(execFile);
 
 export const RUNTIME_GATE_CHECK_IDS = [
@@ -189,6 +199,7 @@ async function timed(
   }
 }
 
+// ── 2. Receipt evaluation ────────────────────────────────────────────────────
 export interface InsertionReceiptTableRow {
   readonly split: string;
   readonly family: string;
@@ -346,6 +357,7 @@ export function findBlockedVerdictInJson(path: string, rawJson: string): Blocked
   return null;
 }
 
+// ── 3. Subset and turn-1 checks ──────────────────────────────────────────────
 async function runInsertionBlendSubsetCheck(repo: string, workDir: string, python: string): Promise<RuntimeGateCheckResult> {
   return timed('insertion-blend-subset', async () => {
     const env = childEnv(python);
@@ -772,6 +784,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
   });
 }
 
+// ── 4. Worker and paid-carrier check ─────────────────────────────────────────
 const PYTHON_EXEC_DRIVER = `
 import base64, json, sys
 import numpy as np
@@ -1220,6 +1233,7 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
   });
 }
 
+// ── 5. Typecheck, cassette and ratchet checks ────────────────────────────────
 async function runTypecheckScriptsCheck(repo: string): Promise<RuntimeGateCheckResult> {
   return timed('typecheck-scripts', async () => {
     try {
@@ -1490,6 +1504,7 @@ async function runGuardRatchetCheck(
   });
 }
 
+// ── 6. Runner ────────────────────────────────────────────────────────────────
 export interface RunRuntimeGateOptions {
   readonly repo: string;
   readonly only?: readonly RuntimeGateCheckId[];

@@ -280,8 +280,9 @@ describe('projectMethodBrandMarks shared learner', () => {
   }, 30_000);
 
   it('prevents the sample step and job run from diverging onto separate brand-mark learners', async () => {
-    const [dialogSrc, flowSrc, coordinatorSrc, marksSrc, markUiSrc, rasterSrc] = await Promise.all([
+    const [dialogSrc, authoringSrc, flowSrc, coordinatorSrc, marksSrc, markUiSrc, rasterSrc] = await Promise.all([
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx'), 'utf8'),
+      readFile(resolve(process.cwd(), 'src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodFlow.ts'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/automationRuntime/AutomationJobCoordinatorProvider.tsx'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts'), 'utf8'),
@@ -289,8 +290,10 @@ describe('projectMethodBrandMarks shared learner', () => {
       readFile(resolve(process.cwd(), 'src/lib/library/projectPhotoBrandRaster.ts'), 'utf8'),
     ]);
 
-    expect(dialogSrc).toContain('learnProjectBrandMarks');
+    expect(dialogSrc).toContain('useProjectLookAuthoring');
     expect(dialogSrc).not.toContain('learnProjectThumbnailBrandMarks');
+    expect(authoringSrc).toContain('learnProjectBrandMarks');
+    expect(authoringSrc).not.toContain('learnProjectThumbnailBrandMarks');
     expect(flowSrc).toContain('learnProjectBrandMarks');
     expect(coordinatorSrc).toContain('learnProjectBrandMarks');
 
