@@ -49,6 +49,8 @@ interface ProgramWorkerSources {
   readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
   readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
   readonly onMarkReplaceDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
+  /** Receives the sentence that says whether a paid graphic print was shown (see graphicPrintSource.ts). */
+  readonly onGraphicPrintNote?: (note: string) => void;
   /** Reports each worker layer-source result, including the removal method the solver chose (3 LaMa, 4 patch synthesis). */
   readonly onWorkerSourceOutcome?: (outcome: Readonly<{
     kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string;
@@ -960,6 +962,7 @@ function workerSourcesForStage(
       ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
       // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
       ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
+      ...(input.onGraphicPrintNote ? { noteGraphicPrint: input.onGraphicPrintNote } : {}),
     });
   };
 }

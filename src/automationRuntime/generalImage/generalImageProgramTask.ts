@@ -144,6 +144,7 @@ import {
   downsampleRgba8StraightAlpha,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
+import { GRAPHIC_PRINT_NOT_SENT, graphicPrintAllowsPermission, graphicPrintReferenceToSend } from './graphicPrintDispatch';
 import {
   isWholePhotoEngineRegionCoverage,
   measureMaskEditableFraction,
@@ -1341,6 +1342,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         alpha: Uint8Array;
         ring: Uint8Array;
         softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+        graphicPrint?: true;
       }>,
       frame: GeneralImageRetainedFrame | null,
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
@@ -1419,8 +1421,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         ? null
         : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
       const approvedReferences = ports.approvedReferences();
-      const approvedRefsToSend =
-        !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
+      // A graphic print sends the one graphic it places, and only when the person approved that graphic for sending.
+      const graphicReference = req.graphicPrint
+        ? graphicPrintReferenceToSend({ request: req, assets: captured.assets, approvedReferences, supported: imageServiceSupportsApprovedReferences(activeImageService), framed: Boolean(frame) })
+        : null;
+      const approvedRefsToSend = graphicReference ? [graphicReference]
+        : !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
           ? approvedReferences
           : [];
       const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
@@ -1434,11 +1440,13 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
       if (surgicalCheckpointRaster && !surgicalCheckpoint) throw new Error('Could not encode surgical checkpoint pixels.');
       // A crop-only removal's soft zone on the source grid (red = core, green = protected) for the carrier composition.
-      const softZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && req.softZone && serviceMask
-        && !frame && !framedInput && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
-        && source.width * source.height * 3 <= GENERAL_IMAGE_LIMITS.maxTotalPixels
+      const softZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate' || graphicReference) && req.softZone && serviceMask
+        // A person's own area travels as an unreframed permission; only a graphic print may carry a soft zone beside it.
+        && !frame && (!framedInput || graphicReference !== null && graphicPrintAllowsPermission(framedInput)) && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
+        && source.width * source.height * (framedInput ? 4 : 3) <= GENERAL_IMAGE_LIMITS.maxTotalPixels
         ? encodeSoftZonePixels(req.softZone, crop, stageSize) : null;
 
+      if (graphicReference && !softZone) throw new SourceUnavailableError('source:generative', GRAPHIC_PRINT_NOT_SENT);
       const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
         {
           version: GENERAL_IMAGE_PROTOCOL,
@@ -1603,6 +1611,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       signal,
       upscale: upscaleReframe,
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
+      onGraphicPrintNote: note => { if (current()) ports.journal('experiment', note, undefined, undefined, 'observation'); },
       onWorkerSourceOutcome: outcome => {
         if (!current()) return;
         ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome, summary: outcome.summary.slice(0, 300) })]
