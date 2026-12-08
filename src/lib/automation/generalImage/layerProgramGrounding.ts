@@ -316,7 +316,7 @@ export async function groundLayerProgramQueries(
   }
   for (const entry of program.queries) {
     signal.throwIfAborted();
-    const { affected, framed, targets, scope, context } = planOf(entry);
+    const { affected, framed, scope, context } = planOf(entry);
     if (reuses(entry)) {
       resolvedIds.push(entry.id);
       continue;
