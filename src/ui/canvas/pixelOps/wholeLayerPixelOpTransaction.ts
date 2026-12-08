@@ -58,8 +58,12 @@ export interface WholeLayerPixelOpTransaction {
   /** The history publication must witness this exact deferred document revision. */
   expectedDocumentId: string;
   expectedRevision: number;
-  /** Exact readback made after the deferred document/resource fence. */
-  original: ReadbackPixels;
+  /**
+   * Exact readback made after the deferred document/resource fence, or `null`
+   * when its bytes were handed to a worker. Read only when `verifyRollback` is
+   * omitted; without either, a rollback cannot be confirmed.
+   */
+  original: ReadbackPixels | null;
   expected: ReadbackPixels;
   copyLayer: (sourceId: string, targetId: string) => boolean;
   upload: () => void;
@@ -150,7 +154,7 @@ export function commitWholeLayerPixelOpTransaction(
         rollbackConfirmed = transaction.restoreLayer(transaction.backupId, transaction.layerId)
           && (transaction.verifyRollback
             ? transaction.verifyRollback()
-            : wholeLayerPixelOpReadbackMatches(transaction.original, transaction.readback()));
+            : transaction.original !== null && wholeLayerPixelOpReadbackMatches(transaction.original, transaction.readback()));
       } catch {
         rollbackConfirmed = false;
       }

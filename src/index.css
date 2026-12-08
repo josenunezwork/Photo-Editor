@@ -124,7 +124,7 @@
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, 12 px under
    * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
-   * notice arrives. Notices stack downward to two, then the seat scrolls. The seat itself
+   * notice arrives. Notices stack downward to about two, then the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */
   .app-chrome[data-hub-open='false'] > .editor-notice-seat {
@@ -134,7 +134,7 @@
     inset-inline: var(--toolbar-w) 0;
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: calc(2 * 2.25rem + 0.5rem + 0.5rem);
+    max-height: 8rem;
     overflow-x: hidden;
     padding: 0.25rem 0;
     pointer-events: none;
@@ -166,8 +166,21 @@
     box-shadow: none;
   }
 
+  /*
+   * A notice is one line most of the time, but a failure says what happened, what is safe and
+   * what to do, and the last sentence is the action. It grows to four lines rather than hiding
+   * that sentence behind a scrollbar macOS does not draw. `.editor-notice-seat > *` above
+   * still pins the other seat guests to one row.
+   */
   .app-chrome[data-hub-open='false'] .editor-notice {
-    height: 2.25rem;
+    --editor-notice-message-max: 4rem;
+    height: auto;
+    min-height: 2.25rem;
+    padding-block: 0.125rem;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > .editor-notice {
+    height: auto;
   }
 
   /*
@@ -438,6 +451,10 @@
 	    cursor: zoom-in;
 	  }
 
+	  .cursor-zoom-tool-out {
+	    cursor: zoom-out;
+	  }
+
 		  .cursor-picker-tool {
 		    cursor: crosshair;
 		  }
@@ -460,6 +477,11 @@
 
 		  .cursor-crop-nwse {
 		    cursor: nwse-resize;
+		  }
+
+		  /* Curved double arrow: a press here turns the photo. */
+		  .cursor-transform-rotate {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3C/svg%3E") 12 12, alias;
 		  }
 
 		  .cursor-select-add {
@@ -713,9 +735,44 @@
   }
 }
 
+/*
+ * The keyboard focus ring is an outline, drawn here outside every @layer so no utility can defeat it. A box-shadow ring
+ * (above, in the components layer) loses to any `shadow-*`, `ring-*` or `!shadow-none` on the same element, and
+ * `outline-none` cannot touch an unlayered outline. The inset offset keeps it inside an overflow-hidden parent and
+ * follows the element's radius (pill or square). Variants change the hue through --focus-ring-color, never the rule.
+ */
+.focus-ring:focus-visible,
+.focus-ring-danger:focus-visible {
+  outline: 2px solid var(--focus-ring-color, var(--accent-hover));
+  outline-offset: -2px;
+}
+
+/* A native checkbox, radio or range has no padding box to hold an inset ring: draw it just outside. */
+.focus-ring:focus-visible:is(input[type='checkbox'], input[type='radio'], input[type='range']) {
+  outline-offset: 1px;
+}
+
+.focus-ring-danger:focus-visible {
+  --focus-ring-color: rgba(255, 255, 255, 0.92);
+}
+
+.focus-ring-within:focus-within {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .focus-ring:focus-visible,
+  .focus-ring-danger:focus-visible,
+  .focus-ring-within:focus-within {
+    outline-color: CanvasText;
+  }
+}
+
 /* Ask owns its focus hue; manual tools retain the personalized system accent. */
 .ask-focus-ring:focus-visible,
 [data-creative-partner-host] .focus-ring:focus-visible {
+  --focus-ring-color: var(--ask-hover);
   box-shadow:
     inset 0 0 0 2px var(--ask-hover),
     0 0 0 3px color-mix(in srgb, var(--ask-hover) 45%, transparent);
@@ -732,6 +789,7 @@
 }
 
 .ask-focus-ring.bg-ask-action:focus-visible {
+  --focus-ring-color: var(--on-ask-action);
   box-shadow:
     inset 0 0 0 2px var(--on-ask-action),
     0 0 0 3px var(--ask-hover);
@@ -869,6 +927,7 @@
 
   /* A blue inset disappears into a blue action. White separates focus from the fill. */
   :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
+    --focus-ring-color: var(--bg-input);
     box-shadow:
       inset 0 0 0 2px var(--bg-input),
       0 0 0 3px var(--action-border);

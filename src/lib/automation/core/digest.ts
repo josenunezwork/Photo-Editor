@@ -8,6 +8,10 @@ export interface Sha256DigestOptions {
 }
 
 function inputWithDomain(bytes: Uint8Array, domain: string | undefined): Uint8Array<ArrayBuffer> {
+  // `subtle.digest` copies its input before it returns, so bytes over a plain ArrayBuffer are hashed
+  // in place: a copy here would only double the memory of a photo-sized buffer. WebCrypto refuses a
+  // view over a SharedArrayBuffer, so that one is still copied.
+  if (domain === undefined && bytes.buffer instanceof ArrayBuffer) return bytes as Uint8Array<ArrayBuffer>;
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   if (domain === undefined) return copy;
@@ -27,7 +31,7 @@ function hex(bytes: Uint8Array): Sha256Hex {
   return result;
 }
 
-/** Hashes a copied byte sequence; an optional domain is separated with a NUL byte. */
+/** Hashes a byte sequence as it is when called; an optional domain is separated with a NUL byte. */
 export async function sha256Bytes(bytes: Uint8Array, options?: Sha256DigestOptions): Promise<Sha256Hex> {
   const subtle = options?.subtle ?? globalThis.crypto?.subtle;
   if (!subtle) throw new Error('WebCrypto SHA-256 is unavailable.');

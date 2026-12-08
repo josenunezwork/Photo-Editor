@@ -84,9 +84,29 @@ describe('hitTransformHandle', () => {
   });
 
   it('scales every hit radius by zoom, so handles stay the same screen size', () => {
-    // 8 document px from the corner: inside the handle at 1×, outside it at 4×.
-    expect(hitTransformHandle(BOX, { x: 108, y: 50 }, 1)).toEqual({ kind: 'corner', index: 0 });
-    expect(hitTransformHandle(BOX, { x: 108, y: 50 }, 4)).toEqual({ kind: 'body', index: 0 });
+    // About 10 document px from the corner: inside the handle at 1×, outside it at 4×.
+    expect(hitTransformHandle(BOX, { x: 107, y: 57 }, 1)).toEqual({ kind: 'corner', index: 0 });
+    expect(hitTransformHandle(BOX, { x: 107, y: 57 }, 4)).toEqual({ kind: 'body', index: 0 });
+  });
+
+  it('grabs a corner from 10 screen px away at every zoom', () => {
+    for (const zoom of [0.5, 1, 4, 16]) {
+      const slop = 10 / zoom;
+      expect(hitTransformHandle(BOX, { x: 100 + slop, y: 50 }, zoom)).toEqual({ kind: 'corner', index: 0 });
+      expect(hitTransformHandle(BOX, { x: 300, y: 150 - slop }, zoom)).toEqual({ kind: 'corner', index: 2 });
+    }
+  });
+
+  it('stretches from anywhere along a side, not only the midpoint handle', () => {
+    // Far from the midpoint (200, 50) and from both corners, 5 px either side of the line.
+    expect(hitTransformHandle(BOX, { x: 140, y: 45 }, 1)).toEqual({ kind: 'edge', index: 0 });
+    expect(hitTransformHandle(BOX, { x: 140, y: 55 }, 1)).toEqual({ kind: 'edge', index: 0 });
+    expect(hitTransformHandle(BOX, { x: 305, y: 80 }, 1)).toEqual({ kind: 'edge', index: 1 });
+    expect(hitTransformHandle(BOX, { x: 260, y: 154 }, 1)).toEqual({ kind: 'edge', index: 2 });
+    expect(hitTransformHandle(BOX, { x: 96, y: 130 }, 1)).toEqual({ kind: 'edge', index: 3 });
+    // Past the slop the body and the outside keep their meaning.
+    expect(hitTransformHandle(BOX, { x: 140, y: 60 }, 1)).toEqual({ kind: 'body', index: 0 });
+    expect(hitTransformHandle(BOX, { x: 200, y: 20 }, 1)).toBeNull();
   });
 });
 
@@ -125,8 +145,18 @@ describe('cursorClassForTransformHandle', () => {
     expect(cursorClassForTransformHandle({ kind: 'edge', index: 0 })).toBe('cursor-crop-ns');
     expect(cursorClassForTransformHandle({ kind: 'edge', index: 1 })).toBe('cursor-crop-ew');
     expect(cursorClassForTransformHandle({ kind: 'body', index: 0 })).toBe('cursor-crop-move');
-    expect(cursorClassForTransformHandle({ kind: 'rotate', index: 0 })).toBeNull();
+    expect(cursorClassForTransformHandle({ kind: 'rotate', index: 0 })).toBe('cursor-transform-rotate');
     expect(cursorClassForTransformHandle(null)).toBeNull();
+  });
+
+  it('points the resize arrow along the handle direction of a rotated photo', () => {
+    const turned = cornersRotated(BOX, quadCentroid(BOX), Math.PI / 2);
+    // Edge 0 was the top side; after a quarter turn it faces right.
+    expect(cursorClassForTransformHandle({ kind: 'edge', index: 0 }, turned)).toBe('cursor-crop-ew');
+    expect(cursorClassForTransformHandle({ kind: 'edge', index: 1 }, turned)).toBe('cursor-crop-ns');
+    expect(cursorClassForTransformHandle({ kind: 'corner', index: 0 }, turned)).toBe('cursor-crop-nesw');
+    expect(cursorClassForTransformHandle({ kind: 'corner', index: 0 }, BOX)).toBe('cursor-crop-nwse');
+    expect(cursorClassForTransformHandle({ kind: 'edge', index: 3 }, BOX)).toBe('cursor-crop-ew');
   });
 });
 

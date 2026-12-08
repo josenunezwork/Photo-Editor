@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { composeGenerativeZone, composePaidCarrierResult, weightGenerativeSoftZone } from './composePaidCarrierResult';
+import { composeGenerativeZone, composePaidCarrierResult, ringGrainScope, weightGenerativeSoftZone } from './composePaidCarrierResult';
 
 // Synthetic textured surface: a dark mark in the tight core, a cast-shadow halo ring around it inside the soft zone,
 // and a protected print the generated carrier also changes. softZone is a new input: before it existed the protected
@@ -131,4 +131,68 @@ it('soft-zone weighting fades a cast-shadow tail into the source with no step at
   expect(outside).toBe(0);
   // The tail itself falls about 0.94 levels per ring.
   expect(maxJump, JSON.stringify(profile.map(v => Math.round(v * 10) / 10))).toBeLessThan(2);
+});
+
+it('carries the generated surface across the core rim, so a faint dark outline beside the core leaves no ring', () => {
+  // A round sticker core with a 2 px contact-shadow rim just outside it, 5 levels dark: below the 2-sigma soft-zone ramp,
+  // so before the rim weight the source rim survived and stepped exactly on the sticker's outline (live sneaker, check 10).
+  const cx = 96, cy = 96, r = 24;
+  const dist = (x: number, y: number) => Math.hypot(x - cx, y - cy);
+  const roundCore = plane((x, y) => dist(x, y) <= r);
+  const rimSource = raster((x, y) => {
+    const d = dist(x, y);
+    if (d <= r) return [200, 30, 30, 255];
+    const base = tone(x, y) + noise(x, y, 1);
+    return grey(d <= r + 2 ? base - 5 : base);
+  });
+  const carrier = raster((x, y) => grey(tone(x, y) + noise(x, y, 2) + 2));
+  const result = composePaidCarrierResult({
+    source: rimSource, frame: carrier.slice(), mask: zoneRgba, width, height, target: { source: rimSource, mask: zoneRgba, width, height },
+    focus: null, fullFrame: true, gateMode: 'off', targetRects: null, patchKind: 'remove', prompt: 'Remove the sticker.',
+    softZone: { core: roundCore, protectedPixels: null },
+  });
+  // Residual against the clean tone, averaged per band: just inside the core edge, on the rim, and beyond it.
+  const band = (lo: number, hi: number) => {
+    let sum = 0, count = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const d = dist(x, y);
+      if (d > lo && d <= hi) { sum += result.pixels[(y * width + x) * 4]! - tone(x, y); count++; }
+    }
+    return sum / count;
+  };
+  const inside = band(r - 4, r), rim = band(r, r + 2), beyond = band(r + 2, r + 5);
+  expect(Math.abs(rim - inside)).toBeLessThan(1.5);
+  expect(Math.abs(rim - beyond)).toBeLessThan(1.5);
+});
+
+it('reads ring-grain statistics outside the whole soft zone and grains only where the scope wrote', () => {
+  // Live check 10 (cable photo): with the write scope as the grain mask, its "exterior" was kept source inside the zone
+  // (shadow edges); the grain went to quilt mode and stamped dark stipple over the fill.
+  const n = 16, lock = new Uint8Array(n * 4), zoneRgba = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { if (i >= 4 && i < 8) lock[i * 4 + 3] = 255; if (i >= 2 && i < 12) zoneRgba[i * 4 + 3] = 255; }
+  const restoration = Float32Array.from({ length: n }, () => 0.95);
+  const plain = ringGrainScope(lock, null, restoration);
+  expect(plain.mask).toBe(lock);
+  expect(plain.generatedWeight).toBe(restoration);
+  const soft = ringGrainScope(lock, zoneRgba, restoration);
+  expect(soft.mask).toBe(zoneRgba);
+  expect(Array.from(soft.generatedWeight!).map(v => Math.round(v * 100) / 100)).toEqual(Array.from({ length: n }, (_, i) => i >= 4 && i < 8 ? 0.95 : 0));
+  expect(Array.from(ringGrainScope(lock, zoneRgba, undefined).generatedWeight!)).toEqual(Array.from({ length: n }, (_, i) => i >= 4 && i < 8 ? 1 : 0));
+});
+
+it('reads the local carrier offset only where carrier and source agree: a shadow leaving the zone does not darken the fill', () => {
+  // Live check 10 (cable photo): the plug's shadow ran out of the zone; the source shadow on the ring differs from the
+  // carrier by design, and averaging it in stamped a dark block on the zone corner.
+  const zoneBox = (x: number, y: number) => inBox(x, y, 40, 152);
+  const coreBox = (x: number, y: number) => x >= 70 && x < 110 && y >= 132 && y < 146;
+  const shadowOut = (x: number, y: number) => x >= 60 && x < 100 && y >= 140 && y < 170; // crosses the zone's bottom side
+  const surface = (x: number, y: number) => tone(x, y) + noise(x, y, 1);
+  const src = raster((x, y) => coreBox(x, y) ? [30, 25, 20, 255] : grey(surface(x, y) - (shadowOut(x, y) ? 50 : 0)));
+  const carrier = raster((x, y) => grey(tone(x, y) + noise(x, y, 2)));
+  const zonePlane = plane(zoneBox);
+  const result = weightGenerativeSoftZone(src, carrier, zonePlane, { core: plane(coreBox), protectedPixels: null }, width, height);
+  // Written core pixels nearest the shadow keep the carrier's level (no dark pull).
+  let pull = 0, n = 0;
+  for (let y = 138; y < 146; y++) for (let x = 70; x < 100; x++) { pull += result.generated[(y * width + x) * 4]! - carrier[(y * width + x) * 4]!; n++; }
+  expect(Math.abs(pull / n)).toBeLessThan(1.5);
 });

@@ -17,6 +17,14 @@ describe('projectRunTileState', () => {
     expect(projectRunTileState([fakeRunJob(ids, { nextOrdinal: 2, activeOrdinal: null })], 'project', 'b')).toBe('settled');
   });
 
+  it('marks the next photo to finish as working when the worker path records no active photo', () => {
+    // The parallel worker path stages results in order without ever setting activeOrdinal.
+    expect(projectRunTileState([fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null })], 'project', 'b')).toBe('working');
+    expect(projectRunTileState([fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null })], 'project', 'c')).toBe('waiting');
+    expect(projectRunTileState([fakeRunJob(ids, { nextOrdinal: 1, activeOrdinal: null })], 'project', 'a')).toBe('settled');
+    expect(projectRunTileState([fakeRunJob(ids, { nextOrdinal: 0, activeOrdinal: null }, 'queued')], 'project', 'a')).toBe('waiting');
+  });
+
   it('is none without a live run, for another project or for a photo outside the run', () => {
     expect(projectRunTileState([], 'project', 'a')).toBe('none');
     expect(projectRunTileState([fakeRunJob(ids, { nextOrdinal: 3, activeOrdinal: null }, 'succeeded')], 'project', 'a')).toBe('none');

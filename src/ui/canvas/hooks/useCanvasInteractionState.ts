@@ -14,6 +14,7 @@ import {
   type SetStateAction,
 } from 'react';
 
+import type { Document as EditorDocument } from '@/model/Document';
 import type { CursorPosition } from '@/model/EditorValueTypes';
 import type { Selection } from '@/model/Selection';
 import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
@@ -34,6 +35,7 @@ import type {
   MoveSession,
   PanState,
   PinchGesture,
+  SelectionMoveSession,
   SmudgeSession,
   StrokeSession,
 } from './interactionTypes';
@@ -51,6 +53,9 @@ export interface CanvasInteractionState {
   readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
   readonly cropHoverTarget: RectDragKind | null;
   readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
+  /** Cursor class for the Free Transform handle under an idle pointer; null before the first move. */
+  readonly transformHoverCursor: string | null;
+  readonly setTransformHoverCursor: Dispatch<SetStateAction<string | null>>;
   readonly layerPicker: LayerPickerState | null;
   readonly setLayerPicker: Dispatch<SetStateAction<LayerPickerState | null>>;
   readonly interactionRef: MutableRefObject<CanvasInteraction>;
@@ -67,6 +72,15 @@ export interface CanvasInteractionState {
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
   readonly moveRef: MutableRefObject<MoveSession | null>;
+  /**
+   * The newest move/transform drag preview the store has not been given yet.
+   * The render loop draws `preview` while the store still holds `before`, so
+   * the layer follows the pointer every frame without re-rendering every
+   * document subscriber per frame.
+   */
+  readonly dragPreviewDocumentRef: MutableRefObject<Readonly<{ before: EditorDocument; preview: EditorDocument }> | null>;
+  /** Read each overlay frame: the marching ants draw shifted by its delta while it is live. */
+  readonly selectionMoveRef: MutableRefObject<SelectionMoveSession | null>;
   readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
   readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
   readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
@@ -91,6 +105,8 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const liquifyRef = useRef<LiquifySession | null>(null);
   const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
+  const selectionMoveRef = useRef<SelectionMoveSession | null>(null);
+  const dragPreviewDocumentRef = useRef<Readonly<{ before: EditorDocument; preview: EditorDocument }> | null>(null);
   const guideDragRef = useRef<GuideDragSession | null>(null);
   const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
   const brushCursorRef = useRef<LocalPoint | null>(null);
@@ -102,6 +118,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
   const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
+  const [transformHoverCursor, setTransformHoverCursor] = useState<string | null>(null);
   const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
   const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);
   interactionRef.current = interaction;
@@ -123,11 +140,15 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     layerPicker,
     liquifyRef,
     moveRef,
+    selectionMoveRef,
+    dragPreviewDocumentRef,
     panRef,
     pinchRef,
     quickMaskStrokeRef,
     selectedGuideId,
     setCropHoverTarget,
+    transformHoverCursor,
+    setTransformHoverCursor,
     setGuideDraft,
     setInteraction,
     setIsPanning,

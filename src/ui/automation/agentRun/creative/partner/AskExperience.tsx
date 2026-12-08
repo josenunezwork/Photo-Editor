@@ -917,18 +917,6 @@ export function AskExperience(props: AskExperienceProps) {
         focusAnswer();
       }}>{explicitQuestion ? ASK_COPY.discardQuestionedDraft : ASK_COPY.setRequestAside}</button> : null}
   </div> : null;
-  // Ask's newest line (and the chips under it) come into view inside the conversation when they change: scrolling only,
-  // focus stays where the person left it.
-  useLayoutEffect(() => {
-    const container = conversationScrollRef.current;
-    const row = container?.querySelector('[data-ask-reply="true"], [data-ask-question="true"] > p, [data-ask-keep="panel"]')?.parentElement;
-    if (!container || !row || !container.contains(row)) return;
-    const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
-      + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions]');
-    const bottom = Math.max(row.getBoundingClientRect().bottom, ...Array.from(result, node => node.getBoundingClientRect().bottom));
-    const overflow = bottom - container.getBoundingClientRect().bottom;
-    if (overflow > 0) container.scrollTop += overflow + 12;
-  }, [replyLine, messages.length, enginePrompt.kind, view.currentDraft?.graphDigest, compoundHandoff?.engineWords, compoundHandoff?.upscaleWords]);
   const draftCrop = draftOnPhoto && view.currentDraft && !orderedCreativeAssignmentFrameV1(view.currentDraft.graph)
     ? findWholePhotoCropV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
@@ -976,6 +964,22 @@ export function AskExperience(props: AskExperienceProps) {
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen || props.engineNeedsReconnect
     || !props.engineSetupOpen && enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
+  // Ask's newest line (and the chips under it) come into view inside the conversation when they change: scrolling only,
+  // focus stays where the person left it.
+  useLayoutEffect(() => {
+    const container = conversationScrollRef.current;
+    const row = container?.querySelector('[data-ask-reply="true"], [data-ask-question="true"] > p, [data-ask-keep="panel"]')?.parentElement;
+    if (!container) return;
+    // The engine line answers a request the quick edits cannot serve and sits last. Its wrapper is `display: contents`
+    // (no box of its own), so what it holds is measured; leaving it out cut the answer's next step off below the fold.
+    const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
+      + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions], [data-ask-engine-entry]:not([hidden]) > *');
+    const bottoms = Array.from(result, node => node.getBoundingClientRect().bottom);
+    if (row && container.contains(row)) bottoms.push(row.getBoundingClientRect().bottom);
+    if (bottoms.length === 0) return;
+    const overflow = Math.max(...bottoms) - container.getBoundingClientRect().bottom;
+    if (overflow > 0) container.scrollTop += overflow + 12;
+  }, [replyLine, messages.length, enginePrompt.kind, view.currentDraft?.graphDigest, compoundHandoff?.engineWords, compoundHandoff?.upscaleWords, engineEntryShown]);
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {

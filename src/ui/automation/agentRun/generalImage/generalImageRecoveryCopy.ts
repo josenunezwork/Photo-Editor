@@ -19,7 +19,16 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   methodRequirementsUnmet: 'Method requirements remain unmet. An image result or visual critique does not establish that a reusable method was tested or reused successfully.',
   /** An action the panel itself refused while the request is not failed; the words of that refusal are never shown here. */
   safeError: 'The last action did not go through.',
-  retrySharing: (recipient: string | null) => `Try Again sends the same request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. It uses the same photo sharing choices.`,
+  /**
+   * Try Again's consent, in two sentences beside the button and under its hold line (ADR 0092: what Start disclosed,
+   * said again). The first names the recipient and what is sent, previews included; the second the model limit and,
+   * when image services are allowed, that an image costs what the service reports and an empty reply may retry once.
+   * The per-image hold is the line above, so it is not repeated here.
+   */
+  retrySharing: (recipient: string | null, previews = false) => `Try Again sends the same request and the photo’s name and size${previews ? ', with previews of your photo,' : ''} to ${recipient ?? 'the engine’s model'}${previews ? '' : '; previews stay off'}.`,
+  retryCharges: (modelLimit: string, imageServices: boolean) => imageServices
+    ? `Model charges stay within your ${modelLimit} limit; an image costs what the service reports, and an empty reply may retry once.`
+    : `Model charges stay within your ${modelLimit} limit; no image service is used.`,
   /** The one fact the old generic advice carried that nothing else shows; it sits in Details. */
   retryNotGuaranteed: 'Whether trying again will succeed is not known in advance.',
   guidance: {
