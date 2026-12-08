@@ -737,6 +737,8 @@ const WITNESS_SMALL_MIN_ANNULUS = 24;
 const WITNESS_SMALL_MIN_CONTRAST = 10;
 const WITNESS_SMALL_RETENTION = 0.4;
 const WITNESS_SMALL_MIN_RESIDUAL = 4;
+/** A mark pixel the draft changed by less than this (any channel) was not edited (protected, or left as it was). */
+const WITNESS_SMALL_MIN_EDIT = 3;
 const WITNESS_FAR_SHADOW_BAND_PX = 32;
 const WITNESS_FAR_SHADOW_RING_START = 40;
 const WITNESS_FAR_SHADOW_RING_END = 64;
@@ -772,8 +774,9 @@ export interface RemovalDraftHotspot {
   readonly threshold: number;
   /**
    * An advisory hotspot is reported for the critic and repair crops but does not make the draft a defect: on the dev
-   * draft-choice bank its read also fires on truth-clean drafts (a smooth truth beside textured surround, a real step at
-   * the matte edge, a neighbour's shadow), so it cannot decide a paid call on its own.
+   * draft-choice bank or in review its read also fires on truth-clean drafts (a smooth truth beside textured surround, a
+   * real step at the matte edge, a neighbour's shadow, a speck on a narrow dark strap whose true fill is not the annulus),
+   * so it cannot decide a paid call on its own; contour-segment is the only local read that decides.
    */
   readonly advisory: boolean;
 }
@@ -789,7 +792,7 @@ export interface RemovalDraftDefectInput {
 
 export interface RemovalDraftDefectOptions {
   /**
-   * Also run the advisory local reads (seam-local, blur-local, cast-shadow-far) and report their boxes in
+   * Also run the advisory local reads (seam-local, blur-local, small-object, cast-shadow-far) and report their boxes in
    * `localHotspots`. They never add a kind, so the escalation decision does not need them; off by default to keep the
    * witness cost where it was for callers that only decide.
    */
@@ -1388,7 +1391,7 @@ interface LocalHotspotInput {
   readonly ring: (i: number) => boolean;
   /** Which global kinds already fired (or, for contour, already read the outline): their local read is skipped. */
   readonly silent: Readonly<{ contour: boolean; seam: boolean; blur: boolean; shadow: boolean }>;
-  /** Also run the advisory reads (seam-local, blur-local, cast-shadow-far). */
+  /** Also run the advisory reads (seam-local, blur-local, small-object, cast-shadow-far). */
   readonly advisory: boolean;
 }
 
@@ -1491,13 +1494,20 @@ function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
   }
 
   // 4. Small mark components (narrower than the outline ring's inner side) still standing out from their own annulus.
-  {
+  // Advisory: the annulus outside the matte is not always the ground under the mark (a speck on a dark strap over pale
+  // ground, a speck on a steep ramp or by a two-tone edge), so a truth-identical fill can read as retained (review 1).
+  // Only mark pixels inside the matte (where the Lab planes are read and the draft may write) that the draft edited count.
+  const member = (i: number) => input.coreMask[i] === 1 && mask[i] === 1
+    && Math.max(Math.abs(input.before.data[i * 4]! - input.draft.data[i * 4]!),
+      Math.abs(input.before.data[i * 4 + 1]! - input.draft.data[i * 4 + 1]!),
+      Math.abs(input.before.data[i * 4 + 2]! - input.draft.data[i * 4 + 2]!)) >= WITNESS_SMALL_MIN_EDIT;
+  if (input.advisory) {
     const label = new Int32Array(n).fill(-1);
     const stack: number[] = [];
     const box = new BoxAccumulator();
     let best = 0;
     for (let seed = 0; seed < n; seed += 1) {
-      if (!input.coreMask[seed] || label[seed]! >= 0) continue;
+      if (label[seed]! >= 0 || !member(seed)) continue;
       const members: number[] = [];
       label[seed] = seed;
       stack.push(seed);
@@ -1512,7 +1522,7 @@ function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
           const xx = x + dx, yy = y + dy;
           if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
           const j = yy * width + xx;
-          if (input.coreMask[j] && label[j]! < 0) { label[j] = seed; stack.push(j); }
+          if (label[j]! < 0 && member(j)) { label[j] = seed; stack.push(j); }
         }
       }
       if (radius > WITNESS_SMALL_MAX_RADIUS || members.length < WITNESS_SMALL_MIN_PIXELS) continue;
@@ -1544,7 +1554,7 @@ function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
     }
     const found = box.box;
     if (found) {
-      spots.push({ kind: 'small-object', box: found, score: round4(best), threshold: WITNESS_SMALL_RETENTION, advisory: false });
+      spots.push({ kind: 'small-object', box: found, score: round4(best), threshold: WITNESS_SMALL_RETENTION, advisory: true });
     }
   }
 

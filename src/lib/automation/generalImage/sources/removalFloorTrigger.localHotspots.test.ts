@@ -93,7 +93,7 @@ describe('contour-segment: a ghost outline across a light and a dark backdrop', 
   });
 });
 
-describe('small-object: specks narrower than the outline ring', () => {
+describe('small-object (advisory): specks narrower than the outline ring', () => {
   // Wood: warm base, wavy grain, per-pixel noise. Three dark specks 7 px across: the tonal ring needs 7 px of interior.
   const W = 200, H = 140;
   const wood = field(W, H, 7, (x, y, n) => {
@@ -110,13 +110,15 @@ describe('small-object: specks narrower than the outline ring', () => {
   const ghost = makeRaster(W, H, (x, y) => (near(x, y, 3.5) ? mix(woodAt(x, y), ink, 0.55) : woodAt(x, y)));
   const clean = makeRaster(W, H, woodAt);
 
-  it('flags specks left at half strength, boxed on the specks', () => {
-    const witness = measureRemovalDraftDefects({ before, draft: ghost, matte, core });
-    expect(witness.kinds).toContain('small-object');
+  it('boxes specks left at half strength as an advisory hotspot (never a kind: see review 1)', () => {
+    const witness = measureRemovalDraftDefects({ before, draft: ghost, matte, core }, { advisory: true });
+    expect(witness.kinds).not.toContain('small-object');
     expect(witness.kinds).not.toContain('tonal-ring');
     const spot = witness.localHotspots!.find(item => item.kind === 'small-object')!;
+    expect(spot.advisory).toBe(true);
     for (const [cx, cy] of specks) expect(overlaps(spot.box, cx - 1, cy - 1, cx + 1, cy + 1)).toBe(true);
-    expect(shouldEscalateRemoval(witness).escalate).toBe(true);
+    // Not read at all without the advisory option.
+    expect(measureRemovalDraftDefects({ before, draft: ghost, matte, core }).localHotspots).toBeUndefined();
   });
 
   it('keeps the clean fill of the same specks clean', () => {
