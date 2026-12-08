@@ -106,6 +106,7 @@ describe('layerProgramSteering stays inside the wire contract', () => {
       failures.push(...wireRefusals(program));
     }
     // Every offered op lists at least its Strength control, so the walk cannot pass by listing nothing.
+    console.info(`steer-bounds walk: ${controls} controls over ${LAYER_PROGRAM_PARSED_ADJUST_OPS.length} ops plus frame and straighten`);
     expect(controls).toBeGreaterThan(LAYER_PROGRAM_ADJUST_OPS.length * 2);
     expect(failures).toEqual([]);
   });
