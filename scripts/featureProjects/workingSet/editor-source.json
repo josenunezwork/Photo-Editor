@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1eb89ecf5bf47645f8f8ce1b7681757ba29f4baa",
-  "editorRevision": "1eb89ecf5bf47645f8f8ce1b7681757ba29f4baa",
+  "qualifiedBase": "0cda7d6f914cab021acb6ff7eca3125b0228ccb9",
+  "editorRevision": "0cda7d6f914cab021acb6ff7eca3125b0228ccb9",
   "files": [
     {
       "path": "index.html",
@@ -5616,8 +5616,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "51dcaba135fb9465ea6e8db90f7a9d57e849473367f9c2e33c81f3d2c711404c",
-      "bytes": 29706
+      "sha256": "c7b924e949f5b6609c535d7b810db8bd0a5caf4205e24e778134172e3c13a742",
+      "bytes": 31193
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5711,8 +5711,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "41832c311094f1dafbad429bc70e0635eca859d9140a53f8a82c9b621e956202",
-      "bytes": 51143
+      "sha256": "99fb808357ff267fca62d762035bc921f752749969bfc4aeb62c678c540ee0d7",
+      "bytes": 51325
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "3da2ee36ee31f802bb356b5d74a91beff91abf3680d0386ad30ae24b607b255c",
-      "bytes": 62134
+      "sha256": "c8abb1de3f810ade76bfcd77e37bcd88ffb5c485749c1a0a236695bc3895ce11",
+      "bytes": 68993
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -6356,8 +6356,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "180798520a7e45e290477deb5f0e5782ee0c1ee037475019d8fdff6741df645a",
-      "bytes": 92897
+      "sha256": "ba9e40ef66238bcb1b489d0e003fe2cac0c50d716d47130375ba4e3728959805",
+      "bytes": 93605
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "ccabc2bbdcc0de13c489470039b52789da831fd8113ed733dba1d9847a907a50",
-      "bytes": 83243
+      "sha256": "cd4dc801157334e6b3b1deb59d6d16f455575d2798f718cd51768dc1f954d6a9",
+      "bytes": 86868
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/guidedPatchFill.ts",
-      "sha256": "3081c19fd8b217b9fa55c84b91dbb633a1337e8b4cd1b9d1035b9cc79d0e99af",
-      "bytes": 19507
+      "sha256": "9ce918ecbe03e90d9a0e2a1278754a076191d33fc7b82df8b4292fe829c581ca",
+      "bytes": 23316
     },
     {
       "path": "src/lib/automation/generalImage/sources/index.ts",

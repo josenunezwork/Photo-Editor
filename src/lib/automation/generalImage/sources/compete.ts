@@ -21,6 +21,7 @@ import type {
   CandidateRankSummary,
   DetailTransferMode,
   GroundedMarkTarget,
+  GuidedPatchKeepOutcome,
   Layer,
   LayerIntent,
   PixelRect,
@@ -46,7 +47,7 @@ import { describeSourceKind, SourceUnavailableError } from './types';
 import { shouldSkipSource, type SourcePriorFeatures, type SourcePriorTable } from './sourcePriorTable';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
 import { componentLocalFill, componentLocalMaxPx, planComponentClusters } from './componentLocalFill';
-import { guidedPatchFill } from './guidedPatchFill';
+import { guidedPatchFill, guidedPatchReplay } from './guidedPatchFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
@@ -602,6 +603,8 @@ export interface RunLayerCompetitionInput {
     readonly confirmNative: (candidate: RenderedLayerCandidate) => boolean;
     readonly evidence?: (stage: SmoothSurfaceEvidence | 'native-check' | 'selected') => void;
   };
+  /** Observes each native Keep of a guided-patch winner (healed on native pixels, or why it resampled). */
+  readonly guidedPatchKeep?: (outcome: GuidedPatchKeepOutcome) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -924,6 +927,13 @@ async function recoverSmoothSurface(
  * or a person. Null when a protected part cannot be resolved reliably.
  */
 function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | null {
+  return removalSourceExclusionParts(input)?.excluded ?? null;
+}
+
+/** `removalSourceExclusion` with its guarded part (protected parts and people, not the mark) kept apart, frame-sized. */
+function removalSourceExclusionParts(
+  input: RunLayerCompetitionInput,
+): Readonly<{ excluded: Uint8Array; guarded: Uint8Array }> | null {
   const { width, height } = input.baseRaster;
   const roi = input.matte.roi;
   const protect = input.layer.protect;
@@ -931,6 +941,7 @@ function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | n
   const protectedMatte = protect && input.stage ? resolveMatte(protect, undefined, input.stage.atlas, input.stage.grid) : null;
   if (protectedMatte && !protectedMatte.reliable) return null;
   const excludedFrame = new Uint8Array(width * height);
+  const guarded = new Uint8Array(width * height);
   const raw = input.structuralExclusion ?? input.matte.alpha;
   for (let i = 0; i < roi.width * roi.height; i++) {
     if (raw[i] || input.matte.alpha[i]) excludedFrame[(roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width] = 1;
@@ -939,7 +950,9 @@ function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | n
     const box = protectedMatte.roi;
     for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y++) {
       for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x++) {
-        if (sampleResolvedMatteBuffer(protectedMatte.alpha, box, x, y, width, height) > 0) excludedFrame[y * width + x] = 1;
+        if (sampleResolvedMatteBuffer(protectedMatte.alpha, box, x, y, width, height) <= 0) continue;
+        excludedFrame[y * width + x] = 1;
+        guarded[y * width + x] = 1;
       }
     }
   }
@@ -947,11 +960,13 @@ function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | n
   if (person) {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        if (sampleResolvedMatteBuffer(person, roi, x, y, width, height) > 0) excludedFrame[y * width + x] = 1;
+        if (sampleResolvedMatteBuffer(person, roi, x, y, width, height) <= 0) continue;
+        excludedFrame[y * width + x] = 1;
+        guarded[y * width + x] = 1;
       }
     }
   }
-  return excludedFrame;
+  return Object.freeze({ excluded: excludedFrame, guarded });
 }
 
 /**
@@ -971,8 +986,9 @@ function competeGuidedPatch(
   const { crop: lamaCrop, raster: lamaRaster, alpha } = lama;
   if (lamaCrop.width !== roi.width || lamaCrop.height !== roi.height || alpha.length !== roi.width * roi.height) return;
   if (blocksLocalPersonCandidate(input, lama.proposal.source, lama.writeScope.matte, lama.writeScope.limit)) return;
-  const excludedFrame = removalSourceExclusion(input);
-  if (!excludedFrame) return;
+  const exclusion = removalSourceExclusionParts(input);
+  if (!exclusion) return;
+  const { excluded: excludedFrame, guarded } = exclusion;
   // Only pixels LaMa fully replaced, and whose shown value is LaMa's own patch, are resynthesized.
   const { width } = baseRaster;
   const hole = new Uint8Array(alpha.length);
@@ -1000,6 +1016,9 @@ function competeGuidedPatch(
     }
   }
   const { matte, limit } = lama.writeScope;
+  // The mark is what LaMa may write; protected parts and people stay guarded even where its alpha overlaps them.
+  const mark = limit ? alpha.map((a, i) => limit[i] === 255 ? a : 0) : alpha;
+  const replay = guidedPatchReplay(baseRaster, roi, hole, mark, excludedFrame, 1, guarded);
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte: layerSourceVerificationMatte(lama.proposal.source, matte, null),
     ...(qualityMatte ? { qualityMatte } : {}),
@@ -1015,8 +1034,9 @@ function competeGuidedPatch(
       rationale: `Keep LaMa's shading and restore the surround grain (texture ${result.guideTextureRatio.toFixed(2)}`
         + ` -> ${result.fillTextureRatio.toFixed(2)} of the surround).`,
     }),
-    // No native replay: Keep resamples this patch, as it does for component-local fills.
     raster, crop: Object.freeze({ ...lamaCrop, data: crop }), alpha, score,
+    // Keep reruns the fill on native pixels; when it declines there, Keep resamples this patch as before.
+    ...(replay ? { nativeReplay: { kind: 'guided-patch' as const, ...replay, ...(input.guidedPatchKeep ? { report: input.guidedPatchKeep } : {}) } } : {}),
     writeScope: { matte, limit },
   });
 }
@@ -1053,11 +1073,54 @@ function nearestLeftRegion(alpha: Uint8Array, left: Uint8Array, width: number, h
   return Uint8Array.from(owner, value => value === 1 ? 1 : 0);
 }
 
+/** Grounded-mark coverage as the fraction of admitted pixels changed; null when the score has none. */
+function markCoverage(score: RenderedLayerCandidate['score']): number | null {
+  const targets = score.targetCoverage;
+  if (!targets || targets.length === 0) return null;
+  let admitted = 0, changed = 0;
+  for (const target of targets) {
+    admitted += target.admittedPixels;
+    changed += Math.min(target.changedPixels, target.admittedPixels);
+  }
+  return admitted > 0 ? changed / admitted : null;
+}
+
+/** Every grounded mark target changed on all its admitted pixels. False when the score measured none. */
+function fullMarkCoverage(score: RenderedLayerCandidate['score']): boolean {
+  const targets = score.targetCoverage;
+  return !!targets && targets.length > 0 && targets.every(t => t.admittedPixels > 0 && t.changedPixels >= t.admittedPixels);
+}
+
+/**
+ * The passing other candidate a partial component-local fill hands its large components to: most `left` pixels
+ * changed from `frame`, then most grounded-mark coverage, then composite score. Undefined when none changes any.
+ */
+function pickLeftDonor(
+  frame: Raster, roi: PixelRect, left: Uint8Array, rendered: readonly RenderedLayerCandidate[],
+): RenderedLayerCandidate | undefined {
+  const ranked = rendered
+    .filter(c => c.score.passedHardChecks && !c.nativeRoi && c.crop.width === roi.width && c.crop.height === roi.height
+      && c.alpha.length === roi.width * roi.height && c.raster.width === frame.width && c.raster.height === frame.height)
+    .map(c => {
+      let changed = 0;
+      for (let i = 0; i < left.length; i++) {
+        if (!left[i]) continue;
+        const f = ((roi.y + Math.floor(i / roi.width)) * frame.width + roi.x + i % roi.width) * 4;
+        if (c.raster.data[f] !== frame.data[f] || c.raster.data[f + 1] !== frame.data[f + 1]
+          || c.raster.data[f + 2] !== frame.data[f + 2]) changed++;
+      }
+      return { c, changed, coverage: markCoverage(c.score) ?? -1 };
+    })
+    .filter(entry => entry.changed > 0)
+    .sort((a, b) => b.changed - a.changed || b.coverage - a.coverage || b.c.score.compositeScore - a.c.score.compositeScore);
+  return ranked[0]?.c;
+}
+
 /**
  * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more components with
  * at least one speck-sized gets this candidate; every other mask competes exactly as before. The speck limit follows
- * the speck detector's frame-relative size. Components larger than that keep the best passing other candidate's pixels
- * (its feather band included); with no such candidate this one declines.
+ * the speck detector's frame-relative size. Components larger than that keep the pixels of the passing other candidate
+ * that changes the most of them (its feather band included); with no such candidate this one declines.
  */
 async function competeComponentLocalFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, rendered: readonly RenderedLayerCandidate[],
@@ -1077,12 +1140,12 @@ async function competeComponentLocalFill(
   if (!excludedFrame) return;
   const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame, ...reach });
   if (!fill || signal?.aborted) return;
-  // Large components: the best passing other candidate's pixels, or no candidate.
-  const other = fill.left ? [...rendered]
-    .filter(c => c.score.passedHardChecks && !c.nativeRoi && c.crop.width === roi.width && c.crop.height === roi.height
-      && c.alpha.length === roi.width * roi.height)
-    .sort((a, b) => b.score.compositeScore - a.score.compositeScore)[0] : undefined;
+  // Large components: the passing other candidate that actually removes them (most left pixels changed, then most
+  // grounded-mark coverage, then composite score), or no candidate. One that leaves them untouched never answers.
+  const other = fill.left ? pickLeftDonor(baseRaster, roi, fill.left, rendered) : undefined;
   if (fill.left && !other) return;
+  // A mixed patch never competes with (and so never outranks) a candidate that already removes every grounded mark.
+  if (other && rendered.some(c => c.score.passedHardChecks && fullMarkCoverage(c.score))) return;
   const healMatte = fill.left ? { ...matte, alpha: matte.alpha.map((a, i) => fill.left![i] ? 0 : a) } : matte;
   const composited = await renderLayerSource(source, crop, healMatte, undefined, () => fill.crop, baseRaster, 'none');
   if (signal?.aborted) return;
