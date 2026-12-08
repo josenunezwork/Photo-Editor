@@ -1032,8 +1032,29 @@ export function describeCreativeAssignmentGraphSummaryV1(
   return joined;
 }
 
-/** Concise plain-words History label for a kept Ask draft: up to four highest-impact changes, then "+N more". */
+/** The History label Ask's surface gave the Keep now publishing, bound to that draft's exact graph. */
+let namedKeep: Readonly<{ graph: string; label: string }> | null = null;
+/** Key order may differ between parsed copies of one graph; sorted keys compare their content. */
+const graphContent = (graph: CreativeAssignmentGraphV1) => JSON.stringify(graph, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value);
+
+/**
+ * Names the Keep about to publish `graph` (Ask's surface passes "Ask: " and the draft bar's own name), so its History
+ * step reads as the bar and the kept reply do. Bound by the graph's content, so any other Keep (a batch, a set, a
+ * graph changed since) keeps the summary label. Returns the release; call it once that Keep settles.
+ */
+export function nameCreativeAssignmentKeepV1(graph: CreativeAssignmentGraphV1, label: string): () => void {
+  const named = Object.freeze({ graph: graphContent(graph), label });
+  namedKeep = named;
+  return () => { if (namedKeep === named) namedKeep = null; };
+}
+
+/**
+ * Concise plain-words History label for a kept Ask draft: the name Ask's surface gave this Keep, else up to four
+ * highest-impact changes, then "+N more".
+ */
 export function creativeAssignmentHistoryLabelV1(graph: CreativeAssignmentGraphV1): string {
+  if (namedKeep && namedKeep.graph === graphContent(graph)) return namedKeep.label;
   const summary = describeCreativeAssignmentGraphSummaryV1(graph, { maxItems: 4 });
   return summary ? `Ask: ${summary}` : 'Ask: photo adjustment';
 }

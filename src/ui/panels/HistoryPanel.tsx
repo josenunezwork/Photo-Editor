@@ -77,6 +77,7 @@ import {
   HISTORY_KIND_FILTERS,
   historyEntryActionLabel,
   historyEntryPhase,
+  historyCommandTitle,
   historyIconForCommand,
   historyKindFilterCount,
   historyPanelActionMeta,
@@ -1874,7 +1875,7 @@ function HistoryRowBase({
   };
 
   return (
-    <Tooltip content={historyTimelineRowTooltip(index, label, actionLabel)} side="left">
+    <Tooltip content={historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)} side="left">
       <button
         aria-current={current ? 'step' : undefined}
         aria-label={actionLabel + ': ' + label + (annotation ? '. ' + annotation.accessibleSuffix : '')}
