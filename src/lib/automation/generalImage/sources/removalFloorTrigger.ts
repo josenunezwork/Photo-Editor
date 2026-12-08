@@ -745,6 +745,20 @@ const WITNESS_FAR_SHADOW_RING_END = 64;
 /** A 3x3 box high-pass keeps sqrt(8/9) of white pixel noise. */
 const WITNESS_HIGH_PASS_TO_PIXEL_STD = 1 / Math.sqrt(8 / 9);
 const CHAMFER_INF = 1 << 28;
+/**
+ * The witness runs on a window of the matte roi around the mark (alpha >= 128) and core (non-zero) pixels, not the
+ * whole roi: a SAM matte often carries a full-frame roi for a small mark. The reach is the furthest any read looks
+ * from those pixels: the Lab band and cast-shadow ring end at 25 px (max(surround radius 24, shadow ring 24) + 1), the
+ * 3x3 high-pass of a ring pixel reads 1 px more and must not sit on the window's edge, and the tonal ring's null
+ * contour (16 px out) reads 12 px beyond it on the core (28 px, 29 with rounding). The advisory far-shadow ring ends at
+ * 64 px. Both carry slack over those sums. The window's origin and far edge sit on a 96 px lattice of the roi (the
+ * least common multiple of the 16 px blocks, 24 px seam cells and 32 px contour cells, and even for the far-shadow
+ * read's 2 px lattice), so every grid cell holds the same pixels as on the whole roi; plane fits get the window
+ * origin. The result is the whole-roi result exactly (removalFloorTrigger.window.test.ts).
+ */
+const WITNESS_WINDOW_REACH = 40;
+const WITNESS_WINDOW_ADVISORY_REACH = 72;
+const WITNESS_WINDOW_LATTICE = 96;
 
 export type RemovalDraftDefectKind =
   | 'contour'
@@ -975,14 +989,49 @@ function measureInteriorBlotchShare(
 export function measureRemovalDraftDefects(
   input: RemovalDraftDefectInput, options: RemovalDraftDefectOptions = {},
 ): RemovalDraftDefectWitness {
+  return measureRemovalDraftDefectsIn(input, options, true);
+}
+
+/** The witness window (on the roi grid): the mark and core box grown by the reach, snapped out to the lattice. */
+function witnessWindow(
+  alpha: Uint8Array, core: Uint8Array, roiWidth: number, roiHeight: number, reach: number,
+): PixelRect {
+  let x0 = roiWidth, y0 = roiHeight, x1 = -1, y1 = -1;
+  for (let y = 0, i = 0; y < roiHeight; y += 1) {
+    for (let x = 0; x < roiWidth; x += 1, i += 1) {
+      if (alpha[i]! < 128 && !core[i]) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  const lattice = WITNESS_WINDOW_LATTICE;
+  const left = Math.max(0, Math.floor((x0 - reach) / lattice) * lattice);
+  const top = Math.max(0, Math.floor((y0 - reach) / lattice) * lattice);
+  const right = Math.min(roiWidth, Math.ceil((x1 + 1 + reach) / lattice) * lattice);
+  const bottom = Math.min(roiHeight, Math.ceil((y1 + 1 + reach) / lattice) * lattice);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function cropPlane(plane: Uint8Array, planeWidth: number, rect: PixelRect): Uint8Array {
+  const out = new Uint8Array(rect.width * rect.height);
+  for (let y = 0; y < rect.height; y += 1) {
+    const start = (rect.y + y) * planeWidth + rect.x;
+    out.set(plane.subarray(start, start + rect.width), y * rect.width);
+  }
+  return out;
+}
+
+/** `windowed: false` measures on the whole roi: the reference the window must reproduce exactly. */
+function measureRemovalDraftDefectsIn(
+  input: RemovalDraftDefectInput, options: RemovalDraftDefectOptions, windowed: boolean,
+): RemovalDraftDefectWitness {
   const { roi } = input.matte;
-  const width = roi.width;
-  const height = roi.height;
-  const n = width * height;
-  const mask = new Uint8Array(n);
+  const roiPixels = roi.width * roi.height;
   let maskPixels = 0;
-  if (input.matte.alpha.length === n) {
-    for (let i = 0; i < n; i += 1) if (input.matte.alpha[i]! >= 128) { mask[i] = 1; maskPixels += 1; }
+  if (input.matte.alpha.length === roiPixels) {
+    for (let i = 0; i < roiPixels; i += 1) if (input.matte.alpha[i]! >= 128) maskPixels += 1;
   }
   const empty: RemovalDraftDefectScores = {
     maskPixels, maxInscribedRadius: 0, thinRegion: false, retainedContour: null, haloFraction: 0, haloPixels: 0,
@@ -993,13 +1042,33 @@ export function measureRemovalDraftDefects(
     castShadowFraction: 0, tonalRingFraction: 0, tonalRingNullFraction: 0, tonalRingDepth: 0,
   };
   if (
-    maskPixels < WITNESS_MIN_MASK_PIXELS || maskPixels === n
+    maskPixels < WITNESS_MIN_MASK_PIXELS || maskPixels === roiPixels
     || input.draft.width !== input.before.width || input.draft.height !== input.before.height
   ) {
     return Object.freeze({ defect: false, kinds: Object.freeze([]), scores: Object.freeze(empty) });
   }
-  const before = sliceRasterToRoi(input.before, roi);
-  const draft = sliceRasterToRoi(input.draft, roi);
+  const roiCore = input.core && input.core.length === roiPixels ? input.core : input.matte.alpha;
+  const area = windowed
+    ? witnessWindow(input.matte.alpha, roiCore, roi.width, roi.height,
+      options.advisory === true ? WITNESS_WINDOW_ADVISORY_REACH : WITNESS_WINDOW_REACH)
+    : { x: 0, y: 0, width: roi.width, height: roi.height };
+  const whole = area.width === roi.width && area.height === roi.height;
+  const width = area.width;
+  const height = area.height;
+  const n = width * height;
+  const alpha = whole ? input.matte.alpha : cropPlane(input.matte.alpha, roi.width, area);
+  const mask = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) if (alpha[i]! >= 128) mask[i] = 1;
+  const core = whole ? roiCore : cropPlane(roiCore, roi.width, area);
+  // Plane fits read the roi's coordinates, not the window's (see fitSurroundPlane's origin).
+  const origin = { x: area.x, y: area.y };
+  const fitPlane = (values: Float32Array, select: (i: number) => boolean, candidates: Int32Array, minSamples?: number) => {
+    const plane = fitSurroundPlane(values, select, width, height, candidates, minSamples, origin);
+    return plane && { ...plane, at: (x: number, y: number) => plane.at(x + origin.x, y + origin.y) };
+  };
+  const windowOnInput = { x: roi.x + area.x, y: roi.y + area.y, width, height };
+  const before = sliceRasterToRoi(input.before, windowOnInput);
+  const draft = sliceRasterToRoi(input.draft, windowOnInput);
   const outside = mask.map(v => (v ? 0 : 1));
   const dOut = chamferDistance(mask, width, height);
   const dIn = chamferDistance(outside, width, height);
@@ -1063,7 +1132,7 @@ export function measureRemovalDraftDefects(
   // The far-ring model is detrended by a robust luma plane: block medians are stored net of the plane and
   // re-shifted to each queried pixel, so a steep smooth sweep is not read as a halo or as foreign structure.
   const farRing = (i: number) => dOut[i]! >= farStart && dOut[i]! <= surroundRadius;
-  const lumaTrend = fitSurroundPlane(lumaBefore, farRing, width, height, band);
+  const lumaTrend = fitPlane(lumaBefore, farRing, band);
   const trendAt = (i: number) => {
     if (!lumaTrend) return 0;
     const x = i % width;
@@ -1164,7 +1233,6 @@ export function measureRemovalDraftDefects(
   const seam = seamPairs >= WITNESS_SEAM_MIN_PAIRS && seamStep >= WITNESS_SEAM_RATIO * surroundStep + WITNESS_SEAM_FLOOR;
 
   // Retained outline of the removed mark (same measure the paid selection uses).
-  const core = input.core && input.core.length === n ? input.core : input.matte.alpha;
   // The same outline drawn with the step inverted (a dark fill over a light object) is a silhouette too.
   const agreement = measureMarkContourAgreement(before, draft, core, true);
   const retainedContour = agreement?.signed ?? null;
@@ -1233,7 +1301,7 @@ export function measureRemovalDraftDefects(
 
   // Detrended interior smear: the fill's interior L* median against an affine plane fitted to the far ring,
   // net of what the just-outside ring already departs (so a curved backdrop is not read as a smear).
-  const surroundPlane = fitSurroundPlane(labBefore.l, farRing, width, height, band);
+  const surroundPlane = fitPlane(labBefore.l, farRing, band);
   let interiorDeparture: number | null = null;
   let interiorBlotchShare = 0;
   if (surroundPlane) {
@@ -1268,7 +1336,7 @@ export function measureRemovalDraftDefects(
   // Exterior cast-shadow residue: a partial, chroma-preserving darkening of the surround plane hugging the matte.
   const shadowRingEnd = Math.max(surroundRadius, WITNESS_SHADOW_RING_END);
   const shadowRing = (i: number) => dOut[i]! >= WITNESS_SHADOW_RING_START && dOut[i]! <= shadowRingEnd;
-  const shadowPlane = fitSurroundPlane(labBefore.l, shadowRing, width, height, band);
+  const shadowPlane = fitPlane(labBefore.l, shadowRing, band);
   let castShadowFraction = 0;
   let castShadow = false;
   if (shadowPlane) {
@@ -1293,9 +1361,14 @@ export function measureRemovalDraftDefects(
   // Thin brightness-only ring on the mark outline (a kept rim or contact shadow): the band against both sides,
   // net of how often the texture rings on a parallel contour.
   const coreMask = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) coreMask[i] = core[i]! >= 128 ? 1 : 0;
-  const coreOut = chamferDistance(coreMask, width, height);
-  const coreIn = chamferDistance(coreMask.map(v => (v ? 0 : 1)), width, height);
+  let coreIsMask = true;
+  for (let i = 0; i < n; i += 1) {
+    coreMask[i] = core[i]! >= 128 ? 1 : 0;
+    if (coreMask[i] !== mask[i]) coreIsMask = false;
+  }
+  // No core, or one that thresholds to the matte: its distances are the matte's.
+  const coreOut = coreIsMask ? dOut : chamferDistance(coreMask, width, height);
+  const coreIn = coreIsMask ? dIn : chamferDistance(coreMask.map(v => (v ? 0 : 1)), width, height);
   const signedDistance = new Float32Array(n);
   for (let i = 0; i < n; i += 1) signedDistance[i] = coreMask[i] ? -coreIn[i]! : coreOut[i]!;
   const tonal = measureOutlineTonalRing({ luma: lumaDraft, signedDistance, width, height,
@@ -1304,10 +1377,11 @@ export function measureRemovalDraftDefects(
 
   const localHotspots = measureLocalHotspots({
     before, draft, mask, core, coreMask, coreIn, dOut, width, height, labBefore, labDraft, band,
-    exteriorIsSurround, draftHighPass, beforeHighPass, interior, ring,
+    exteriorIsSurround, draftHighPass, beforeHighPass, interior, ring, fitPlane,
     silent: { contour: contour || agreement !== null, seam: seam || labSeamDefect, blur: textureCollapse, shadow: castShadow },
     advisory: options.advisory === true,
-  }).map(spot => Object.freeze({ ...spot, box: Object.freeze({ ...spot.box, x: spot.box.x + roi.x, y: spot.box.y + roi.y }) }));
+  }).map(spot => Object.freeze({ ...spot,
+    box: Object.freeze({ ...spot.box, x: spot.box.x + windowOnInput.x, y: spot.box.y + windowOnInput.y }) }));
 
   const kinds: RemovalDraftDefectKind[] = [];
   if (contour) kinds.push('contour');
@@ -1389,6 +1463,9 @@ interface LocalHotspotInput {
   readonly beforeHighPass: Float32Array;
   readonly interior: (i: number) => boolean;
   readonly ring: (i: number) => boolean;
+  /** fitSurroundPlane on this grid, placed in the roi's coordinates. */
+  readonly fitPlane: (values: Float32Array, select: (i: number) => boolean, candidates: Int32Array, minSamples?: number)
+    => ReturnType<typeof fitSurroundPlane>;
   /** Which global kinds already fired (or, for contour, already read the outline): their local read is skipped. */
   readonly silent: Readonly<{ contour: boolean; seam: boolean; blur: boolean; shadow: boolean }>;
   /** Also run the advisory reads (seam-local, blur-local, small-object, cast-shadow-far). */
@@ -1568,7 +1645,7 @@ function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
     const far = Int32Array.from(sampled);
     const farRing = (i: number) => dOut[i]! >= WITNESS_FAR_SHADOW_RING_START && dOut[i]! <= WITNESS_FAR_SHADOW_RING_END;
     const farBefore = labPlanes(input.before, far);
-    const plane = fitSurroundPlane(farBefore.l, farRing, width, height, far, 12);
+    const plane = input.fitPlane(farBefore.l, farRing, far, 12);
     if (plane) {
       const farDraft = labPlanes(input.draft, far);
       const ringA: number[] = [], ringB: number[] = [];
@@ -1613,6 +1690,15 @@ export function interiorBlotchDominates(a: RemovalDraftDefectWitness, b: Removal
   return share >= INTERIOR_BLOTCH_MIN_SHARE && share >= INTERIOR_BLOTCH_DOMINANCE * b.scores.interiorBlotchShare
     && !b.kinds.includes('texture-collapse') && !b.kinds.includes('interior-smear');
 }
+
+/** The whole-roi witness: the reference the windowed measure equals bit for bit. */
+export const removalDraftDefectsForTest = {
+  measureWholeRoi: (input: RemovalDraftDefectInput, options: RemovalDraftDefectOptions = {}) =>
+    measureRemovalDraftDefectsIn(input, options, false),
+  witnessWindow,
+  WITNESS_WINDOW_REACH,
+  WITNESS_WINDOW_ADVISORY_REACH,
+};
 
 /**
  * The one escalation decision the removal flow calls after its local draft: escalate to a paid

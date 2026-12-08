@@ -30,6 +30,7 @@ import { generalImageProgramCharacterBudget } from './pythonPreludes';
 import { parseGeneralImageCurrentRegionInputCapability } from '@/lib/automation/generalImage/currentRegionInputProtocol';
 import { parseGeneralImageRegionReference } from '@/lib/automation/generalImage/regionProtocol';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseGeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputProtocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
@@ -2095,6 +2096,17 @@ const GLARE_WORDING = /\b(?:glare|glary|glaring|reflections?|reflected light|shi
  */
 const HARMONIZE_WORDING = /\b(?:harmoni[sz](?:e|es|ed|ing|ation)|relight(?:s|ed|ing)?|pasted|blend(?:s|ed|ing)? (?:[\w’'-]+ ){0,3}?in(?:to)?|(?:match|matches|matching|fit|fits) (?:[\w’'-]+ ){0,3}?(?:lighting|light|colou?r cast|white balance)|(?:lighting|colou?r cast|white balance) (?:to )?match(?:es|ing)?)\b/iu;
 
+/**
+ * The program a repair turn sends: applied attempts only, so failed attempts' prose does not reach the planner (it
+ * gets repair.failureBrief instead). A refused `model:` attempt stays: its reason is the admission rejection the next
+ * reply must fix. The host keeps the full history; a program with nothing to prune is sent as is.
+ */
+function repairWireProgram(program: LayerProgram): LayerProgram {
+  const kept = program.attempts.filter(entry => entry.outcome === 'applied'
+    || entry.outcome === 'refused' && entry.sourceKind.startsWith('model:'));
+  return kept.length === program.attempts.length ? program : { ...program, attempts: kept };
+}
+
 /** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest, compactLayerProgramPrompt = false): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
@@ -2182,6 +2194,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const repairStripHint = request.shareEvidence && request.previews.some(preview => preview.assetId === repairStripId)
       ? ` Preview ${repairStripId} crops the finding box as BEFORE | AFTER | 4x DIFF; magenta on BEFORE outlines where the draft wrote.`
       : '';
+    const failureBriefHint = lp.mode === 'repair' && lp.repair?.failureBrief?.length
+      ? ' repair.failureBrief lists what already failed on this photo; do not retry it.' : '';
     // Measured part facts reach only turns that can retone; elsewhere the scene is byte-identical to one without them.
     const surfaceFacts = layerProgramTurnUsesSurfaceFacts(lp);
     const turnScene = surfaceFacts ? lp.scene : withoutPartSurfaceFacts(lp.scene);
@@ -2197,8 +2211,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) to seed segmentation and bound writes. Never invent a pick outside the list.`
         : lp.mode === 'repair'
           ? lp.repair?.openFindings
-            ? `Return one layer-program-repair-findings reply with exactly one decision for every findingId in repair.openFindings. Use the visual evidence and the current program to judge feasibility together. Findings on the same region, root edit, or replayed layers may describe the same underlying defect. If no available operation can correct it, mark all such findings cannot and state the limitation briefly. Do not propose cosmetic retries for the same defect. Use fix-with-operation only for a distinct, actionable fix, with the actual queries, replacementLayers and reframe for that finding's targetLayerId. If one operation fixes several findings, give it to the highest-priority one and explain the shared cause on the others. Use fresh query IDs for changed queries and reference existing ones by ID. Check triedRungs, failedSources and refusedRungs. Preserve the successful parts of the draft and protected detail.${extensionHint(false)}${repairStripHint}${repairSourceHint}${repairRemovalHint}${repairQueryHint}${generativeOffered ? compositeRepairHint : ''}`
-            : `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence.${compactLayerProgramPrompt ? ' Copy targetLayerId from repair.targetLayerId.' : ''} Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. First decide whether an available, untried operation or genuinely distinct matte or query can fix the finding. Use triedRungs, refusedRungs and repair.failedSources to avoid repeating failed approaches.${extensionHint(true)}${repairStripHint}${repairSourceHint}${repairRemovalHint}${repairQueryHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true and keeping reason and summary under 400 characters each.`
+            ? `Return one layer-program-repair-findings reply with exactly one decision for every findingId in repair.openFindings. Use the visual evidence and the current program to judge feasibility together. Findings on the same region, root edit, or replayed layers may describe the same underlying defect. If no available operation can correct it, mark all such findings cannot and state the limitation briefly. Do not propose cosmetic retries for the same defect. Use fix-with-operation only for a distinct, actionable fix, with the actual queries, replacementLayers and reframe for that finding's targetLayerId. If one operation fixes several findings, give it to the highest-priority one and explain the shared cause on the others. Use fresh query IDs for changed queries and reference existing ones by ID. Check triedRungs, failedSources and refusedRungs.${failureBriefHint} Preserve the successful parts of the draft and protected detail.${extensionHint(false)}${repairStripHint}${repairSourceHint}${repairRemovalHint}${repairQueryHint}${generativeOffered ? compositeRepairHint : ''}`
+            : `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence.${compactLayerProgramPrompt ? ' Copy targetLayerId from repair.targetLayerId.' : ''} Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. First decide whether an available, untried operation or genuinely distinct matte or query can fix the finding. Use triedRungs, refusedRungs and repair.failedSources to avoid repeating failed approaches.${failureBriefHint}${extensionHint(true)}${repairStripHint}${repairSourceHint}${repairRemovalHint}${repairQueryHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true and keeping reason and summary under 400 characters each.`
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. When the person asks to back off or keep structural lines (such as door frame lines, door gaps, panel seams, or edges), add a grounded protect query (for example find "door frame lines") and tighten the patch layer. Ask a question only if the direction is ambiguous.' + sourceHint + localRemovalHint + repairQueryHint + compressionHint + glareHint + harmonizeHint
             : `Compile the request into one LayerProgram: pre layers on the source grid, at most one reframe (${reframeKinds}), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 to seed segmentation and bound writes; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour${lp.narrowAdjustSubset ? '' : ': levels for black and white points (midtone > 1 brightens), hue-saturation for one colour range, color-balance for separate shadow, midtone and highlight casts'}.${sourceHint}${referenceHint}${selectionHint}${localRemovalHint}${compressionHint}${glareHint}${harmonizeHint}${startingProgramHint} State each layer’s intent in plain words. Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
@@ -2231,7 +2245,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           ...(lp.mode !== 'point' ? { operations } : {}),
           ...(!compactLayerProgramPrompt ? { adjustParams } : {}),
           refusedRungs: lp.refusedRungs,
-          ...(lp.currentProgram ? { currentProgram: lp.currentProgram } : {}),
+          ...(lp.currentProgram ? { currentProgram: lp.mode === 'repair' ? repairWireProgram(lp.currentProgram) : lp.currentProgram } : {}),
           ...(lp.startingProgram ? { startingProgram: lp.startingProgram } : {}),
           ...(lp.startingProgramInfo ? { startingProgramInfo: lp.startingProgramInfo } : {}),
           ...(lp.repair ? { repair: lp.repair } : {}),

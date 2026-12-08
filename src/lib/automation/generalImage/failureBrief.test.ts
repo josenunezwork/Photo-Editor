@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   FAILURE_BRIEF_AVOID,
   FAILURE_BRIEF_CODES,
+  FAILURE_BRIEF_INLINE_REASONS,
   FAILURE_BRIEF_MAX_CHARS,
   FAILURE_BRIEF_MAX_COUNT,
+  FAILURE_BRIEF_SHARED_REASONS,
   FAILURE_BRIEF_SOURCES,
   buildFailureBrief,
+  buildRepairFailureBrief,
   classifyFailureReason,
   classifyFailureSource,
   serializeFailureBrief,
@@ -62,7 +66,7 @@ describe('buildFailureBrief', () => {
   it('keeps the missed-target finding apart from the texture findings', () => {
     const brief = buildFailureBrief(mugLikeAttempts, mugLikeTrace, mugLikeFindings);
     expect(brief).toEqual([
-      { source: 'review', code: 'blocky-texture', count: 2, avoid: FAILURE_BRIEF_AVOID['blocky-texture'] },
+      { source: 'review', code: 'surface-off', count: 2, avoid: FAILURE_BRIEF_AVOID['surface-off'] },
       { source: 'generative', code: 'paid-cap-reached', count: 1, avoid: FAILURE_BRIEF_AVOID['paid-cap-reached'] },
       { source: 'review', code: 'matte-missed-target', count: 1, avoid: FAILURE_BRIEF_AVOID['matte-missed-target'] },
     ]);
@@ -167,8 +171,41 @@ describe('failure brief tables', () => {
     expect(classifyFailureSource('opera:thing')).toBeNull();
   });
 
-  it('has an avoid line for every code and no more than 14 codes', () => {
-    expect(FAILURE_BRIEF_CODES).toHaveLength(14);
+  it('maps a surface finding to the neutral surface-off, never to blocky-texture', () => {
+    // Blur, haze, glare and a flat fill all reach the critic as `surface`; only the host's measured rollback says flat.
+    expect(buildFailureBrief([], [], [review('surface', 'what'), review('surface', 'where')])).toEqual([
+      { source: 'review', code: 'surface-off', count: 2, avoid: FAILURE_BRIEF_AVOID['surface-off'] },
+    ]);
+    expect(classifyFailureReason('The repair painted a flatter fill than the draft it replaced.')).toBe('blocky-texture');
+  });
+
+  it('keeps every inline reason literal present in the file that emits it', () => {
+    let pinned = 0;
+    for (const [file, reasons] of Object.entries(FAILURE_BRIEF_INLINE_REASONS)) {
+      const text = readFileSync(new URL(`../../../../${file}`, import.meta.url), 'utf8');
+      for (const [reason, code] of reasons) {
+        expect(text, `${file}: ${reason}`).toContain(reason);
+        expect(classifyFailureReason(reason)).toBe(code);
+        pinned += 1;
+      }
+    }
+    for (const [reason, code] of FAILURE_BRIEF_SHARED_REASONS) expect(classifyFailureReason(reason)).toBe(code);
+    // 14 imported from shared constants + 19 inline literals = 33 mapped reasons (tl3-failurebrief mapped 30).
+    expect([FAILURE_BRIEF_SHARED_REASONS.size, pinned]).toEqual([14, 19]);
+  });
+
+  it('builds a repair brief only once something has failed', () => {
+    const applied = [attempt('source:inpaint:lama', 'applied')];
+    expect(buildRepairFailureBrief(applied, [{ admitted: false, gate: null }], [review('surface', 'what')])).toEqual([]);
+    expect(buildRepairFailureBrief([...applied, attempt('source:op:remove-mark', 'refused', 'unmapped')], [], [review('surface', 'what')]))
+      .toEqual([{ source: 'review', code: 'surface-off', count: 1, avoid: FAILURE_BRIEF_AVOID['surface-off'] }]);
+    expect(buildRepairFailureBrief(applied, [{ admitted: false, gate: 'spent' }], [])).toEqual([
+      { source: 'generative', code: 'paid-cap-reached', count: 1, avoid: FAILURE_BRIEF_AVOID['paid-cap-reached'] },
+    ]);
+  });
+
+  it('has an avoid line for every code and no more than 15 codes', () => {
+    expect(FAILURE_BRIEF_CODES).toHaveLength(15);
     expect(Object.keys(FAILURE_BRIEF_AVOID).sort()).toEqual([...FAILURE_BRIEF_CODES].sort());
   });
 });

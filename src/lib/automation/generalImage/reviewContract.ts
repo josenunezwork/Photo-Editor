@@ -227,17 +227,30 @@ export const REVIEW_UNCOVERED_LISTED = 6;
 /**
  * The review line naming changed regions no attached crop shows at 1:1 (`overview.uncovered`, draft px on
  * `overview.after`), largest first, as 0..10000 boxes; null when there are none, so such reviews are unchanged.
+ * A 0-pixel entry with a positive box is a supplied hotspot (a flagged spot) no crop shows whose pixels the draft did
+ * not change outside the crops, e.g. a missed removal: it is named in one clause after the changed regions, in the
+ * kernel's order, and keeps up to half the listed slots when larger changed regions would otherwise fill them.
+ * Without such entries the line is byte-identical to the changed-regions-only form.
  */
 export function uncoveredChangesLine(overview: ReviewOverview & Readonly<{ uncovered?: readonly UncoveredChange[] }>): string | null {
-  const uncovered = (overview.uncovered ?? []).filter(item => item.changedPixels > 0 && item.roi.width > 0 && item.roi.height > 0);
-  if (!uncovered.length) return null;
+  const boxed = (overview.uncovered ?? []).filter(item => item.roi.width > 0 && item.roi.height > 0);
+  const changed = boxed.filter(item => item.changedPixels > 0);
+  const flagged = boxed.filter(item => item.changedPixels === 0);
+  if (!changed.length && !flagged.length) return null;
   const { width, height } = overview.after;
-  const listed = [...uncovered].sort((a, b) => b.changedPixels - a.changedPixels).slice(0, REVIEW_UNCOVERED_LISTED).map(item => {
+  const boxText = (item: UncoveredChange) => {
     const box = pixelRectToNormRect(item.roi, width, height);
-    return `${box.left},${box.top},${box.right},${box.bottom} (${item.changedPixels} px)`;
-  });
-  const more = uncovered.length - listed.length;
-  return `Changed regions no attached crop shows at 1:1 (check them on overview-after): ${listed.join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
+    return `${box.left},${box.top},${box.right},${box.bottom}`;
+  };
+  const changedSlots = Math.min(changed.length, REVIEW_UNCOVERED_LISTED - Math.min(flagged.length, Math.floor(REVIEW_UNCOVERED_LISTED / 2)));
+  const listed = [...changed].sort((a, b) => b.changedPixels - a.changedPixels).slice(0, changedSlots)
+    .map(item => `${boxText(item)} (${item.changedPixels} px)`);
+  const flaggedListed = flagged.slice(0, REVIEW_UNCOVERED_LISTED - listed.length).map(boxText);
+  const more = changed.length + flagged.length - listed.length - flaggedListed.length;
+  const tail = more > 0 ? `; and ${more} more` : '';
+  if (!flaggedListed.length) return `Changed regions no attached crop shows at 1:1 (check them on overview-after): ${listed.join('; ')}${tail}.`;
+  if (!listed.length) return `Flagged spots no attached crop shows at 1:1, unchanged outside the crops (check them on overview-after): ${flaggedListed.join('; ')}${tail}.`;
+  return `Changed regions no attached crop shows at 1:1 (check them on overview-after): ${listed.join('; ')}; flagged spots unchanged outside the crops: ${flaggedListed.join('; ')}${tail}.`;
 }
 
 export const DEFECT_ONLY_REVIEW_INSTRUCTIONS = [

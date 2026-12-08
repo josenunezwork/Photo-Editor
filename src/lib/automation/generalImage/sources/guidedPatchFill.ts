@@ -26,6 +26,12 @@ export const GUIDED_PATCH_FILL = Object.freeze({
   minFillTextureRatio: 0.7,
   /** Mean low-frequency drift from the guide inside the hole (sRGB levels) above which the fill is refused. */
   maxShadingDrift: 4,
+  /**
+   * Beside an excluded neighbour the fill is shifted to the unprotected ring and the drift is measured before that
+   * shift; the shift itself (mean |change| over the hole, sRGB levels) may not exceed this. A larger step means the
+   * guide's shading is wrong, not slightly off, and a uniform shift cannot correct it.
+   */
+  maxAlignmentShift: 10,
   minSourcePatches: 64,
   /** Largest amplification of the voted grain back toward the surround's grain amplitude. */
   maxGrainGain: 1.6,
@@ -54,7 +60,7 @@ export interface GuidedPatchFillResult {
   /** Hole grain / surround grain for the guide and for the fill. */
   readonly guideTextureRatio: number;
   readonly fillTextureRatio: number;
-  /** Mean |low(fill) - low(guide)| over the hole, in sRGB levels. */
+  /** Mean |low(fill) - low(guide)| over the hole, in sRGB levels; before the ring alignment when `seamAligned`. */
   readonly shadingDrift: number;
   /** Surround pixels refused as sources by the gradient clamp. */
   readonly clampedSourcePixels: number;
@@ -68,6 +74,8 @@ export interface GuidedPatchFillResult {
   readonly contextMasked: boolean;
   /** The hole touched an excluded pixel and was aligned to the unprotected ring by a median linear-light offset. */
   readonly seamAligned: boolean;
+  /** Mean |change| the ring alignment made over the hole, in sRGB levels (0 when not aligned). */
+  readonly alignmentShift: number;
   /** Amplification applied to the voted grain (1 = none). */
   readonly grainGain: number;
 }
@@ -169,9 +177,9 @@ function stdOver(values: Float32Array, select: (i: number) => boolean): number {
   return Math.sqrt(Math.max(0, sq / n - mean * mean));
 }
 
-/** High-pass std of the luma inside `select`, after blurring the whole window. */
-function grain(lum: Float32Array, width: number, height: number, kernel: Float32Array, select: (i: number) => boolean): number {
-  const low = blur(lum, width, height, kernel);
+/** High-pass std of the luma inside `select`, after blurring the whole window with `lowOf`. */
+function grain(lum: Float32Array, lowOf: (plane: Float32Array) => Float32Array, select: (i: number) => boolean): number {
+  const low = lowOf(lum);
   const high = lum.map((v, i) => v - low[i]!);
   return stdOver(high, select);
 }
@@ -274,21 +282,22 @@ export function guidedPatchFill(
       }
     }
   }
-  const clean = (i: number) => !inHole[i] && !excluded[i] && !clamp[i];
-  const surroundGrain = grain(compLum, ww, wh, kernel, clean);
-  const guideTextureRatio = surroundGrain > 0 ? grain(compLum, ww, wh, kernel, i => inHole[i] === 1) / surroundGrain : 1;
-  if (!options.ungated) {
-    if (surroundGrain < settings.minSurroundGrain) return decline('The surround is plain; the guide needs no grain.');
-    if (guideTextureRatio >= settings.maxGuideTextureRatio) return decline('The guide already keeps the surround grain.');
-  }
-
-  // Beside a protected part or a transparent edge, excluded and clamped pixels get no weight in the shading split, so a
-  // dark strap or a white rim never bleeds into the fill. A window without an excluded pixel keeps the plain blur.
+  // Beside a protected part or a transparent edge, excluded and clamped pixels get no weight in the shading split or the
+  // grain measures, so a dark strap or a white rim never bleeds into the fill or reads as a high-pass step inside the
+  // hole. A window without an excluded pixel keeps the plain blur.
   let contextMasked = false;
   for (let i = 0; i < count && !contextMasked; i++) if (excluded[i]) contextMasked = true;
   const lowOf = contextMasked
     ? maskedBlur(Float32Array.from(excluded, (e, i) => (e || clamp[i] ? 0 : 1)), ww, wh, kernel)
     : (plane: Float32Array) => blur(plane, ww, wh, kernel);
+
+  const clean = (i: number) => !inHole[i] && !excluded[i] && !clamp[i];
+  const surroundGrain = grain(compLum, lowOf, clean);
+  const guideTextureRatio = surroundGrain > 0 ? grain(compLum, lowOf, i => inHole[i] === 1) / surroundGrain : 1;
+  if (!options.ungated) {
+    if (surroundGrain < settings.minSurroundGrain) return decline('The surround is plain; the guide needs no grain.');
+    if (guideTextureRatio >= settings.maxGuideTextureRatio) return decline('The guide already keeps the surround grain.');
+  }
 
   // Grain image: frame minus its shading, offset to mid-grey, so the search matches texture whatever the lighting.
   const compLow = compRgb.map(lowOf);
@@ -339,10 +348,31 @@ export function guidedPatchFill(
       }
     }
   }
+  // A protected part (or transparent edge) that runs along one side of the hole and through the whole window cuts the
+  // surround there: no clean texture continues past that side to anchor the grain's phase, and on measured strap scenes
+  // the synthesized grain then errs more than the smooth guide (tl4-shadingmask: 14.4 vs 10.6 truth MAE).
+  if (touchesExcluded && sealedSide(excluded, ww, wh, {
+    left: roi.x + left - wx, top: roi.y + top - wy, right: roi.x + right - wx, bottom: roi.y + bottom - wy,
+  })) {
+    return decline('A protected part runs along a whole side of the hole; grain without a phase anchor there would err more than the guide.');
+  }
   let fused = draftData;
   let seamBlended = false;
   let seamAligned = false;
-  if (touchesExcluded) seamAligned = alignToUnprotectedRing(draftData, inHole, (i: number) => !inHole[i] && !excluded[i] && !clamp[i], ww, wh);
+  // The ring alignment is a deliberate correction of the guide, so the drift below is measured on the fill before it.
+  let unaligned = draftData;
+  let alignmentShift = 0;
+  if (touchesExcluded) {
+    unaligned = draftData.slice();
+    seamAligned = alignToUnprotectedRing(draftData, inHole, clean, ww, wh);
+    if (seamAligned) {
+      let shift = 0;
+      for (let i = 0; i < count; i++) {
+        if (inHole[i]) for (let c = 0; c < 3; c++) shift += Math.abs(draftData[i * 4 + c]! - unaligned[i * 4 + c]!);
+      }
+      alignmentShift = shift / (holePixels * 3);
+    }
+  }
   else if (scale === 1) {
     // On a native grid (scale > 1) the guide's shading already meets the surround, and the seam solve flattens grain.
     try {
@@ -358,9 +388,9 @@ export function guidedPatchFill(
 
   const fusedRgb = planes(fused, count);
   const fillTextureRatio = surroundGrain > 0
-    ? grain(luma(fusedRgb, count), ww, wh, kernel, i => inHole[i] === 1) / surroundGrain : 0;
+    ? grain(luma(fusedRgb, count), lowOf, i => inHole[i] === 1) / surroundGrain : 0;
   const guideLow = planes(guideData, count).map(lowOf);
-  const fusedLow = fusedRgb.map(lowOf);
+  const fusedLow = (unaligned === fused ? fusedRgb : planes(unaligned, count)).map(lowOf);
   let drift = 0;
   for (let i = 0; i < count; i++) {
     if (!inHole[i]) continue;
@@ -369,6 +399,7 @@ export function guidedPatchFill(
   const shadingDrift = drift / (holePixels * 3);
   if (!options.ungated && fillTextureRatio < settings.minFillTextureRatio) return decline('The fill did not restore the surround grain.');
   if (shadingDrift > settings.maxShadingDrift) return decline('The fill moved the guide shading.');
+  if (alignmentShift > settings.maxAlignmentShift) return decline('The guide shading is too far from the unprotected ring to align.');
 
   const out = new Uint8Array(roi.width * roi.height * 4);
   for (let row = 0; row < roi.height; row++) {
@@ -389,7 +420,7 @@ export function guidedPatchFill(
     result: Object.freeze({
       crop: Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: out }),
       holePixels, surroundGrain, guideTextureRatio, fillTextureRatio, shadingDrift, clampedSourcePixels, validSources,
-      seamBlended, contextMasked, seamAligned, grainGain: gain,
+      seamBlended, contextMasked, seamAligned, alignmentShift, grainGain: gain,
     }),
   };
 }
@@ -443,6 +474,27 @@ export function guidedPatchReplay(
     }
   }
   return Object.freeze({ seed, hole: hole.slice(), excluded: Object.freeze({ rect, mask }) });
+}
+
+/**
+ * Whether the line just outside one side of the hole box (window coordinates) is excluded across the whole window, so
+ * the protected part both touches that side and splits the surround.
+ */
+function sealedSide(
+  excluded: Uint8Array, width: number, height: number,
+  box: Readonly<{ left: number; top: number; right: number; bottom: number }>,
+): boolean {
+  const column = (x: number) => {
+    if (x < 0 || x >= width) return false;
+    for (let y = 0; y < height; y++) if (!excluded[y * width + x]) return false;
+    return true;
+  };
+  const row = (y: number) => {
+    if (y < 0 || y >= height) return false;
+    for (let x = 0; x < width; x++) if (!excluded[y * width + x]) return false;
+    return true;
+  };
+  return column(box.left - 1) || column(box.right + 1) || row(box.top - 1) || row(box.bottom + 1);
 }
 
 /** Fewest unprotected ring pixels a seam alignment trusts. */
