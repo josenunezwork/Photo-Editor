@@ -211,27 +211,29 @@ interface SpeckPass {
 }
 
 /** The candidate (low) and admission (high) levels of a top-hat response, from its own spread over the surface. */
-function surfaceLevels(hat: Uint8Array, allowed: Uint8Array): Readonly<{ low: number; high: number }> {
+function surfaceLevels(hat: Uint8Array, allowed: Uint8Array): Readonly<{ low: number; high: number; mid: number }> {
   const samples: number[] = [];
   for (let i = 0; i < hat.length; i += 3) if (allowed[i]) samples.push(hat[i]!);
   const mid = median(samples.slice());
   const mad = median(samples.map(value => Math.abs(value - mid)));
   const sigma = Math.max(1, 1.4826 * mad);
-  return { high: Math.max(20, mid + 4 * sigma), low: Math.max(10, mid + 2.5 * sigma) };
+  return { high: Math.max(20, mid + 4 * sigma), low: Math.max(10, mid + 2.5 * sigma), mid };
 }
 
 /**
  * Admits the small, roughly round, clearly contrasting blobs of one top-hat response inside `allowed`. `skip` marks
  * pixels an earlier pass already took. A `neighbourhood` read (of a line-suppressed response) admits blobs as flat as
  * foreshortened crumbs on a receding table, and judges each against the suppressed response of its ring, so a sheen
- * streak beside a crumb does not count as a busy ring.
+ * streak beside a crumb does not count as a busy ring. A `completes` read may finish a crumb an earlier pass took only
+ * part of (the lit rim, not its shadow): a blob is then refused only when most of it is already taken, and taken
+ * pixels do not count as its ring.
  */
 function admitSpecks(input: {
   readonly hat: Uint8Array; readonly luma: Uint8Array; readonly allowed: Uint8Array; readonly light: boolean;
   readonly width: number; readonly height: number; readonly levels: Readonly<{ low: number; high: number }>;
-  readonly skip?: Uint8Array; readonly neighbourhood?: boolean; readonly chroma?: boolean;
+  readonly skip?: Uint8Array; readonly neighbourhood?: boolean; readonly chroma?: boolean; readonly completes?: boolean;
 }): SpeckPass {
-  const { hat, luma, allowed, light, width, height, skip, neighbourhood, chroma } = input;
+  const { hat, luma, allowed, light, width, height, skip, neighbourhood, chroma, completes } = input;
   const { low, high } = input.levels;
   const maxElongation = neighbourhood ? 4 : 3;
   // The main pass compares luma with its ring; the neighbourhood and chroma passes compare their own response.
@@ -260,18 +262,19 @@ function admitSpecks(input: {
       mark(merged, id, x0, y0, x1, y1);
       continue;
     }
-    let peak = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sum = 0, touches = false, taken = false;
+    let peak = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sum = 0, touches = false, takenPixels = 0;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * width + x;
       if (labels[i] !== id) continue;
       peak = Math.max(peak, hat[i]!);
       sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sum += value[i]!;
-      if (skip?.[i]) taken = true;
+      if (skip?.[i]) takenPixels++;
       // A blob cut by a protected part or the surface edge may be the edge of something else. The photo's own edge
       // is not such a cut: a crumb there is judged on the sides the frame keeps.
       if ((x > 0 && !allowed[i - 1]) || (x < width - 1 && !allowed[i + 1])
         || (y > 0 && !allowed[i - width]) || (y < height - 1 && !allowed[i + width])) touches = true;
     }
+    const taken = completes ? takenPixels * 2 >= a : takenPixels > 0;
     if (peak < high || touches || taken) continue;
     // Shape: a grain streak is long and thin, a crumb is roughly round.
     const mx = sx / a, my = sy / a;
@@ -288,7 +291,7 @@ function admitSpecks(input: {
     for (let y = Math.max(0, y0 - pad); y <= Math.min(height - 1, y1 + pad); y++) {
       for (let x = Math.max(0, x0 - pad); x <= Math.min(width - 1, x1 + pad); x++) {
         const i = y * width + x;
-        if (labels[i] !== id && allowed[i] && !candidate[i]) ring.push(value[i]!);
+        if (labels[i] !== id && allowed[i] && !candidate[i] && !(completes && skip?.[i])) ring.push(value[i]!);
       }
     }
     if (ring.length < 8) continue;
@@ -377,10 +380,114 @@ function chromaTopHat(source: RgbaImage, allowed: Uint8Array, r: number): Uint8A
 /** The chroma pass's floor: 12 Lab units admit, 6 make a candidate (JPEG chroma noise stays well under). */
 const CHROMA_FLOOR = { low: 6 * CHROMA_SCALE, high: 12 * CHROMA_SCALE } as const;
 
+/** The median grey top-hat, either sign, above which a surface counts as speckled stone for the late passes. */
+const SPECKLED_MID = 48;
+
 /** A surface whose own texture answers everywhere is not crumbs. */
 function isTexture(pass: SpeckPass, allowedArea: number): boolean {
   return pass.count > 1500 || pass.coreArea > allowedArea * 0.04;
 }
+
+/** Grey top-hat: what a square larger than any speck cannot fit under (light) or over (dark). */
+function squareTopHat(luma: Uint8Array, width: number, height: number, r: number, light: boolean): Uint8Array {
+  const background = light
+    ? squareFilter(squareFilter(luma, width, height, r, false), width, height, r, true)
+    : squareFilter(squareFilter(luma, width, height, r, true), width, height, r, false);
+  const hat = new Uint8Array(luma.length);
+  for (let i = 0; i < hat.length; i++) hat[i] = light ? luma[i]! - background[i]! : background[i]! - luma[i]!;
+  return hat;
+}
+
+/** The paired pass's levels, as a share of each sign's own main-pass levels. */
+const PAIR_EASE = 0.3;
+/** The two halves' spread (light mean less dark mean), in standard deviations of their ring. */
+const PAIR_SPREAD_SIGMA = 3;
+/** The least contrast each half keeps against its ring, as the main pass's own floor (`surfaceLevels`). */
+const PAIR_FLOOR = 20;
+
+/**
+ * Admits a lit rim beside its own shadow: one small compact blob made of a light part and a dark part that touch.
+ * Each half alone is too faint for its sign's main pass, so the halves are found on line-suppressed responses (grain
+ * lines and bands do not answer them) at PAIR_EASE of each sign's main levels. The pair must be speck-sized and roughly
+ * round as a whole; each half's mean must clear its ring by PAIR_FLOOR and by PAIR_EASE of its sign's admission level;
+ * and the two halves together must span PAIR_SPREAD_SIGMA of the ring's own spread. A blob with only one sign is left
+ * to the single-sign passes. `skip` marks pixels earlier passes took: a pair may complete a crumb whose one half they
+ * took, never one they took part of on both sides.
+ */
+function admitPairs(input: {
+  readonly lightHat: Uint8Array; readonly darkHat: Uint8Array; readonly luma: Uint8Array; readonly allowed: Uint8Array;
+  readonly width: number; readonly height: number; readonly skip: Uint8Array;
+  readonly lightLevels: Readonly<{ low: number; high: number }>; readonly darkLevels: Readonly<{ low: number; high: number }>;
+}): SpeckPass {
+  const { lightHat, darkHat, luma, allowed, width, height, skip, lightLevels, darkLevels } = input;
+  const n = width * height;
+  // On a calm surface the eased levels sink into sensor noise; half the contrast floor keeps noise out of the halves.
+  const lightLow = Math.max(PAIR_FLOOR / 2, lightLevels.low * PAIR_EASE), darkLow = Math.max(PAIR_FLOOR / 2, darkLevels.low * PAIR_EASE);
+  const lightHigh = lightLevels.high * PAIR_EASE, darkHigh = darkLevels.high * PAIR_EASE;
+  // 1 light, 2 dark; a pixel answering both takes the sign it clears by the larger share.
+  const side = new Uint8Array(n), candidate = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!allowed[i]) continue;
+    const l = lightHat[i]! / lightLow, d = darkHat[i]! / darkLow;
+    if (l < 1 && d < 1) continue;
+    side[i] = l >= d ? 1 : 2;
+    candidate[i] = 1;
+  }
+  const { labels, components } = labelComponents(candidate, width, height, 8);
+  const { maxArea, maxDiameter } = speckLimits(width, height);
+  const core = new Uint8Array(n), merged = new Uint8Array(n);
+  let count = 0, coreArea = 0, contrastSum = 0;
+  for (const component of components) {
+    const a = component.pixels;
+    if (a < 4 || a > maxArea || component.box.width > maxDiameter * 1.4 || component.box.height > maxDiameter * 1.4) continue;
+    const { x: x0, y: y0 } = component.box;
+    const x1 = x0 + component.box.width - 1, y1 = y0 + component.box.height - 1;
+    const id = component.id;
+    let lightArea = 0, darkArea = 0, lightSum = 0, darkSum = 0;
+    let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, touches = false, lightTaken = 0, darkTaken = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (labels[i] !== id) continue;
+      if (side[i] === 1) { lightArea++; lightSum += luma[i]!; } else { darkArea++; darkSum += luma[i]!; }
+      sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+      if (skip[i]) { if (side[i] === 1) lightTaken++; else darkTaken++; }
+      // As in every pass: a cut by a protected part or the surface edge refuses the pair; the photo's edge does not.
+      if ((x > 0 && !allowed[i - 1]) || (x < width - 1 && !allowed[i + 1])
+        || (y > 0 && !allowed[i - width]) || (y < height - 1 && !allowed[i + width])) touches = true;
+    }
+    // An earlier pass may have taken one half (the lit rim); the pair then completes the crumb.
+    if (touches || (lightTaken && darkTaken) || lightArea < 2 || darkArea < 2) continue;
+    const mx = sx / a, my = sy / a;
+    const cxx = sxx / a - mx * mx + 1 / 12, cyy = syy / a - my * my + 1 / 12, cxy = sxy / a - mx * my;
+    const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+    if (Math.sqrt((tr / 2 + disc) / Math.max(1e-6, tr / 2 - disc)) > 3) continue;
+    const ring: number[] = [];
+    const pad = 3;
+    for (let y = Math.max(0, y0 - pad); y <= Math.min(height - 1, y1 + pad); y++) {
+      for (let x = Math.max(0, x0 - pad); x <= Math.min(width - 1, x1 + pad); x++) {
+        const i = y * width + x;
+        if (labels[i] !== id && allowed[i] && !candidate[i] && !skip[i]) ring.push(luma[i]!);
+      }
+    }
+    if (ring.length < 8) continue;
+    const ringMean = ring.reduce((acc, v) => acc + v, 0) / ring.length;
+    const ringStd = Math.max(1, Math.sqrt(ring.reduce((acc, v) => acc + (v - ringMean) ** 2, 0) / ring.length));
+    const lightContrast = lightSum / lightArea - ringMean, darkContrast = ringMean - darkSum / darkArea;
+    if (Math.min(lightContrast - Math.max(PAIR_FLOOR, lightHigh), darkContrast - Math.max(PAIR_FLOOR, darkHigh)) < 0) continue;
+    if (lightContrast + darkContrast < PAIR_SPREAD_SIGMA * ringStd) continue;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (labels[i] === id) core[i] = 255;
+    }
+    count++;
+    coreArea += a;
+    contrastSum += (lightContrast + darkContrast) / ringStd;
+  }
+  return { core, count, coreArea, contrastSum, merged };
+}
+
+/** How often each pass added specks, for tests that prove a pass stayed out of a case. */
+export interface ScatteredSpeckTrace { secondSign: number; pairs: number }
 
 /**
  * Finds small compact blobs inside `allowed` (the surface minus protected parts). A blob is admitted when it is
@@ -397,12 +504,20 @@ function isTexture(pass: SpeckPass, allowedArea: number): boolean {
  * When the person named no polarity, a chroma pass then looks for blobs whose Lab colour stands out from their
  * surround (a light-brown crumb as bright as a grey table). It too only adds blobs earlier passes did not take, with
  * levels from its own spread over the surface, and is dropped whole when the surface's colour texture answers.
+ *
+ * Still with no polarity named, two late passes may complete or add specks; neither runs on a speckled surface
+ * (granite, terrazzo: SPECKLED_MID). When the surface's brightness picked dark for the main pass, a second main pass
+ * looks for light blobs with their own levels (a pale colourless crumb on a pale table), dropped whole when it looks
+ * like texture. (The dark second sign is not run: on wood it admits the darkest pores.) Then a paired pass admits a lit
+ * rim beside its own shadow whose halves are each too faint for their sign alone.
  */
 export function detectScatteredSpecks(input: {
   readonly source: RgbaImage;
   readonly allowed: Uint8Array;
   readonly polarity: 'light' | 'dark' | null;
   readonly plural: boolean;
+  /** Counts the specks each late pass added (tests only). */
+  readonly trace?: ScatteredSpeckTrace;
 }): ScatteredSpeckResult {
   const { source, allowed } = input;
   const { width, height, data } = source;
@@ -419,12 +534,7 @@ export function detectScatteredSpecks(input: {
   const longEdge = Math.max(width, height);
   const { maxDiameter } = speckLimits(width, height);
   const r = Math.ceil(maxDiameter / 2) + 1;
-  // Grey top-hat: what a square larger than any speck cannot fit under (light) or over (dark).
-  const background = light
-    ? squareFilter(squareFilter(luma, width, height, r, false), width, height, r, true)
-    : squareFilter(squareFilter(luma, width, height, r, true), width, height, r, false);
-  const hat = new Uint8Array(n);
-  for (let i = 0; i < n; i++) hat[i] = light ? luma[i]! - background[i]! : background[i]! - luma[i]!;
+  const hat = squareTopHat(luma, width, height, r, light);
   const mainLevels = surfaceLevels(hat, allowed);
   const main = admitSpecks({ hat, luma, allowed, light, width, height, levels: mainLevels });
   if (isTexture(main, allowedArea)) return { status: 'none', why: main.count < (input.plural ? 2 : 1) ? 'nothing' : 'texture' };
@@ -469,6 +579,44 @@ export function detectScatteredSpecks(input: {
       count += pass.count;
       contrastSum += pass.contrastSum;
     }
+    const otherHat = squareTopHat(luma, width, height, r, !light);
+    const otherLevels = surfaceLevels(otherHat, allowed);
+    // A surface whose typical pixel already stands far from its own local floor is speckled through and through
+    // (granite, terrazzo): both late passes stay out of it.
+    let texture = Math.max(mainLevels.mid, otherLevels.mid) >= SPECKLED_MID;
+    // Pale crumbs on a pale table: the light sign, when the surface's brightness picked dark for the main pass.
+    if (!texture && !light) {
+      const other = admitSpecks({ hat: otherHat, luma, allowed, light: !light, width, height, levels: otherLevels, skip: core, completes: true });
+      texture = isTexture(other, allowedArea);
+      if (other.count && !texture) {
+        if (core === main.core) core = main.core.slice();
+        for (let i = 0; i < n; i++) if (other.core[i]) core[i] = 255;
+        count += other.count;
+        contrastSum += other.contrastSum;
+        if (input.trace) input.trace.secondSign += other.count;
+      }
+    }
+    if (!texture) {
+      // Inside the neighbourhood zone (a glare patch) the neighbourhood pass already read both signs; pairs stay out.
+      let outside = allowed;
+      if (zoneArea) {
+        outside = allowed.slice();
+        for (let i = 0; i < n; i++) if (within[i]) outside[i] = 0;
+      }
+      const pairs = admitPairs({
+        lightHat: directionalTopHat(luma, width, height, lineRadius, true),
+        darkHat: directionalTopHat(luma, width, height, lineRadius, false),
+        luma, allowed: outside, width, height, skip: core,
+        lightLevels: light ? mainLevels : otherLevels, darkLevels: light ? otherLevels : mainLevels,
+      });
+      if (pairs.count && !isTexture(pairs, allowedArea)) {
+        if (core === main.core) core = main.core.slice();
+        for (let i = 0; i < n; i++) if (pairs.core[i]) core[i] = 255;
+        count += pairs.count;
+        contrastSum += pairs.contrastSum;
+        if (input.trace) input.trace.pairs += pairs.count;
+      }
+    }
   }
   if (count < (input.plural ? 2 : 1)) return { status: 'none', why: 'nothing' };
   const halo = Math.max(1, Math.round(longEdge * 0.003));
@@ -491,6 +639,7 @@ export function findSmallDefects(input: {
   readonly within?: Uint8Array | null;
   readonly polarity?: 'light' | 'dark' | null;
   readonly plural?: boolean;
+  readonly trace?: ScatteredSpeckTrace;
 }): ScatteredSpeckResult {
   const { source } = input;
   const { width, height } = source;
@@ -505,5 +654,5 @@ export function findSmallDefects(input: {
     for (let i = 0; i < n; i++) if (margin[i]) allowed[i] = 0;
   }
   if (input.within) for (let i = 0; i < n; i++) if (input.within[i]! < 128) allowed[i] = 0;
-  return detectScatteredSpecks({ source, allowed, polarity: input.polarity ?? null, plural: input.plural ?? true });
+  return detectScatteredSpecks({ source, allowed, polarity: input.polarity ?? null, plural: input.plural ?? true, trace: input.trace });
 }
