@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 3,
+  "epoch": 4,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -569,8 +569,8 @@
     },
     {
       "file": "src/lib/marketplace/brandMarks.ts",
-      "row": "3563701980792861f3629548858af660c1dae2cf0c28898720b9557e7480bab3",
-      "accepted": "3563701980792861f3629548858af660c1dae2cf0c28898720b9557e7480bab3"
+      "row": "31ee0a57f5a16ea8a3905fd2f94e54d7d1bd320aeb03dcbf9b0169cd8383d93b",
+      "accepted": "31ee0a57f5a16ea8a3905fd2f94e54d7d1bd320aeb03dcbf9b0169cd8383d93b"
     },
     {
       "file": "src/lib/marketplace/maskSanity.ts",

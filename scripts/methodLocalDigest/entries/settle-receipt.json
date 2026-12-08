@@ -1,23 +1,14 @@
 {
-  "base": "21822aa9c16e5f71f1901b801b5478b62cf8a0d3fa82d037adf2798168d5d212",
-  "accepted": "e77ce33c905e767e16271be3fa06fa5a1e1450d920dcf97c0c5a707a5b5b6a7d",
+  "base": "e77ce33c905e767e16271be3fa06fa5a1e1450d920dcf97c0c5a707a5b5b6a7d",
+  "accepted": "06c02035d9f13f880327ea7f99eb06a25a01a4fc22c83566cf1576b6bb480c78",
   "declarations": [
     {
-      "lane": "consistfail",
+      "lane": "beigelogo",
       "files": [
-        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
+        "src/lib/marketplace/brandMarks.ts"
       ],
       "kind": "identity-change",
-      "reason": "A matte hole within 3 working pixels of the frame-connected exterior (a backdrop gap pinched off by the matte closing) now counts as backdrop when its median colour is in the backdrop distribution and its pixels are nearer the backdrop than the surrounding product, so JPEG ringing no longer refuses it as not-separated; holes deeper inside the product keep the strict per-pixel test. On the 166 development photos this writes no extra photo; one written output changes; the other written outputs are byte-identical."
-    },
-    {
-      "lane": "perf-thumb",
-      "files": [
-        "src/lib/automation/core/digest.ts",
-        "src/lib/library/projectDocuments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "digest.ts: sha256Bytes hands an ArrayBuffer-backed view to subtle.digest instead of a copy; digest copies its input synchronously, so every digest is unchanged (digest.test.ts pins them against node's sha256). projectDocuments.ts: deleting a snapshot also deletes its kept grid preview in a separate database, and a save short of space first empties that preview cache and checks again; no pixel, snapshot or Look path reads or writes differently."
+      "reason": "The corner-logo path now uses the frame's measured backdrop instead of assuming near-white paper. A corner whose outer edges fail the near-white flat-light test is still plain when the whole frame border measures one uniform light backdrop (72% of the border equals its median colour up to a brightness factor, and varies smoothly) and the corner edges are that backdrop under smooth falloff; template ink is derived against the light colour that surrounds the mark when no near-neutral background exists in the patch; and the corner-zone soft-shadow test compares against that measured backdrop instead of white. Logos on beige or other tinted studio paper are now learned, matched and cleared with the measured backdrop colour, so Looks run on such photos write results they used to hold. Photos already judged on near-white paper take the old path unchanged: on the 166 development photos and their white, white-with-falloff and light-grey-with-falloff relightings every written output is byte-identical."
     }
   ],
   "legacyIdentity": []
