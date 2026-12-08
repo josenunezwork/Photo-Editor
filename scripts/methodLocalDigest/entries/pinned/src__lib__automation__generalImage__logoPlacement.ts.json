@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/generalImage/logoPlacement.ts",
-  "sha256": "4057d07de1dfcb9968d26330b3e04cf8d7adbaea271f2b9dd9f175b219b720ba",
-  "reason": "w1-insertmark: Saved Looks call paintBrandMark with surface undefined; the print-bleed axis fix only runs inside the surface-light measurement and relief coherence only inside measureFlatSurfaceShading (Ask asset path), and oldMarkSubQuad is new and called only from assetSource. The saved-Look ink layer and printed render byte-identity test in logoPlacement.test.ts stays green."
+  "sha256": "360449632c82260830ae8f0a3f3c3896cf5c1f830e63eca3384babcb0bb0aede",
+  "reason": "w6-curved: paintBrandMark gains a 'surface-cylinder' placement that only the asset source chooses per photo; BrandMarkPlacementKind (what saved methods and recipes may name) excludes it. The homography inverse moved into a closure with the same float operations in the same order, so surface-quad and canvas-anchor output is unchanged: a randomized old-vs-new comparison of paintBrandMark over 3,000 quad/anchor cases (plain, allowed, printed, ink layer, surface print/decal light) was byte-identical, and logoPlacement.test.ts plus assetSource.test.ts pass unmodified."
 }

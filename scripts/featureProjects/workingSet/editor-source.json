@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f25beab1ceef0b552c8604739919d995b6aa124e",
-  "editorRevision": "f25beab1ceef0b552c8604739919d995b6aa124e",
+  "qualifiedBase": "61a994812ec425b56eaaed816eb4103e122b1d39",
+  "editorRevision": "61a994812ec425b56eaaed816eb4103e122b1d39",
   "files": [
     {
       "path": "index.html",
@@ -5345,6 +5345,11 @@
       "bytes": 813
     },
     {
+      "path": "src/lib/automation/generalImage/cylinderSurface.ts",
+      "sha256": "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972",
+      "bytes": 17010
+    },
+    {
       "path": "src/lib/automation/generalImage/damageDetectors.ts",
       "sha256": "3bae3aadbf4e683ce84bcc75bf80fbd6a20d2ba2ef8b01790872db9e943d8178",
       "bytes": 34834
@@ -5631,8 +5636,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacement.ts",
-      "sha256": "4057d07de1dfcb9968d26330b3e04cf8d7adbaea271f2b9dd9f175b219b720ba",
-      "bytes": 75569
+      "sha256": "360449632c82260830ae8f0a3f3c3896cf5c1f830e63eca3384babcb0bb0aede",
+      "bytes": 76926
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacementCopy.ts",
@@ -6396,8 +6401,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "971ae2c801136b094571183096a71377cbeaa7b1195bb4e05965ad63338bd108",
-      "bytes": 54026
+      "sha256": "3a1809779f2a9e846cf52ac6e66309feb0d8bb497c17f04be4a86f10796c5450",
+      "bytes": 56541
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
