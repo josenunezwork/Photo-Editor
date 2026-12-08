@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as draftSelection from '@/lib/automation/generalImage/sources/generatedDraftSelection';
 import type { Doubt, Layer, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
@@ -115,4 +116,39 @@ it('confirmed target: the clean-plate pass is not held back by a blotch runner-u
   await runLayerProgramFlow(input);
   expect(calls.paid).toEqual([expect.objectContaining({ generative: expect.objectContaining({ kind: 'clean-plate' }) })]);
   expect(calls.reviewsBeforePaid).toBe(0);
+});
+
+// Live check 15 (sneaker): the witness call's paid patch came back clean under the witness that flagged the local draft,
+// and the comparison kept the ringed local draft on a quality tie ("no-measurable-improvement").
+const qualityTie = () => vi.spyOn(draftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(() => {
+  const signals = { retainedContour: null } as unknown as draftSelection.TruthFreeDraftSignals;
+  return { winner: 'local', reason: 'no-measurable-improvement', improvement: 0.001, local: signals, paid: signals,
+    localCandidateScore: {} as never, paidCandidateScore: {} as never };
+});
+const comparison = (trace: readonly RegionalRepairTraceEvent[]) => trace.find(event => event.stage === 'comparison');
+
+it('a quality tie delivers the witness call\'s paid patch when the witness flags the local draft and calls the paid one clean', async () => {
+  const spy = qualityTie();
+  try {
+    const { input, calls } = setup('clean');
+    // Donor wins and is flagged (ring on the outline); LaMa leaves the same ring, so the witness route takes the call.
+    const runSource: LayerProgramFlowInput['runSource'] = (operation, crop, ...rest) => input.runSource!(
+      'inpaint' in operation && operation.inpaint === 'lama' ? { inpaint: 'donor' } : operation, crop, ...rest);
+    await runLayerProgramFlow({ ...input, runSource });
+    expect(calls.paid).toHaveLength(1);
+    expect(comparison(calls.trace)).toMatchObject({ admitted: true, reason: expect.stringContaining('local-witness-defect') });
+  } finally { spy.mockRestore(); }
+});
+
+it('a quality tie keeps the local draft when the paid patch shows the same witness defect', async () => {
+  const spy = qualityTie();
+  try {
+    const { input, calls } = setup('clean');
+    const runSource: LayerProgramFlowInput['runSource'] = (operation, crop, ...rest) => input.runSource!(
+      'inpaint' in operation && operation.inpaint === 'lama' ? { inpaint: 'donor' }
+        : 'generative' in operation ? (calls.paid.push(operation), { inpaint: 'donor' }) : operation, crop, ...rest);
+    await runLayerProgramFlow({ ...input, runSource });
+    expect(calls.paid).toHaveLength(1);
+    expect(comparison(calls.trace)).toMatchObject({ admitted: false, reason: expect.stringContaining('no-measurable-improvement') });
+  } finally { spy.mockRestore(); }
 });
