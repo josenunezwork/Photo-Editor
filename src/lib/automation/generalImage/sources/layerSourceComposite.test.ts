@@ -4,6 +4,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import type { Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { renderLayerSource } from './layerSourceComposite';
+import { proposeLayerCandidates, runLayerCompetition } from './compete';
 import { SourceUnavailableError } from './types';
 
 const sources: readonly Source[] = [{ op: 'remove-mark', params: {} }, { inpaint: 'donor' }, { inpaint: 'lama' }];
@@ -93,17 +94,29 @@ describe('open-edge removal source compositing', () => {
     expect(solver).toHaveBeenCalledExactlyOnceWith(source, crop, matte.alpha, matte.band, undefined);
   });
 
-  it('dispatches an open-edge removal twice only when the first call fails', async () => {
+  it('dispatches an open-edge LaMa removal twice only when the first call fails', async () => {
     const { crop, matte } = markedStripe();
-    const source = { op: 'remove-mark', params: {} } as const;
+    const source = { inpaint: 'lama' } as const;
     const ok = vi.fn(solveFromSurround);
     await renderLayerSource(source, crop, matte, undefined, ok, crop, 'none');
     expect(ok).toHaveBeenCalledTimes(1);
     const failing = vi.fn(solveFromSurround).mockImplementationOnce(() => {
-      throw new SourceUnavailableError('remove-mark', 'refused');
+      throw new SourceUnavailableError('inpaint:lama', 'refused');
     });
     await renderLayerSource(source, crop, matte, undefined, failing, crop, 'none');
     expect(failing).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [{ op: 'remove-mark', params: {} }, 'Patch synthesis is not offered when LaMa can inpaint the region.'],
+    [{ inpaint: 'donor' }, 'No verified same-photo donor patch was available for the masked region.'],
+  ] as const)('does not repeat a refused %j on the original mask', async (source, reason) => {
+    const { crop, matte } = markedStripe();
+    const solver = vi.fn<RunSourceFn>(() => { throw new SourceUnavailableError('worker', reason); });
+    await expect(renderLayerSource(source, crop, matte, undefined, solver, crop, 'none')).rejects.toThrow(reason);
+    expect(solver).toHaveBeenCalledTimes(1);
+    // The one dispatch is the grown-mask solve (mixed rim column 18 included).
+    expect(solver.mock.calls[0]?.[2][18]).toBe(255);
   });
 
   it('retries the original mask if the expanded removal is refused', async () => {
@@ -355,3 +368,38 @@ describe('ground-composite native Keep', () => {
     expect(painted.nativeReplay).toBeUndefined();
   });
 });
+
+describe('removal competition dispatch on an open edge', () => {
+  it('sends each refusing worker removal once beside the LaMa candidate', async () => {
+    const { crop, matte } = markedStripe();
+    const layer = { id: 'remove-mark', kind: 'patch', where: { part: 'mark' }, source: { inpaint: 'lama' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, inpaintLamaAvailable: true });
+    const kinds = proposals.map(proposal => proposal.sourceKind);
+    expect(kinds).toEqual(expect.arrayContaining(['inpaint:lama', 'inpaint:donor', 'op:remove-mark']));
+    const runSource = vi.fn<RunSourceFn>((source, c, mask, ring, stage) => {
+      if ('inpaint' in source && source.inpaint === 'donor') {
+        throw new SourceUnavailableError('donor', 'No verified same-photo donor patch was available for the masked region.');
+      }
+      if ('op' in source && source.op === 'remove-mark') {
+        throw new SourceUnavailableError('remove-mark', 'Patch synthesis is not offered when LaMa can inpaint the region.');
+      }
+      return solveFromSurround(source, c, mask, ring, stage);
+    });
+    const result = await runLayerCompetition({
+      layer, intent: 'Remove the red mark.', baseRaster: crop, matte, proposals, runSource,
+      sharePreviews: false, sandboxConcurrency: 3,
+    });
+    const dispatched = (kind: string) => runSource.mock.calls.filter(([source]) => sourceKindOf(source) === kind).length;
+    expect(dispatched('inpaint:donor')).toBe(1);
+    expect(dispatched('op:remove-mark')).toBe(1);
+    expect(dispatched('inpaint:lama')).toBe(1);
+    expect(result?.refused.map(item => item.proposal.sourceKind).sort()).toEqual(['inpaint:donor', 'op:remove-mark']);
+    expect(result?.winner.proposal.sourceKind).toBe('inpaint:lama');
+  });
+});
+
+function sourceKindOf(source: Source): string {
+  if ('inpaint' in source) return `inpaint:${source.inpaint}`;
+  if ('op' in source) return `op:${source.op}`;
+  return Object.keys(source)[0]!;
+}
