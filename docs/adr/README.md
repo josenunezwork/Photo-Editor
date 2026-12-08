@@ -238,3 +238,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0229 | [Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim](0229-draft-adr-w6-edgeblend-a-ground-composite-product-locks-its.md) |
 | 0230 | [ADR draft (areaops): Ask may pixelate a marked area on the device](0230-adr-draft-areaops-ask-may-pixelate-a-marked-area-on-the.md) |
 | 0231 | [ADR draft (arealayer): Ask may put a marked area on its own layer](0231-adr-draft-arealayer-ask-may-put-a-marked-area-on-its-own.md) |
+| 0232 | [Draft ADR (markseg-core): on-device promptable object selection for Ask marks](0232-draft-adr-markseg-core-on-device-promptable-object-selection.md) |

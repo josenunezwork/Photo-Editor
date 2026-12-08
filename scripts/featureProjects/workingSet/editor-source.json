@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c87780adf921febc97ae07d667d909c897befb69",
-  "editorRevision": "c87780adf921febc97ae07d667d909c897befb69",
+  "qualifiedBase": "5aea1791dd577618235d6edfd7b797e1103803e8",
+  "editorRevision": "5aea1791dd577618235d6edfd7b797e1103803e8",
   "files": [
     {
       "path": "index.html",
@@ -26,8 +26,8 @@
     },
     {
       "path": "public/_headers",
-      "sha256": "8e1c4669ec6403b64e73a123e1856c3be9e44a5c658149f29764e6f835c90a65",
-      "bytes": 1601
+      "sha256": "0a3ba376135cd375fbbd7b1bc31e01b3c3a7f6ea38ee5bb3be5623693a052138",
+      "bytes": 2063
     },
     {
       "path": "public/icon-192.png",
@@ -9811,8 +9811,8 @@
     },
     {
       "path": "src/lib/security/cspPolicy.ts",
-      "sha256": "4f11311099e4d0795d5acf0a106b21235047666342124e755d50bf3f74711767",
-      "bytes": 4713
+      "sha256": "ec8cba7189da3ae73667bd3c2aeaf58337ff424d2e09bddef78682dc1e158a60",
+      "bytes": 5385
     },
     {
       "path": "src/lib/security/imageWorkerOrigin.ts",
@@ -9840,9 +9840,24 @@
       "bytes": 3555
     },
     {
+      "path": "src/lib/segmentation/promptObjectModel.ts",
+      "sha256": "bc18fac1c23b029cce7d438812896839cc9557a5f3732f7b8e4ebb9de9db9249",
+      "bytes": 6471
+    },
+    {
       "path": "src/lib/segmentation/salientObjectModel.ts",
       "sha256": "5698ed9c4df3b3bb5e291b877ce71521355412eb2753da74040dc93a73fb715a",
       "bytes": 4707
+    },
+    {
+      "path": "src/lib/segmentation/sam2MaskSelection.ts",
+      "sha256": "f26fa45e3b56a0639d232b138fc9d966825fad83989fb6f91f8560252f701d8c",
+      "bytes": 13344
+    },
+    {
+      "path": "src/lib/segmentation/sam2PromptEncode.ts",
+      "sha256": "f2664a996fdc59bbb7737d40f0d102fa19108ef3fb2664732df71a7d7a67a18b",
+      "bytes": 5934
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
