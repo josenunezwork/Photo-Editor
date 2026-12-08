@@ -1,0 +1,44 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
+import { SelectionRefinementNumberInput } from './SelectionRefinementNumberInput';
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+function setup() {
+  // jsdom ships no PointerEvent; without one fireEvent drops `clientX`.
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+  });
+  const onCommit = vi.fn();
+  // The refinement visit closes on an Escape nobody handled (SelectionRefinementMount).
+  const visitEscape = vi.fn((event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) event.preventDefault(); });
+  const view = render(<div onKeyDown={(event) => visitEscape(event.nativeEvent)}><SelectionRefinementNumberInput onCommit={onCommit} value={8} /></div>);
+  const input = view.container.querySelector('input') as HTMLInputElement;
+  return { grip: screen.getByText(COPY.radius), input, onCommit, visitEscape };
+}
+
+it('drags the radius label to re-preview the radius and leaves it where the drag ends', () => {
+  const { grip, input, onCommit } = setup();
+  expect(grip.hasAttribute('data-scrub-label')).toBe(true);
+  fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+  fireEvent.pointerMove(grip, { clientX: 120, pointerId: 1 });
+  expect(input.value).toBe('13');
+  fireEvent.pointerUp(grip, { clientX: 120, pointerId: 1 });
+  expect(onCommit).toHaveBeenLastCalledWith(13);
+});
+
+it('Escape during a drag puts the radius back without closing the refinement visit', () => {
+  const { grip, onCommit, visitEscape } = setup();
+  fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+  fireEvent.pointerMove(grip, { clientX: 160, pointerId: 1 });
+  expect(onCommit).toHaveBeenLastCalledWith(23);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  fireEvent.pointerUp(grip, { clientX: 160, pointerId: 1 });
+  expect(onCommit).toHaveBeenLastCalledWith(8);
+  // The field's own Escape claims the key, so the visit's Escape handler sees it already handled.
+  expect(visitEscape.mock.calls.every(([event]) => event.defaultPrevented)).toBe(true);
+});
