@@ -8,7 +8,7 @@ import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMet
 import { downscaleRgba, RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { CATALOGUE_CHECK_KEYS, catalogueCheckKeyAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
-import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
+import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckEntry } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
@@ -182,7 +182,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       <div className="flex min-w-0 flex-col gap-1 py-1 text-[12px]">
         <p className="truncate text-[13px] font-medium text-primary" title={name}>{name}</p>
         {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
-        <p className="text-primary">{entry.group.fix}</p>
+        <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk))}</p>
         {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
         <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
