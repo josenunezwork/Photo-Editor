@@ -21,6 +21,20 @@ export const CATALOGUE_BAND_COPY = {
   settled: (count: number) => `${countNoun(count, 'photo')} finished, not exported yet`,
   exportPhotos: 'Export Photos…',
   exportAgain: 'Export Again…',
+  /** One click, the remembered settings; Change… beside it opens the full export dialog. */
+  exportNow: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
+  exportAgainNow: 'Export Again',
+  exportChangedNow: (count: number) => `Export ${count.toString()} Changed`,
+  exportChange: 'Change…',
+  exportChangeLabel: 'Change export settings',
+  exportFormats: { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' },
+  exportFullSize: 'full size',
+  exportLongEdge: (px: number) => `${px.toString()} px long edge`,
+  exportSquare: (px: number) => `${px.toString()} px square`,
+  exportSummary: (format: string, size: string, zip: boolean) => `${format}, ${size}${zip ? ', as a ZIP' : ''}`,
+  /** The export scope name when held or need-a-check photos stay out of a one-click export. */
+  exportFinishedScope: 'Finished photos',
+  exportNowLabel: (button: string, summary: string) => `${button}: ${summary}`,
   /** The import Stop keeps the name the import row's Stop had. */
   stopImport: 'Stop',
   stopExport: 'Stop Export',
