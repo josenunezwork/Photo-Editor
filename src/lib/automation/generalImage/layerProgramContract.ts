@@ -2096,6 +2096,28 @@ function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec |
   return true;
 }
 
+// The runner refuses ground-composite under any reframe: the product it protects is resolved on the source grid.
+function groundCompositeFrameAdmitted(layers: readonly Layer[], reframe: ReframeSpec | null, onRejection?: (reason: string) => void): boolean {
+  if (!reframe || !layers.some(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'ground-composite')) return true;
+  onRejection?.('ground-composite cannot be combined with a reframe. Drop the reframe or the ground-composite layer');
+  return false;
+}
+
+// Each list of a diff can be valid while the program it produces is not, so check the merged sections as they will run.
+function mergedDiffSectionsAdmitted(pre: readonly Layer[], post: readonly Layer[], onRejection?: (reason: string) => void): boolean {
+  const reject = (reason: string): false => { onRejection?.(reason); return false; };
+  if (pre.length > LIMIT.maxPreLayers) return reject(`merged program pre layers exceed limit of ${LIMIT.maxPreLayers}`);
+  if (post.length > LIMIT.maxPostLayers) return reject(`merged program post layers exceed limit of ${LIMIT.maxPostLayers}`);
+  const preIds = new Set(pre.map(layer => layer.id));
+  if (post.some(layer => preIds.has(layer.id))) return reject('merged program uses one layer id in both pre and post');
+  const allIds = new Set([...preIds, ...post.map(layer => layer.id)]);
+  const dangling = (layer: Layer, ids: ReadonlySet<string>) => layer.kind === 'patch' && layer.over !== undefined && !ids.has(layer.over);
+  if (pre.some(layer => dangling(layer, preIds)) || post.some(layer => dangling(layer, allIds))) {
+    return reject('layer.over must reference a layer that survives the diff');
+  }
+  return true;
+}
+
 function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null): ReadonlySet<PartId> {
   return reframe?.kind === 'frame' && reframe.expand ? new Set([...parts, FRAME_EXTENSION_PART]) : parts;
 }
@@ -2337,6 +2359,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) return false;
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
     if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
+    if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
@@ -2417,6 +2440,8 @@ export function generalImageLayerProgramReplyAllowed(
       || reply.upsertPre.some(isReferenceLookLayer))) return false;
     const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
     const effectivePre = [...existingPre.filter(layer => !upsertPreIds.has(layer.id)), ...reply.upsertPre];
+    if (!mergedDiffSectionsAdmitted(effectivePre, effectivePost, onRejection)
+      || !groundCompositeFrameAdmitted([...effectivePre, ...effectivePost], effectiveReframe, onRejection)) return false;
     if (context.mode === 'diff' && reply.keepReframe && effectiveReframe?.kind === 'perspective' && !context.scene.perspectiveCompound) {
       // A retained perspective frame can keep its supported tone layers without a new compound request.
       if (!perspectiveProgramScopeAllowed({ reframe: effectiveReframe, pre: effectivePre, post: effectivePost,
