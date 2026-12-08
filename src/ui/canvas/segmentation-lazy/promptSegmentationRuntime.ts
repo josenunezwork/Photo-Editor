@@ -1,6 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { PROMPT_OBJECT_MODEL, preprocessForPromptObject, type PromptObjectModelFile } from '@/lib/segmentation/promptObjectModel';
-import { zoomCropFrame, zoomFrameRect, zoomLocalPoint, zoomSourceFrame, type PromptZoomDecode, type PromptZoomWindow } from '@/lib/segmentation/sam2ZoomSelection';
+import { PROMPT_ZOOM_SOURCE_EDGE, zoomCropFrame, zoomFrameRect, zoomLocalPoint, zoomSourceFrame, zoomSourceUpgrade, type PromptZoomDecode, type PromptZoomWindow } from '@/lib/segmentation/sam2ZoomSelection';
 import { browserUrl, loadWasmOnce } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 import { PROMPT_MASK_MATH, type PromptMaskMath } from './promptSegmentationMath';
@@ -168,10 +168,15 @@ interface ZoomEmbedding extends Embedding { window: PromptZoomWindow; width: num
 interface Resident extends Embedding {
   sampleKey: string;
   /** The photo for zoom windows, at most PROMPT_ZOOM_SOURCE_EDGE on its long edge; null once released. */
-  source: PromptFrame | null;
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
+  /** The page was asked for the photo above the encoded size (once per resident photo, whatever it answered). */
+  sourceAsked: boolean;
   /** Window embeddings, most recent last, at most PROMPT_ZOOM_RESIDENT_MAX (each ~17 MB of GPU memory). */
   zooms: Map<string, ZoomEmbedding>;
 }
+
+/** Reads the photo at most `maxEdge` on its long edge, or null; called by the runtime only before a zoom window. */
+export type PromptSourceReader = (maxEdge: number) => Promise<PromptFrame | null>;
 
 const shapeKey = (shape: ArrayLike<number>) => Array.from(shape).join('x');
 const DEFAULT_IDLE_MS = 3 * 60_000;
@@ -190,7 +195,7 @@ export class PromptSegmentationRuntime {
   private broken: PromptUnavailableReason | null = null;
   private disposed = false;
   /** Counters for tests and receipts. */
-  readonly stats = { compiles: 0, encodes: 0, zoomEncodes: 0, decodes: 0, idleReleases: 0 };
+  readonly stats = { compiles: 0, encodes: 0, zoomEncodes: 0, sourceUpgrades: 0, decodes: 0, idleReleases: 0 };
 
   constructor(private readonly options: PromptSegmentationRuntimeOptions = {}) {}
 
@@ -316,13 +321,37 @@ export class PromptSegmentationRuntime {
       const embedding = await this.embed(state, input);
       this.stats.encodes++;
       // A caller that gave up while the encoder ran still leaves a usable resident photo for its next click.
-      this.resident = { sampleKey, ...embedding, source: zoomSourceFrame(frame), zooms: new Map() };
+      this.resident = { sampleKey, ...embedding, source: zoomSourceFrame(frame), sourceAsked: false, zooms: new Map() };
       return { encodeMs: this.now() - started, reused: false };
     });
   }
 
-  /** One merged mask for `points` on the resident photo; `not-encoded` when `sampleKey` is not resident. */
-  decode(sampleKey: string, points: readonly PromptPoint[], mode: PromptMode, output: { readonly width: number; readonly height: number }, signal?: AbortSignal): Promise<PromptMask> {
+  /**
+   * Before the first zoom window of a resident photo, asks `readSource` for the photo at up to
+   * PROMPT_ZOOM_SOURCE_EDGE (the page reads it only now, never on the first click): a window cut from it holds real
+   * detail instead of the encoded frame's pixels enlarged. Any answer that is not the same photo, larger, keeps the
+   * encoded frame. An abort while waiting asks again on the next zoom.
+   */
+  private async upgradeSource(resident: Resident, readSource: PromptSourceReader, signal?: AbortSignal): Promise<void> {
+    let frame: PromptFrame | null = null;
+    try { frame = await readSource(PROMPT_ZOOM_SOURCE_EDGE); } catch { frame = null; }
+    signal?.throwIfAborted();
+    if (this.resident !== resident || !resident.source) return;
+    resident.sourceAsked = true;
+    const upgraded = frame ? zoomSourceUpgrade(resident.source, frame) : null;
+    if (!upgraded) return;
+    resident.source = upgraded;
+    this.stats.sourceUpgrades++;
+    // Windows cut from the smaller frame cover slightly different pixels; none may answer for the new source.
+    resident.zooms.forEach(zoom => zoom.outputs.forEach(output => output.delete()));
+    resident.zooms.clear();
+  }
+
+  /**
+   * One merged mask for `points` on the resident photo; `not-encoded` when `sampleKey` is not resident. `readSource`
+   * (optional) reads the photo above the encoded size for zoom windows; see {@link upgradeSource}.
+   */
+  decode(sampleKey: string, points: readonly PromptPoint[], mode: PromptMode, output: { readonly width: number; readonly height: number }, signal?: AbortSignal, readSource?: PromptSourceReader): Promise<PromptMask> {
     return this.enqueue(async () => {
       signal?.throwIfAborted();
       if (points.length === 0 || !(output.width >= 1 && output.height >= 1)) throw new PromptSegmentationUnavailableError('failed', 'The object selector needs a point and an output size.');
@@ -380,12 +409,22 @@ export class PromptSegmentationRuntime {
       // (sam2ZoomSelection.ts); their answer replaces the full-frame one only when the zoom rules accept it.
       const steps = resident.source ? this.math.zoomPlan?.(mode, decodes, output.width, output.height) ?? [] : [];
       const zooms: PromptZoomDecode[] = [];
+      if (steps.length && readSource && !resident.sourceAsked) await this.upgradeSource(resident, readSource, signal);
       for (const step of steps) {
         const zoom = await this.zoomEmbedding(state, resident, step.window, signal);
-        for (const promptPoints of step.prompts) {
+        const decodeIn = async (promptPoints: readonly PromptPoint[]) => {
           const local = promptPoints.map(p => zoomLocalPoint(p, zoom.window, output.width, output.height, zoom.width, zoom.height));
           const sparse = this.math.sparsePrompt(state.constants, local, zoom.width, zoom.height);
-          zooms.push({ window: zoom.window, point: promptPoints[0]!, points: promptPoints, ...await decodeOnce(zoom, sparse) });
+          const decoded: PromptZoomDecode = { window: zoom.window, point: promptPoints[0]!, points: promptPoints, ...await decodeOnce(zoom, sparse) };
+          zooms.push(decoded);
+          return decoded;
+        };
+        // The lead (the click itself) decides which prompts are worth a decode: ring probes on the click's own
+        // backdrop are skipped, which is most of them on a plain wall (sam2ZoomSelection.ts zoomProbeNeeded).
+        const lead = step.lead ? await decodeIn(step.lead) : null;
+        for (const promptPoints of step.prompts) {
+          if (lead && this.math.zoomPromptNeeded && !this.math.zoomPromptNeeded(lead, promptPoints, output.width, output.height)) continue;
+          await decodeIn(promptPoints);
         }
       }
       if (zooms.length) alpha = this.math.resolveZoom?.(mode, decodes, zooms, output.width, output.height) ?? alpha;

@@ -8,9 +8,12 @@ export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, Promp
 
 type WorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & { onmessage: ((event: MessageEvent<PromptSegmentationReply>) => void) | null; onerror: ((event: ErrorEvent) => void) | null; onmessageerror: ((event: MessageEvent) => void) | null };
 type Reply = PromptSegmentationReply;
-type Terminal = Exclude<Reply, { kind: 'progress' }>;
+type Terminal = Exclude<Reply, { kind: 'progress' | 'source-request' }>;
 
-interface Call { readonly onProgress?: (progress: PromptDownloadProgress) => void; readonly settle: (reply: Terminal) => void }
+/** Reads the photo at most `maxEdge` on its long edge for a zoom window, or null (the worker keeps its own copy). */
+export type PromptSourceRead = (maxEdge: number) => PromptFrame | null | Promise<PromptFrame | null>;
+
+interface Call { readonly onProgress?: (progress: PromptDownloadProgress) => void; readonly source?: PromptSourceRead; readonly settle: (reply: Terminal) => void }
 
 /**
  * Page side of Ask's on-device object selector. The worker starts on the first call, never at import, and the model
@@ -37,6 +40,7 @@ export class PromptSegmentationClient {
       const call = this.calls.get(data.id);
       if (!call) return;
       if (data.kind === 'progress') { call.onProgress?.(data.progress); return; }
+      if (data.kind === 'source-request') { void this.answerSource(worker, data.id, data.maxEdge, call.source); return; }
       this.calls.delete(data.id);
       call.settle(data);
     };
@@ -45,7 +49,16 @@ export class PromptSegmentationClient {
     return this.worker = worker;
   }
 
-  private request(build: (id: number) => PromptSegmentationRequest, options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; transfer?: Transferable[] } = {}): Promise<Terminal> {
+  /** Answers a decode's source request; a reader that throws, or none, answers null so the decode goes on. */
+  private async answerSource(worker: WorkerLike, id: number, maxEdge: number, source: PromptSourceRead | undefined): Promise<void> {
+    let frame: PromptFrame | null = null;
+    try { frame = source ? await source(maxEdge) : null; } catch { frame = null; }
+    if (this.worker !== worker || !this.calls.has(id)) return;
+    try { worker.postMessage({ kind: 'source', id, frame } satisfies PromptSegmentationRequest); }
+    catch { worker.postMessage({ kind: 'source', id, frame: null } satisfies PromptSegmentationRequest); }
+  }
+
+  private request(build: (id: number) => PromptSegmentationRequest, options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead; transfer?: Transferable[] } = {}): Promise<Terminal> {
     const id = ++this.nextId;
     if (options.signal?.aborted) return Promise.resolve({ id, kind: 'unavailable', reason: 'cancelled' });
     let worker: WorkerLike;
@@ -58,6 +71,7 @@ export class PromptSegmentationClient {
       };
       this.calls.set(id, {
         ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+        ...(options.source ? { source: options.source } : {}),
         settle: reply => { options.signal?.removeEventListener('abort', onAbort); resolve(reply); },
       });
       options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -95,11 +109,12 @@ export class PromptSegmentationClient {
   /**
    * One merged mask for the marked points on the resident photo. Points and `output` share one pixel space that
    * covers the whole encoded photo (the document's, usually). `click` uses the first point; `stroke` takes the
-   * stroke's path and decodes sampled points along it (~6 ms each).
+   * stroke's path and decodes sampled points along it (~6 ms each). `source`, when given, is called at most once per
+   * encoded photo, and only when a zoom window is about to be encoded, to read the photo above the encoded size.
    */
-  async decode(options: { sampleKey: string; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal }): Promise<PromptOutcome<PromptMask>> {
+  async decode(options: { sampleKey: string; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; source?: PromptSourceRead }): Promise<PromptOutcome<PromptMask>> {
     const { sampleKey, points, mode, output } = options;
-    const reply = await this.request(id => ({ kind: 'decode', id, sampleKey, points, mode, output: { width: output.width, height: output.height } }), options);
+    const reply = await this.request(id => ({ kind: 'decode', id, sampleKey, points, mode, output: { width: output.width, height: output.height }, ...(options.source ? { source: true } : {}) }), options);
     return reply.kind === 'mask' ? { ok: true, value: reply.mask } : failure(reply);
   }
 
@@ -107,7 +122,7 @@ export class PromptSegmentationClient {
    * Point or Brush mark in one call: decodes, and when the photo is not resident encodes `frame()` first. `frame` is
    * called at most once, only when needed.
    */
-  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<PromptMask>> {
+  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead }): Promise<PromptOutcome<PromptMask>> {
     const first = await this.decode(options);
     if (first.ok || first.reason !== 'not-encoded') return first;
     let frame: PromptFrame;
