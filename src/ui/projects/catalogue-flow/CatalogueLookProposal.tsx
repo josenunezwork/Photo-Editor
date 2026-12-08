@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -11,7 +12,7 @@ import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBu
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
-import { LOOK_BACKGROUNDS, type LookChip, type LookSizeChoice } from './catalogueLookChips';
+import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
@@ -22,8 +23,13 @@ const PAIR_EDGE = 420;
 const LARGE_EDGE = 960;
 // A frame is half its pair's column, capped by the window height so one full tile row stays visible under the panel
 // at 1280 x 720; the pair never grows past two frames of the cap.
-const FRAME_CAP = 'clamp(120px,22vh,210px)';
-const FRAME = 'relative grid aspect-square w-full place-items-center overflow-hidden rounded bg-inset';
+const FRAME_CAP = 'clamp(120px,20vh,210px)';
+// Both frames of a pair carry the same hairline and radius, and the picture's own edge gets the hairline too, so a
+// result whose background matches the panel (white on white, light grey on grey, any look in dark) still shows where
+// the canvas ends, square or not.
+const FRAME_LINE = 'rounded border border-[var(--border-strong)] bg-inset';
+const FRAME = `relative grid aspect-square w-full place-items-center overflow-hidden ${FRAME_LINE}`;
+const PICTURE_EDGE = 'rounded-[2px] outline outline-1 outline-[var(--border-strong)]';
 const CAPTION = 'pointer-events-none absolute left-1 top-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary';
 
 /** `ownSize` is true when every sample is already the look's size, so the line says "Original size" not a big number. */
@@ -57,13 +63,13 @@ function SamplePair({ refId, photo, trial, state, updating = null }: {
   const reason = trial && !passed ? trial.reason ?? METHODS_COPY.noSampleResult : null;
   const frames = <>
     <figure className={FRAME}>
-      {pixels ? <RgbaView className="max-h-full max-w-full" fit label={COPY.before(title)} pixels={pixels.before} />
+      {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.before(title)} pixels={pixels.before} />
         : <LibraryThumbnailImage alt={COPY.before(title)} className="absolute inset-0 m-auto h-full w-full object-contain" fallback={null}
           value={photo?.thumbnail} wrapperClassName="absolute inset-0" />}
       <figcaption className={CAPTION}>{METHODS_COPY.before}</figcaption>
     </figure>
     <figure className={`${FRAME}${(state === 'trying' && !trial) || updating === 'trying' ? ' motion-safe:animate-pulse' : ''}`}>
-      {pixels ? <RgbaView className={`max-h-full max-w-full${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} />
+      {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} />
         : <p className="px-1 text-center text-[11px] text-secondary">{trial ? METHODS_COPY.noSampleResult : state === 'trying' ? '…' : COPY.waiting}</p>}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
@@ -76,7 +82,7 @@ function SamplePair({ refId, photo, trial, state, updating = null }: {
     {pixels ? <button aria-label={COPY.enlarge(title)} className="focus-ring grid grid-cols-2 gap-1 rounded text-left"
       data-catalogue-look-proposal-enlarge onClick={() => setLarge(true)} type="button">{frames}</button>
       : <div className="grid grid-cols-2 gap-1">{frames}</div>}
-    <p className="min-w-0 truncate text-[11px] text-secondary" title={reason ? `${title}: ${reason}` : title}>
+    <p className={`min-w-0 text-[11px] text-secondary ${reason && !updating ? 'line-clamp-2 break-words' : 'truncate'}`} title={reason ? `${title}: ${reason}` : title}>
       {reason && !updating ? COPY.trialFailed(title, reason) : title}
     </p>
     {large && pixels && candidate ? <LargePair candidate={candidate} onClose={() => setLarge(false)} title={title} /> : null}
@@ -93,12 +99,12 @@ function LargePair({ candidate, title, onClose }: {
   return <Dialog open title={COPY.largeTitle(title)} onOpenChange={open => { if (!open) onClose(); }}
     surfaceWidthClass="w-[min(1000px,calc(100vw-24px))]">
     <div className="grid grid-cols-2 gap-2" data-catalogue-look-proposal-large>
-      <figure className="relative grid place-items-center overflow-hidden rounded bg-inset">
-        <RgbaView className="max-h-full max-w-full" fit label={COPY.before(title)} pixels={pixels.before} />
+      <figure className={`relative grid place-items-center overflow-hidden ${FRAME_LINE}`}>
+        <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.before(title)} pixels={pixels.before} />
         <figcaption className={CAPTION}>{METHODS_COPY.before}</figcaption>
       </figure>
-      <figure className="relative grid place-items-center overflow-hidden rounded bg-inset">
-        <RgbaView className="max-h-full max-w-full" fit label={COPY.after(title)} pixels={pixels.after} />
+      <figure className={`relative grid place-items-center overflow-hidden ${FRAME_LINE}`}>
+        <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.after(title)} pixels={pixels.after} />
         <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       </figure>
     </div>
@@ -121,20 +127,28 @@ function LookChips({ chips, disabled, onChip }: {
   readonly onChip: (chip: LookChip) => void;
 }) {
   const { view } = chips;
+  // Each group names itself in a small muted caption beside it, so the row stays one line tall.
+  const caption = (text: string) => <span aria-hidden="true" className="text-[11px] text-secondary">{text}</span>;
   return <div aria-label={COPY.chipsLabel} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" data-catalogue-look-chips role="group">
-    <ToggleGroup items={view.sizes.map(value => ({ value, label: sizeChipLabel(value), disabled }))} label={COPY.chipSize}
-      onValueChange={value => onChip({ kind: 'size', value: value as LookSizeChoice })} value={view.size ?? ''} />
-    <ToggleGroup items={LOOK_BACKGROUNDS.map(value => ({ value, label: value === '#ffffff' ? METHODS_COPY.white : METHODS_COPY.lightGrey, disabled }))}
-      label={COPY.chipBackground} onValueChange={value => onChip({ kind: 'background', value })} value={view.background ?? ''} />
-    <div aria-label={COPY.chipRoom} className={TRACK} role="group">
-      <button className={SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
-        onClick={() => onChip({ kind: 'room', direction: -1 })} type="button">{COPY.lessRoom}</button>
-      <button className={SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
-        onClick={() => onChip({ kind: 'room', direction: 1 })} type="button">{COPY.moreRoom}</button>
-    </div>
+    <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="size">{caption(COPY.chipSizeCaption)}
+      <ToggleGroup items={view.sizes.map(value => ({ value, label: sizeChipLabel(value), disabled }))} label={COPY.chipSize}
+        onValueChange={value => onChip({ kind: 'size', value: value as LookSizeChoice })} value={view.size ?? ''} /></div>
+    <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="background">{caption(COPY.chipBackgroundCaption)}
+      <ToggleGroup items={LOOK_BACKGROUNDS.map(value => ({ value, label: value === '#ffffff' ? METHODS_COPY.white : METHODS_COPY.lightGrey, disabled }))}
+        label={COPY.chipBackground} onValueChange={value => onChip({ kind: 'background', value })} value={view.background ?? ''} /></div>
+    <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="room">{caption(COPY.chipRoomCaption)}
+      <div aria-label={COPY.chipRoom} className={TRACK} role="group">
+        <button className={SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
+          onClick={() => onChip({ kind: 'room', direction: -1 })} type="button">{COPY.lessRoom}</button>
+        <button className={SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
+          onClick={() => onChip({ kind: 'room', direction: 1 })} type="button">{COPY.moreRoom}</button>
+      </div></div>
+    {/* A lone toggle: pressed reads as a filled chip with a check, and the look line says "soft shadow"; off is plain. */}
     <span className={TRACK}>
-      <button aria-pressed={view.shadow} className={SEGMENT} data-catalogue-look-chip="shadow" disabled={disabled}
-        onClick={() => onChip({ kind: 'shadow', on: !view.shadow })} type="button">{COPY.softShadow}</button>
+      <button aria-pressed={view.shadow} className={`${SEGMENT} gap-1`} data-catalogue-look-chip="shadow" disabled={disabled}
+        onClick={() => onChip({ kind: 'shadow', on: !view.shadow })} type="button">
+        {view.shadow ? <Check aria-hidden="true" className="h-3 w-3" /> : null}{COPY.softShadow}
+      </button>
     </span>
   </div>;
 }
@@ -143,15 +157,23 @@ function LookChips({ chips, disabled, onChip }: {
  * The look the project page proposes on its own: three samples before and after, the look in one line, and one
  * button that uses it on every photo. It sits under the status band on the page's own surface, not over the grid.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onChange, onNotNow }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onChange, onNotNow, suspended = false, adopt = null }: {
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
   /** Opens the full dialog on its settings step with this suggestion's samples, size and settings. */
   readonly onChange: (handoff: ProjectLookProposalHandoff) => void;
   readonly onNotNow: () => void;
+  /** The full dialog is open over the page: the panel stays mounted, out of sight, so its settings and results wait for it. */
+  readonly suspended?: boolean;
+  /** Settings left in the dialog when it closed without saving; the panel takes them and tries them (`id` makes each one new). */
+  readonly adopt?: { readonly id: number; readonly settings: HandBuiltMethodSettings } | null;
 }) {
   const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability });
+  const { adoptSettings } = proposal;
+  useEffect(() => { if (adopt) adoptSettings(adopt.settings); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
+    [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
   if (availability !== 'available') return null;
   const { samples, trials, previousTrials, trialProgress, version, documentById } = authoring;
@@ -172,7 +194,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
             : chips.busy ? COPY.updating
               : chips.adjusted && failedCount ? COPY.changeLeftChecks(failedCount)
                 : !version ? COPY.choosingSamples : null;
-  const otherSizes = authoring.sizeChoice?.kind === 'all' ? authoring.sizeChoice.otherPhotoIds.length : 0;
+  const otherSizes = otherSizeCount(chips.view, authoring.sizeChoice?.kind === 'all' ? authoring.sizeChoice.otherPhotoIds.length : 0);
   const lookSize = tried ? tried.size ?? HAND_BUILT_DEFAULTS.size : null;
   const ownSize = lookSize !== null && samples.length > 0 && samples.every(id => {
     const photo = documentById.get(id);
@@ -181,7 +203,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
   // Nothing could be tried: no empty frames and no Use button that can never turn on; Change… is the way on.
   const nothingToShow = step.kind === 'stuck' && samples.length === 0;
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
-  return <section aria-labelledby="catalogue-look-proposal-title" className="mt-1 grid gap-2 rounded-panel bg-panel px-3 py-2.5"
+  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="grid min-w-0 grid-cols-3 gap-3">
       {samples.slice(0, 5).map(id => {
@@ -203,7 +225,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
         {/* Beside the look line it steps back: one quiet button, so the chips' row keeps its one line at 1280 px. */}
         {chips.canUndo ? <button className={`${GHOST} -my-1 self-center`} data-catalogue-look-undo disabled={!proposal.canAdjust}
           onClick={proposal.undoChange} type="button">{COPY.undoChange}</button> : null}
-        {otherSizes ? <p className="text-[11px] text-secondary">{COPY.otherSizes(otherSizes)}</p> : null}
+        {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
+        <div className="flex min-h-4 basis-full flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
+          <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
+          {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
+        </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1">
         {nothingToShow ? null : <button className={PRIMARY} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
@@ -215,12 +241,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
         <button className={GHOST} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
       </div>
     </div>
-    {/* The chips share one line with the status so the first tile row stays on screen at 1280 x 720. */}
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-      {nothingToShow || !tried ? null : <LookChips chips={chips} disabled={!proposal.canAdjust}
-        onChip={chip => { proposal.adjust(chip); }} />}
-      <p aria-live="polite" className="min-h-4 min-w-[200px] flex-1 text-[11px] text-secondary" role="status">{message}</p>
-    </div>
+    {nothingToShow || !tried ? null : <LookChips chips={chips} disabled={!proposal.canAdjust}
+      onChip={chip => { proposal.adjust(chip); }} />}
   </section>;
 }
 

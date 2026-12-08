@@ -35,6 +35,8 @@ export interface CatalogueLookChips {
   /** The last result each sample showed, kept on screen (dimmed) until the try of a newer change replaces it. */
   readonly lastShown: ReadonlyMap<string, ProjectSampleTrial>;
   readonly choose: (chip: LookChip) => boolean;
+  /** Takes settings made elsewhere (the dialog) as one change of its own, and tries them; false when already shown. */
+  readonly adopt: (next: HandBuiltMethodSettings) => boolean;
   readonly undo: () => void;
 }
 
@@ -52,6 +54,8 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
   const latest = useRef(authoring);
   latest.current = authoring;
   const pump = useRef<{ wanted: number; tried: number; running: boolean }>({ wanted: 0, tried: 0, running: false });
+  // True from a change until its try takes it: further clicks in that time join the same undo step.
+  const waiting = useRef(false);
   const live = useRef(true);
   // The authoring hook stops its own trial on unmount; this only stops the loop.
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -59,13 +63,22 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
   const form = (): LookSettingsForm => ({ settings: authoring.settings, photoSize: authoring.photoDefaults.size,
     updateSettings: authoring.updateSettings, usePhotoSize: authoring.usePhotoSize });
   const changed = (before: LookSnapshot | null) => {
-    if (before) setHistory(current => [...current, before].slice(-LOOK_HISTORY_LIMIT));
+    // Clicks that become one try are one undo step: only the first of them keeps the look it started from.
+    if (before && !waiting.current) setHistory(current => [...current, before].slice(-LOOK_HISTORY_LIMIT));
+    waiting.current = before !== null;
     setBusy(true);
     setRevision(current => current + 1);
   };
   const choose = (chip: LookChip) => {
     const before = lookSnapshot(form());
     if (!applyLookChip(form(), chip)) return false;
+    changed(before);
+    return true;
+  };
+  const adopt = (next: HandBuiltMethodSettings) => {
+    if (sameHandSettings(next, authoring.settings)) return false;
+    const before = lookSnapshot(form());
+    authoring.updateSettings(next);
     changed(before);
     return true;
   };
@@ -90,6 +103,7 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
         try {
           while (live.current && state.tried < state.wanted) {
             state.tried = state.wanted;
+            waiting.current = false;
             await latest.current.tryOnSamples();
           }
         } finally {
@@ -118,6 +132,7 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
     canUndo: history.length > 0,
     lastShown,
     choose,
+    adopt,
     undo,
   };
 }

@@ -109,3 +109,11 @@ export function restoreLookSnapshot(form: LookSettingsForm, snapshot: LookSnapsh
   form.updateSettings(snapshot.settings);
   if (snapshot.photoSize) form.usePhotoSize();
 }
+
+/**
+ * How many photos of another size to mention: only when the look keeps the photos' own size. A preset or custom size
+ * fits every photo to it, so none is left at its own size and there is nothing to say.
+ */
+export function otherSizeCount(view: Pick<LookChipView, 'size'>, otherPhotos: number): number {
+  return view.size === 'photos' ? otherPhotos : 0;
+}
