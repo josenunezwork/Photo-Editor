@@ -1,5 +1,5 @@
-// The verification dossier on a paid removal draft: the critic reading the paid draft gets the removal witness, its
-// hotspot crop and the 4x difference view, read on the footprint the paid comparison used. Synthetic pixels only.
+// The verification dossier on a paid removal draft: the critic reading the paid draft gets the removal witness and the
+// 4x difference view (and any hotspot crop), read on the footprint the paid comparison used. Synthetic pixels only.
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
