@@ -48,7 +48,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'clear history': 'reset undo purge',
   'cut pixels': 'clipboard remove delete',
   'copy composite': 'clipboard copy flatten',
-  'paste / place image': 'clipboard import insert',
+  'paste photo': 'clipboard import insert place image',
   'copy editor handoff pack': 'full editor report review complete snapshot context workspace document navigator stack selection timeline status summary all copy clipboard',
   'copy automation recipe pack': 'automation actions recipes batch repeat workflow designer loop llm json tool manifest agent bridge self-test clipboard',
   'copy llm automation prompt': 'automation ai agent llm tool manifest prompt json schema recipe browser bridge self-test clipboard',
@@ -291,7 +291,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'hide panels': 'workspace docks ui',
   'show performance hud': 'run benchmark fps performance frame timing profiler overlay',
   'hide performance hud': 'run benchmark fps performance frame timing profiler overlay',
-  'show before/after effects': 'before after compare edit split preview preview without effects peek before original view live adjustments styles',
+  'show before and after': 'before after effects compare edit split preview preview without effects peek before original view live adjustments styles',
   'use essentials workspace': 'simple focused beginner normal easy clean minimal workspace mode experience mode',
   'use pro workspace': 'advanced expert professional full precision automation workspace mode experience mode',
 
@@ -408,8 +408,8 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'paste mask': ['paste the mask'],
   'feather mask': ['feather the mask'],
   'mask density': ['change mask density'],
-  'show before/after effects': ['compare', 'before and after'],
-  'hide before/after effects': ['compare', 'before and after'],
+  'show before and after': ['compare', 'before and after'],
+  'hide before and after': ['compare', 'before and after'],
 };
 
 /** Articles carry no command meaning; content words remain available to the coverage check. */
@@ -450,7 +450,7 @@ export function commandPhraseRank(title: string, query: string): number | null {
 export function commandAliasKeywords(title: string): string | undefined {
   const key = normalizeAliasTitle(title)
     .replace(/^blur \/ sharpen$/, 'blur / sharpen brush')
-    .replace(/^compare effects$/, 'show before/after effects')
+    .replace(/^compare effects$/, 'show before and after')
     .replace(/^focus properties panel$/, 'focus inspector panel')
     .replace(/^toggle (scopes|navigator) panel$/, 'hide $1 panel');
   return COMMAND_ALIASES[key];
