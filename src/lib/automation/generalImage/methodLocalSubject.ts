@@ -140,7 +140,7 @@ export type PreparedClassicalReader = (
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
-  onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
+  onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false,
 ): {
   evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean;
   /** `estimateStudioSweepField(working)` when the plain route measured it (null: no sweep); absent when it was not measured. */
@@ -193,7 +193,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !(anchorClipped && hasAlpha) ? 'cropped-at-source-frame' : null;
   // A corner mark is set aside before the product count; the matte changes only for a photo the count would refuse.
-  const markAside = !reason ? setAsideCornerMarkPieces(alpha, width, height) : null;
+  const markAside = !reason && setAsideCornerMarks ? setAsideCornerMarkPieces(alpha, width, height) : null;
   if (markAside) alpha = markAside.alpha;
   if (!reason && clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
@@ -219,10 +219,12 @@ export function localObjectModelMayAnswer(classical: ReturnType<typeof deriveCla
 
 /** All segmentation is local. A refusal survives every fallback, including a supplied coarse matte. */
 export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence,
-  anchorClipped = false, clearedMark?: ValidatedLocalMethodMark | null,
+  anchorClipped = false, clearedMark?: ValidatedLocalMethodMark | null, setAsideCornerMarks = false,
 ): LocalSubjectEvidence {
   if (admitted?.reason) return { ...admitted, alpha: null };
-  if (!admitted?.alpha) return deriveClassicalSubject(source, anchorClipped, clearedMark).evidence;
+  if (!admitted?.alpha) {
+    return deriveClassicalSubject(source, anchorClipped, clearedMark, undefined, undefined, setAsideCornerMarks).evidence;
+  }
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
   if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
     const working = localMethodWorkingSource(source);
@@ -269,7 +271,7 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
   const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
-  const counted = !sanity.sane || (clipped && !anchorClipped) || !(clipped || !verifiedPair) ? null
+  const counted = !setAsideCornerMarks || !sanity.sane || (clipped && !anchorClipped) || !(clipped || !verifiedPair) ? null
     : setAsideCornerMarkPieces(alpha, width, height);
   const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !anchorClipped ? 'cropped-at-source-frame'
@@ -378,6 +380,15 @@ export const CORNER_MARK_PIECE = Object.freeze({
   /** Least share of the frame for a mark found only after a one-pixel opening (the badges measured 0.4% and up). */
   minimumBridgedFrameShare: 0.002,
 });
+
+/**
+ * Whether a Method run sets corner marks aside before the product count. A Look that keeps logos counts every piece,
+ * so a badge there is still held as a second product. The catalogue's keep-logo retry of a remove Look
+ * (`releaseRetryOfRemoveLook`) is a remove Look and sets them aside.
+ */
+export function setsAsideCornerMarks(logosPolicy: 'keep' | 'remove' | 'replace' | undefined, releaseRetryOfRemoveLook = false): boolean {
+  return logosPolicy === 'remove' || logosPolicy === 'replace' || releaseRetryOfRemoveLook;
+}
 
 /**
  * Removes the significant matte pieces that are corner marks, so the product count sees only products and the mark is

@@ -14,7 +14,8 @@ Prepare's source logo check over all photos (about 70 s of a 151 s Prepare resum
 
 ## Decision
 
-- Before the product count, a significant matte piece is set aside as a corner mark when it is compact, small
+- Only for a Look that removes or replaces logos (including the catalogue's keep-logo release retry of a remove
+  Look): before the product count, a significant matte piece is set aside as a corner mark when it is compact, small
   (at most 3% of the frame and 15% of the product), inside the corner zone (22% of the short edge from both frame
   edges), does not touch the frame, and stays at least 2% of the short edge from the product's pixels. Tiny
   specks next to it go with it. The matte changes only when exactly one product piece remains; otherwise the
@@ -29,6 +30,6 @@ Prepare's source logo check over all photos (about 70 s of a 151 s Prepare resum
 ## What still may not happen
 
 Two products of similar size are still held. A piece away from the corners, touching the frame, or close to the
-product is still counted. A Look that keeps logos still keeps only verified marks; an unverified corner piece was
-already dropped when it was below the significance limit, and now is dropped up to the limits above. The guard
+product is still counted. A Look that keeps logos is unchanged: it counts every piece, so a badge there is still held as
+a second product. Runs that set marks aside do not reuse a prepared classical matte, which counts every piece. The guard
 never reuses an answer across a changed file, set, revision or saved-Look digest.
