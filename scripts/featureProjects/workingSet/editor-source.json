@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "640ac465712e73f56a4a72a1f3f2900b40c6e20d",
-  "editorRevision": "640ac465712e73f56a4a72a1f3f2900b40c6e20d",
+  "qualifiedBase": "64c856d564f2f47ac34384060bd3e37fb85b94da",
+  "editorRevision": "64c856d564f2f47ac34384060bd3e37fb85b94da",
   "files": [
     {
       "path": "index.html",
@@ -11066,8 +11066,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "b0f545f948f82f2c829b7490a6dc776e3667e6b5d56d2058a05d67810e2ae5e1",
-      "bytes": 20006
+      "sha256": "a4c2d377140fcebb68aec161d9839f0247f2645ff6cbeb58078fbb4a82e2c111",
+      "bytes": 20242
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
@@ -11086,8 +11086,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "f74a544dce58f5ac5c7e5bf97839e8bd0207cf6f54768fc9b66d3331122a0c73",
-      "bytes": 125807
+      "sha256": "c2c67ecf391ee31e1893685e2d5aef245b97bb7e55bac7058d54eff6593fd6b0",
+      "bytes": 125941
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -11846,8 +11846,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
-      "sha256": "141466bdc13415243c58b71784cf84808823440459c9374f2ac230d577c60f7d",
-      "bytes": 5872
+      "sha256": "cdc2db05e98fe5b95db7f0c9e32dd1c284acb0b91666555fef8d854ed9cd6742",
+      "bytes": 6207
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
@@ -16906,8 +16906,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "c5c92d886089d72bf7ada2d2639dbcaf87b6dc3005fa8348afdd29e434caaa41",
-      "bytes": 9273
+      "sha256": "32cf575f534a23d3080ffcaa4f19c75032412af673736a3343532df5e8c6c36f",
+      "bytes": 9532
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
