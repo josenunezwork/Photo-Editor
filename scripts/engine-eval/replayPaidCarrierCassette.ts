@@ -2,7 +2,8 @@
 // Usage: npx vite-node scripts/engine-eval/replayPaidCarrierCassette.ts [--json] [--fail-on-change] <call dir | paid-responses dir>...
 // Cassettes hold photo-derived pixels: keep them outside the repository (live-task files them under <out>/paid-responses).
 import { spawnSync } from 'node:child_process';
-import { basename, relative, resolve } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isEntryModule } from '../lib/isEntryModule';
@@ -59,38 +60,61 @@ function ownCommandLine(): string {
 }
 
 const VITE_NODE_LAUNCHER = /^vite-node(?:\.m?js)?$/u;
-// vite-node's own options that take a value; every argument after the first file is the script's.
-const VITE_NODE_VALUE_OPTION = /^(?:-r|--root|-c|--config|-m|--mode|--options)$/u;
+// vite-node's flags that take no value; any other option consumes the next argument, as its argument parser does.
+const VITE_NODE_FLAG = /^(?:-w|--watch|--script|-v|--version|-h|--help)$/u;
+
+/** The canonical path of an existing file or folder (symlinks, `..`, `//` and letter case resolved), else null. */
+function realPath(path: string, cwd: string): Readonly<{ path: string; file: boolean }> | null {
+  try {
+    const canonical = realpathSync.native(resolve(cwd, path));
+    return { path: canonical, file: statSync(canonical).isFile() };
+  } catch {
+    return null;
+  }
+}
+
+/** The longest run of space-joined tokens from `start` naming an existing path: `ps` loses where an argument ends. */
+function pathSpan(tokens: readonly string[], start: number, cwd: string) {
+  for (let end = tokens.length; end > start; end--) {
+    const found = realPath(tokens.slice(start, end).join(' '), cwd);
+    if (found) return { ...found, end };
+  }
+  return null;
+}
 
 /**
  * True when this file is the program. Under node, tsx and `vite-node --script` argv[1] names it (isEntryModule).
  * Plain `vite-node <file> [args]` replaces argv[1] with its own bin and runs only its first file, so this file is the
- * program only when it is the first file on the process command line; a path in a later argument is a script argument
- * of an importer. When the command line cannot be read the CLI runs: a run that silently did nothing would read as a pass.
+ * program only when the first file on the process command line resolves to it; a later argument is the script's own,
+ * as when an importer is given this path. Paths compare by real path, so any spelling of the file counts. When that
+ * cannot be decided (no command line, or no first file that exists) the CLI runs: silence would read as a pass.
  */
 export function isReplayCliEntry(
   moduleUrl: string,
   argv: readonly string[] = process.argv,
   commandLine: () => string = ownCommandLine,
+  cwd = process.cwd(),
 ): boolean {
   if (isEntryModule(moduleUrl, argv, () => '')) return true;
   if (!VITE_NODE_LAUNCHER.test(basename(argv[1] ?? ''))) return false;
+  const self = realPath(fileURLToPath(moduleUrl), cwd)?.path;
   const line = commandLine();
-  if (!line) return true;
-  // ps joins argv with spaces, and paths may hold spaces: match this file's path as a prefix, not as a token.
   const launcher = /vite-node(?:\.m?js)?(?=\s|$)/u.exec(line);
-  if (!launcher) return true;
-  let rest = line.slice(launcher.index + launcher[0].length).trimStart();
-  for (;;) {
-    const option = /^(-\S*)\s*/u.exec(rest);
-    if (!option) break;
-    rest = rest.slice(option[0].length);
-    if (VITE_NODE_VALUE_OPTION.test(option[1]!)) rest = rest.replace(/^\S+\s*/u, '');
+  if (!self || !launcher) return true;
+  const tokens = line.slice(launcher.index + launcher[0].length).split(/\s+/u).filter(Boolean);
+  for (let index = 0; index < tokens.length;) {
+    const token = tokens[index]!;
+    if (token.startsWith('-')) {
+      index += 1;
+      if (!token.includes('=') && !VITE_NODE_FLAG.test(token) && index < tokens.length) {
+        index = pathSpan(tokens, index, cwd)?.end ?? index + 1;
+      }
+      continue;
+    }
+    const file = pathSpan(tokens, index, cwd);
+    return !file?.file || file.path === self;
   }
-  const self = fileURLToPath(moduleUrl);
-  const relativePath = relative(process.cwd(), self);
-  const names = [self, ...(relativePath && !relativePath.startsWith('..') ? [relativePath, `./${relativePath}`] : [])];
-  return names.some(name => rest.startsWith(name) && (rest.length === name.length || /\s/u.test(rest[name.length]!)));
+  return true;
 }
 
 // The program only when run directly (`npx vite-node <this file>` included): a script that imports `main` must not

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
@@ -175,20 +176,60 @@ function viteNode(script: string, args: readonly string[] = [], path = process.e
   });
 }
 
-it('the replay CLI is the entry only as the first file of a vite-node command line, spaces in paths included', () => {
-  const self = '/work/Photo Editor/scripts/engine-eval/replayPaidCarrierCassette.ts';
-  const url = `file://${self.replace(' ', '%20')}`;
-  const launcher = '/work/Photo Editor/node_modules/vite-node/vite-node.mjs';
-  const argv = ['node', launcher];
-  const entry = (line: string) => isReplayCliEntry(url, argv, () => line);
-  expect(entry(`node ${launcher} ${self}`)).toBe(true);
-  expect(entry(`node ${launcher} --mode dev ${self} --json /calls`)).toBe(true);
-  expect(entry(`node ${launcher} /work/Photo Editor/.tmp/importer.ts ${self}`)).toBe(false);
-  expect(entry(`node ${launcher} ${self}x`)).toBe(false);
-  expect(entry('')).toBe(true);
-  expect(isReplayCliEntry(url, ['node', self], () => '')).toBe(true);
-  expect(isReplayCliEntry(url, ['node', '/work/vitest.mjs'], () => `node ${launcher} ${self}`)).toBe(false);
+const CLI = 'scripts/engine-eval/replayPaidCarrierCassette.ts';
+
+/** A scratch folder whose path holds spaces, with a vite config, a symlink to the CLI and an importer of it. */
+async function spacedScratch() {
+  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cli entry '));
+  const config = join(dir, 'vite config.ts');
+  await symlink(join(process.cwd(), 'vite.config.ts'), config);
+  const link = join(dir, 'cli link.ts');
+  await symlink(join(process.cwd(), CLI), link);
+  const importer = join(dir, 'importer.ts');
+  await writeFile(importer, `import { main } from '${join(process.cwd(), CLI)}';\nconsole.log(\`imported \${typeof main}\`);\n`);
+  return { dir, config, link, importer };
+}
+
+it('the replay CLI is the entry when the first file resolves to it, however it is spelled', async () => {
+  const { dir, config, link, importer } = await spacedScratch();
+  try {
+    const url = pathToFileURL(join(process.cwd(), CLI)).href;
+    const launcher = join(process.cwd(), 'node_modules/vite-node/vite-node.mjs');
+    const entry = (args: string) => isReplayCliEntry(url, ['node', launcher], () => `node ${launcher} ${args}`);
+    for (const args of [
+      CLI, `./${CLI}`, join(process.cwd(), CLI), 'scripts//engine-eval/replayPaidCarrierCassette.ts',
+      'scripts/engine-eval/../engine-eval/replayPaidCarrierCassette.ts', link, `${CLI} --fail-on-change /calls`,
+      `--options.deps.fallbackCJS true ${CLI}`, `--config ${config} ${CLI}`, `-c ${config} --mode dev ${CLI}`,
+      `--root ${dir} ${CLI}`, `-w ${CLI}`, 'no/such/file.ts',
+    ]) expect(entry(args), args).toBe(true);
+    for (const args of [importer, `${importer} ${CLI}`, `${importer} ${link}`, `--config ${config} ${importer} ${CLI}`]) {
+      expect(entry(args), args).toBe(false);
+    }
+    expect(isReplayCliEntry(url, ['node', launcher], () => '')).toBe(true);
+    expect(isReplayCliEntry(url, ['node', join(process.cwd(), CLI)], () => '')).toBe(true);
+    expect(isReplayCliEntry(url, ['node', '/work/vitest.mjs'], () => `node ${launcher} ${CLI}`)).toBe(false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
+
+it('a direct vite-node run of the replay CLI never passes by doing nothing, however it is spelled', async () => {
+  const { dir, config, link } = await spacedScratch();
+  try {
+    for (const args of [
+      ['scripts//engine-eval/replayPaidCarrierCassette.ts'], ['scripts/engine-eval/../engine-eval/replayPaidCarrierCassette.ts'],
+      ['--options.deps.fallbackCJS', 'true', CLI], ['--config', config, CLI], [relative(process.cwd(), link)],
+    ]) {
+      const usage = viteNode(args[0]!, args.slice(1));
+      expect(usage.stderr, args.join(' ')).toContain('Usage: replayPaidCarrierCassette.ts');
+      expect(usage.status, args.join(' ')).toBe(2);
+      expect(viteNode(args[0]!, [...args.slice(1), '--fail-on-change', '/nonexistent/calls']).status, args.join(' ')).not.toBe(0);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 600_000);
 
 it('the replay CLI still runs under vite-node when its own command line cannot be read', () => {
   // A PATH holding only node: `ps` cannot be spawned, so the process command line is unknown. Silence would read as a pass.
