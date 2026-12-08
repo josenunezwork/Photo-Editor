@@ -95,7 +95,7 @@ import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COP
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1, createAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
@@ -1061,7 +1061,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const observePhotoStatistics = useCallback((listener: () => void) => session?.subscribePhotoStatistics?.(listener) ?? (() => undefined), [session]);
   const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
   const currentPhoto = photoNow();
-  const measuredEnhance = currentPhoto ? askOnDeviceGraphV1('enhance', currentPhoto, measuredStatistics) : null;
+  const [readMeasuredEnhance] = useState(createAskOnDeviceGraphCacheV1);
+  const measuredEnhance = currentPhoto ? readMeasuredEnhance('enhance', currentPhoto, measuredStatistics) : null;
   const selectedAreaView = session?.selectedArea?.getView();
   const areaStarters = view?.scope.kind === 'region' || (selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || (selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything')));
