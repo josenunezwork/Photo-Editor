@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, rm, unlink } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -167,11 +168,29 @@ it('the CLI replays an archive root and refuses held-out paths', async () => {
   await expect(main([join(root, 'heldout')])).rejects.toThrow('held-out');
 });
 
-it('the replay CLI runs when started by vite-node, which drops the script path from argv', async () => {
-  const { isDirectRun } = await import('./replayPaidCarrierCassette');
-  const self = '/repo/scripts/engine-eval/replayPaidCarrierCassette.ts';
-  expect(isDirectRun(['/bin/node', '/repo/node_modules/.bin/vite-node', '/tmp/calls'], self)).toBe(true);
-  expect(isDirectRun(['/bin/node', self, '/tmp/calls'], self)).toBe(true);
-  expect(isDirectRun(['/bin/node', '/repo/node_modules/vitest/vitest.mjs'], self)).toBe(false);
-  expect(isDirectRun(['/bin/node'], self)).toBe(false);
-});
+/** Runs a script under plain `vite-node <file>`, the way `npx vite-node` does (argv[1] becomes the vite-node bin). */
+function viteNode(script: string, args: readonly string[] = []) {
+  return spawnSync(process.execPath, [join(process.cwd(), 'node_modules/vite-node/vite-node.mjs'), script, ...args], {
+    cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  });
+}
+
+it('the replay CLI prints under vite-node, and a script that imports it does not run it', async () => {
+  const direct = viteNode('scripts/engine-eval/replayPaidCarrierCassette.ts');
+  expect(direct.stderr).toContain('Usage: replayPaidCarrierCassette.ts');
+  expect(direct.status).toBe(2);
+  // vite-node only loads files under the project root; .tmp/ is the ignored scratch folder.
+  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
+  try {
+    const importer = join(dir, 'importer.ts');
+    await writeFile(importer, `import { main } from '${join(process.cwd(), 'scripts/engine-eval/replayPaidCarrierCassette.ts')}';\n`
+      + 'console.log(`imported ${typeof main}`);\n');
+    const imported = viteNode(relative(process.cwd(), importer));
+    expect(imported.stdout.trim()).toBe('imported function');
+    expect(imported.stderr).not.toContain('Usage:');
+    expect(imported.status).toBe(0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 240_000);

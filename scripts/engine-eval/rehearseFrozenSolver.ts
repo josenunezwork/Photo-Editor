@@ -59,7 +59,16 @@ export function askTierDockerMemoryLimit(): string {
   return `${mib}m`;
 }
 
-export type FrozenSolverRankingMode = 'source' | 'captured' | 'off';
+/**
+ * How a recorded removal layer picks its source.
+ * - source: replays the source the program names; no competition runs unless that source refuses.
+ * - captured: applies the captured rank pick, else competes.
+ * - off: proposes candidates and runs the competition with no ranker and previews unshared, so it stops at the physical leader.
+ * - compete: the same proposal and competition, ranked the way the flow ranks without a model: previews shared and
+ *   ranking deferred, so a contested removal pair is settled by the draft-signal finalist choice before the physical leader.
+ */
+export const FROZEN_SOLVER_RANKING_MODES = ['source', 'captured', 'off', 'compete'] as const;
+export type FrozenSolverRankingMode = typeof FROZEN_SOLVER_RANKING_MODES[number];
 
 export interface FrozenSolverCliOptions {
   readonly captureDir: string;
@@ -88,8 +97,8 @@ export function parseFrozenSolverArgs(args: readonly string[]): FrozenSolverCliO
   });
   if (!values.capture) throw new Error('Supply --capture <receipt directory>.');
   if (!values['docker-image']) throw new Error('Supply --docker-image <tag or sha256 id>.');
-  const ranking = values.ranking === 'source' ? 'source' : values.ranking === 'off' ? 'off' : values.ranking === 'captured' ? 'captured' : null;
-  if (!ranking) throw new Error('Invalid --ranking value. Use source, captured, or off.');
+  const ranking = FROZEN_SOLVER_RANKING_MODES.find(mode => mode === values.ranking);
+  if (!ranking) throw new Error('Invalid --ranking value. Use source, captured, off, or compete.');
   const memory = values.memory ?? askTierDockerMemoryLimit();
   if (!/^[1-9][0-9]*[mg]$/i.test(memory)) throw new Error(`Invalid --memory value: ${memory}`);
   const only = values.only
@@ -840,7 +849,8 @@ export async function replayFrozenCase(input: {
       matte: capturedMatte,
       runSource,
       proposals,
-      sharePreviews: Boolean(replayRank),
+      sharePreviews: Boolean(replayRank) || ranking === 'compete',
+      ...(ranking === 'compete' ? { deferRanking: true } : {}),
       ...(loaded.atlasMeta ? {
         stage: { atlas, grid: 'working' as const, frame: null, where: layer.where },
         writeLimit,
