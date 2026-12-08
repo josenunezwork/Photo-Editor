@@ -108,7 +108,7 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['sharpen the eyes', 'Blur / Sharpen Brush'], ['reduce noise', 'Denoise (Non-Local Means)'], ['reduce the noise', 'Denoise (Non-Local Means)'],
   ['undo', 'Undo'], ['redo', 'Redo'], ['zoom in', 'Zoom In'], ['zoom out', 'Zoom Out'],
   ['fit to screen', 'Fit on Screen'], ['fit on screen', 'Fit on Screen'],
-  ['compare', 'Show Before/After Effects'], ['before and after', 'Show Before/After Effects'],
+  ['compare', 'Show Before and After'], ['before and after', 'Show Before and After'],
   ['save', 'Save Project'], ['actual size', 'Actual Size'], ['straighten', 'Free Transform'], ['straighten it', 'Free Transform'],
   ['remove the background', 'Subject'], ['select the subject', 'Subject'], ['blur the background', 'Gaussian Blur'],
   ['make it look professional', null], ['make it better', null], ['nice', null],
