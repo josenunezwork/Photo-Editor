@@ -1,4 +1,4 @@
-# Draft ADR — Energy: light only where Ask is working, in the photo's own colours
+# ADR 0235 — Draft ADR — Energy: light only where Ask is working, in the photo's own colours
 
 Status: draft (lane askenergy), 2026-12-08. Decided under the owner's delegation; the owner's direction was to take
 the idea of a calm base with colour only at AI moments and improve on it for a photo editor.

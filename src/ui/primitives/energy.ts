@@ -1,5 +1,5 @@
 /**
- * Energy: the one visual language for "Ask is doing something here" (docs/adr/draft-askenergy.md).
+ * Energy: the one visual language for "Ask is doing something here" (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md).
  * This file is the pure half: which state is lit, how strongly, and which colours the light takes
  * from the photo. `energyEdge.tsx` draws it; `src/theme/energy.css` animates it on the compositor.
  */

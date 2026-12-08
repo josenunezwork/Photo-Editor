@@ -1,5 +1,5 @@
 /*
- * Energy (docs/adr/draft-askenergy.md): light that is on screen only while Ask is working, drawn by
+ * Energy (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md): light that is on screen only while Ask is working, drawn by
  * `src/ui/primitives/energyEdge.tsx`. Everything that moves here is a transform or an opacity on its own
  * element, so the compositor runs it and the main thread does not. Nothing in this file loops unless a
  * `[data-energy-live]` element is mounted, and those are mounted only while a request or a Keep runs.

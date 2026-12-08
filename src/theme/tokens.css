@@ -26,7 +26,7 @@
   --on-ask-action: #2a160e;
   /* The Ask composer's focus halo and working state only (docs/adr/0221-ask-glow-and-the-ask-composer-surface.md). */
   --ask-glow: rgba(255, 122, 80, 0.22);
-  /* Energy: light shown only while Ask works (docs/adr/draft-askenergy.md). A photo's own tones replace a and b inline. */
+  /* Energy: light shown only while Ask works (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md). A photo's own tones replace a and b inline. */
   --energy-a: #ff9674;
   --energy-b: #ffc27a;
   --energy-key: rgba(255, 255, 255, 0.85);

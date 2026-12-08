@@ -2,7 +2,7 @@ import { ENERGY_DRAINED, ENERGY_REST, energySampleBase64Rgba, energyTints, energ
 import type { GeneralImagePhotoWorkStep } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 
 /**
- * Ask's states as energy (docs/adr/draft-askenergy.md). Read-only: every input is something Ask already
+ * Ask's states as energy (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md). Read-only: every input is something Ask already
  * shows in words, so the light can never claim more than the words beside it.
  */
 
