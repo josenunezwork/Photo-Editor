@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { PROMPT_OBJECT_MODEL, preprocessForPromptObject, type PromptObjectModelFile } from '@/lib/segmentation/promptObjectModel';
+import { zoomCropFrame, zoomFrameRect, zoomLocalPoint, zoomSourceFrame, type PromptZoomDecode, type PromptZoomWindow } from '@/lib/segmentation/sam2ZoomSelection';
 import { browserUrl, loadWasmOnce } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 import { PROMPT_MASK_MATH, type PromptMaskMath } from './promptSegmentationMath';
@@ -162,10 +163,20 @@ export interface PromptSegmentationRuntimeOptions {
 }
 
 interface Compiled { module: PromptLiteRtModule; encoder: CompiledModel; decoder: CompiledModel; constants: unknown }
-interface Resident { sampleKey: string; outputs: Tensor[]; byShape: Map<string, Tensor> }
+interface Embedding { outputs: Tensor[]; byShape: Map<string, Tensor> }
+interface ZoomEmbedding extends Embedding { window: PromptZoomWindow; width: number; height: number }
+interface Resident extends Embedding {
+  sampleKey: string;
+  /** The photo for zoom windows, at most PROMPT_ZOOM_SOURCE_EDGE on its long edge; null once released. */
+  source: PromptFrame | null;
+  /** Window embeddings, most recent last, at most PROMPT_ZOOM_RESIDENT_MAX (each ~17 MB of GPU memory). */
+  zooms: Map<string, ZoomEmbedding>;
+}
 
 const shapeKey = (shape: ArrayLike<number>) => Array.from(shape).join('x');
 const DEFAULT_IDLE_MS = 3 * 60_000;
+/** Window embeddings kept beside the photo's own; a third window evicts the oldest. */
+export const PROMPT_ZOOM_RESIDENT_MAX = 2;
 
 /**
  * Holds the compiled encoder and decoder and at most one photo's embeddings (~17 MB, kept on the GPU and handed
@@ -179,7 +190,7 @@ export class PromptSegmentationRuntime {
   private broken: PromptUnavailableReason | null = null;
   private disposed = false;
   /** Counters for tests and receipts. */
-  readonly stats = { compiles: 0, encodes: 0, decodes: 0, idleReleases: 0 };
+  readonly stats = { compiles: 0, encodes: 0, zoomEncodes: 0, decodes: 0, idleReleases: 0 };
 
   constructor(private readonly options: PromptSegmentationRuntimeOptions = {}) {}
 
@@ -244,7 +255,46 @@ export class PromptSegmentationRuntime {
   }
   private dropResident(): void {
     this.resident?.outputs.forEach(output => output.delete());
+    this.resident?.zooms.forEach(zoom => zoom.outputs.forEach(output => output.delete()));
     this.resident = null;
+  }
+
+  /** Runs the encoder on `input` and maps its outputs by shape; throws (after freeing them) when any is missing. */
+  private async embed(state: Compiled, input: Float32Array): Promise<Embedding> {
+    const tensor = new state.module.Tensor(input, [...PROMPT_OBJECT_MODEL.tensors.encoderInput]);
+    let outputs: Tensor[];
+    try { outputs = await state.encoder.run(tensor); } finally { tensor.delete(); }
+    const byShape = new Map<string, Tensor>();
+    state.encoder.getOutputDetails().forEach((details, i) => { if (outputs[i]) byShape.set(shapeKey(details.shape), outputs[i]!); });
+    const t = PROMPT_OBJECT_MODEL.tensors;
+    if (![t.imageEmbedding, t.highResFeature1, t.highResFeature0].every(shape => byShape.has(shapeKey(shape)))) {
+      outputs.forEach(output => output.delete());
+      throw new PromptSegmentationUnavailableError('invalid-output', 'The object selector encoder returned unexpected outputs.');
+    }
+    return { outputs, byShape };
+  }
+
+  /** The resident photo's embedding of `window`, encoded from its source crop unless one of the last few holds it. */
+  private async zoomEmbedding(state: Compiled, resident: Resident, window: PromptZoomWindow, signal?: AbortSignal): Promise<ZoomEmbedding> {
+    const source = resident.source!;
+    const rect = zoomFrameRect(window, source.width, source.height);
+    const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    const hit = resident.zooms.get(key);
+    if (hit) { resident.zooms.delete(key); resident.zooms.set(key, hit); return hit; }
+    signal?.throwIfAborted();
+    const input = preprocessForPromptObject(zoomCropFrame(source, rect), rect.width, rect.height);
+    signal?.throwIfAborted();
+    const embedding = { ...await this.embed(state, input), window: rect.window, width: rect.width, height: rect.height };
+    this.stats.zoomEncodes++;
+    // The photo was released or replaced while the window encoded: nothing may keep these tensors.
+    if (this.resident !== resident) { embedding.outputs.forEach(output => output.delete()); throw new PromptSegmentationUnavailableError('not-encoded'); }
+    resident.zooms.set(key, embedding);
+    while (resident.zooms.size > PROMPT_ZOOM_RESIDENT_MAX) {
+      const [oldest, zoom] = resident.zooms.entries().next().value as [string, ZoomEmbedding];
+      zoom.outputs.forEach(output => output.delete());
+      resident.zooms.delete(oldest);
+    }
+    return embedding;
   }
 
   /** Downloads (if needed) and compiles both models. */
@@ -263,19 +313,10 @@ export class PromptSegmentationRuntime {
       signal?.throwIfAborted();
       this.dropResident();
       const started = this.now();
-      const tensor = new state.module.Tensor(input, [...PROMPT_OBJECT_MODEL.tensors.encoderInput]);
-      let outputs: Tensor[];
-      try { outputs = await state.encoder.run(tensor); } finally { tensor.delete(); }
+      const embedding = await this.embed(state, input);
       this.stats.encodes++;
-      const byShape = new Map<string, Tensor>();
-      state.encoder.getOutputDetails().forEach((details, i) => { if (outputs[i]) byShape.set(shapeKey(details.shape), outputs[i]!); });
-      const t = PROMPT_OBJECT_MODEL.tensors;
-      if (![t.imageEmbedding, t.highResFeature1, t.highResFeature0].every(shape => byShape.has(shapeKey(shape)))) {
-        outputs.forEach(output => output.delete());
-        throw new PromptSegmentationUnavailableError('invalid-output', 'The object selector encoder returned unexpected outputs.');
-      }
       // A caller that gave up while the encoder ran still leaves a usable resident photo for its next click.
-      this.resident = { sampleKey, outputs, byShape };
+      this.resident = { sampleKey, ...embedding, source: zoomSourceFrame(frame), zooms: new Map() };
       return { encodeMs: this.now() - started, reused: false };
     });
   }
@@ -292,15 +333,14 @@ export class PromptSegmentationRuntime {
       const t = PROMPT_OBJECT_MODEL.tensors;
       const decodes: { point: PromptPoint; points: readonly PromptPoint[]; logits: Float32Array; iou: Float32Array }[] = [];
       const started = this.now();
-      const run = async (point: PromptPoint, promptPoints: readonly PromptPoint[]) => {
+      const decodeOnce = async (embedding: Embedding, sparse: Float32Array) => {
         signal?.throwIfAborted();
-        const sparse = this.math.sparsePrompt(state.constants, promptPoints, output.width, output.height);
         const sparseTensor = new state.module.Tensor(sparse, [...t.sparsePrompt]);
         let outs: Tensor[] = [];
         try {
           const inputs = state.decoder.getInputDetails().map(details => {
             const key = shapeKey(details.shape);
-            const tensor = key === shapeKey(t.sparsePrompt) ? sparseTensor : resident.byShape.get(key);
+            const tensor = key === shapeKey(t.sparsePrompt) ? sparseTensor : embedding.byShape.get(key);
             if (!tensor) throw new PromptSegmentationUnavailableError('invalid-output', `The object selector decoder wants an unknown input ${key}.`);
             return tensor;
           });
@@ -318,8 +358,13 @@ export class PromptSegmentationRuntime {
             this.broken = 'invalid-output';
             throw new PromptSegmentationUnavailableError('invalid-output');
           }
-          decodes.push({ point, points: promptPoints, logits, iou });
+          return { logits, iou };
         } finally { outs.forEach(out => out.delete()); sparseTensor.delete(); }
+      };
+      const run = async (point: PromptPoint, promptPoints: readonly PromptPoint[]) => {
+        signal?.throwIfAborted();
+        const sparse = this.math.sparsePrompt(state.constants, promptPoints, output.width, output.height);
+        decodes.push({ point, points: promptPoints, ...await decodeOnce(resident, sparse) });
       };
       for (const point of prompts) await run(point, [point]);
       // A click is decoded once more with the far end of its mask as a second point, which can reach a part attached
@@ -330,9 +375,23 @@ export class PromptSegmentationRuntime {
       // shares a piece with this one (a lamp's base shares its stem) joins the mark; sam2MaskSelection.ts decides.
       if (mode === 'click' && decodes[0]) for (const seed of this.math.clickSeeds(decodes, output.width, output.height)) await run(seed, [seed]);
       signal?.throwIfAborted();
-      const alpha = this.math.resolve(mode, decodes, output.width, output.height);
+      let alpha = this.math.resolve(mode, decodes, output.width, output.height);
+      // When the full-frame answer is backdrop-like, windows around the mark are encoded and decoded again
+      // (sam2ZoomSelection.ts); their answer replaces the full-frame one only when the zoom rules accept it.
+      const steps = resident.source ? this.math.zoomPlan?.(mode, decodes, output.width, output.height) ?? [] : [];
+      const zooms: PromptZoomDecode[] = [];
+      for (const step of steps) {
+        const zoom = await this.zoomEmbedding(state, resident, step.window, signal);
+        for (const promptPoints of step.prompts) {
+          const local = promptPoints.map(p => zoomLocalPoint(p, zoom.window, output.width, output.height, zoom.width, zoom.height));
+          const sparse = this.math.sparsePrompt(state.constants, local, zoom.width, zoom.height);
+          zooms.push({ window: zoom.window, point: promptPoints[0]!, points: promptPoints, ...await decodeOnce(zoom, sparse) });
+        }
+      }
+      if (zooms.length) alpha = this.math.resolveZoom?.(mode, decodes, zooms, output.width, output.height) ?? alpha;
+      signal?.throwIfAborted();
       if (!alpha) throw new PromptSegmentationUnavailableError('no-object');
-      return { width: output.width, height: output.height, alpha, decodes: decodes.length, decodeMs: this.now() - started };
+      return { width: output.width, height: output.height, alpha, decodes: decodes.length + zooms.length, decodeMs: this.now() - started };
     });
   }
 
