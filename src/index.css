@@ -451,6 +451,10 @@
 	    cursor: zoom-in;
 	  }
 
+	  .cursor-zoom-tool-out {
+	    cursor: zoom-out;
+	  }
+
 		  .cursor-picker-tool {
 		    cursor: crosshair;
 		  }

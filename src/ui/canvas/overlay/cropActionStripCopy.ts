@@ -14,6 +14,8 @@ export const cropActionStripCopy = {
   autoFailed: 'Could not analyse this photo. Try drawing a line.',
   unsupported: 'Straightening is unavailable with a group or adjustment mask.',
   preview: 'Crop preview',
+  idleLabel: 'Crop settings',
+  idle: 'Drag on the photo to draw a crop.',
   x: 'Crop X position',
   y: 'Crop Y position',
   width: 'Crop width',
