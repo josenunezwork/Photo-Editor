@@ -31,6 +31,8 @@ import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX, geminiHardMaskImageSize, geminiHardMaskPlane, planGeminiHardMaskWindow, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   approvedReferencesOf,
@@ -185,7 +187,22 @@ export interface GeminiImageServiceOptions {
    * spatially ambiguous or the kind needs it (see geminiRegionalMaskImageNeeded); 'always' restores the mask on every call.
    */
   readonly regionalMaskImage?: 'auto' | 'always';
+  /**
+   * Nano Banana 3 regional removals, clean plates and repairs only (2.1 and Lite never change). 'envelope' sends the
+   * mask picture and its sentence on an aspect canvas; 'hard-mask' sends the crop at native size as a tagged base image
+   * with a tagged binary mask and asks for a PNG reply; 'auto' uses the hard mask for GEMINI_HARD_MASK_AUTO_PATCH_KINDS.
+   * A crop the hard mask cannot take (photo under 512 px a side, over the 2K budget, not opaque) keeps the envelope.
+   */
+  readonly regionalMask?: GeminiRegionalMaskMode;
 }
+/**
+ * The kinds 'auto' sends with the hard mask: none yet. Live A/B (lane nb3mask, 2026-12-08, 8 removal scenes x 2): the
+ * hard mask cut change outside the mask about 6x (median exterior MAE 0.4 vs 2.6) and refused 2/16 vs 4/16, but the
+ * looks tied, it cost 4% more and took 1.5 s longer per call, and it sends more of the photo for small crops (grown to
+ * 512 px) plus the mask on every call, a change to what leaves the device by default that needs the owner's word.
+ */
+export const GEMINI_HARD_MASK_AUTO_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set<PaidPatchKind>([]);
+export const GEMINI_REGIONAL_MASK_DEFAULT: GeminiRegionalMaskMode = 'auto';
 
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
@@ -941,6 +958,7 @@ function imageBytes(
   receipt: GeneralImageImageReceipt | undefined,
   cropMapping: GeminiFrameMapping | null,
   canvasModel: GeminiCanvasModel,
+  hardMask = false,
 ): { bytes: Uint8Array; width: number; height: number; alternateMapping: GeminiFrameMapping | null } {
   const invalid = (reason: GeneralImageResponseFailureReason) =>
     responseFailure(reason, receipt, reason === 'response-envelope' || reason === 'image-count' ? summarizeGeminiResponseEnvelope(payload, model) : undefined);
@@ -955,11 +973,12 @@ function imageBytes(
   if (images.length !== 1 || !isRecord(images[0])) throw invalid('image-count');
   const image = images[0];
   if (image.thought === true || image.uri !== undefined) throw invalid('response-envelope');
-  if (image.mime_type !== 'image/jpeg') throw invalid('image-mime');
+  // A hard-mask call asks for PNG at the base's native size; every other call admits one JPEG.
+  if (image.mime_type !== (hardMask ? 'image/png' : 'image/jpeg')) throw invalid('image-mime');
   if (typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) throw invalid('image-encoding');
   const bytes = Buffer.from(image.data, 'base64');
   if (bytes.toString('base64') !== image.data) throw invalid('image-encoding');
-  const frame = readGeminiJpegGeometry(bytes);
+  const frame = hardMask ? readGeminiPngGeometry(bytes) : readGeminiJpegGeometry(bytes);
   if (!frame) throw invalid('jpeg-profile');
   if (frame.width === canvas.width && frame.height === canvas.height) return { bytes, ...frame, alternateMapping: null };
   // The response can snap to another 1K canvas. The requested tier still bounds the call and an unrequested 2K
@@ -971,6 +990,18 @@ function imageBytes(
     }
   }
   throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: canvas.width, expectedHeight: canvas.height, observedWidth: frame.width, observedHeight: frame.height }, undefined, receipt);
+}
+
+/** Decodes a hard-mask PNG reply after its geometry was admitted; the reply must be fully opaque like the base it edits. */
+async function decodeGeminiPng(bytes: Uint8Array, width: number, height: number): Promise<Uint8Array> {
+  let decoded: Awaited<ReturnType<typeof decodePngPixels>>;
+  try { decoded = await decodePngPixels(bytes); }
+  catch { throw new GeminiJpegDecodeFailure(); }
+  if (decoded.width !== width || decoded.height !== height || decoded.data.length !== width * height * 4) throw new GeminiJpegDecodeFailure();
+  for (let index = 3; index < decoded.data.length; index += 4) {
+    if (decoded.data[index] !== 255) { decoded.data.fill(0); throw new GeminiJpegDecodeFailure(); }
+  }
+  return decoded.data;
 }
 
 // ── 5. Service factories and routing ─────────────────────────────────────────
@@ -1099,8 +1130,13 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
     : fullFrame
     ? (imageSize === 'auto' ? GEMINI_IMAGE_FULL_FRAME_AUTO_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION)
     : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
+  const regionalMask = options.regionalMask ?? GEMINI_REGIONAL_MASK_DEFAULT;
+  if (regionalMask !== 'envelope' && regionalMask !== 'hard-mask' && regionalMask !== 'auto') throw new Error('Gemini regional mask mode is not admitted.');
+  // Only Nano Banana 3 has the tagged mask; a mode that can send it changes the identity so caches never mix body shapes.
+  const hardMaskKinds: ReadonlySet<PaidPatchKind> = imageModel !== REVIEWED_MODEL || regionalMask === 'envelope' ? new Set()
+    : regionalMask === 'hard-mask' ? GEMINI_HARD_MASK_PATCH_KINDS : GEMINI_HARD_MASK_AUTO_PATCH_KINDS;
   const executionRevision = lite ? baseRevision + GEMINI_IMAGE_LITE_REVISION_SUFFIX
-    : imageModel === REVIEWED_MODEL ? baseRevision + GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX : baseRevision;
+    : imageModel === REVIEWED_MODEL ? baseRevision + GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX + (hardMaskKinds.size > 0 ? GEMINI_HARD_MASK_REVISION_SUFFIX : '') : baseRevision;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
   const fullFrameMinimum = lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS;
@@ -1200,7 +1236,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       // A focused carrier can still come from a full-photo request with references. Only explicit crop scope gets the regional price.
       const regionalLow = cropOnly && request.quality === 'low';
       if (fullFrame && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
-      const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief, softZone } =
+      const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief, softZone, hardMask } =
         await runWorkerRaster(signal, async () => {
           const source = decodeGeneralImagePixels(request.source);
           const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
@@ -1212,12 +1248,30 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           // The soft zone's protected parts (product, plaques, people) steer the crop so its edge never slices one in half.
           const softZoneRgba = request.softZone === undefined ? null : decodeGeminiSoftZone(request.softZone, width, height);
           const avoidBisectBoxes = softZoneRgba ? geminiPlaneComponentBoxes(softZoneRgba, width, height, 1, GEMINI_AVOID_BISECT_MIN_PIXELS) : undefined;
-          const fullPlan = fullFrame || cropOnly
+          const envelopePlan = fullFrame || cropOnly
             ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, imageModel, source, cropOnly, resolvedPatchKind, avoidBisectBoxes)
             : null;
-          if (cropOnly && !fullPlan?.focus) {
+          if (cropOnly && !envelopePlan?.focus) {
             throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
           }
+          // The hard mask keeps the envelope's crop (its anchors and avoid-bisect placement), grown to 512 px a side with
+          // real photo and sent at its own size; a crop it cannot take keeps the envelope unchanged.
+          const hardCandidate = cropOnly && envelopePlan?.focus && resolvedPatchKind !== undefined && hardMaskKinds.has(resolvedPatchKind)
+            && request.samePhotoReference === undefined
+            ? planGeminiHardMaskWindow(envelopePlan.focus, source) : null;
+          // A native crop past one megapixel prices as the 2K image; when that bound exceeds this call's reservation (a 1K
+          // regional hold) the envelope, which resamples to the 1K canvas, keeps the call instead of refusing it.
+          const hardWindow = hardCandidate && (() => {
+            const { width: w, height: h } = hardCandidate;
+            const brief = paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: w, height: h, frameEdges: focusWindowFrameCutSides(mask!, width, height, hardCandidate) });
+            const price = geminiHardMaskImageSize(w, h) === '2K' ? geminiRegional2KCostBound : geminiRegionalLowCostBound;
+            const bound = price(imageModel, w, h, geminiRegionalPromptBytes(w, h, brief, []), thinkingLevel, 0);
+            return bound !== null && bound <= reservedMicros;
+          })() ? hardCandidate : null;
+          const hardMask = hardWindow !== null;
+          const fullPlan: GeminiFullFramePlan | null = hardWindow
+            ? { imageSize: geminiHardMaskImageSize(hardWindow.width, hardWindow.height), canvas: { width: hardWindow.width, height: hardWindow.height, ratio: 'native' }, focus: hardWindow, mapping: hardWindow.mapping }
+            : envelopePlan;
           const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
           const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, imageModel);
           if (!canvas) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
@@ -1273,7 +1327,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference target binding is not admitted.');
             }
           }
-          return { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief, softZone };
+          return { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, selectedReferenceParts, preparedApprovedReferences, preparedSamePhotoReference, editBrief, softZone, hardMask };
         }).catch(error => {
           if (error instanceof PaidPatchSubjectError) throw new ImageServiceFailure('input', 'notSent', error.message, undefined, 'invalid-input');
           throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent');
@@ -1282,9 +1336,27 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       try { ({ model } = await status(signal)); }
       catch { throw new ImageServiceFailure('model-unavailable', 'notSent'); }
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini full-frame target binding changed.');
-      const { preparedSource, body } = await runWorkerRaster(signal, () => {
+      const { preparedSource, body, hardMaskFacts } = await runWorkerRaster(signal, () => {
         if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
         const preparedSource = mapping ? prepareGeminiFullFrame(target.source, mapping) : pad(source, width, height, canvas, x, y);
+        if (hardMask) {
+          // Tagged base (lossless, native size) and tagged binary mask; the reply is a PNG at the base's own dimensions.
+          const plane = geminiHardMaskPlane(target.source, target.mask!, target.width, target.height, softZone);
+          if (plane.editablePixels === 0) throw new ImageServiceFailure('input', 'notSent', 'The hard mask has no editable pixels.', undefined, 'invalid-input');
+          const png = (data: Uint8Array) => Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data })).toString('base64');
+          const maskPng = png(plane.rgba);
+          plane.rgba.fill(0);
+          const parts = geminiEditInput({
+            width: canvas.width, height: canvas.height, focused: true, sourcePngBase64: png(preparedSource), maskPngBase64: maskPng,
+            context: [], prompt: editBrief, patchKind: resolvedPatchKind, regionalDefault: true,
+          });
+          let images = 0;
+          const input = parts.map(part => part.type !== 'image' ? part
+            : { ...part, annotations: [{ type: 'image_metadata', reference_type: images++ === 0 ? 'base_image' : 'mask' }] });
+          abortIfNeeded(signal);
+          const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: effectiveImageSize, background: 'opaque' } });
+          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: plane.shadowPixels } };
+        }
         const preparedMask = mask ? (mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y)) : null;
         // Regional crops travel as JPEG q=92 (Gemini answers in JPEG; the device re-registers and pixel-locks the reply).
         // A single unambiguous removal, clean plate or harmonise drops the black/white mask image and names the area instead.
@@ -1320,7 +1392,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         ];
         abortIfNeeded(signal);
         const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { ...(sendsOutputCap ? { max_output_tokens: cropOnly ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS } : {}), thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
-        return { preparedSource, body };
+        return { preparedSource, body, hardMaskFacts: null };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
       if ((selectedReference || preparedApprovedReferences.length > 0 || preparedSamePhotoReference !== null) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       // Give the edit socket's disconnect a turn before consuming the reference admission or starting the POST.
@@ -1491,10 +1563,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       try {
         return await runWorkerRaster(signal, async () => {
           const regionalPatch = cropOnly ? true : undefined;
-          const returned = imageBytes(payload, model, canvas, receipt, regionalPatch ? mapping : null, imageModel);
+          const returned = imageBytes(payload, model, canvas, receipt, regionalPatch && !hardMask ? mapping : null, imageModel, hardMask);
           const returnMapping = returned.alternateMapping ?? mapping;
-          const decoded = await decodeGeminiJpeg(returned.bytes, returned.width, returned.height, signal,
-            returned.alternateMapping ? '1K' : effectiveImageSize);
+          const decoded = hardMask
+            ? await decodeGeminiPng(returned.bytes, returned.width, returned.height)
+            : await decodeGeminiJpeg(returned.bytes, returned.width, returned.height, signal,
+              returned.alternateMapping ? '1K' : effectiveImageSize);
           let registrationReference: Uint8Array | null = null;
           try {
             if (signal.aborted) throw stoppedFailure();
@@ -1571,7 +1645,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             const measurements = capPaidCarrierMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
               carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
               providerOutputWidth: returned.width, providerOutputHeight: returned.height, transportResampled: 0,
-              ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...(regionalPatch ? { providerPayloadBytes: Buffer.byteLength(body) } : {}), ...composed.measurements });
+              ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...(regionalPatch ? { providerPayloadBytes: Buffer.byteLength(body) } : {}), ...hardMaskFacts, ...composed.measurements });
             const result: GeneralImageServiceResult = {
               pixels,
               summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',

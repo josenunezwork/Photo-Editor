@@ -8,12 +8,12 @@ export const REGIONAL_2K_RESERVATION_MICROS = 200_000;
 type ImageServiceDescriptor = NonNullable<GeneralImageWorkerStatus['imageService']>;
 
 /**
- * A Gemini execution revision without its model suffix (Nano Banana 3 adds '-nb3-vN'), so the size patterns below read the
- * transport. Lite ('-lite-v1') and lite-first routing ('-route-lite-first-v1') keep their suffixes: neither steps up to 2K.
+ * A Gemini execution revision without its model suffix (Nano Banana 3 adds '-nb3-vN', and its hard-mask body '-mask-vN' after
+ * that), so the size patterns below read the transport. Lite ('-lite-v1') and lite-first routing ('-route-lite-first-v1') keep their suffixes: neither steps up to 2K.
  */
 export function geminiTransportRevision(executionRevision: string): string {
   // String() keeps RegExp.test's coercion for a descriptor without a revision (it matches no size pattern, as before).
-  return String(executionRevision).replace(/-nb3-v\d+$/u, '');
+  return String(executionRevision).replace(/-nb3-v\d+(?:-mask-v\d+)?$/u, '');
 }
 /** An automatic-size Gemini recipient (may step a large regional crop up to the 2K carrier). */
 export function isGeminiAutoSizeRevision(executionRevision: string): boolean {

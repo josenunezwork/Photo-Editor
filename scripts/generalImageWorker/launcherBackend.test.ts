@@ -152,6 +152,11 @@ describe('General Image launcher recipient configuration', () => {
     expect((await savedBackend.status(new AbortController().signal)).imageService).toEqual({
       provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
     });
+    // --gemini-regional-mask hard-mask opts Nano Banana 3 into the tagged mask, under its own revision.
+    const masked = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'hard-mask']);
+    const maskedBackend = createGeneralImageLauncherBackend({ ...masked, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
+    expect((await maskedBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1');
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'always'])).toThrow('--gemini-regional-mask');
   });
 
   it('accepts the lower dual-provider ceiling', async () => {
