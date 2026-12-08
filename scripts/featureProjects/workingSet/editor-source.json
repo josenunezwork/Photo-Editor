@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "954751ef976bffe5746c18520f478351942d1265",
-  "editorRevision": "954751ef976bffe5746c18520f478351942d1265",
+  "qualifiedBase": "c1a6b16d1c47a9c6164ef187826beaf2a06d69d2",
+  "editorRevision": "c1a6b16d1c47a9c6164ef187826beaf2a06d69d2",
   "files": [
     {
       "path": "index.html",
@@ -6335,6 +6335,11 @@
       "bytes": 15429
     },
     {
+      "path": "src/lib/automation/generalImage/scatteredSpecks.ts",
+      "sha256": "5d6633f28f1a872d555833b0bd6b716c9ed61149ba41e54aa882e3f31c4cbc31",
+      "bytes": 11803
+    },
+    {
       "path": "src/lib/automation/generalImage/sceneModel.ts",
       "sha256": "04324a29cb82a6d192e0f79d158357fb7ee7e0cd894e20afd64755c1a2e3f0d8",
       "bytes": 2188
@@ -6346,8 +6351,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "9945fe091d284c8d054ac7e0970b278a81000eed759437ee2ae0c53aba0c50e8",
-      "bytes": 168987
+      "sha256": "793d9b62e01cbb0a8e002969ba829449dd6fb69b2de5bef2f8fbb9efb4ee46f0",
+      "bytes": 173512
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
