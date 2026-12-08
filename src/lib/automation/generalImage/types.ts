@@ -793,6 +793,30 @@ export interface RegionalRepairTraceEvent {
   readonly stage?: 'pass-1' | 'finding' | 'comparison';
   /** The draft-defect witness on the removal layer: 'escalate: <defects>' or 'clean'. */
   readonly witness?: string;
+  /**
+   * At 'comparison': which local witness read the decision judged. 'pass-1' when the pass-1 read flagged the local draft
+   * and was carried into the comparison (the paid draft is then read on the same core and matte); 'comparison' when the
+   * witness was read afresh at the comparison.
+   */
+  readonly witnessRead?: 'pass-1' | 'comparison';
+  /** The witness reads behind this decision, numbers only: 'local' at 'pass-1', 'local' and 'paid' at 'comparison'. */
+  readonly reads?: readonly RegionalRepairWitnessRead[];
+}
+
+/** A mask's extent on the 0..10000 working grid and its pixel count (alpha >= 128); box null when empty. */
+export interface RegionalRepairMaskExtent {
+  readonly box: import('./layerProgramTypes').NormRect | null;
+  readonly pixels: number;
+}
+
+/** One removal-witness read for an offline replay of the decision (receipt data only: numbers, no pixels, no names). */
+export interface RegionalRepairWitnessRead {
+  readonly draft: 'local' | 'paid';
+  /** The grounded mark core the read used; null when it had none (the witness then reads the matte as the core). */
+  readonly core: RegionalRepairMaskExtent | null;
+  readonly matte: RegionalRepairMaskExtent;
+  readonly kinds: readonly string[];
+  readonly scores: Readonly<Record<string, number | boolean | null>>;
 }
 
 export interface GeneralImageTaskView {
