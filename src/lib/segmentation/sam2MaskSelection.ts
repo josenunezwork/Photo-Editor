@@ -19,6 +19,11 @@
 // - Click follow-up: one more decode of the click together with the far end of its mask, used only when that answer
 //   is the same object plus an attached part (selectClickPairPlane); the model has no box or negative prompt, but it
 //   takes two positive points.
+// - Click contact seeds: one more single-point decode just beyond each end of the chosen mask (below, above, left,
+//   right of its outermost cells), unioned only when that point's mask shares a part with the chosen one. The model
+//   sees a lamp's shade+stem and its stem+base as two objects (a click on the shade never returns the base in any
+//   candidate, even with a second point at the stem's end); a point just below the stem lands on the base, and its
+//   mask shares the stem (selectClickSeedPlane).
 // - Both: holes enclosed by the mask and smaller than 1 % of its area are filled (model speckle in texture; a mug
 //   handle's hole is larger and stays), and loose islands under 1 % that hold no prompt point are removed.
 //
@@ -399,6 +404,168 @@ export function selectClickPairPlane(first: PromptDecode, second: PromptPointsDe
   }
   if (!best) return { choice: one, reason };
   return { choice: { plane: candidatePlane(second, best.index).slice(), candidates: [one.candidates[0]!, best.index], dropped: 0 }, reason: 'pair' };
+}
+
+/** A contact seed lands this many 256-plane cells beyond the chosen mask's outermost cell (about 3 % of the frame). */
+export const PROMPT_SEED_GAP = 7;
+/** A seed's mask joins only when at least this share of it lies inside the chosen mask (they share a part)... */
+export const PROMPT_SEED_SHARES_SEED = 0.2;
+/** ...and it covers at least this share of the chosen mask (a shared stem, not a sliver along the outline). */
+export const PROMPT_SEED_SHARES_FIRST = 0.1;
+/** A chosen mask touching more frame edges than this is a backdrop region; it is never grown. */
+export const PROMPT_SEED_MAX_FIRST_EDGES = 1;
+
+/** Which frame edges a plane's mask touches, as top/bottom/left/right bits. */
+function edgeBits(inside: Uint8Array): number {
+  let bits = 0;
+  for (let i = 0; i < M; i++) {
+    if (inside[i]) bits |= 1;
+    if (inside[(M - 1) * M + i]) bits |= 2;
+    if (inside[i * M]) bits |= 4;
+    if (inside[i * M + M - 1]) bits |= 8;
+  }
+  return bits;
+}
+const bitCount = (bits: number) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1) + ((bits >> 3) & 1);
+
+/** The 8-connected part of `inside` that holds `cell`, or null when the cell is outside. */
+function partAt(inside: Uint8Array, cell: number): Uint8Array | null {
+  if (!inside[cell]) return null;
+  const part = new Uint8Array(PLANE), stack = new Int32Array(PLANE);
+  let top = 0;
+  part[cell] = 1; stack[top++] = cell;
+  while (top) {
+    const i = stack[--top]!;
+    const x = i % M, y = (i - x) / M;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= M) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= M) continue;
+        const j = ny * M + nx;
+        if (inside[j] && !part[j]) { part[j] = 1; stack[top++] = j; }
+      }
+    }
+  }
+  return part;
+}
+
+/**
+ * Contact seeds for a click's chosen `plane`: just beyond the outermost cells of the part holding the click, below,
+ * above, left and right (each at the median of the outermost three rows or columns, {@link PROMPT_SEED_GAP} cells
+ * out), in `width` x `height` pixels. Specks elsewhere in the plane are ignored, a seed off the frame or back inside
+ * the mask is skipped, and a backdrop-like mask (more than {@link PROMPT_SEED_MAX_FIRST_EDGES} frame edges) gets none.
+ */
+export function clickContactSeeds(plane: Float32Array, click: PromptPoint, width: number, height: number): PromptPoint[] {
+  const { inside } = insideOf(plane);
+  const part = partAt(inside, planeIndex(click, width, height));
+  if (!part || bitCount(edgeBits(part)) > PROMPT_SEED_MAX_FIRST_EDGES) return [];
+  let minX = M, maxX = -1, minY = M, maxY = -1;
+  for (let i = 0; i < PLANE; i++) {
+    if (!part[i]) continue;
+    const x = i % M, y = (i - x) / M;
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
+  const along = (rows: boolean, from: number, to: number) => {
+    const values: number[] = [];
+    for (let i = 0; i < PLANE; i++) {
+      if (!part[i]) continue;
+      const x = i % M, y = (i - x) / M, v = rows ? y : x;
+      if (v >= from && v <= to) values.push(rows ? x : y);
+    }
+    return median(values);
+  };
+  const cells: [number, number][] = [
+    [along(true, maxY - 2, maxY), maxY + PROMPT_SEED_GAP],
+    [along(true, minY, minY + 2), minY - PROMPT_SEED_GAP],
+    [minX - PROMPT_SEED_GAP, along(false, minX, minX + 2)],
+    [maxX + PROMPT_SEED_GAP, along(false, maxX - 2, maxX)],
+  ];
+  return cells
+    .filter(([x, y]) => x >= 0 && x < M && y >= 0 && y < M && !inside[y * M + x])
+    .map(([x, y]) => ({ x: ((x + 0.5) * width) / M, y: ((y + 0.5) * height) / M }));
+}
+
+export interface PromptSeedDecision {
+  readonly choice: PromptPlaneChoice;
+  /** Per seed decode, whether its mask joined and if not why, for receipts and tests. */
+  readonly seeds: readonly ('joined' | 'no-object' | 'backdrop' | 'more-frame-edges' | 'no-shared-part' | 'no-growth' | 'grows-too-much' | 'detached')[];
+}
+
+/**
+ * Grows a click's chosen mask with the masks its contact seeds ({@link clickContactSeeds}) found. A seed's mask (the
+ * click rule at the seed) joins only when it is an object (under the coverage cap, fewer than three frame edges,
+ * no frame edge the chosen mask does not touch), shares a part with the chosen mask (at least
+ * {@link PROMPT_SEED_SHARES_SEED} of it inside, covering {@link PROMPT_SEED_SHARES_FIRST} of the chosen mask; a
+ * shadow or table beside the object shares nothing), grows it by 3 % to 100 % and adds nothing detached. Joined
+ * masks are unioned as a per-pixel logit maximum, and the union must still grow by at most 100 %; otherwise the
+ * answer is exactly `first`. Measured on the 8 demo photos (markbase, 2026-12-08): the lamp's base joins a click on
+ * its shade (the base's mask shares the stem).
+ */
+export function selectClickSeedPlane(first: PromptPlaneChoice, seeds: readonly PromptPointDecode[], width: number, height: number): PromptSeedDecision {
+  const a = insideOf(first.plane);
+  const firstEdges = edgeBits(a.inside);
+  const union = first.plane.slice();
+  const reasons: PromptSeedDecision['seeds'][number][] = [];
+  const added: number[] = [];
+  for (const seed of seeds) {
+    const stats = promptCandidateStats(seed, [seed.point], width, height);
+    const k = pickClickCandidate(stats);
+    if (k === null) { reasons.push('no-object'); continue; }
+    if (stats[k]!.coverage > PROMPT_MASK_MAX_COVERAGE || stats[k]!.edges >= PROMPT_MASK_BACKGROUND_EDGES) { reasons.push('backdrop'); continue; }
+    const plane = candidatePlane(seed, k);
+    const b = insideOf(plane);
+    if (edgeBits(b.inside) & ~firstEdges) { reasons.push('more-frame-edges'); continue; }
+    let shared = 0, grown = 0;
+    for (let i = 0; i < PLANE; i++) { shared += a.inside[i]! & b.inside[i]!; grown += b.inside[i]! & (1 - a.inside[i]!); }
+    if (shared < PROMPT_SEED_SHARES_SEED * b.area || shared < PROMPT_SEED_SHARES_FIRST * a.area) { reasons.push('no-shared-part'); continue; }
+    if (grown < PROMPT_PAIR_MIN_GROWTH * a.area) { reasons.push('no-growth'); continue; }
+    if (grown > PROMPT_PAIR_MAX_GROWTH * a.area) { reasons.push('grows-too-much'); continue; }
+    const joined = new Uint8Array(PLANE);
+    for (let i = 0; i < PLANE; i++) joined[i] = a.inside[i]! | b.inside[i]!;
+    if (detachedArea(joined, a.inside) > PROMPT_MASK_ISLAND_FRACTION * b.area) { reasons.push('detached'); continue; }
+    reasons.push('joined');
+    added.push(k);
+    for (let i = 0; i < PLANE; i++) if (plane[i]! > union[i]!) union[i] = plane[i]!;
+  }
+  if (!added.length) return { choice: first, seeds: reasons };
+  const total = insideOf(union).area;
+  if (total > (1 + PROMPT_PAIR_MAX_GROWTH) * a.area) {
+    return { choice: first, seeds: reasons.map((r) => (r === 'joined' ? 'grows-too-much' : r)) };
+  }
+  return { choice: { plane: union, candidates: [...first.candidates, ...added], dropped: 0 }, seeds: reasons };
+}
+
+/**
+ * A click's decodes in the order the runtime makes them: the click alone, then the optional two-point follow-up
+ * (two points), then one single-point decode per contact seed. The pair rule runs first; the seeds grow its answer.
+ */
+export function selectClickMarkPlane(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptPlaneChoice | null {
+  const first = decodes[0];
+  if (!first) return null;
+  const pair = decodes.slice(1).find((d) => d.points.length === 2) ?? null;
+  const { choice } = selectClickPairPlane(first, pair, first.point, width, height);
+  if (!choice) return null;
+  const seeds = decodes.slice(1).filter((d) => d.points.length === 1);
+  return seeds.length ? selectClickSeedPlane(choice, seeds, width, height).choice : choice;
+}
+
+/** The contact seeds for a click whose decodes so far are `decodes` (the click alone, then the optional pair). */
+export function clickSeedPoints(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptPoint[] {
+  const first = decodes[0];
+  if (!first) return [];
+  const pair = decodes.slice(1).find((d) => d.points.length === 2) ?? null;
+  const { choice } = selectClickPairPlane(first, pair, first.point, width, height);
+  return choice ? clickContactSeeds(choice.plane, first.point, width, height) : [];
+}
+
+/** Point mark from all its decodes (see {@link selectClickMarkPlane}). Null means the click found no object. */
+export function resolveClickMarkMask(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptMask | null {
+  const choice = selectClickMarkPlane(decodes, width, height);
+  return choice ? finishPromptMask(choice.plane, width, height, [decodes[0]!.point]) : null;
 }
 
 /** A decoder answer with every point of its prompt (`point` is the one it was decoded for). */

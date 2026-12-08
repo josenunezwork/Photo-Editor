@@ -34,6 +34,7 @@ vi.mock('./promptSegmentationRuntime', async importOriginal => {
     sparsePrompt: () => new Float32Array(512),
     strokePoints: path => [...path],
     clickFollowUp: () => null,
+    clickSeeds: () => [],
     resolve: (_mode, _decodes, width, height) => new Uint8Array(width * height).fill(255),
   };
   class PromptSegmentationRuntime extends real.PromptSegmentationRuntime {

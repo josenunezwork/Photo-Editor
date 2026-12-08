@@ -159,7 +159,7 @@ function fakeLiteRt(options: { webgpu?: boolean; accelerated?: boolean; logits?:
   return { module, encoder, decoder, live, deleted };
 }
 const modelFiles = async () => ({ encoder: new Uint8Array([1]), decoder: new Uint8Array([2]), promptConst: new Uint8Array(3072) });
-function fakeMath(result: 'mask' | 'none' = 'mask', followUp: { x: number; y: number } | null = null) {
+function fakeMath(result: 'mask' | 'none' = 'mask', followUp: { x: number; y: number } | null = null, seeds: { x: number; y: number }[] = []) {
   const math: PromptMaskMath & { resolved: number[]; prompts: (readonly { x: number; y: number }[])[] } = {
     resolved: [],
     prompts: [],
@@ -167,6 +167,7 @@ function fakeMath(result: 'mask' | 'none' = 'mask', followUp: { x: number; y: nu
     sparsePrompt: (_constants, points) => { math.prompts.push(points); return new Float32Array(512); },
     strokePoints: path => [...path],
     clickFollowUp: () => followUp,
+    clickSeeds: () => seeds,
     resolve: (_mode, decodes, width, height) => { math.resolved.push(decodes.length); return result === 'mask' ? new Uint8Array(width * height).fill(255) : null; },
   };
   return math;
@@ -196,6 +197,19 @@ describe('the object selector runtime', () => {
     expect(stroke.decodes).toBe(2);
     expect(math.prompts).toEqual([[{ x: 1, y: 1 }], [{ x: 9, y: 9 }]]);
     expect(math.resolved).toEqual([2, 2]);
+  });
+
+  it('decodes each contact seed of a click alone, after the follow-up, and never for a stroke', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath('mask', { x: 30, y: 15 }, [{ x: 10, y: 19 }, { x: 2, y: 5 }]);
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const click = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect(click.decodes).toBe(4);
+    expect(math.prompts).toEqual([[{ x: 10, y: 5 }], [{ x: 10, y: 5 }, { x: 30, y: 15 }], [{ x: 10, y: 19 }], [{ x: 2, y: 5 }]]);
+    math.prompts.length = 0;
+    await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'stroke', output);
+    expect(math.prompts).toEqual([[{ x: 1, y: 1 }]]);
+    expect(math.resolved).toEqual([4, 1]);
   });
 
   it('encodes a photo once and decodes every later mark on its resident embeddings', async () => {
