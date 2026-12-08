@@ -1470,6 +1470,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
     ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
+  // Adjust radii are in native pixels; the preview draws them at working size so Keep matches the draft.
+  const workingRatio = Math.min(atlas.workingSize.width / atlas.nativeSize.width, atlas.workingSize.height / atlas.nativeSize.height);
+  const spatialScale = target === 'preview' && workingRatio > 0 && workingRatio < 1 ? workingRatio : 1;
   const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
@@ -1985,7 +1988,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, spatialScale);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
