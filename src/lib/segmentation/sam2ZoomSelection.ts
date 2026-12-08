@@ -22,6 +22,11 @@ export interface PromptZoomWindow { readonly x0: number; readonly y0: number; re
 /** One window to encode and the prompts to decode in it, each prompt one or two points in output pixels. */
 export interface PromptZoomStep {
   readonly window: PromptZoomWindow;
+  /**
+   * Decoded first when present; its answer is passed with the others and decides, through
+   * {@link zoomProbeNeeded}, which of `prompts` are decoded at all.
+   */
+  readonly lead?: readonly PromptPoint[];
   readonly prompts: readonly (readonly PromptPoint[])[];
 }
 
@@ -159,6 +164,20 @@ export function zoomSourceFrame<F extends ZoomFrame>(frame: F): ZoomFrame {
   return { width, height, rgba };
 }
 
+/**
+ * The source zoom windows should be cut from when the page answers with `frame` for a photo held as `current`:
+ * `frame` capped at {@link PROMPT_ZOOM_SOURCE_EDGE}, when it is well formed, larger than `current` and the same
+ * photo's shape (within one pixel of rounding at either size); otherwise null and `current` stays.
+ */
+export function zoomSourceUpgrade(current: ZoomFrame, frame: ZoomFrame): ZoomFrame | null {
+  const { width, height } = frame;
+  if (!(Number.isSafeInteger(width) && Number.isSafeInteger(height) && width >= 1 && height >= 1) || frame.rgba.length !== width * height * 4) return null;
+  if (Math.max(width, height) <= Math.max(current.width, current.height)) return null;
+  // Rounding each size to whole pixels moves the cross product by at most half the sum of all four sides (plus 1/4).
+  if (Math.abs(width * current.height - height * current.width) > (width + height + current.width + current.height + 1) / 2) return null;
+  return zoomSourceFrame(frame);
+}
+
 /** The RGBA pixels of `rect` in `frame`. */
 export function zoomCropFrame(frame: ZoomFrame, rect: { x: number; y: number; width: number; height: number }): Uint8Array {
   const out = new Uint8Array(rect.width * rect.height * 4);
@@ -226,7 +245,24 @@ export function zoomProbePoints(click: PromptPoint, width: number, height: numbe
 export function zoomPlan(mode: 'click' | 'stroke', decodes: readonly PromptPointsDecode[], width: number, height: number): PromptZoomStep[] {
   if (mode !== 'click' || !decodes[0] || !clickIsBackdropLike(decodes, width, height)) return [];
   const click = decodes[0].point;
-  return [{ window: zoomWindowAround(click, width, height, PROMPT_ZOOM_CLICK_FRACTION), prompts: zoomProbePoints(click, width, height).map((p) => [p]) }];
+  return [{ window: zoomWindowAround(click, width, height, PROMPT_ZOOM_CLICK_FRACTION), lead: [click], prompts: zoomProbePoints(click, width, height).map((p) => [p]) }];
+}
+
+/**
+ * False when `probe` (output pixels) lies inside the most confident candidate holding the click in the click's own
+ * window answer `lead`: that probe sits on the same wall or desk as the click, and a probe's candidate that holds the
+ * click never qualifies (see {@link selectZoomThinPlane}). Measured on the 25 zoomed clicks of the thinselect set
+ * (2026-12-08): all 11 probes that qualified lay outside it, and 581 of the 600 probes inside (native-size windows). The lead's own answer
+ * holds the click, so it never qualifies either and may be passed with the probes.
+ */
+export function zoomProbeNeeded(lead: PromptZoomDecode, probe: PromptPoint, width: number, height: number): boolean {
+  const clickCell = zoomCell(lead.point, lead.window, width, height), cell = zoomCell(probe, lead.window, width, height);
+  if (clickCell < 0 || cell < 0) return true;
+  let best = -1;
+  for (let k = 0; k < PROMPT_OBJECT_CANDIDATES; k++) {
+    if (zoomCandidatePlane(lead, k)[clickCell]! > 0 && (best < 0 || Number(lead.iou[k]) > Number(lead.iou[best]))) best = k;
+  }
+  return best < 0 || !(zoomCandidatePlane(lead, best)[cell]! > 0);
 }
 
 /** Largest 8-connected distance from a mask cell to the nearest cell outside it (or the plane's border). */

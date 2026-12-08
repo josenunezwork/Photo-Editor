@@ -3,7 +3,7 @@ import { PROMPT_OBJECT_CANDIDATES, PROMPT_OBJECT_MASK_SIZE } from './promptObjec
 import {
   clickIsBackdropLike, planeHalfWidth, resolveZoomMask, selectZoomThinPlane, zoomPlan, zoomProbePoints, type PromptZoomDecode, type PromptZoomWindow,
   pasteZoomPlanes, zoomCell, zoomCropFrame, zoomFrameRect, zoomLocalPoint, zoomPhotoEdgeBits, zoomSourceFrame, zoomWindowAround,
-  PROMPT_ZOOM_SOURCE_EDGE,
+  PROMPT_ZOOM_SOURCE_EDGE, zoomProbeNeeded, zoomSourceUpgrade,
 } from './sam2ZoomSelection';
 
 const M = PROMPT_OBJECT_MASK_SIZE;
@@ -42,6 +42,19 @@ describe('zoom windows', () => {
     const small = zoomSourceFrame(big);
     expect([small.width, small.height]).toEqual([PROMPT_ZOOM_SOURCE_EDGE, 2]);
     expect(small.rgba.every((v) => v === 200)).toBe(true);
+  });
+});
+
+describe('the larger photo for windows', () => {
+  it('is taken only when it is larger and the same shape, and capped at the source edge', () => {
+    const current = { width: 1024, height: 683, rgba: new Uint8Array(1024 * 683 * 4) };
+    const native = { width: 1536, height: 1024, rgba: new Uint8Array(1536 * 1024 * 4) };
+    expect(zoomSourceUpgrade(current, native)).toBe(native);
+    expect(zoomSourceUpgrade(current, { width: 1536, height: 1536, rgba: new Uint8Array(1536 * 1536 * 4) })).toBeNull();
+    expect(zoomSourceUpgrade(current, current)).toBeNull();
+    expect(zoomSourceUpgrade(current, { ...native, rgba: new Uint8Array(16) })).toBeNull();
+    const huge = zoomSourceUpgrade(current, { width: 6000, height: 4000, rgba: new Uint8Array(6000 * 4000 * 4) })!;
+    expect([huge.width, huge.height]).toEqual([PROMPT_ZOOM_SOURCE_EDGE, 2048]);
   });
 });
 
@@ -108,6 +121,20 @@ describe('a click that just missed a thin thing', () => {
     expect(selectZoomThinPlane(CLICK, [-16, 0, 16].map((dy) => zoomAt(onCord(dy), [cord], [0.8, 0.8, 0.8])), W, H).choice).toBeNull();
   });
 
+  it('decodes only ring probes off the wall the click itself answers with in the window', () => {
+    // The click's own window answer: c0 the wall left of the cord (confident), c2 the whole window (less confident).
+    const wall = planeWhere((x) => x < cx + 4);
+    const lead = zoomAt(CLICK, [wall, new Float32Array(PLANE).fill(-5), new Float32Array(PLANE).fill(5)], [0.95, 0.2, 0.5]);
+    expect(zoomProbeNeeded(lead, onCord(0), W, H)).toBe(true);
+    expect(zoomProbeNeeded(lead, { x: CLICK.x - 8, y: CLICK.y }, W, H)).toBe(false);
+    // Nothing holds the click, or the probe is outside the window: decode it.
+    expect(zoomProbeNeeded(zoomAt(CLICK, [cord]), { x: CLICK.x - 8, y: CLICK.y }, W, H)).toBe(true);
+    expect(zoomProbeNeeded(lead, { x: 900, y: 100 }, W, H)).toBe(true);
+    // The lead answer passed with the probes never qualifies (it holds the click), so the decision is the probes'.
+    const zooms = [-16, 0, 16].map((dy) => zoomAt(onCord(dy), [cord]));
+    expect(selectZoomThinPlane(CLICK, [lead, ...zooms], W, H)).toEqual(selectZoomThinPlane(CLICK, zooms, W, H));
+  });
+
   it('measures half-width in cells', () => {
     expect(planeHalfWidth(new Uint8Array(PLANE).map((_, i) => ((i % M) >= 10 && (i % M) <= 14 ? 1 : 0)))).toBe(3);
   });
@@ -129,6 +156,7 @@ describe('the zoom plan', () => {
     const plan = zoomPlan('click', [wall], W, H);
     expect(plan).toHaveLength(1);
     expect(plan[0]!.prompts).toHaveLength(24);
+    expect(plan[0]!.lead).toEqual([{ x: 512, y: 100 }]);
     expect(plan[0]!.prompts).toEqual(zoomProbePoints({ x: 512, y: 100 }, W, H).map((p) => [p]));
     expect(zoomPlan('stroke', [wall], W, H)).toEqual([]);
   });

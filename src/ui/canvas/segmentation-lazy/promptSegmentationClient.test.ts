@@ -8,7 +8,7 @@ import type { PromptSegmentationReply, PromptSegmentationRequest } from './promp
 // rules are stand-ins, so these tests count encodes and decodes on the path the product runs.
 
 const counts = { compiles: 0, encodes: 0, decodes: 0, downloads: 0 };
-const control = { webgpu: true };
+const control = { webgpu: true, zoom: false };
 
 vi.mock('./promptSegmentationRuntime', async importOriginal => {
   const real = await importOriginal<typeof import('./promptSegmentationRuntime')>();
@@ -36,6 +36,8 @@ vi.mock('./promptSegmentationRuntime', async importOriginal => {
     clickFollowUp: () => null,
     clickSeeds: () => [],
     resolve: (_mode, _decodes, width, height) => new Uint8Array(width * height).fill(255),
+    zoomPlan: mode => (control.zoom && mode === 'click' ? [{ window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, prompts: [[{ x: 30, y: 10 }]] }] : []),
+    resolveZoom: () => null,
   };
   class PromptSegmentationRuntime extends real.PromptSegmentationRuntime {
     constructor(options: ConstructorParameters<typeof real.PromptSegmentationRuntime>[0] = {}) {
@@ -81,7 +83,7 @@ const output = { width: 40, height: 20 };
 
 afterEach(() => {
   vi.unstubAllGlobals(); vi.resetModules();
-  Object.assign(counts, { compiles: 0, encodes: 0, decodes: 0, downloads: 0 }); control.webgpu = true;
+  Object.assign(counts, { compiles: 0, encodes: 0, decodes: 0, downloads: 0 }); control.webgpu = true; control.zoom = false;
 });
 
 describe('the object selector client', () => {
@@ -107,6 +109,23 @@ describe('the object selector client', () => {
     expect(counts).toEqual({ compiles: 1, encodes: 1, decodes: 3, downloads: 1 });
     expect(createWorker).toHaveBeenCalledOnce();
     expect(await client.isCached()).toBe(true);
+  });
+
+  it('reads the larger photo through the page only when a zoom window is encoded, once per photo', async () => {
+    const { client, sent } = await connectedClient();
+    const source = vi.fn((maxEdge: number) => ({ width: 8, height: 4, rgba: new Uint8Array(128).fill(maxEdge > 1024 ? 70 : 0) }));
+    expect((await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source })).ok).toBe(true);
+    expect(source).not.toHaveBeenCalled();
+    control.zoom = true;
+    expect((await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source })).ok).toBe(true);
+    expect((await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 6, y: 5 }], mode: 'click', output, source })).ok).toBe(true);
+    expect(source.mock.calls).toEqual([[3072]]);
+    expect(sent.filter(message => message.kind === 'source').map(message => message.kind === 'source' && message.frame?.width)).toEqual([8]);
+    // A reader that throws answers null: the click still gets its mask from the encoded frame.
+    const failing = vi.fn(() => { throw new Error('no pixels'); });
+    expect((await client.select({ sampleKey: 'photo-b', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source: failing })).ok).toBe(true);
+    expect(failing).toHaveBeenCalledOnce();
+    expect(counts.encodes).toBe(4);
   });
 
   it('cancels one request without stopping the worker or losing the encoded photo', async () => {
