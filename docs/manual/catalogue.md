@@ -60,8 +60,12 @@ reasons), and `logo kept: removal unsafe` advisories. Reason groups can overlap;
 stay held. Method sees only held originals that Prepare has not already released.
 
 Rerun the same command to resume. It checks the original file hashes and Look before reusing the
-existing stage journals, which verify their own outputs. Changed sources or settings need a fresh
-output directory. Exit **0** means every photo released; **2** means the run completed with holds or skipped photos;
+existing stage journals, which verify their own outputs. Prepare's source logo check also keeps the
+set's learned corner marks and each "nothing to clean" answer under `prepared/mark-guard/`, keyed by
+file contents, so a resume rechecks only photos that had a mark or a hold. Changed sources or settings need a fresh
+output directory. When the Look removes logos, Method sets a small detached piece in a corner of a plain backdrop aside as a
+logo before it counts products (receipt `cornerMarksSetAside`), so a badged photo is no longer held as
+"more than one product"; a mark pressed against the product is still not removed. Exit **0** means every photo released; **2** means the run completed with holds or skipped photos;
 **1** means invalid inputs or an incomplete run. An interrupted stage writes `complete: false` and
 exit code 1 in the combined report when possible. Do not publish an incomplete report. The commands
 below remain available for listing metadata, custom Prepare specs, and manual stage execution.

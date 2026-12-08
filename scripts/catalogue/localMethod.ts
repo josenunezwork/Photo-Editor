@@ -61,6 +61,8 @@ export interface CatalogueMethodInput {
   readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
   /** Optional override for the Node child-process capability sandbox opener. */
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  /** This keep-logo run is the release retry of a remove Look, so corner marks are still set aside. */
+  readonly releaseRetryOfRemoveLook?: boolean;
 }
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
 type Source = { width: number; height: number; rgba: Uint8Array; markEvidence?: LocalMethodMarkEvidence };
@@ -91,6 +93,7 @@ export async function resolveCatalogueSubject(
   capabilityOptions?: {
     readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
     readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+    readonly releaseRetryOfRemoveLook?: boolean;
   },
   onSceneEvidence?: NonNullable<Parameters<typeof resolveMethodSubject>[2]>['onSceneEvidence'],
 ): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
@@ -124,6 +127,7 @@ export async function resolveCatalogueSubject(
     getObjectModel: objectModel ? () => objectModel : undefined,
     ...(capabilityOptions?.capabilitySessions ? { capabilitySessions: capabilityOptions.capabilitySessions } : {}),
     ...(capabilityOptions?.openCapabilitySandbox ? { openCapabilitySandbox: capabilityOptions.openCapabilitySandbox } : {}),
+    ...(capabilityOptions?.releaseRetryOfRemoveLook ? { releaseRetryOfRemoveLook: true } : {}),
   });
 }
 
@@ -176,6 +180,7 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       ...(input.roleProgram ? { roleProgram: input.roleProgram } : {}),
       ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
       ...(input.onProgramRendered ? { onProgramRendered: input.onProgramRendered } : {}),
+      ...(input.releaseRetryOfRemoveLook ? { releaseRetryOfRemoveLook: true } : {}),
     };
     let lifestyleSource = false;
     const subject = input.subject
