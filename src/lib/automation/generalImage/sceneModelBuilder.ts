@@ -1984,9 +1984,11 @@ class SceneModelImpl implements SceneModel {
     return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), unconfirmed: true });
   }
 
-  /** A person mask stands in for a target the detectors could not name. It is never refined past its own edge. */
-  /** The removal query the device outline answered; the outline names one object, so no second query takes it. */
-  private removalSeedFor: PartId | null = null;
+  /**
+   * The removal query the device outline answered; the outline names one object, so no second query takes it.
+   * An ES private field: scene snapshots serialise the builder's own fields, and this is not scene state.
+   */
+  #removalSeedFor: PartId | null = null;
 
   /**
    * The device outline as a detector-like removal matte: provenance `tier1-sam` and no write scope, so
@@ -1996,7 +1998,7 @@ class SceneModelImpl implements SceneModel {
   private async resolveFindFromRemovalSeed(
     id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
   ): Promise<PartGroundingResult | null> {
-    if (!this.tools.resolveRemovalSeed || (this.removalSeedFor !== null && this.removalSeedFor !== id)) return null;
+    if (!this.tools.resolveRemovalSeed || (this.#removalSeedFor !== null && this.#removalSeedFor !== id)) return null;
     const raw = await this.tools.resolveRemovalSeed(signal).catch(() => null);
     signal.throwIfAborted();
     if (!raw || raw.unreliable) return null;
@@ -2011,10 +2013,11 @@ class SceneModelImpl implements SceneModel {
       provenance: 'tier1-sam', metadata: { deviceOutline: true },
     });
     if (!part) return null;
-    this.removalSeedFor = id;
+    this.#removalSeedFor = id;
     return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
   }
 
+  /** A person mask stands in for a target the detectors could not name. It is never refined past its own edge. */
   private async resolveFindFromPersonMask(
     id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
   ): Promise<PartGroundingResult | null> {
