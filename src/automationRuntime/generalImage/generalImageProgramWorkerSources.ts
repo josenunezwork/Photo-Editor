@@ -19,6 +19,7 @@ import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensio
   generalImageUpscaleRefusal } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 
+import { WORKER_SANDBOX_MEMORY_REFUSAL } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   assessCompositeGroundingDeficit,
@@ -61,13 +62,8 @@ interface ProgramWorkerSources {
 
 type WorkerDispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
 
-/**
- * The refusal reason the worker sends when the sandbox ran out of memory on a request. A copy of
- * `IMAGE_SANDBOX_MEMORY_MESSAGE` in scripts/generalImageWorker/dockerRunner.ts, which `src/` does not import;
- * `generalImageProgramWorkerSources.outOfMemory.test.ts` fails when the two copies differ.
- */
-export const WORKER_SANDBOX_MEMORY_REFUSAL =
-  'The local image worker ran out of memory. Try selecting a smaller area or editing the photo in sections.';
+/** Re-exported from the worker refusal module, the one home of the string `dockerRunner.ts` also sends. */
+export { WORKER_SANDBOX_MEMORY_REFUSAL };
 
 /** Whether a refusal says the worker ran out of memory: a property of the request's size, so a larger crop fails too. */
 function refusedForMemory(result: GeneralImageLayerSourceResult): boolean {
