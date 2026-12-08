@@ -61,6 +61,19 @@ interface ProgramWorkerSources {
 
 type WorkerDispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
 
+/**
+ * The refusal reason the worker sends when the sandbox ran out of memory on a request. A copy of
+ * `IMAGE_SANDBOX_MEMORY_MESSAGE` in scripts/generalImageWorker/dockerRunner.ts, which `src/` does not import;
+ * `generalImageProgramWorkerSources.outOfMemory.test.ts` fails when the two copies differ.
+ */
+export const WORKER_SANDBOX_MEMORY_REFUSAL =
+  'The local image worker ran out of memory. Try selecting a smaller area or editing the photo in sections.';
+
+/** Whether a refusal says the worker ran out of memory: a property of the request's size, so a larger crop fails too. */
+function refusedForMemory(result: GeneralImageLayerSourceResult): boolean {
+  return result.kind === 'refused' && result.reason === WORKER_SANDBOX_MEMORY_REFUSAL;
+}
+
 async function workerRequestKey(request: GeneralImageLayerSourceRequest): Promise<string> {
   const { kind, version, taskId, ...fields } = request;
   const pixels = 'fullPhoto' in fields ? fields.fullPhoto : fields.crop;
@@ -141,10 +154,12 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
         }
         if (result.kind === 'refused') {
           // One refusal may be transient (the in-flight retry above); the same refusal twice is answered from memory.
-          // A refusal from the closed deterministic table is a property of the request, so it is trusted at once.
+          // A refusal from the closed deterministic table, or for memory, is a property of the request: trusted at once.
           const seen = (active.refusals.get(key) ?? 0) + 1;
           active.refusals.set(key, seen);
-          if (seen >= 2 || deterministicWorkerRefusal(result.sourceKind, result.reason)) active.confirmed.set(key, result);
+          if (seen >= 2 || deterministicWorkerRefusal(result.sourceKind, result.reason) || refusedForMemory(result)) {
+            active.confirmed.set(key, result);
+          }
         } else active.refusals.delete(key);
         return result;
       } finally {
@@ -596,9 +611,10 @@ function workerSourcesForStage(
         const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
         const first = await runLayerSource!(request, signal);
         // A wider backdrop can support the fit when the initial crop is too tightly framed. A refusal for what the
-        // region is repeats on any backdrop, so only context starvation and unlisted refusals widen.
+        // region is repeats on any backdrop, so only context starvation and unlisted refusals widen. A crop that ran the
+        // worker out of memory would only run it out again on a larger one.
         if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
-          && canWidenCrop(padded)) {
+          && !refusedForMemory(first) && canWidenCrop(padded)) {
           const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
           const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
           if (encodedFull) {
