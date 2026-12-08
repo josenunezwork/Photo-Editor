@@ -113,5 +113,104 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
   if (selection.reason === 'no-measurable-improvement' && (measuredHere || input.localShowsObject === true)) {
     return { winner: 'paid', rankCalls: 0, reason: `object-outline-removed (local ${localContour}, paid ${paidContour})` };
   }
+  // The outline measure reads only the source step on the core edge, and an edit-gated read can return nothing; a
+  // ghost made of the object's kept shadow and a smoothed silhouette is read pairwise instead: how much of what the
+  // other draft removed (before minus other) is still in this draft (this minus other), in high-pass so relight
+  // does not count.
+  if (selection.reason === 'no-measurable-improvement') {
+    const retention = measurePairwiseObjectRetention(before, incumbent, paid, roi, core);
+    if (retention && localRetainsObject(retention)) {
+      const { local, paid: kept } = retention;
+      return { winner: 'paid', rankCalls: 0,
+        reason: `object-retained-locally (share ${local.share.toFixed(3)}/${kept.share.toFixed(3)}, cos ${local.cosine.toFixed(3)})` };
+    }
+  }
   return { winner: 'local', rankCalls: 0, reason: selection.reason };
+}
+
+/** The local draft keeps a share of the removed object along its shape; the paid draft's leftover does not follow it. */
+export const RETAINED_OBJECT_MIN_SHARE = 0.07;
+export const RETAINED_OBJECT_MIN_COSINE = 0.2;
+const RETAINED_OBJECT_PAID_RATIO = 1.5;
+const RETAINED_OBJECT_REACH_PX = 3;
+const RETAINED_OBJECT_HIGH_PASS_PX = 12;
+const RETAINED_OBJECT_MIN_PIXELS = 64;
+
+export interface ObjectRetention {
+  /** <this - other, before - other> / |before - other|^2: the share of the other draft's removal still present. */
+  readonly share: number;
+  /** The same projection as a cosine: how closely the leftover follows the removed object's shape. */
+  readonly cosine: number;
+}
+
+export function localRetainsObject(retention: Readonly<{ local: ObjectRetention; paid: ObjectRetention }>): boolean {
+  const { local, paid } = retention;
+  return local.share >= RETAINED_OBJECT_MIN_SHARE && local.cosine >= RETAINED_OBJECT_MIN_COSINE
+    && paid.cosine < RETAINED_OBJECT_MIN_COSINE && local.share >= RETAINED_OBJECT_PAID_RATIO * Math.max(0, paid.share);
+}
+
+/** Box-mean high-pass of the RGB channels over the roi (window clamped to the roi). */
+function highPassRoi(raster: Raster, roi: PixelRect, radius: number): Float32Array {
+  const { width: w, height: h } = roi;
+  const out = new Float32Array(w * h * 3);
+  const table = new Float64Array((w + 1) * (h + 1));
+  for (let c = 0; c < 3; c += 1) {
+    table.fill(0);
+    for (let y = 0; y < h; y += 1) {
+      let row = 0;
+      for (let x = 0; x < w; x += 1) {
+        row += raster.data[((roi.y + y) * raster.width + roi.x + x) * 4 + c]!;
+        table[(y + 1) * (w + 1) + x + 1] = table[y * (w + 1) + x + 1]! + row;
+      }
+    }
+    for (let y = 0; y < h; y += 1) {
+      const y0 = Math.max(0, y - radius), y1 = Math.min(h, y + radius + 1);
+      for (let x = 0; x < w; x += 1) {
+        const x0 = Math.max(0, x - radius), x1 = Math.min(w, x + radius + 1);
+        const sum = table[y1 * (w + 1) + x1]! - table[y0 * (w + 1) + x1]! - table[y1 * (w + 1) + x0]! + table[y0 * (w + 1) + x0]!;
+        const i = y * w + x;
+        out[i * 3 + c] = raster.data[((roi.y + y) * raster.width + roi.x + x) * 4 + c]! - sum / ((x1 - x0) * (y1 - y0));
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Pairwise, truth-free object retention on the mark core (grown by 3 px): for each draft, the share and cosine of
+ * the other draft's removal signal (before minus other) that remains in it (this minus other). A draft that keeps a
+ * faint copy of the object reads a positive share along the object's shape; two clean fills with different texture
+ * read near zero both ways. Null when the core is empty or off the roi grid.
+ */
+export function measurePairwiseObjectRetention(
+  before: Raster, local: Raster, paid: Raster, roi: PixelRect, core: Uint8Array,
+): Readonly<{ local: ObjectRetention; paid: ObjectRetention }> | null {
+  const { width: w, height: h } = roi;
+  if (core.length !== w * h || roi.x < 0 || roi.y < 0) return null;
+  for (const raster of [before, local, paid]) {
+    if (raster.width !== before.width || raster.height !== before.height
+      || roi.x + w > raster.width || roi.y + h > raster.height) return null;
+  }
+  const seed = new Uint8Array(w * h);
+  for (let i = 0; i < seed.length; i += 1) seed[i] = core[i]! >= 128 ? 1 : 0;
+  const region = computeRing(core, w, h, RETAINED_OBJECT_REACH_PX);
+  let pixels = 0;
+  for (let i = 0; i < region.length; i += 1) if (seed[i] || region[i]) pixels += 1;
+  if (pixels < RETAINED_OBJECT_MIN_PIXELS) return null;
+  const b = highPassRoi(before, roi, RETAINED_OBJECT_HIGH_PASS_PX);
+  const l = highPassRoi(local, roi, RETAINED_OBJECT_HIGH_PASS_PX);
+  const p = highPassRoi(paid, roi, RETAINED_OBJECT_HIGH_PASS_PX);
+  const project = (self: Float32Array, other: Float32Array): ObjectRetention => {
+    let uv = 0, uu = 0, vv = 0;
+    for (let i = 0; i < seed.length; i += 1) {
+      if (!seed[i] && !region[i]) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const k = i * 3 + c;
+        const u = self[k]! - other[k]!, v = b[k]! - other[k]!;
+        uv += u * v; uu += u * u; vv += v * v;
+      }
+    }
+    return { share: vv > 0 ? uv / vv : 0, cosine: uu > 0 && vv > 0 ? uv / Math.sqrt(uu * vv) : 0 };
+  };
+  return { local: project(l, p), paid: project(p, l) };
 }
