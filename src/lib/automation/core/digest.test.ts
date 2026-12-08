@@ -69,6 +69,6 @@ describe('sha256Bytes', () => {
 
   it('gives the same digest for a blob as for its bytes', async () => {
     const bytes = syntheticBytes(3 * 1024 * 1024 + 17);
-    expect(await sha256Blob(new Blob([bytes]))).toBe(createHash('sha256').update(bytes).digest('hex'));
+    expect(await sha256Blob(new Blob([bytes.slice().buffer]))).toBe(createHash('sha256').update(bytes).digest('hex'));
   });
 });
