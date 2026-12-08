@@ -165,6 +165,13 @@ export interface ProjectLookSaved {
   readonly sizeChoice?: { readonly photoIds: readonly string[]; readonly choice: NonNullable<SizeScopeChoice> };
 }
 
+/** The project page's suggested look, carried into the dialog's settings step by Change…, so it does not start over. */
+export interface ProjectLookProposalHandoff {
+  readonly sizeChoice: SizeScopeChoice;
+  readonly samples: readonly string[];
+  readonly settings: HandBuiltMethodSettings;
+}
+
 export interface ProjectLookAuthoringHost {
   readonly project: LibraryProject;
   readonly selectedIds: readonly string[];

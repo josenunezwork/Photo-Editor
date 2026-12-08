@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { LibraryProject } from '@/lib/library/types';
+import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
+import type { ProjectLookAuthoringHost, ProjectLookSaved } from './useProjectLookAuthoring';
+import { readSource } from './useProjectLookAuthoring';
+import { useCatalogueLookProposal } from './useCatalogueLookProposal';
+
+// The page's suggested look drives the authoring hook (faked here, its own test covers it) and starts the run through
+// the dialog's own Apply (`useProjectLookApply`, real here) with the dialog's whole-project scope.
+const mocks = vi.hoisted(() => ({ authoring: {} as Record<string, unknown>, host: null as ProjectLookAuthoringHost | null,
+  submission: vi.fn(), submit: vi.fn(), saved: vi.fn() }));
+vi.mock('./useProjectLookAuthoring', async importOriginal => ({
+  ...await importOriginal<typeof import('./useProjectLookAuthoring')>(),
+  useProjectLookAuthoring: (host: ProjectLookAuthoringHost) => { mocks.host = host; return mocks.authoring; },
+}));
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', async importOriginal => ({
+  ...await importOriginal<typeof import('@/ui/projects/project-methods-lazy/projectMethodFlow')>(),
+  readSavedProjectMethods: mocks.saved, projectMethodRunSubmission: mocks.submission,
+}));
+vi.mock('@/lib/automation/project/jobs/projectMethodPlan', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodPlan')>(),
+  requireCurrentProjectLook: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/automation/generalImage/methodSampleSelection', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/generalImage/methodSampleSelection')>(),
+  methodSampleSelectionView: () => ({ canTry: true }),
+}));
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: mocks.submit }) }));
+
+const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+const project = { id: 'shop', documents: [] } as unknown as LibraryProject;
+const version = { methodId: 'look', provenance: { model: 'on-device' }, definition: { name: 'White' } };
+const proof = { trials: [] };
+const passed = (refId: string) => ({ refId, trial: { result: { status: 'checks-passed' } } });
+
+function authoring(change: Record<string, unknown> = {}) {
+  Object.assign(mocks.authoring, change);
+}
+
+beforeEach(() => {
+  mocks.saved.mockResolvedValue({ methods: [] });
+  mocks.submission.mockResolvedValue({ submission: { kind: 'run' }, unreadable: [] });
+  mocks.submit.mockResolvedValue({ status: 'created', job: { id: 'job-1' } });
+  mocks.authoring = {
+    projectPhotoIds: ids, version: null, trials: [], samples: ['a', 'b', 'c'], previousTrials: [], trialProgress: null,
+    failedSuggestedTrials: [], substituteId: undefined, checkedSubstitute: undefined, sizingFix: undefined, assessedOptions: [{}],
+    choosingSizeGroup: false, allChosenChecked: true, brandMarksReady: true, tooFewPassed: false, allAccepted: false, proof: null,
+    saving: false, remaining: [], sizeChoice: null, settings: { name: '', request: '', margin: 0.1, background: '#ffffff', shadow: 'keep' },
+    documentById: new Map(), sampleTitle: (id: string) => id, engineSpend: null,
+    chooseOneSizeForAll: vi.fn(), pinSamples: vi.fn(), tryOnSamples: vi.fn(async () => { mocks.host!.setView('proof'); }), retryWithSizingFix: vi.fn(),
+    tryVersion: vi.fn(async () => undefined), trySubstitute: vi.fn(), acceptSamples: vi.fn(async () => undefined), save: vi.fn(async () => undefined),
+  };
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+it('tries the default look on its own, then one click saves it and starts the dialog’s Apply on every photo', async () => {
+  const onStarted = vi.fn();
+  const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted }));
+  // On a project with no saved look, the suggested samples are pinned and tried without a click.
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.authoring.pinSamples).toHaveBeenCalledTimes(1);
+  expect(mocks.host?.selectedIds).toEqual([]);
+  expect(result.current.ready).toBe(false);
+
+  // The trial runs and all three samples pass: the one button is offered. Nothing has been accepted or saved.
+  authoring({ trialProgress: 0 }); rerender();
+  authoring({ trialProgress: null, version, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(result.current.runCount).toBe(6);
+  expect(mocks.authoring.acceptSamples).not.toHaveBeenCalled();
+  expect(mocks.authoring.save).not.toHaveBeenCalled();
+
+  // Use This Look on All 6: accept the samples the person saw, then save once the proof is made.
+  await act(async () => { await result.current.applyToAll(); });
+  expect(mocks.authoring.acceptSamples).toHaveBeenCalledWith(['a', 'b', 'c'].map(passed));
+  const saved: ProjectLookSaved = { version: version as never, proof: proof as never, reproof: false, proofMarkScope: null };
+  (mocks.authoring.save as ReturnType<typeof vi.fn>).mockImplementation(async () => { mocks.host!.onLookSaved(saved); });
+  authoring({ allAccepted: true, proof: { version, proof } }); rerender();
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith('job-1'));
+  expect(mocks.authoring.save).toHaveBeenCalledTimes(1);
+  // Save's own busy flag settling again must not store a second version of the look.
+  authoring({ saving: true }); rerender(); authoring({ saving: false }); rerender();
+  expect(mocks.authoring.save).toHaveBeenCalledTimes(1);
+  // The button stays off once the run is on its way; a second press would start a second run.
+  expect(result.current.ready).toBe(false);
+
+  // The same call the dialog's Apply Look makes for an on-device Look on the whole project.
+  expect(mocks.submission).toHaveBeenCalledTimes(1);
+  expect(mocks.submission.mock.calls[0]).toEqual([project, version, proof, ids, readSource, expect.any(Function),
+    { browserOnly: true, offlineOnly: undefined, reviewDrafts: true }, expect.any(AbortSignal), readValidPhotoPreps, ensureReadPermission]);
+  expect(mocks.submit).toHaveBeenCalledWith({ kind: 'run' });
+  // Review and the band find the run the way they find one started from the dialog.
+  expect(takeClosedProjectMethodRun(project.id)).toBe('job-1');
+});
+
+it('offers nothing on a project that already has a saved look', async () => {
+  mocks.saved.mockResolvedValue({ methods: [{ methodId: 'look' }] });
+  const onAvailability = vi.fn();
+  const { result } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn(), onAvailability }));
+  await waitFor(() => expect(onAvailability).toHaveBeenCalledWith(false));
+  expect(result.current.availability).toBe('unavailable');
+  expect(mocks.authoring.tryOnSamples).not.toHaveBeenCalled();
+  expect(mocks.host?.view).toBe('idle');
+});
+
+it('replaces a failed sample automatically, at most twice, then shows it as it is', async () => {
+  const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn() }));
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  const failed = { refId: 'c', trial: { result: { status: 'needs-check' } }, reason: 'The background is too busy.' };
+  const round = async (replacement: string, expected: number) => {
+    authoring({ trialProgress: 0 }); rerender();
+    authoring({ trialProgress: null, version, trials: [passed('a'), passed('b'), failed], failedSuggestedTrials: [failed],
+      substituteId: replacement, checkedSubstitute: replacement }); rerender();
+    await waitFor(() => expect(mocks.authoring.trySubstitute).toHaveBeenCalledTimes(expected));
+  };
+  await round('d', 1);
+  expect(mocks.authoring.trySubstitute).toHaveBeenLastCalledWith('c', 'd');
+  await round('e', 2);
+  // The third failure is not chased: the suggestion says three samples did not pass and the button stays off.
+  authoring({ trialProgress: 0 }); rerender();
+  authoring({ trialProgress: null, substituteId: 'f', checkedSubstitute: 'f' }); rerender();
+  await waitFor(() => expect(result.current.step.kind).toBe('stuck'));
+  expect(mocks.authoring.trySubstitute).toHaveBeenCalledTimes(2);
+  expect(result.current.ready).toBe(false);
+});

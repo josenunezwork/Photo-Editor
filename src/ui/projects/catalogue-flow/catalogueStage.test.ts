@@ -172,3 +172,19 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
       .toMatchObject({ headline: COPY.stoppingKeep, primary: { kind: 'stop-keep', disabled: true } });
   });
 });
+
+describe('catalogueStage: the suggested look', () => {
+  it('names the suggestion under the band instead of pointing at the header', () => {
+    const stage = catalogueStage({ ...base, proposal: 'showing' });
+    expect(stage).toMatchObject({ stage: 'no-look', headline: COPY.proposalShowing, tone: 'active' });
+    expect(stage.primary).toBeUndefined();
+  });
+  it('offers the way back after Not Now', () => {
+    const stage = catalogueStage({ ...base, proposal: 'dismissed' });
+    expect(stage).toMatchObject({ stage: 'no-look', headline: COPY.noLook(14), primary: { kind: 'show-proposal', label: COPY.showProposal } });
+  });
+  it('is read only in the no-look stage', () => {
+    expect(catalogueStage({ ...base, waiting: live, proposal: 'dismissed' }).primary?.kind).toBe('waiting');
+    expect(catalogueStage({ ...base, canChooseLook: false, proposal: 'showing' }).headline).toBe(COPY.noLook(14));
+  });
+});

@@ -1,0 +1,63 @@
+/**
+ * What the suggested look does next, decided from the authoring state alone. The page drives the same authoring
+ * hook the Make These Consistent dialog uses and takes, on the person's behalf, only the steps the dialog offers as
+ * its own primary buttons: Use One Size, Continue, Try on Samples, Use a wider margin, Try Remaining Samples and
+ * Try "…" Instead. Each automatic repair has a cap, so a look that cannot pass is shown honestly instead of looping.
+ */
+export const PROPOSAL_MAX_SUBSTITUTES = 2;
+export const PROPOSAL_MAX_SIZING_FIXES = 1;
+
+export interface ProposalStepInputs {
+  readonly view: 'samples' | 'request' | 'proof';
+  readonly choosingSizeGroup: boolean;
+  /** The chosen samples form a valid set of three to five (the dialog's Continue). */
+  readonly canTry: boolean;
+  /** Every chosen sample has its subject check, so the measured margin is final. */
+  readonly samplesChecked: boolean;
+  readonly brandMarksReady: boolean;
+  readonly tooFewPassed: boolean;
+  readonly tried: boolean;
+  readonly trying: boolean;
+  readonly sampleCount: number;
+  readonly trialCount: number;
+  /** Samples whose result came from settings that have since changed. */
+  readonly previousCount: number;
+  readonly passedCount: number;
+  readonly sizingFix: boolean;
+  /** The first suggested sample that failed, and the checked photo that would replace it. */
+  readonly failedRefId: string | null;
+  readonly substituteId: string | null;
+  /** A replacement is still being checked: wait for it rather than give up. */
+  readonly substituteChecking: boolean;
+  readonly sizingFixesUsed: number;
+  readonly substitutesUsed: number;
+}
+
+export type ProposalStep =
+  | { readonly kind: 'wait' }
+  | { readonly kind: 'choose-size' }
+  | { readonly kind: 'try' }
+  | { readonly kind: 'sizing-fix' }
+  | { readonly kind: 'try-remaining' }
+  | { readonly kind: 'substitute'; readonly refId: string; readonly replacementId: string }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'stuck'; readonly reason: 'too-few' | 'failed-samples' };
+
+export function nextProposalStep(input: ProposalStepInputs): ProposalStep {
+  if (!input.tried) {
+    if (input.choosingSizeGroup) return { kind: 'choose-size' };
+    if (input.tooFewPassed) return { kind: 'stuck', reason: 'too-few' };
+    // The margin is measured from the samples' framing and the logo pass decides Remove; both must be in first.
+    return input.canTry && input.samplesChecked && input.brandMarksReady ? { kind: 'try' } : { kind: 'wait' };
+  }
+  if (input.trying || input.view !== 'proof' || input.trialCount < input.sampleCount) return { kind: 'wait' };
+  // A margin that would enlarge a product fails every sample alike; fix it before swapping samples.
+  if (input.sizingFix && input.sizingFixesUsed < PROPOSAL_MAX_SIZING_FIXES) return { kind: 'sizing-fix' };
+  if (input.previousCount > 0) return { kind: 'try-remaining' };
+  if (input.passedCount >= 3 && input.passedCount === input.sampleCount) return { kind: 'ready' };
+  if (input.failedRefId && input.substitutesUsed < PROPOSAL_MAX_SUBSTITUTES) {
+    if (input.substituteId) return { kind: 'substitute', refId: input.failedRefId, replacementId: input.substituteId };
+    if (input.substituteChecking) return { kind: 'wait' };
+  }
+  return input.passedCount >= 3 ? { kind: 'ready' } : { kind: 'stuck', reason: 'failed-samples' };
+}
