@@ -118,6 +118,15 @@ it('retains checking, before and no-change explanations when the draft subtitle 
   expect(bar.querySelector('[data-ask-draft-status]')?.textContent).toBe(ASK_DRAFT_BAR_COPY.draft);
 });
 
+it('says a short Keeping beside the name while a Keep settles, so the name keeps its room', () => {
+  const { bar, rendered, props } = mountBar();
+  rendered.rerender(<AskDraftBar {...props} keep={{ ...props.keep, pending: true }} />);
+  const status = bar.querySelector<HTMLElement>('[data-ask-draft-status]')!;
+  expect(status.dataset.askDraftStatus).toBe('keeping');
+  expect(status.textContent).toBe(ASK_DRAFT_BAR_COPY.keeping);
+  expect(ASK_DRAFT_BAR_COPY.keeping.length).toBeLessThanOrEqual(ASK_COPY.checking.length);
+});
+
 it('shortens only overflowing multi-clause replies, at a clause boundary', () => {
   const clauses = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'];
   const full = clauses.join(', ');
@@ -127,7 +136,10 @@ it('shortens only overflowing multi-clause replies, at a clause boundary', () =>
 });
 
 it('reads one edit named with its amount as one edit, never as "…and 1 more"', () => {
-  for (const one of ['Pixelated, 45 px blocks', 'Blurred, 24 px', 'Straightened, +2.1°', 'Less yellow, 12 %', 'Warmer, +6 %', 'Brighter, −0.5 EV']) {
+  // Short of room, a word after the amount's unit goes first; the number and the unit stay.
+  expect(askDraftBarReply('Pixelated, 45 px blocks.', true)).toBe('Pixelated, 45 px');
+  expect(askDraftBarReply('Pixelated, 45 px blocks.', false)).toBe('Pixelated, 45 px blocks');
+  for (const one of ['Blurred, 24 px', 'Straightened, +2.1°', 'Less yellow, 12 %', 'Warmer, +6 %', 'Brighter, −0.5 EV']) {
     expect(askDraftBarReply(`${one}.`, true)).toBe(one);
   }
   expect(askDraftBarReply('Pixelated, 45 px blocks; Warmer, +6 %', true)).toBe(`Pixelated, 45 px blocks ${ASK_COPY.draftMoreParts(1)}`);
