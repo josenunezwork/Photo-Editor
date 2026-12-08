@@ -1,9 +1,11 @@
 /**
  * Synthetic whole-engine suite: drives procedural scenes with exact truth through the real worker service, client
  * and task controller (as Ask does) on loopback, with three outside boundaries scripted (`synthEngineAdapters.ts`),
- * and returns one scorecard. $0: paid image edits throw and every non-loopback fetch throws and is counted.
+ * and returns one scorecard. $0: every non-loopback fetch throws and is counted. Paid image edits throw, except on a
+ * scene with a `paid` block, where the person's consent and task allowance are set and `imageEdit` is the real Gemini
+ * service over a stub fetcher (no request leaves the process; `synthEngineAdapters.ts`).
  *
- * Run: VITE_AGENTIC_BUILD=true npx vite-node --script scripts/engine-eval/synthEngineEval.ts -- --out <dir> [--seed N] [--runner stub|host-python]
+ * Run: VITE_AGENTIC_BUILD=true npx vite-node --script scripts/engine-eval/synthEngineEval.ts -- --out <dir> [--seed N] [--runner stub|host-python] [--scenes base|all]
  *
  * The default runner is the stub runner: worker layer sources refuse, in-process sources still run, so the suite
  * needs neither Docker nor Python. A stub-runner score never stands for the default route a person gets from Ask.
@@ -17,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
+import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import type {
@@ -35,6 +39,7 @@ import { isEntryModule } from '../lib/isEntryModule';
 import {
   createSynthBackend,
   createSynthSam,
+  SYNTH_PAID_CALL_CEILING_MICROS,
   SYNTH_PLANNED_REMOVAL_SOURCE,
   SYNTH_MODEL_MODES,
   type SynthAdapterLog,
@@ -42,11 +47,18 @@ import {
   type SynthSamOptions,
   type SynthScriptOptions,
 } from './synthEngineAdapters';
-import { buildSynthScenes, SYNTH_SCENE_IDS, type SynthScene, type SynthSceneId } from './synthEngineScenes';
+import { buildSynthScenes, SYNTH_ALL_SCENE_IDS, SYNTH_SCENE_IDS, type SynthRaster, type SynthScene, type SynthSceneId } from './synthEngineScenes';
 
 export type SynthRunnerName = 'stub' | 'host-python';
-/** Named engine stages a scene run can pass through; `reached` lists the ones observed, in this order. */
-export const SYNTH_STAGES = ['scene-build', 'competition', 'witness-read', 'review', 'repair', 'keep'] as const;
+/**
+ * Named engine stages a scene run can pass through; `reached` lists the ones observed, in this order. `paid-call` is a
+ * regional paid call dispatched (any route), `paid-comparison` the paid-against-local decision after it, `delta-review`
+ * a review turn after an admitted repair turn, `native-keep` a Keep the canvas rendered on a native photo larger than
+ * the working one.
+ */
+export const SYNTH_STAGES = [
+  'scene-build', 'competition', 'witness-read', 'paid-call', 'paid-comparison', 'review', 'repair', 'delta-review', 'keep', 'native-keep',
+] as const;
 export type SynthStage = typeof SYNTH_STAGES[number];
 
 export interface SynthSceneScore {
@@ -72,6 +84,48 @@ export interface SynthSceneScore {
   readonly sources: readonly string[];
   readonly reached: readonly SynthStage[];
   readonly samQueries: number;
+  /** Paid regional calls of this scene; null on a scene that does not allow them. */
+  readonly paid: SynthPaidScore | null;
+  /** The repair turn and the review after it; null when no repair turn ran. */
+  readonly repair: SynthRepairScore | null;
+  /** Draft against the native Keep; null on a scene without a native photo or when nothing was kept. */
+  readonly keep: SynthKeepScore | null;
+}
+
+export interface SynthPaidScore {
+  /** `imageEdit` calls the service made for this scene. */
+  readonly calls: number;
+  /** POSTs that reached the stub provider. */
+  readonly posts: number;
+  /** Refusals by check name: engine dispatch gates (`gate:<name>`), the stub's request checks (`stub:<name>`), the service's own refusal (`service`). */
+  readonly refusals: readonly string[];
+  /** Whether every POST's edit instruction named the scene's target exactly once. */
+  readonly targetNamed: boolean | null;
+  /** The paid-against-local decision: winner and the engine's stated reason; null when no comparison ran. */
+  readonly winner: 'paid' | 'local' | null;
+  readonly reason: string | null;
+  /** Share of the source's cast-shadow pixels the delivered draft leaves darker than the truth by more than 8 levels. */
+  readonly shadowLeft: number | null;
+}
+
+export interface SynthRepairScore {
+  readonly repairTurns: number;
+  /** Recorded facts on the first repair turn's request (present or absent), not pass bars. */
+  readonly failureBrief: boolean;
+  readonly findingStrip: boolean;
+  readonly reviewsAfterRepair: number;
+  /** Whether a review after the repair carried verification-dossier lines. */
+  readonly dossierAfterRepair: boolean;
+  readonly turnsUsed: number;
+}
+
+export interface SynthKeepScore {
+  /** Mean absolute RGB level, draft against the kept native result box-downsampled to the draft grid, inside the edit zone. */
+  readonly zoneDifference: number | null;
+  /** 10-90% width of the scene's step edge (working px, linear light, rows averaged), as tl9-blurscale measures it. */
+  readonly draftEdgeWidth: number | null;
+  readonly keptEdgeWidth: number | null;
+  readonly keptSize: Readonly<{ width: number; height: number }>;
 }
 
 export interface SynthScorecard {
@@ -90,6 +144,8 @@ export interface SynthScorecard {
     protectedMaxChange: number;
     delivered: number;
     reachedStages: readonly SynthStage[];
+    /** How many of `SYNTH_STAGES` were reached at least once, out of how many. */
+    stagesReached: string;
   }>;
   readonly composite: string;
 }
@@ -110,6 +166,8 @@ const TOKEN = 'e'.repeat(64);
 const WORKER_IMAGE_ID = `sha256:${'c'.repeat(64)}`;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const DEFAULT_SEED = 1010;
+/** The task allowance a person sets when they allow the paid regional call: two calls at the service's ceiling. */
+export const SYNTH_PAID_TASK_ALLOWANCE_MICROS = 2 * SYNTH_PAID_CALL_CEILING_MICROS;
 
 // ── 1. Runners ──────────────────────────────────────────────────────────────
 
@@ -209,15 +267,45 @@ function assetOf(scene: SynthScene): GeneralImageAsset {
   return Object.freeze({ id: 'source', name: `${scene.id}.png`, role: 'source' as const, ...encoded });
 }
 
-/** A canvas that always captures the scene and accepts every publication (the stub canvas Keep can reach). */
-function stubCanvas(scene: SynthScene, asset: GeneralImageAsset, published: string[]): GeneralImageCanvasPort {
+/** The kept result: rendered on the native photo from the retained operation, or the published pixels as they are. */
+interface KeptImage { readonly image: Draft; readonly native: boolean }
+
+function nativeKeep(native: SynthRaster, request: Parameters<GeneralImageCanvasPort['publish']>[0]): KeptImage | null {
+  const operation = request.frameKeep?.operationRaster;
+  if (operation) {
+    const rendered = renderRetainedOperationPreviewTone(
+      renderRetainedOperationRaster({ width: native.width, height: native.height, data: native.rgba }, operation), operation.tone);
+    return { image: { width: rendered.width, height: rendered.height, rgba: rendered.data }, native: true };
+  }
+  const rgba = decodeGeneralImagePixels(request.pixels);
+  return rgba ? { image: { width: request.pixels.width, height: request.pixels.height, rgba }, native: false } : null;
+}
+
+/**
+ * A canvas that always captures the scene and accepts every publication (the stub canvas Keep can reach). On a scene
+ * with a native photo it serves native crops and renders the Keep on the native photo, as the eval canvas does.
+ */
+function stubCanvas(scene: SynthScene, asset: GeneralImageAsset, published: string[], kept: { value: KeptImage | null }): GeneralImageCanvasPort {
   let revision = 1;
   const documentId = `synth-${scene.id}`;
+  const native = scene.native;
   return {
     capture: async () => ({ binding: { documentId, revision, generation: 1 }, asset, sourceKey: `src-${revision}` }),
+    ...(native ? {
+      readOperationCrop: async (_binding, rect) => {
+        if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > native.width || rect.y + rect.height > native.height) return null;
+        const out = new Uint8Array(rect.width * rect.height * 4);
+        for (let y = 0; y < rect.height; y += 1) {
+          const from = ((rect.y + y) * native.width + rect.x) * 4;
+          out.set(native.rgba.subarray(from, from + rect.width * 4), y * rect.width * 4);
+        }
+        return out;
+      },
+    } satisfies Pick<GeneralImageCanvasPort, 'readOperationCrop'> : {}),
     publish: async request => {
       revision += 1;
       published.push(request.form);
+      if (native) kept.value = nativeKeep(native, request);
       return {
         status: 'published', form: request.form, historyEntryId: `hist-${revision}`, layerId: `layer-${revision}`,
         binding: { documentId, revision, generation: 1 }, sourceKey: `src-${revision}`,
@@ -239,14 +327,20 @@ function selectedDraft(view: GeneralImageTaskView): Draft | null {
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
+/** The source-grid index under output pixel (x, y): `outputOrigin` offsets it, `outputScale` divides it. */
+const sourceIndex = (scene: SynthScene, x: number, y: number) => {
+  const scale = scene.outputScale ?? 1;
+  return (Math.floor(y / scale) + scene.outputOrigin.y) * scene.source.width + Math.floor(x / scale) + scene.outputOrigin.x;
+};
+
 /** Mean absolute RGB level against the truth inside the zone, on the output grid (`origin` maps it to the source). */
 function zoneError(scene: SynthScene, image: Draft): number | null {
-  const { truth, outputOrigin, editZone } = scene;
+  const { truth, editZone } = scene;
   if (image.width !== truth.width || image.height !== truth.height) return null;
   let sum = 0, count = 0;
   for (let y = 0; y < truth.height; y += 1) {
     for (let x = 0; x < truth.width; x += 1) {
-      if (!editZone[(y + outputOrigin.y) * scene.source.width + x + outputOrigin.x]) continue;
+      if (!editZone[sourceIndex(scene, x, y)]) continue;
       const o = (y * truth.width + x) * 4;
       sum += Math.abs(image.rgba[o]! - truth.rgba[o]!) + Math.abs(image.rgba[o + 1]! - truth.rgba[o + 1]!) + Math.abs(image.rgba[o + 2]! - truth.rgba[o + 2]!);
       count += 3;
@@ -256,12 +350,12 @@ function zoneError(scene: SynthScene, image: Draft): number | null {
 }
 
 function outsideAndProtected(scene: SynthScene, image: Draft): { outside: number; protectedMax: number } | null {
-  const { source, outputOrigin, editZone, protectedMask, truth } = scene;
+  const { source, editZone, protectedMask, truth } = scene;
   if (image.width !== truth.width || image.height !== truth.height) return null;
   let outside = 0, protectedMax = 0;
   for (let y = 0; y < image.height; y += 1) {
     for (let x = 0; x < image.width; x += 1) {
-      const s = (y + outputOrigin.y) * source.width + x + outputOrigin.x;
+      const s = sourceIndex(scene, x, y);
       const o = (y * image.width + x) * 4;
       const delta = Math.max(
         Math.abs(image.rgba[o]! - source.rgba[s * 4]!),
@@ -278,11 +372,93 @@ function outsideAndProtected(scene: SynthScene, image: Draft): { outside: number
 function sourceAsDraft(scene: SynthScene): Draft {
   const { truth, outputOrigin, source } = scene;
   const rgba = new Uint8Array(truth.width * truth.height * 4);
-  for (let y = 0; y < truth.height; y += 1) {
-    const from = ((y + outputOrigin.y) * source.width + outputOrigin.x) * 4;
-    rgba.set(source.rgba.subarray(from, from + truth.width * 4), y * truth.width * 4);
+  if ((scene.outputScale ?? 1) === 1) {
+    for (let y = 0; y < truth.height; y += 1) {
+      const from = ((y + outputOrigin.y) * source.width + outputOrigin.x) * 4;
+      rgba.set(source.rgba.subarray(from, from + truth.width * 4), y * truth.width * 4);
+    }
+  } else {
+    for (let y = 0; y < truth.height; y += 1) {
+      for (let x = 0; x < truth.width; x += 1) {
+        const s = sourceIndex(scene, x, y) * 4;
+        rgba.set(source.rgba.subarray(s, s + 4), (y * truth.width + x) * 4);
+      }
+    }
   }
   return { width: truth.width, height: truth.height, rgba };
+}
+
+/** Box-downsamples `image` by an integer factor onto `width` x `height`; null when the grids are not an exact multiple. */
+function downsampleTo(image: Draft, width: number, height: number): Draft | null {
+  const factor = image.width / width;
+  if (!Number.isInteger(factor) || factor < 1 || image.height !== height * factor) return null;
+  if (factor === 1) return image;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        let sum = 0;
+        for (let dy = 0; dy < factor; dy += 1) {
+          for (let dx = 0; dx < factor; dx += 1) sum += image.rgba[((y * factor + dy) * image.width + x * factor + dx) * 4 + c]!;
+        }
+        rgba[(y * width + x) * 4 + c] = Math.round(sum / (factor * factor));
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** Mean absolute RGB level between two same-size images inside the edit zone (output grid, `origin` maps to the source). */
+function zoneDifference(scene: SynthScene, a: Draft, b: Draft): number | null {
+  if (a.width !== b.width || a.height !== b.height) return null;
+  let sum = 0, count = 0;
+  for (let y = 0; y < a.height; y += 1) {
+    for (let x = 0; x < a.width; x += 1) {
+      if (!scene.editZone[sourceIndex(scene, x, y)]) continue;
+      const o = (y * a.width + x) * 4;
+      sum += Math.abs(a.rgba[o]! - b.rgba[o]!) + Math.abs(a.rgba[o + 1]! - b.rgba[o + 1]!) + Math.abs(a.rgba[o + 2]! - b.rgba[o + 2]!);
+      count += 3;
+    }
+  }
+  return count === 0 ? null : round3(sum / count);
+}
+
+/**
+ * The 10-90% width of the strongest rising step along x (tl9-blurscale's measure): red channel in linear light,
+ * averaged over every row, read on a 48 px window around the steepest column pair.
+ */
+function edgeWidth(image: Draft): number | null {
+  const column = Float64Array.from({ length: image.width }, (_, x) => {
+    let sum = 0;
+    for (let y = 0; y < image.height; y += 1) sum += SRGB8_TO_LINEAR[image.rgba[(y * image.width + x) * 4]!]!;
+    return sum / image.height;
+  });
+  let steepest = 1;
+  for (let x = 2; x < column.length; x += 1) if (column[x]! - column[x - 1]! > column[steepest]! - column[steepest - 1]!) steepest = x;
+  const from = Math.max(0, steepest - 24), to = Math.min(column.length - 1, steepest + 24);
+  const low = column[from]!, high = column[to]!;
+  if (!(high > low)) return null;
+  const crossing = (fraction: number): number => {
+    const level = low + (high - low) * fraction;
+    for (let x = from + 1; x <= to; x += 1) {
+      if (column[x]! >= level) return x - 1 + (level - column[x - 1]!) / (column[x]! - column[x - 1]!);
+    }
+    return to;
+  };
+  return round3(crossing(0.9) - crossing(0.1));
+}
+
+/** Share of the scene's cast-shadow pixels the draft leaves darker than the truth by more than 8 levels (red channel). */
+function shadowLeft(scene: SynthScene, image: Draft): number | null {
+  const mask = scene.paid?.shadowMask;
+  if (!mask || image.width !== scene.truth.width || image.height !== scene.truth.height) return null;
+  let total = 0, left = 0;
+  for (let i = 0; i < mask.length; i += 1) {
+    if (!mask[i]) continue;
+    total += 1;
+    if (scene.truth.rgba[i * 4]! - image.rgba[i * 4]! > 8) left += 1;
+  }
+  return total ? round3(left / total) : null;
 }
 
 /** The patch sources the scripted planner asked for, by layer id (JSON), to tell when the engine replaced one. */
@@ -310,7 +486,7 @@ export async function runSynthEngineEval(options: RunSynthEngineEvalOptions = {}
   const runnerName: SynthRunnerName = typeof options.runner === 'object' ? 'stub' : options.runner ?? 'stub';
   const runner = typeof options.runner === 'object' ? options.runner
     : runnerName === 'host-python' ? createSynthHostPythonRunner() : createSynthStubRunner();
-  const log: SynthAdapterLog = { turns: [], imageEditCalls: 0, samCalls: 0, samNouns: [] };
+  const log: SynthAdapterLog = { turns: [], imageEditCalls: 0, samCalls: 0, samNouns: [], paid: [] };
   let current: SynthScene = scenes[0]!;
   const port = await freePort();
   const service = createGeneralImageWorkerService({
@@ -342,7 +518,10 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
   const published: string[] = [];
   const turnStart = log.turns.length;
   const samStart = log.samCalls;
-  const controller = createGeneralImageTaskController(client, stubCanvas(scene, asset, published), {
+  const editStart = log.imageEditCalls;
+  const paidStart = log.paid.length;
+  const kept = { value: null as KeptImage | null };
+  const controller = createGeneralImageTaskController(client, stubCanvas(scene, asset, published, kept), {
     createTaskId: () => `synth-${scene.id}`,
   });
   let view: GeneralImageTaskView;
@@ -352,10 +531,11 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
       goal: scene.goal,
       assets: [asset],
       binding: { documentId: `synth-${scene.id}`, revision: 1, generation: 1 },
-      nativeSourceSize: { width: scene.source.width, height: scene.source.height },
+      nativeSourceSize: { width: (scene.native ?? scene.source).width, height: (scene.native ?? scene.source).height },
       sharePreviews: true,
       sourceKey: 'src-1',
-      maxImageCostMicros: 0,
+      // The person allows the paid regional call only on a scene with a paid block, at two calls' worth.
+      maxImageCostMicros: scene.paid ? SYNTH_PAID_TASK_ALLOWANCE_MICROS : 0,
       maxModelCostMicros: 1_000_000,
     });
     view = controller.getSnapshot();
@@ -396,6 +576,45 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
   if (turns.some(turn => turn.mode === 'review' && turn.admission === 'accepted')) reachedSet.add('review');
   if (turns.some(turn => turn.mode === 'repair' && turn.admission === 'accepted')) reachedSet.add('repair');
   if (keep === 'published') reachedSet.add('keep');
+  if (keep === 'published' && kept.value?.native) reachedSet.add('native-keep');
+  const trace = view.regionalRepairTrace ?? [];
+  const dispatched = trace.filter(event => event.admitted && event.stage === undefined);
+  const compared = trace.filter(event => event.stage === 'comparison');
+  if (dispatched.length || log.imageEditCalls > editStart) reachedSet.add('paid-call');
+  if (compared.length) reachedSet.add('paid-comparison');
+  const firstRepair = turns.findIndex(turn => turn.mode === 'repair' && turn.admission === 'accepted');
+  const afterRepair = firstRepair < 0 ? [] : turns.slice(firstRepair + 1).filter(turn => turn.mode === 'review');
+  if (afterRepair.some(turn => turn.admission === 'accepted')) reachedSet.add('delta-review');
+  const paidCalls = log.paid.slice(paidStart);
+  const paid: SynthPaidScore | null = scene.paid ? {
+    calls: log.imageEditCalls - editStart,
+    posts: paidCalls.reduce((sum, call) => sum + call.posts, 0),
+    refusals: [
+      ...trace.filter(event => !event.admitted && event.gate !== null).map(event => `gate:${event.gate}`),
+      ...paidCalls.flatMap(call => call.failedChecks.map(check => `stub:${check}`)),
+      ...paidCalls.filter(call => call.outcome !== 'accepted' && call.failedChecks.length === 0).map(() => 'service'),
+    ],
+    targetNamed: paidCalls.some(call => call.posts > 0) ? paidCalls.every(call => !call.failedChecks.includes('brief-names-target')) : null,
+    winner: compared.length ? (compared.at(-1)!.admitted ? 'paid' : 'local') : null,
+    reason: compared.at(-1)?.reason ?? paidCalls.find(call => call.outcome !== 'accepted')?.outcome ?? null,
+    shadowLeft: draft ? shadowLeft(scene, draft) : null,
+  } : null;
+  const repairTurn = firstRepair < 0 ? null : turns[firstRepair]!;
+  const repair: SynthRepairScore | null = repairTurn ? {
+    repairTurns: turns.filter(turn => turn.mode === 'repair').length,
+    failureBrief: repairTurn.failureBrief,
+    findingStrip: repairTurn.findingStrip,
+    reviewsAfterRepair: afterRepair.length,
+    dossierAfterRepair: afterRepair.some(turn => turn.dossierPresent),
+    turnsUsed: turns.length,
+  } : null;
+  const keptOnDraftGrid = kept.value && draft ? downsampleTo(kept.value.image, draft.width, draft.height) : null;
+  const keepScore: SynthKeepScore | null = scene.native && kept.value ? {
+    zoneDifference: draft && keptOnDraftGrid ? zoneDifference(scene, draft, keptOnDraftGrid) : null,
+    draftEdgeWidth: draft ? edgeWidth(draft) : null,
+    keptEdgeWidth: keptOnDraftGrid ? edgeWidth(keptOnDraftGrid) : null,
+    keptSize: { width: kept.value.image.width, height: kept.value.image.height },
+  } : null;
   return {
     scene: scene.id,
     truthError: draft ? zoneError(scene, draft) : null,
@@ -420,6 +639,9 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
     sources,
     reached: SYNTH_STAGES.filter(stage => reachedSet.has(stage)),
     samQueries: log.samCalls - samStart,
+    paid,
+    repair,
+    keep: keepScore,
   };
 }
 
@@ -436,11 +658,12 @@ function scorecard(seed: number, runner: SynthRunnerName, scenes: readonly Synth
     `runner=${runner}`, `seed=${seed}`, `delivered=${delivered}/${scenes.length}`,
     `meanTruthErr=${meanTruthError ?? 'n/a'}`, `outside=${changedOutsideZone}`, `protectedMax=${protectedMaxChange}`,
     `turns=${modelTurns}`, `promptKB=${Math.round(promptBytes / 1024)}`, `fetchOut=${outsideFetches}`, `paid=${imageEditCalls}`,
-    `reached=${reachedStages.join(',') || 'none'}`,
+    `reached=${reachedStages.join(',') || 'none'}`, `stages=${reachedStages.length}/${SYNTH_STAGES.length}`,
   ].join(' ');
   return {
     suite: 'synth-engine-v1', seed, runner, scenes,
-    totals: { outsideFetches, imageEditCalls, modelTurns, promptBytes, meanTruthError, changedOutsideZone, protectedMaxChange, delivered, reachedStages },
+    totals: { outsideFetches, imageEditCalls, modelTurns, promptBytes, meanTruthError, changedOutsideZone, protectedMaxChange, delivered, reachedStages,
+      stagesReached: `${reachedStages.length}/${SYNTH_STAGES.length}` },
     composite,
   };
 }
@@ -465,7 +688,7 @@ export function admitSynthOutDir(out: string, repoRoot = REPO_ROOT): string {
 
 export function formatSynthTable(card: SynthScorecard): string {
   const rows = card.scenes.map(scene => [
-    scene.scene.padEnd(13),
+    scene.scene.padEnd(15),
     String(scene.truthError ?? '-').padStart(7),
     String(scene.sourceTruthError).padStart(7),
     String(scene.changedOutsideZone ?? '-').padStart(7),
@@ -474,9 +697,15 @@ export function formatSynthTable(card: SynthScorecard): string {
     SYNTH_MODEL_MODES.filter(mode => scene.modelTurns[mode]).map(mode => `${mode}${scene.modelTurns[mode]}`).join(' ').padEnd(22),
     scene.reached.join(','),
   ].join(' '));
+  const extras = card.scenes.flatMap(scene => [
+    ...(scene.paid ? [`${scene.scene} paid: calls=${scene.paid.calls} posts=${scene.paid.posts} refusals=${scene.paid.refusals.join(',') || '-'} named=${scene.paid.targetNamed ?? '-'} winner=${scene.paid.winner ?? '-'} shadowLeft=${scene.paid.shadowLeft ?? '-'} reason=${scene.paid.reason ?? '-'}`] : []),
+    ...(scene.repair ? [`${scene.scene} repair: turns=${scene.repair.repairTurns} failureBrief=${scene.repair.failureBrief} strip=${scene.repair.findingStrip} reviewsAfter=${scene.repair.reviewsAfterRepair} dossierAfter=${scene.repair.dossierAfterRepair} turnsUsed=${scene.repair.turnsUsed}`] : []),
+    ...(scene.keep ? [`${scene.scene} keep: zoneDiff=${scene.keep.zoneDifference ?? '-'} edge draft=${scene.keep.draftEdgeWidth ?? '-'} kept=${scene.keep.keptEdgeWidth ?? '-'} kept ${scene.keep.keptSize.width}x${scene.keep.keptSize.height}`] : []),
+  ]);
   return [
-    `scene         err     srcErr  outside prot  delivery                       turns                  reached`,
+    `scene           err     srcErr  outside prot  delivery                       turns                  reached`,
     ...rows,
+    ...extras,
     card.composite,
   ].join('\n');
 }
@@ -485,14 +714,16 @@ async function main(argv: readonly string[]): Promise<void> {
   const args = argv.filter(arg => arg !== '--');
   const value = (flag: string) => { const index = args.indexOf(flag); return index >= 0 ? args[index + 1] : undefined; };
   const out = value('--out');
-  if (!out) throw new Error('Usage: synthEngineEval.ts --out <dir outside the repo> [--seed N] [--runner stub|host-python]');
+  if (!out) throw new Error('Usage: synthEngineEval.ts --out <dir outside the repo> [--seed N] [--runner stub|host-python] [--scenes base|all]');
   const outDir = admitSynthOutDir(out);
   const seed = Number(value('--seed') ?? DEFAULT_SEED);
   if (!Number.isSafeInteger(seed)) throw new Error('--seed must be an integer.');
   const runner = value('--runner') ?? 'stub';
   if (runner !== 'stub' && runner !== 'host-python') throw new Error('--runner must be stub or host-python.');
+  const set = value('--scenes') ?? 'all';
+  if (set !== 'base' && set !== 'all') throw new Error('--scenes must be base or all.');
   const times: Record<string, number> = {};
-  const card = await runSynthEngineEval({ seed, runner, scenes: buildSynthScenes(seed, SYNTH_SCENE_IDS), onSceneTime: (id, ms) => { times[id] = ms; } });
+  const card = await runSynthEngineEval({ seed, runner, scenes: buildSynthScenes(seed, set === 'base' ? SYNTH_SCENE_IDS : SYNTH_ALL_SCENE_IDS), onSceneTime: (id, ms) => { times[id] = ms; } });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'synth-engine-scorecard.json'), `${JSON.stringify({ ...card, wallMs: times }, null, 2)}\n`);
   process.stdout.write(`${formatSynthTable(card)}\n`);
