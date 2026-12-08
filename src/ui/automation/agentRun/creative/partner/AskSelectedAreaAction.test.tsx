@@ -5,6 +5,10 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskSelectedAreaAction } from './AskSelectedAreaAction';
 import { ASK_COPY } from './askCopy';
+import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { act } from '@testing-library/react';
 
 afterEach(cleanup);
 function fixture(status = 'available', code = 'accepted', regionId: string | null = null) {
@@ -62,4 +66,15 @@ it('does not dispatch acceptance without a fresh input context', async () => {
   await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
   expect(input.accept).toHaveBeenCalledOnce();
   expect(input.onInput).not.toHaveBeenCalled();
+});
+
+describe('Ask selection decision beside the area chip', () => {
+  it('does not offer a second chip for a selection that is already Ask\'s area', () => {
+    const mask = new Float32Array(16); mask.fill(1, 0, 8);
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(4, 4, 'Photo'), selection: createSelectionFromMask(4, 4, mask) } }));
+    const input = fixture();
+    render(<AskSelectedAreaAction {...input} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.keepToSelectedArea })).toBeNull();
+    act(() => useEditorStore.setState({ document: null }));
+  });
 });
