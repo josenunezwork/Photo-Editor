@@ -76,6 +76,16 @@ const ACP_OUTPUT_RULES = [
  * Images are passed inline as ACP base64 image blocks because `agy --input-format stream-json` rejects image blocks.
  */
 export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProjectedRequest {
+  try {
+    return projectAgyRequestWith(request, false);
+  } catch (error) {
+    if (!(error instanceof GeneralImageModelTurnError) || error.detail !== 'agy-cli:input-bound') throw error;
+    // Review crops travel lossless; a turn too large for the wire cap falls back to JPEG crops before it is refused.
+    return projectAgyRequestWith(request, true);
+  }
+}
+
+function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCrops: boolean): AgyCliProjectedRequest {
   const contract = prepareGeneralImageModelContract(request, true);
   const schemaText = JSON.stringify(contract.schema);
   if (Buffer.byteLength(schemaText) > MAX_SCHEMA_BYTES) throw new GeneralImageModelTurnError('provider-refused');
@@ -106,7 +116,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     if (++imageCount > AGY_CLI_MAX_IMAGES) {
       throw new GeneralImageModelTurnError('invalid-proposal', null, 'agy-cli:image-count-limit');
     }
-    const wire = agyWirePreview(pendingPreviewMetadata ?? '', { mimeType: `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp', data: match[2]! });
+    const wire = agyWirePreview(pendingPreviewMetadata ?? '', { mimeType: `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp', data: match[2]! }, { shrinkReviewCrops });
     const mimeType = wire.mimeType;
     const data = wire.data;
     totalBytes += Buffer.byteLength(data);
