@@ -79,6 +79,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-fast:            120ms;
 --motion-base:           180ms;
 --motion-slow:           240ms;
+--motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
 --motion-distance:       6px;
