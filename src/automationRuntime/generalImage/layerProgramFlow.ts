@@ -3628,6 +3628,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
             return paid !== null && !traced.some(kind => paid.kinds.includes(kind));
           })();
+          // The witness that flagged the local draft, read on the paid draft under the same layer matte: when it flags the
+          // local draft and calls the paid draft clean, the paid draft fixed what the call was for (live 15 sneaker: tonal
+          // ring 33% kept on a quality tie, contour 0.016 vs 0).
+          const localWitnessDefects = (() => {
+            const local = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+            if (!local || !shouldEscalateRemoval(local).escalate) return undefined;
+            const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
+            return paid !== null && !shouldEscalateRemoval(paid).escalate ? local.kinds : undefined;
+          })();
           const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
           const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
@@ -3639,7 +3648,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? { winner: 'local' as const, rankCalls: 0,
               reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
             : await paidPatchWins({ ...evidence, paid: composite, layerId: evidence.layer.id,
-              taskKind: 'clean-plate', localShowsObject,
+              taskKind: 'clean-plate', localShowsObject, ...(localWitnessDefects ? { localWitnessDefects } : {}),
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
           if (evidence.regionalRoute) {
