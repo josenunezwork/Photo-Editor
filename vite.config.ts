@@ -1169,6 +1169,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },

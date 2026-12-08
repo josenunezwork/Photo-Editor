@@ -29,6 +29,8 @@ import {
   renderSubjectFrameOrShadowPixels,
   resolveBackdropRgbForSubjectFrame,
   SUBJECT_FRAME_PREVIEW_MAX_EDGE,
+  buildGeometryKeepOperationV1,
+  installOrderedFrameEffectsV1,
   type DenoiseKernelRunnerV1,
   type FloorShadowOperationValueV1,
   type FrameSubjectOperationValueV1,
@@ -36,6 +38,13 @@ import {
   type SubjectFrameRenderContextV1,
 } from './creativePartnerGeometryAndDenoise';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
+import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
+import type { CreativePartnerCandidateAdapterDependenciesV1, CreativePartnerCandidateAdapterV1 } from './creativePartnerCandidateAdapter';
+import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
+import { digestCreativePartnerNativeFrameV1 } from './creativePartnerNativeProof';
+import { commitCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './partner/creativePartnerProductDraft';
+
+type DestructiveKeepRefusalV1 = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['keep']>>, { code: 'refused' }>['reason'];
 
 const NLM_FULL_RES_WORKING_EDGE = 1024;
 
@@ -500,4 +509,143 @@ export function commitMarkRemovalKeep(input: Readonly<{
     || live.automationIsolationQuarantine) return { code: 'uncertain' };
   try { bridge.disposeLayer(layer.id); } catch { /* Absence determines whether keeping can safely retry. */ }
   return { code: renderer.layerResourceAbsent(layer.id) ? 'refused' : 'uncertain' };
+}
+
+/**
+ * The Ask adapter's destructive Keep, after the draft is released inside the execution gate: commits the
+ * kind of edit the draft holds, checks the publication and reads the kept frame's digest. A lift or copy
+ * whose composite changed is taken back at once. Lives here so `agent-run` does not carry Keep-only code.
+ */
+export async function commitDestructiveKeepV1(input: Readonly<{
+  split: SplitCreativeAssignmentGraphV1; graph: CreativeAssignmentGraphV1; frameEffectLayerId: string | null;
+  subjectFrameContext: SubjectFrameRenderContextV1 | null;
+  markRepair: Readonly<{ patch: MarkRemovalPatch; pixels: Uint8Array; digest: string }> | null;
+  masks: readonly CreativePartnerAcceptedMaskV1[]; anchorDocument: Document; anchorHistory: HistoryState;
+  globalEffectIds: Parameters<typeof installOrderedFrameEffectsV1>[3]; signal: AbortSignal; builtDocument: Document;
+  renderer: Compositor; bridge: LayerResourceBridge; storage: 'rgba16f-float32' | 'rgba8'; allowTranslucent: boolean;
+  commitDocumentGeometry: CreativePartnerCandidateAdapterDependenciesV1['commitDocumentGeometry'];
+  runDenoise: DenoiseKernelRunnerV1; keepCurrent: () => boolean;
+}>): Promise<
+  | Readonly<{ code: 'refused'; reason: DestructiveKeepRefusalV1 }>
+  | Readonly<{ code: 'uncertain' }>
+  | Readonly<{ code: 'committed'; historyCommand: Command; published: Document; postState: ReturnType<typeof useEditorStore.getState>; keptDigest: string | null }>
+> {
+  const { split, renderer, storage } = input;
+  const hasModelAdjustments = split.mappedGraph.operations.length > 0;
+  let historyCommand: Command | null = null;
+  let layerFromAreaCompositeBefore: string | null = null;
+  if (split.crop !== null || split.straighten !== null) {
+    if (!input.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
+    const geomOp = buildGeometryKeepOperationV1(input.anchorDocument, split.crop, split.straighten);
+    const frameEffectLayerId = input.frameEffectLayerId;
+    const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
+      after, input.builtDocument, input.graph, input.globalEffectIds, frameEffectLayerId,
+    ) : hasModelAdjustments ? (after: Document): Document => {
+      const extraLayers = input.builtDocument.layers.slice(input.anchorDocument.layers.length).map(layer => ({
+        ...layer,
+        size: { w: after.width, h: after.height },
+      }));
+      const baseEffects = input.builtDocument.layers[0]?.effects ?? after.layers[0]?.effects ?? [];
+      return {
+        ...after,
+        layers: [
+          ...after.layers.map((layer, index) => (index === 0 ? { ...layer, effects: structuredClone(baseEffects) } : layer)),
+          ...structuredClone(extraLayers),
+        ],
+      };
+    } : undefined;
+    const witness = await input.commitDocumentGeometry(geomOp, afterTransform, false, creativeAssignmentHistoryLabelV1(input.graph));
+    const post = useEditorStore.getState();
+    if (!witness || !post.document || post.document === input.anchorDocument) {
+      if (post.history !== input.anchorHistory || post.automationIsolationQuarantine) return { code: 'uncertain' as const };
+      return { code: 'refused' as const, reason: 'publication-refused' as const };
+    }
+    historyCommand = commandPublishedForWitness(witness);
+  } else if (split.frameSubject !== null || split.floorShadow !== null) {
+    if (!input.subjectFrameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
+    const edits = shopEditsInGraphV1(input.graph);
+    const frameOutcome = edits
+      ? await commitCreativePartnerProductDraftV1({
+        sourceDocument: input.anchorDocument, compiledDocument: input.builtDocument, graph: input.graph,
+        history: input.anchorHistory, renderer, bridge: input.bridge, context: input.subjectFrameContext, edits, signal: input.signal,
+      })
+      : await commitFullSizeSubjectFrameOrShadowKeepV1({
+        beforeDocument: input.anchorDocument,
+        afterModelDocument: input.builtDocument,
+        graph: input.graph,
+        initialHistory: input.anchorHistory,
+        renderer,
+        bridge: input.bridge,
+        frameSubject: split.frameSubject,
+        floorShadow: split.floorShadow,
+        backdropRgb: split.backdropRgb,
+        context: input.subjectFrameContext,
+        hasModelAdjustments,
+        signal: input.signal,
+      });
+    if (frameOutcome.code === 'refused') return frameOutcome;
+    if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = frameOutcome.historyCommand;
+  } else if (split.layerFromArea) {
+    const { cut, regionId } = split.layerFromArea;
+    const mask = input.masks.find(value => value.region.regionId === regionId)?.alpha8;
+    if (!mask) return { code: 'refused' as const, reason: 'stale-region' as const };
+    const keepCurrent = input.keepCurrent;
+    const compositeBefore = (await digestCreativePartnerNativeFrameV1({ renderer, document: input.anchorDocument,
+      width: input.anchorDocument.width, height: input.anchorDocument.height, storage, localPreview: true,
+      allowTranslucent: input.allowTranslucent, isCurrent: keepCurrent }))?.nativeDigest ?? null;
+    if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
+    const made = commitLayerFromAreaKeepV1({ document: input.anchorDocument, history: input.anchorHistory, graph: input.graph,
+      renderer, bridge: input.bridge, mask, cut, isCurrent: keepCurrent });
+    if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
+    if (made.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = made.historyCommand;
+    layerFromAreaCompositeBefore = compositeBefore;
+  } else if (input.markRepair) {
+    const repair = commitMarkRemovalKeep({
+      document: input.anchorDocument, history: input.anchorHistory, graph: input.graph, renderer, bridge: input.bridge,
+      ...input.markRepair, isCurrent: input.keepCurrent,
+    });
+    if (repair.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
+    if (repair.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = repair.historyCommand;
+  } else if (split.denoise !== null) {
+    const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
+      beforeDocument: input.anchorDocument,
+      afterModelDocument: input.builtDocument,
+      initialHistory: input.anchorHistory,
+      renderer,
+      bridge: input.bridge,
+      denoisePermille: split.denoise.denoisePermille,
+      hasModelAdjustments,
+      signal: input.signal,
+      runDenoise: input.runDenoise,
+    });
+    if (denoiseOutcome.code === 'refused') return denoiseOutcome;
+    if (denoiseOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = denoiseOutcome.historyCommand;
+  }
+
+  const postState = useEditorStore.getState();
+  const published = postState.document;
+  if (!published || published.revision !== input.anchorDocument.revision + 1
+    || !historyCommand || commandPublishedForDocument(published) !== historyCommand
+    || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
+  const keptDigest = (await digestCreativePartnerNativeFrameV1({
+    renderer,
+    document: published,
+    width: published.width,
+    height: published.height,
+    storage,
+    localPreview: true,
+    allowTranslucent: input.allowTranslucent,
+    isCurrent: () => useEditorStore.getState().document === published,
+  }))?.nativeDigest ?? null;
+  // A lift or a copy leaves the composite exactly as it was, whatever lies above the photo layer. If it does not,
+  // the Keep is taken back at once rather than left in History.
+  if (layerFromAreaCompositeBefore !== null && keptDigest && keptDigest !== layerFromAreaCompositeBefore && historyCommand) {
+    const undone = useEditorStore.getState().undoExpectedCommand(historyCommand);
+    return undone.code === 'undone' ? { code: 'refused' as const, reason: 'publication-refused' as const } : { code: 'uncertain' as const };
+  }
+  return { code: 'committed' as const, historyCommand, published, postState, keptDigest };
 }
