@@ -1,0 +1,205 @@
+import { execFile } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { PNG } from 'pngjs';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { paidOutlineEligible } from '@/lib/automation/generalImage/paidOutlineEligibility';
+import { admitPaidOutline } from '@/lib/automation/generalImage/paidOutlineMatte';
+import { isRecord } from '@/lib/guards';
+import {
+  buildGeminiOutlineBody, GEMINI_OUTLINE_MODEL, GEMINI_OUTLINE_REVISION, parseGeminiOutlineReply,
+  planGeminiOutlineCanvas, renderGeminiOutlineCarrier, type GeminiOutlineBody,
+} from '../generalImageWorker/geminiOutlineRequest';
+import { decodeSourceSrgb } from '../marketplaceBatch/decode';
+import { hash } from './identity';
+import type { MethodRunRow } from './methodRun';
+import { openPaidOutlineLedger, type PaidOutlinePricing, type PaidOutlineSettlement } from './paidOutlineSpend';
+import { atomic, directory } from './storage';
+
+/**
+ * The release command's opt-in paid outline (`--paid-outline --spend-cap USD`). For each photo Method held because no
+ * on-device outline separated the product, one 1K copy of the photo is sent to the provider, and the alpha of its reply
+ * is admitted (or not) by `admitPaidOutline`. Only that alpha is kept, as a matte Method then runs with; the reply's
+ * colours never reach an output. Nothing here runs without the flag.
+ */
+
+export interface PaidOutlineWire { readonly httpStatus: number; readonly body: unknown }
+export type PaidOutlineSend = (body: GeminiOutlineBody) => Promise<PaidOutlineWire>;
+
+export interface PaidOutlinePhoto {
+  readonly source: string;
+  readonly status: 'admitted' | 'refused' | 'failed' | 'not-sent';
+  readonly reason?: string;
+  readonly cached?: true;
+}
+export interface PaidOutlineSummary {
+  readonly model: string;
+  readonly revision: string;
+  readonly eligible: number;
+  /** Calls started in this run. */
+  readonly sent: number;
+  readonly admitted: number;
+  readonly refused: number;
+  readonly failed: number;
+  /** Answers reused from an earlier run of this output folder; nothing was sent for them. */
+  readonly cached: number;
+  /** Eligible photos left unsent because the next call could have passed the cap, or an earlier call stopped the run. */
+  readonly notSent: number;
+  readonly spend: { readonly capMicros: number; readonly reservePerPhotoMicros: number; readonly thisRunMicros: number; readonly ledgerMicros: number };
+  readonly photos: readonly PaidOutlinePhoto[];
+}
+export interface PaidOutlineOutcome { readonly summary: PaidOutlineSummary; readonly mattes: string; readonly admittedSources: readonly string[] }
+
+interface Receipt {
+  readonly schema: 'catalogue-paid-outline-v1'; readonly source: string; readonly sourceSha256: string;
+  readonly revision: string; readonly model: string; readonly status: 'admitted' | 'refused'; readonly reason?: string;
+  readonly measures?: unknown; readonly canvas?: unknown; readonly chargedMicros: number; readonly costStatus: PaidOutlineSettlement;
+  readonly usage?: unknown;
+}
+
+const subjectRoute = (row: MethodRunRow): string | null => {
+  const subject = isRecord(row.execution) ? row.execution.subject : undefined;
+  return isRecord(subject) && typeof subject.route === 'string' ? subject.route : null;
+};
+
+/** The held photos a paid outline may answer, in a stable order. Lifestyle holds and unread files are never sent. */
+export function paidOutlineCandidates(rows: readonly MethodRunRow[]): MethodRunRow[] {
+  return rows.filter(row => row.status === 'needs-check' && row.holdReason === undefined && row.sourceSha256 !== null
+    && row.outputs.length === 0 && paidOutlineEligible(row.failures, subjectRoute(row)))
+    .sort((a, b) => a.source < b.source ? -1 : a.source > b.source ? 1 : 0);
+}
+
+const usd = (micros: number) => '$' + (micros / 1_000_000).toFixed(2);
+
+function mattePng(alpha: Uint8Array, width: number, height: number): Buffer {
+  // An opaque grey PNG: `--mattes` reads the first channel when the file has no transparency.
+  const png = new PNG({ width, height });
+  for (let i = 0, o = 0; i < alpha.length; i++, o += 4) {
+    png.data[o] = png.data[o + 1] = png.data[o + 2] = alpha[i]!;
+    png.data[o + 3] = 255;
+  }
+  return PNG.sync.write(png);
+}
+
+export async function runPaidOutline(input: {
+  /** The folder of originals and the release output folder. */
+  readonly input: string; readonly out: string;
+  readonly rows: readonly MethodRunRow[];
+  readonly capMicros: number;
+  readonly pricing: PaidOutlinePricing;
+  readonly send: PaidOutlineSend;
+  readonly model?: string;
+  readonly concurrency?: number;
+  readonly log?: (line: string) => void;
+}): Promise<PaidOutlineOutcome> {
+  const model = input.model ?? GEMINI_OUTLINE_MODEL;
+  const reserveMicros = input.pricing.reserve(model);
+  if (reserveMicros === null || !Number.isSafeInteger(reserveMicros) || reserveMicros < 1) {
+    throw new Error('Paid outline has no price for ' + model + '; nothing was sent.');
+  }
+  const root = join(input.out, 'outline'), mattes = join(root, 'mattes'), receipts = join(root, 'receipts');
+  for (const path of [root, mattes, receipts]) await directory(path);
+  const candidates = paidOutlineCandidates(input.rows);
+  const photos = new Map<string, PaidOutlinePhoto>();
+  const pending: MethodRunRow[] = [];
+  for (const row of candidates) {
+    const saved = await readFile(join(receipts, row.sourceSha256 + '.json'), 'utf8').then(text => JSON.parse(text) as Receipt, () => null);
+    // A saved answer for this photo, request revision and model is final, admitted or not: asking again costs money.
+    if (saved && saved.sourceSha256 === row.sourceSha256 && saved.revision === GEMINI_OUTLINE_REVISION && saved.model === model) {
+      const matte = saved.status === 'admitted' && await readFile(join(mattes, row.sourceSha256 + '.png')).then(() => true, () => false);
+      photos.set(row.source, saved.status === 'admitted' && !matte ? { source: row.source, status: 'refused', reason: 'saved-matte-missing', cached: true }
+        : { source: row.source, status: saved.status, ...(saved.reason ? { reason: saved.reason } : {}), cached: true });
+    } else pending.push(row);
+  }
+  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros);
+  const before = ledger.committedMicros();
+  const affordable = Math.max(0, Math.floor((input.capMicros - before) / reserveMicros));
+  input.log?.(`Paid outline: ${pending.length} held photo(s) would be sent to Google (${model}), each as one 1K copy, up to ${usd(reserveMicros)} a photo`
+    + ` (${usd(pending.length * reserveMicros)} in all). Cap ${usd(input.capMicros)}, already used ${usd(before)}: at most ${Math.min(affordable, pending.length)} will be sent.`);
+  let sent = 0;
+  let stopped: string | null = null;
+  const one = async (row: MethodRunRow) => {
+    const sha = row.sourceSha256!;
+    const done = (photo: Omit<PaidOutlinePhoto, 'source'>) => { photos.set(row.source, { source: row.source, ...photo }); };
+    if (stopped) return done({ status: 'not-sent', reason: stopped });
+    const bytes = await readFile(join(input.input, row.source));
+    if (hash(bytes) !== sha) return done({ status: 'failed', reason: 'source-changed' });
+    const decoded = await decodeSourceSrgb(bytes).catch(() => null);
+    if (!decoded?.ok || decoded.source.alphaInput) return done({ status: 'failed', reason: 'source-not-readable' });
+    const source = { width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba };
+    const plan = planGeminiOutlineCanvas(source.width, source.height);
+    const carrier = renderGeminiOutlineCarrier(source, plan);
+    const body = buildGeminiOutlineBody({ carrier, plan, model });
+    // Re-checked after the awaits above: another photo's call may have stopped the run meanwhile.
+    if (stopped) return done({ status: 'not-sent', reason: stopped });
+    if (!await ledger.reserve(sha, reserveMicros)) return done({ status: 'not-sent', reason: 'spend-cap' });
+    sent += 1;
+    let wire: PaidOutlineWire | null = null;
+    try { wire = await input.send(body); } catch { wire = null; }
+    if (!wire || !Number.isSafeInteger(wire.httpStatus) || wire.httpStatus >= 500) {
+      // The provider may have billed a call whose reply was lost: charge the whole reservation and send nothing more.
+      await ledger.settle(sha, reserveMicros, 'upper-bound');
+      stopped = 'earlier-call-unknown';
+      return done({ status: 'failed', reason: wire ? 'provider-http-' + wire.httpStatus : 'transport-unknown' });
+    }
+    if (wire.httpStatus !== 200) {
+      await ledger.settle(sha, 0, 'no-charge');
+      if (wire.httpStatus === 0 || [401, 402, 403, 429].includes(wire.httpStatus)) stopped = 'provider-refused-account';
+      return done({ status: 'failed', reason: wire.httpStatus === 0 ? 'missing-key' : 'provider-http-' + wire.httpStatus });
+    }
+    const usage = isRecord(wire.body) ? wire.body.usage : undefined;
+    const actual = input.pricing.actual(model, usage);
+    const charged = actual ?? reserveMicros, costStatus: PaidOutlineSettlement = actual === null ? 'upper-bound' : 'actual';
+    await ledger.settle(sha, charged, costStatus, usage);
+    if (charged > reserveMicros) stopped = 'call-cost-more-than-reserved';
+    const reply = parseGeminiOutlineReply(wire.body);
+    const pixelDigest = await sha256Bytes(source.rgba);
+    const result = reply.status !== 'image' ? { status: 'refused' as const, reason: 'reply-' + reply.status, measures: {} }
+      : !reply.hasAlphaChannel ? { status: 'refused' as const, reason: 'reply-not-rgba', measures: {} }
+        : admitPaidOutline({ source, carrier, reply: reply.raster, mapping: plan, sourcePixelDigest: pixelDigest });
+    if (result.status === 'admitted') await writeFile(join(mattes, sha + '.png'), mattePng(result.alpha, result.width, result.height), { mode: 0o600 });
+    const receipt: Receipt = { schema: 'catalogue-paid-outline-v1', source: row.source, sourceSha256: sha, revision: GEMINI_OUTLINE_REVISION, model,
+      status: result.status, ...(result.status === 'refused' ? { reason: result.reason } : {}), measures: result.measures,
+      canvas: { aspectRatio: plan.aspectRatio, mode: plan.mode, width: plan.canvasWidth, height: plan.canvasHeight },
+      chargedMicros: charged, costStatus, ...(usage === undefined ? {} : { usage }) };
+    await atomic(receipts, sha + '.json', receipt);
+    return done({ status: result.status, ...(result.status === 'refused' ? { reason: result.reason } : {}) });
+  };
+  try {
+    const queue = [...pending];
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(input.concurrency ?? 3, 4, queue.length)) }, async () => {
+      for (let row = queue.shift(); row; row = queue.shift()) {
+        await one(row);
+        const photo = photos.get(row.source)!;
+        input.log?.(`Paid outline ${photo.status} ${JSON.stringify(row.source)}${photo.reason ? ` (${photo.reason})` : ''}`);
+      }
+    }));
+  } finally { await ledger.close(); }
+  const list = candidates.map(row => photos.get(row.source)!);
+  const count = (status: PaidOutlinePhoto['status']) => list.filter(photo => photo.status === status).length;
+  const after = ledger.committedMicros();
+  return {
+    mattes,
+    admittedSources: list.filter(photo => photo.status === 'admitted').map(photo => photo.source),
+    summary: { model, revision: GEMINI_OUTLINE_REVISION, eligible: candidates.length, sent, admitted: count('admitted'), refused: count('refused'),
+      failed: count('failed'), cached: list.filter(photo => photo.cached).length, notSent: count('not-sent'),
+      spend: { capMicros: input.capMicros, reservePerPhotoMicros: reserveMicros, thisRunMicros: after - before, ledgerMicros: after }, photos: list },
+  };
+}
+
+/**
+ * Sends one body through the key wrapper, the only sanctioned way to reach a provider key. The key exists only inside
+ * the wrapped child (`paidOutlineChild.ts`); this process never reads it.
+ */
+export const sendPaidOutlineViaAiKeys: PaidOutlineSend = async body => {
+  const { buildAiKeysCommand, sanitizedOrchestratorEnv } = await import('../engine-eval/imggenCoreFlowPilot');
+  const spec = buildAiKeysCommand('gemini', fileURLToPath(new URL('./paidOutlineChild.ts', import.meta.url)));
+  const child = promisify(execFile)(spec.executable, [...spec.args], { env: sanitizedOrchestratorEnv(process.env), timeout: 180_000, maxBuffer: 96 * 1024 * 1024 });
+  child.child.stdin?.end(JSON.stringify(body));
+  const { stdout } = await child;
+  const parsed: unknown = JSON.parse(stdout.trim().split('\n').at(-1)!);
+  if (!isRecord(parsed) || typeof parsed.httpStatus !== 'number') throw new Error('Paid outline call returned no status.');
+  return { httpStatus: parsed.httpStatus, body: parsed.body };
+};

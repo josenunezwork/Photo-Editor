@@ -3,6 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
+import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
@@ -319,6 +320,18 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     }
     return outcome(route, { refusalReason });
   };
+  // Last on-device answer: a smooth backdrop that is not one colour (vignette, gradient) behind an outlined product.
+  const refuseUnlessSmoothBackdrop = (route: string, reason: string) => {
+    const refusalReason = classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason;
+    if (!smoothBackdropMayAnswer(refusalReason, classical, attempts.map(attempt => attempt.reason))) return refuse(route, reason);
+    const smooth = deriveSmoothBackdropSubject(cleanSource, working);
+    attempts.push({ route: SMOOTH_BACKDROP_ROUTE, reason: smooth.status === 'admitted' ? null : smooth.reason });
+    if (smooth.status === 'refused' && !smooth.quietBackdrop) return refuse(route, reason);
+    // A studio backdrop is not a room: the busy-scene reading is dropped, and a hold says what is missing (an outline).
+    busyScene = null;
+    return smooth.status === 'admitted' ? outcome(SMOOTH_BACKDROP_ROUTE, { alpha: smooth.alpha, confidence: smooth.confidence })
+      : outcome(SMOOTH_BACKDROP_ROUTE, { refusalReason: smooth.reason });
+  };
   const postSubjectCap = artifact.capabilities?.find(
     cap => isMethodCapabilityBindingEnabled(cap) && cap.stage === 'post-subject' && cap.outputKind === 'subject-mask',
   );
@@ -398,7 +411,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     const excluded = attempts.find(attempt => (attempt.measures?.excludedOverlap ?? 0) > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap);
     if (excluded) return refuse(excluded.route, 'person-or-animal');
     if (!getObjectModel || !localObjectModelMayAnswer(classical)) {
-      return tryPostSubjectCapability(refuse(route, priorReason), excludedMasks);
+      return tryPostSubjectCapability(refuseUnlessSmoothBackdrop(route, priorReason), excludedMasks);
     }
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
@@ -414,7 +427,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
     }
     const reason = object?.reason ?? 'local-object-model-unavailable';
-    return tryPostSubjectCapability(refuse(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason), excludedMasks);
+    return tryPostSubjectCapability(refuseUnlessSmoothBackdrop(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason), excludedMasks);
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';

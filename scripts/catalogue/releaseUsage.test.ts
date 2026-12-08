@@ -17,7 +17,9 @@ describe('release usage text', () => {
     for (const flag of flags) {
       if (flag === '--help') continue; // handled by releaseCli before parsing
       const args = ['--in', '/tmp/a', '--out', '/tmp/b'];
-      if (flag !== '--in' && flag !== '--out') args.push(flag, ...(needsValue.has(flag) ? [flag === '--look' ? '/tmp/l.json' : '2'] : []));
+      // The paid outline pair is only valid together.
+      if (flag === '--paid-outline' || flag === '--spend-cap') args.push('--paid-outline', '--spend-cap', '2');
+      else if (flag !== '--in' && flag !== '--out') args.push(flag, ...(needsValue.has(flag) ? [flag === '--look' ? '/tmp/l.json' : '2'] : []));
       expect(() => parseReleaseArgs(args), flag).not.toThrow();
     }
   });
