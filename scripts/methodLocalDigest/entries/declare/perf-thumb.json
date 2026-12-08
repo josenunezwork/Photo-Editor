@@ -1,9 +1,0 @@
-{
-  "lane": "perf-thumb",
-  "files": [
-    "src/lib/automation/core/digest.ts",
-    "src/lib/library/projectDocuments.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "digest.ts: sha256Bytes hands an ArrayBuffer-backed view to subtle.digest instead of a copy; digest copies its input synchronously, so every digest is unchanged (digest.test.ts pins them against node's sha256). projectDocuments.ts: deleting a snapshot also deletes its kept grid preview in a separate database, and a save short of space first empties that preview cache and checks again; no pixel, snapshot or Look path reads or writes differently."
-}

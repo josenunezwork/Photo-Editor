@@ -1,22 +1,23 @@
 {
-  "base": "fcc13ad8dacb9c5634791c5ba33f0eb8d62491ff27c7a5f594c521215e721993",
-  "accepted": "21822aa9c16e5f71f1901b801b5478b62cf8a0d3fa82d037adf2798168d5d212",
+  "base": "21822aa9c16e5f71f1901b801b5478b62cf8a0d3fa82d037adf2798168d5d212",
+  "accepted": "e77ce33c905e767e16271be3fa06fa5a1e1450d920dcf97c0c5a707a5b5b6a7d",
   "declarations": [
     {
-      "lane": "edfollow",
+      "lane": "consistfail",
       "files": [
-        "src/lib/image/open.ts"
+        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only the failure path changed: a rejected provenance read now closes the decoded bitmap before rethrowing, and the provenance promise gets a no-op catch. A successful open returns the same pixels as before, so no saved Look can change."
+      "kind": "identity-change",
+      "reason": "A matte hole within 3 working pixels of the frame-connected exterior (a backdrop gap pinched off by the matte closing) now counts as backdrop when its median colour is in the backdrop distribution and its pixels are nearer the backdrop than the surrounding product, so JPEG ringing no longer refuses it as not-separated; holes deeper inside the product keep the strict per-pixel test. On the 166 development photos this writes no extra photo; one written output changes; the other written outputs are byte-identical."
     },
     {
-      "lane": "ingestperf",
+      "lane": "perf-thumb",
       "files": [
+        "src/lib/automation/core/digest.ts",
         "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an optional per-batch hash scope to saveProjectDocumentSnapshotAtIdV1: the stored pixel-hash list is read once per import batch instead of once per photo. Without a scope the save path is unchanged. The list only decides whether a pixel resource is compressed and written or reused; a stale entry is detected before reservation and the save lists again. Stored records, resource refs and pixels are identical, so no saved Look can produce different output."
+      "reason": "digest.ts: sha256Bytes hands an ArrayBuffer-backed view to subtle.digest instead of a copy; digest copies its input synchronously, so every digest is unchanged (digest.test.ts pins them against node's sha256). projectDocuments.ts: deleting a snapshot also deletes its kept grid preview in a separate database, and a save short of space first empties that preview cache and checks again; no pixel, snapshot or Look path reads or writes differently."
     }
   ],
   "legacyIdentity": []
