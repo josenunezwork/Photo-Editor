@@ -21,6 +21,7 @@ import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPrepara
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, commitMarkRemovalKeep, markRemovalLayer } from './creativePartnerMarkRemoval';
+import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
@@ -277,6 +278,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // PNGs; admit valid [0, 1] alpha with visible interior coverage while keeping multi-layer S4 opaque.
   const singleLayerCutoutCandidate = shape.layers.length === 1
     && (simpleSource || (topology?.code === 'topology-supported' && topology.tier === 'S2' && !shape.layers[0]!.locked));
+  // A kept "transparent background" is an opaque photo under Ask's transparent subject-safe fill. Re-admitting it
+  // (after a selection or any other change that ends the bound session) must accept the alpha that fill makes;
+  // without this the continued session refused every later request on that photo.
+  const keptTransparentBackdrop = shape.layers.some(layer => layer.visible && layer.type === 'adjustment'
+    && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
+    && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
 
   const tier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
   // The immutable source is the photo without the selection; `sourceModel` still binds the live one.
@@ -330,7 +337,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const baselineMasksCurrent = () => baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation);
   const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
     width: original.width, height: original.height, storage, localPreview: true,
-    allowTranslucent: singleLayerCutoutCandidate, requireVisibleAlpha: singleLayerCutoutCandidate,
+    allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+    requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop,
     isCurrent: () => ports.readEnvironment()?.document === original });
   if (!streamedSource) return null;
   let sourceDigest = streamedSource.nativeDigest;
@@ -1052,9 +1060,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const split = splitCreativeAssignmentGraphV1(draft.graph);
         const markPatch = resolveMarkPatch(split.markRemoval);
         if (split.markRemoval && (!markPatch || draft.graph.operations.length !== 1)) return refused('unsupported');
+        if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
-        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
+        // A new layer from the area reads only the bottom photo layer, so a layered source (a kept transparent
+        // background) may lift from it; every other destructive edit still refuses S4.
+        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
           || (hasSubjectFrame && !subjectFrameContext)
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -1348,8 +1359,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const split = splitCreativeAssignmentGraphV1(draft.graph);
       if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
+      if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
-      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
+      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
         || (hasSubjectFrame && !ports.resolveSubjectFrameContext?.(draft.graph))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -1524,6 +1536,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
 
             const hasModelAdjustments = c.split.mappedGraph.operations.length > 0;
             let historyCommand: Command | null = null;
+            let layerFromAreaComposite: Readonly<{ before: string; mustMatch: boolean }> | null = null;
             if (c.split.crop !== null || c.split.straighten !== null) {
               if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
               const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
@@ -1576,6 +1589,21 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               if (frameOutcome.code === 'refused') return frameOutcome;
               if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
               historyCommand = frameOutcome.historyCommand;
+            } else if (c.split.layerFromArea) {
+              const { cut, regionId } = c.split.layerFromArea;
+              const mask = (c.keepMasks ?? c.masks).find(value => value.region.regionId === regionId)?.alpha8;
+              if (!mask) return { code: 'refused' as const, reason: 'stale-region' as const };
+              const keepCurrent = () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c);
+              const compositeBefore = (await digestCreativePartnerNativeFrameV1({ renderer, document: claimed.anchor.document,
+                width: claimed.anchor.document.width, height: claimed.anchor.document.height, storage, localPreview: true,
+                allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop, isCurrent: keepCurrent }))?.nativeDigest ?? null;
+              if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
+              const made = commitLayerFromAreaKeepV1({ document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph,
+                renderer, bridge: initialBridge, mask, cut, isCurrent: keepCurrent });
+              if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
+              if (made.code === 'uncertain') return { code: 'uncertain' as const };
+              historyCommand = made.historyCommand;
+              layerFromAreaComposite = { before: compositeBefore, mustMatch: made.compositeMustMatch };
             } else if (c.markRepair) {
               const repair = commitMarkRemovalKeep({
                 document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph, renderer, bridge: initialBridge,
@@ -1613,9 +1641,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               height: published.height,
               storage,
               localPreview: true,
-              allowTranslucent: singleLayerCutoutCandidate,
+              allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
               isCurrent: () => useEditorStore.getState().document === published,
             }))?.nativeDigest ?? null;
+            // A lift (and a copy of fully opaque or fully clear pixels) leaves the composite exactly as it was. If it
+            // does not, the Keep is taken back at once rather than left in History.
+            if (layerFromAreaComposite?.mustMatch && keptDigest && keptDigest !== layerFromAreaComposite.before && historyCommand) {
+              const undone = useEditorStore.getState().undoExpectedCommand(historyCommand);
+              return undone.code === 'undone' ? { code: 'refused' as const, reason: 'publication-refused' as const } : { code: 'uncertain' as const };
+            }
             // The tab mirror can lag the store publication until the next render. Use the
             // verified published document for the readback, then require the mirror to agree.
             const liveEnv = ports.readEnvironment();

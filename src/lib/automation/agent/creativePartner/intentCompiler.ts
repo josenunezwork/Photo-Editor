@@ -404,7 +404,9 @@ export const CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 = Object.freeze(Object.fromEnt
       && !(kind === 'crop' && (f === 'aspectWidth' || f === 'aspectHeight'))
       && !(kind === 'color-fill' && f !== 'opacityPermille')
       // A recolour's colour and measured luma say what it paints; only its amount steps.
-      && !(kind === 'recolor' && f !== 'amountPermille'))),
+      && !(kind === 'recolor' && f !== 'amountPermille')
+      // Lift or copy is a choice, not an amount: “a bit less” must never turn a lift into a copy.
+      && kind !== 'layer-from-area')),
   ]),
 )) as Readonly<Record<OperationKind, readonly string[]>>;
 /**
@@ -1588,6 +1590,18 @@ function areaBlurMilliPixelsV1(text: string, source: Readonly<{ width: number; h
 /** “Pixelate”, “pixelize it”, “mosaic this”: what the privacy words of a marked area are rewritten to, and typed as is. */
 const AREA_PIXELATE_RE = /^(?:pixel(?:l)?ate|pixeli[sz]e|mosaic)(?: (?:it|this|that|(?:the|this) (?:area|part|selection|marked area|selected area)))?$/u;
 
+const AREA_THING = String.raw`(?:it|this|that|(?:the|this|that) (?:marked area|selected area|(?!(?:layers?|photo|image|picture|document|canvas|whole|rest|shadows?|blacks?|whites?|highlights?|mids|midtones?|darks?|lights?|tones?|levels?|colou?rs?|contrast|exposure|brightness|saturation)\b)[a-z]+))`;
+const OWN_LAYER = String.raw`(?:(?:its|their) own|a new|a separate|another|new|separate|a) layer`;
+/** “Lift this”, “put this on its own layer”, “cut this out onto a layer”: the marked area moves to a new layer. */
+const AREA_LIFT_RE = new RegExp(String.raw`^(?:lift ${AREA_THING}(?: out)?(?: (?:on)?to ${OWN_LAYER})?|(?:put|move|place|separate) ${AREA_THING} (?:on|onto|to|into) ${OWN_LAYER}|cut ${AREA_THING}(?: out)? (?:on|onto|to|into) ${OWN_LAYER}|cut out ${AREA_THING} (?:on|onto|to|into) ${OWN_LAYER}|layer via cut)$`, 'u');
+/** “Duplicate this”, “copy this to a new layer”: a copy of the marked area on a new layer. */
+const AREA_COPY_RE = new RegExp(String.raw`^(?:duplicate ${AREA_THING}(?: (?:on|onto|to|into) ${OWN_LAYER})?|copy ${AREA_THING} (?:on|onto|to|into) ${OWN_LAYER}|(?:make|put) a copy(?: of ${AREA_THING})?(?: (?:on|onto|to|into) ${OWN_LAYER})?|layer via copy)$`, 'u');
+/** Whether words ask for the marked area on its own layer: 'lift' clears it from the photo layer, 'copy' leaves it. */
+export function readCreativeAssignmentLayerFromAreaV1(wording: string): 'lift' | 'copy' | null {
+  const text = stripClauseEdges(wording).toLowerCase().replace(/[.!]+$/u, '').replace(/\s+/gu, ' ').trim();
+  return AREA_LIFT_RE.test(text) ? 'lift' : AREA_COPY_RE.test(text) ? 'copy' : null;
+}
+
 /** Whether words ask to pixelate a marked area, so the host measures the mark's bounds only for these and “crop to this”. */
 export function readsCreativeAssignmentAreaPixelateV1(wording: string): boolean {
   return readCreativeAssignmentAreaPrivacyWordsV1(wording) !== null || AREA_PIXELATE_RE.test(stripClauseEdges(wording).replace(/[.!]+$/u, ''));
@@ -1756,6 +1770,14 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (request.attempt.origin !== 'local') return failure('unsupported');
     if (scope.kind !== 'region') return failure('needs-target');
     const operation = { kind: 'pixelate' as const, blockPixels: areaPixelateBlockPixelsV1(request.attempt.source, request.markedAreaBounds) };
+    return one({ operation, scope, support: supportAt(request, operation, scope) });
+  }
+  const layerFromArea = readCreativeAssignmentLayerFromAreaV1(text);
+  if (layerFromArea) {
+    // A new layer holds a marked part; the whole photo on a layer is Duplicate Layer, which the Layer menu already is.
+    if (request.attempt.origin !== 'local') return failure('unsupported');
+    if (scope.kind !== 'region') return failure('needs-target');
+    const operation = { kind: 'layer-from-area' as const, cut: layerFromArea === 'lift' ? 1 as const : 0 as const };
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
   if (readCropToAreaIntentV1(wording, Boolean(request.markedAreaBounds))) {

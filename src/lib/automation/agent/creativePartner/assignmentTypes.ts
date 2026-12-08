@@ -48,7 +48,13 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'mark-removal'; retouchPermille: number }>
   | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>
   /** A marked area as square mosaic blocks of `blockPixels` source pixels (the editor's Pixelize); 0 changes nothing. */
-  | Readonly<{ kind: 'pixelate'; blockPixels: number }>;
+  | Readonly<{ kind: 'pixelate'; blockPixels: number }>
+  /**
+   * The marked area's pixels onto a new layer above the photo layer, at full size. `cut` 1 lifts them (the photo
+   * layer is cleared there), 0 duplicates them (the photo layer is left as it is). Area-only and on-device only;
+   * Keep is one History command (`creativePartnerLayerFromArea.ts`).
+   */
+  | Readonly<{ kind: 'layer-from-area'; cut: 0 | 1 }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
   instanceId: string;

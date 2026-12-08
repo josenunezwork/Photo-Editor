@@ -1799,7 +1799,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const markRemovalKept = keptNow.operations.some(op => op.kind === 'mark-removal');
           const destructiveKept = markRemovalKept || keptNow.operations.some(op =>
             op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise'
-            || op.kind === 'frame-subject' || op.kind === 'floor-shadow');
+            || op.kind === 'frame-subject' || op.kind === 'floor-shadow' || op.kind === 'layer-from-area');
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;

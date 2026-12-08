@@ -79,10 +79,13 @@ export function createCreativePartnerSelectionNeutralCompilerV1(compiler: Creati
     compile(input: CreativeAssignmentCompileInputV1) {
       const selection = liveSelectionOf(input.anchorDocument);
       const compiled = compiler.compile({ ...input, sourceDocument: plain(input.sourceDocument), anchorDocument: plain(input.anchorDocument) });
-      if (compiled.code !== 'compiled' || selection === null) return compiled;
-      // The owned layers are self-contained under a selection: a region's own mask is the area,
-      // so the live selection must not clip it a second time now or after the person deselects.
+      if (compiled.code !== 'compiled') return compiled;
+      // The owned layers are self-contained: a region's own mask is the area, and a whole-photo edit
+      // is the whole photo. A live selection must not clip them now, after the person deselects, or
+      // after a Keep made with no selection when the person later draws one (a kept transparent
+      // background otherwise showed the old backdrop everywhere outside a new marquee).
       const owned = new Set(compiled.proofStages.map(stage => stage.adjustmentLayerId));
+      if (selection === null && owned.size === 0) return compiled;
       const layers = owned.size === 0 ? compiled.document.layers
         : compiled.document.layers.map(layer => owned.has(layer.id) ? { ...layer, adjustmentSelection: 'ignore' as const } : layer);
       return Object.freeze({ ...compiled, document: { ...compiled.document, layers, selection } });

@@ -53,6 +53,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   markRemoved: 'Removed the mark.',
+  liftedToLayer: 'Lifted to a new layer.',
+  duplicatedArea: 'Duplicated the area.',
+  // After Keep the photo still looks the same, so the line says where the result is and what to do with it.
+  keptOnNewLayer: (cut: boolean) => `${cut ? 'Lifted to a new layer' : 'Duplicated to a new layer'}, “${CREATIVE_ASSIGNMENT_NEW_LAYER_NAMES_V1[cut ? 'lift' : 'copy']}”, selected in Layers. Drag it with the Move tool.`,
   markCleanupWider: 'Cleaned farther around the mark.',
   markCleanupSofter: 'Softened the mark removal.',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
@@ -77,6 +81,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   notUnderstood: `I can’t make that change here yet; try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo')}.`,
   /** The same refusal inside a marked area names what works in an area, from the list the area chips can share. */
   notUnderstoodInArea: `I can’t make that change in this area yet; here I can do ${quoteCreativeAssignmentWorkingExamplesV1('area')}.`,
+  nearestMoveResize: 'I can’t move or resize part of the photo yet. Mark it and say “Put it on its own layer”, then drag it with the Move tool.',
   nearestCrop: 'Ask adjusts light and colour here; use Crop or Rotate in the toolbar to reframe.',
   nearestRetouch: 'Ask can’t erase or retouch objects here; use Heal or Clone in the toolbar, or connect the image engine.',
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
@@ -171,6 +176,9 @@ const fw = (quality: string, more: string, less = `Less ${quality}`, lessOfMore 
 const fwl = (quality: string, more: string, less: string, lm: string, ll: string): Words => fw(quality, more, less, `less ${lm}`, `less ${ll}`);
 const BRIGHT_WORDS = fwl('brightness', 'Brighter', 'Darker', 'bright', 'dark');
 const RECOLOR_WORDS = fw('recolour', 'Stronger recolour', 'Softer recolour', 'softer recolour');
+/** The names a kept “lift this” / “duplicate this” layer gets in the Layers panel. */
+export const CREATIVE_ASSIGNMENT_NEW_LAYER_NAMES_V1 = Object.freeze({ lift: 'Lifted Area', copy: 'Area Copy' } as const);
+
 /** The words for each amount field, in the direction its value moves. */
 const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   blackPermille: fwl('shadow floor', 'Lifted blacks', 'Deeper blacks', 'black lift', 'black deepening'),
@@ -393,6 +401,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   };
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
+  const newLayer = after.operations.find(op => op.kind === 'layer-from-area');
+  if (newLayer?.kind === 'layer-from-area' && !before.operations.some(op => op.kind === 'layer-from-area' && op.cut === newLayer.cut)) {
+    return reply(newLayer.cut === 1 ? copy.liftedToLayer : copy.duplicatedArea, false);
+  }
   if (changes.length === 0) return reply(copy.noChange);
   if (changes.length === 1 && changes[0]!.kind === 'mark-removal') {
     const { from, to } = changes[0]!;
@@ -598,6 +610,8 @@ function nearestCapabilityCopy(wording: string): string | null {
   if (engineFallback) return engineFallback;
   if (isCompositeIntegrationRequestV1(wording)) return copy.nearestCompositeEngine;
   if (isStraightenRequestV1(wording)) return copy.noStraightenLine;
+  // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
+  if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
   if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;
   if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
@@ -960,6 +974,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'mark-removal':
         if (op.retouchPermille > 0) record('mark removal', op.retouchPermille);
+        break;
+      case 'layer-from-area':
+        record(op.cut === 1 ? 'lifted to a new layer' : 'duplicated the area', 900);
         break;
       case 'frame-subject':
         record(op.square === 1 ? 'extended to 1:1' : 'centred with an even margin', 860);

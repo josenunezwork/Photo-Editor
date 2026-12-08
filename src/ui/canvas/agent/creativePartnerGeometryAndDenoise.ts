@@ -61,6 +61,8 @@ export interface SplitCreativeAssignmentGraphV1 {
   readonly frameSubject: FrameSubjectOperationValueV1 | null;
   readonly floorShadow: FloorShadowOperationValueV1 | null;
   readonly markRemoval: Extract<CreativeAssignmentGraphV1['operations'][number], { kind: 'mark-removal' }> | null;
+  /** “Lift this” / “duplicate this”: the marked region's pixels onto a new layer at Keep; the draft changes nothing. */
+  readonly layerFromArea: Readonly<{ cut: boolean; regionId: string }> | null;
   readonly backdropRgb: readonly [number, number, number] | null;
   readonly changesDocumentPixelsOrGeometry: boolean;
 }
@@ -74,6 +76,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let frameSubject: FrameSubjectOperationValueV1 | null = null;
   let floorShadow: FloorShadowOperationValueV1 | null = null;
   let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
+  let layerFromArea: SplitCreativeAssignmentGraphV1['layerFromArea'] = null;
   const backdrop = operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
     ? findSolidSubjectBackdropV1(graph) : null;
   const mappedOperations = operations.filter(op => {
@@ -112,9 +115,15 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       if (op.retouchPermille > 0) markRemoval = op;
       return false;
     }
+    if (op.kind === 'layer-from-area') {
+      if (op.scope.kind === 'region') layerFromArea = { cut: op.cut === 1, regionId: op.scope.regionId };
+      return false;
+    }
     return op.instanceId !== backdrop?.instanceId && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
   });
-  const mappedRegions = backdrop ? graph.regions.filter(region => region.regionId !== backdrop.scope.regionId
+  // A region only the backdrop fill or a new layer used compiles to nothing; its mask stays with the candidate.
+  const splitRegionIds = new Set([backdrop?.scope.regionId, (layerFromArea as SplitCreativeAssignmentGraphV1['layerFromArea'])?.regionId].filter(id => id !== undefined));
+  const mappedRegions = splitRegionIds.size > 0 ? graph.regions.filter(region => !splitRegionIds.has(region.regionId)
     || mappedOperations.some(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
     || graph.protection?.regionId === region.regionId) : graph.regions;
   let mappedGraph = graph;
@@ -135,8 +144,9 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     frameSubject,
     floorShadow,
     markRemoval,
+    layerFromArea,
     backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
-    changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null,
+    changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null || layerFromArea !== null,
   };
 }
 

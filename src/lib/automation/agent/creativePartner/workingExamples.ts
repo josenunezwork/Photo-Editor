@@ -24,6 +24,8 @@ export const CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1: Readonly<Record<CreativeAs
     Object.freeze({ id: 'darker', label: 'Darker', text: 'Make it darker' }),
     Object.freeze({ id: 'more-colourful', label: 'More colourful', text: 'Make it more colourful' }),
     Object.freeze({ id: 'pixelate', label: 'Pixelate', text: 'Pixelate it' }),
+    Object.freeze({ id: 'own-layer', label: 'Own layer', text: 'Put it on its own layer' }),
+    Object.freeze({ id: 'duplicate', label: 'Duplicate', text: 'Duplicate it' }),
   ]),
 });
 

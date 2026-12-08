@@ -679,6 +679,9 @@ export function AskExperience(props: AskExperienceProps) {
       || draftName.current === null
       || /^undid\b/iu.test(draftName.current);
     keptSummary.current = multiTurnOrUndo ? (graphSummary ?? draftName.current) : (draftName.current ?? graphSummary);
+    // A new layer from the area leaves the photo looking the same: the kept line says where it went.
+    const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
+    if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
   }
   if (view.currentDraft === null && view.publication !== 'committed' && view.publication !== 'committing') {
     draftName.current = null;
@@ -981,9 +984,11 @@ export function AskExperience(props: AskExperienceProps) {
     ? { frameId: displayedFrame.frameId, capture: photo.captureSpotlight } : undefined;
   const pureStraightenDraft = draftStraightenOp?.kind === 'straighten' && draftStraightenAngle !== 0 && view.currentDraft?.graph.operations.length === 1;
   const activeCropDraft = view.currentDraft?.graph.operations.some(op => op.kind === 'crop') === true;
+  // Lift or duplicate has no amount, so “A bit more / less” would change nothing.
+  const newLayerDraft = view.currentDraft?.graph.operations.some(op => op.kind === 'layer-from-area') === true;
   const followUpChips = activeCropDraft
     ? ASK_CROP_FOLLOW_UPS
-    : ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' || view.strength !== null);
+    : ASK_FOLLOW_UPS.filter(chip => (chip.id !== 'undo' || view.strength !== null) && !(newLayerDraft && chip.id !== 'undo'));
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft ? <>
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
