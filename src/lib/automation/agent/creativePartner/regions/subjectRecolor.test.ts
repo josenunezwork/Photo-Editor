@@ -417,11 +417,21 @@ describe('marked recolour reads as one deliberate colour on every finish', () =>
     expect(chromaOf(glint)).toBeLessThan(12);
   });
 
-  it('keeps a black object black, and declines white on it rather than printing its grain as grey speckle', () => {
+  it('keeps a black object black, and paints white on it by ratio so its shading stays visible', () => {
     const blackAgain = paint('make this black', black)!;
     const source = pixel(black.data, 20 * size + 46), lit = pixel(blackAgain.rendered, 20 * size + 46);
     expect(Math.abs(luma709(lit) - luma709(source))).toBeLessThan(6);
-    expect(paint('make this white', black)).toBeNull();
+    // White asked of black: the lit side reads white, the shaded side stays clearly darker (not one flat white blob),
+    // and a glint lands on white instead of staying a dark fleck.
+    const white = paint('make this white', black)!;
+    const whiteOp = white.prepared.operation as Extract<typeof white.prepared.operation, { kind: 'recolor' }>;
+    expect(whiteOp.sourceFinishRgb24).toBeDefined();
+    const whiteLit = luma709(pixel(white.rendered, 20 * size + 46)), whiteShade = luma709(pixel(white.rendered, 20 * size + 2));
+    expect(whiteLit).toBeGreaterThan(215);
+    expect(whiteShade).toBeLessThan(whiteLit - 60);
+    expect(whiteShade).toBeGreaterThan(60);
+    expect(chromaOf(pixel(white.rendered, 20 * size + 46))).toBeLessThan(8);
+    expect(luma709(pixel(white.rendered, 6 * size + 5))).toBeGreaterThan(215);
     // An unlit silhouette has no shading to carry any colour.
     expect(paint('make this red', patch(() => [6, 6, 6]))).toBeNull();
   });
