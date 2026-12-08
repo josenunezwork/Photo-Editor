@@ -213,12 +213,15 @@ describe('LayerProgram operations offer', () => {
 // tl2-harmonizewire (main 8b14e4dd7: plan 23777, plan-narrow 22334, repair 22923, repair-findings 23567, diff 23966): levels,
 // hue-saturation and color-balance declarations (+497 B) and their one-line guidance, minus sepia, posterize, threshold,
 // invert-perceptual and the adjust-tone-colour patch op (schema -582 B, menu -188 B): net -113 to -760 B per turn.
+// tl10-defshoist (2026-12-08, main 869f02fbc: plan 23630, plan-narrow 21540, diff 23594; repair, repair-findings, point
+// and review unchanged): plan turns share part refs and rects under $defs as repair and diff do, and every sharing turn
+// adds rgb; a leaf used once is written inline instead. The schema accepts the same values: plan -2548 B, diff -489 B.
 const PINNED = {
-  plan: { total: 23630, schema: 15394, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 21540, schema: 15263, declarations: 723, metadata: 2830 },
+  plan: { total: 21082, schema: 12846, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 18992, schema: 12715, declarations: 723, metadata: 2830 },
   repair: { total: 14422, schema: 7912, declarations: 2522, metadata: 2013 },
   'repair-findings': { total: 15089, schema: 8100, declarations: 2522, metadata: 2188 },
-  diff: { total: 23594, schema: 15013, declarations: 2522, metadata: 3328 },
+  diff: { total: 23105, schema: 14524, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -235,7 +238,10 @@ const PINNED = {
 // schema (no production host resolves it), -182 B on every turn that offers queries beyond find; a logo turn splits
 // corner-inset into its own source variant without finish or box (+148 B), so the mark repair is -34 B. Geometry
 // offers only find and is byte-identical, as are point and review.
-const FAMILY_PINNED = { removal: 14422, tone: 12287, mark: 15714, background: 14451, geometry: 13907, unscoped: 22679 };
+// tl10-defshoist (2026-12-08, main 869f02fbc: tone 12287, mark 15714, background 14451, geometry 13907, unscoped 22679;
+// removal unchanged): rgb is shared where a turn uses it twice, and a leaf used once is inline (tone and background
+// -31 B, mark -299 B, geometry and unscoped -489 B).
+const FAMILY_PINNED = { removal: 14422, tone: 12256, mark: 15415, background: 14420, geometry: 13418, unscoped: 22190 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,

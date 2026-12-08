@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { isRecord } from '@/lib/guards';
 import {
   generalImageLayerProgramSchema,
   parseLayerProgram,
+  requireEveryProperty,
   type GeneralImageLayerProgramContext,
   type LayerProgramWireScene,
 } from './layerProgramContract';
@@ -183,3 +185,160 @@ describe('LayerProgram schema and parser agreement', () => {
     expect(saved?.queries[0]?.query).toEqual({ kind: 'capability-mask', capabilityId: 'plain-backdrop' });
   });
 });
+
+/** The schema with every `$ref` replaced by its definition and `$defs` dropped; a lone nested `anyOf` joins its parent's. */
+function inlineRefs(schema: unknown, defs: Schema): unknown {
+  if (Array.isArray(schema)) return schema.map(child => inlineRefs(child, defs));
+  if (!isRecord(schema)) return schema;
+  if (typeof schema.$ref === 'string') return inlineRefs(defs[schema.$ref.replace('#/$defs/', '')], defs);
+  const out: Schema = {};
+  for (const key of Object.keys(schema).sort()) {
+    if (key === '$defs') continue;
+    out[key] = key === 'enum' || key === 'const' ? schema[key] : inlineRefs(schema[key], defs);
+  }
+  if (Array.isArray(out.anyOf)) {
+    out.anyOf = out.anyOf.flatMap(branch => isRecord(branch) && Object.keys(branch).length === 1 && Array.isArray(branch.anyOf) ? branch.anyOf : [branch]);
+  }
+  return out;
+}
+
+const equivalenceContexts: Readonly<Record<string, GeneralImageLayerProgramContext>> = {
+  ...contexts,
+  point: { mode: 'point', scene, refusedRungs: [], point: {
+    queryId: 'stain', query: { kind: 'find', noun: 'stain', count: 'one' },
+    candidatePicks: [{ pick: 1, label: 'Locker', box: { left: 1500, top: 1250, right: 6500, bottom: 8750 } }],
+  } },
+  review: { mode: 'review', scene, refusedRungs: [], review: { instructions: 'Review the patch.', allowedLayerIds: ['fix'] } },
+};
+
+/** sha256 of each turn's fully inlined schema (key-sorted), by context, image services and strictness. */
+function inlinedSchemaHashes(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, context] of Object.entries(equivalenceContexts)) {
+    for (const imageServices of [true, false]) {
+      for (const compact of [true, false]) {
+        const schema = generalImageLayerProgramSchema(context, imageServices, compact);
+        const inlined = JSON.stringify(inlineRefs(schema, isRecord(schema.$defs) ? schema.$defs : {}));
+        out[`${name}${imageServices ? '' : ' no-image'}${compact ? '' : ' strict'}`] = createHash('sha256').update(inlined).digest('hex').slice(0, 16);
+      }
+    }
+  }
+  return out;
+}
+
+const occurrences = (text: string, needle: string) => text.split(needle).length - 1;
+
+describe('LayerProgram shared schema definitions', () => {
+  it('names part refs, rects and colours once under $defs on a plan turn', () => {
+    for (const name of ['plan', 'plan-narrow', 'plan-starting'] as const) {
+      for (const compact of [true, false]) {
+        const schema = generalImageLayerProgramSchema(contexts[name]!, true, compact);
+        const defs = isRecord(schema.$defs) ? schema.$defs : {};
+        const wire = JSON.stringify(schema);
+        for (const shared of ['ref', 'rect', 'rgb']) {
+          expect(defs[shared], `${name} ${shared}`).toBeDefined();
+          const definition = JSON.stringify(defs[shared]);
+          // remove-mark's box params happen to spell a rect; they are an op's parameters, not a shared leaf.
+          expect(occurrences(wire, definition) - occurrences(wire, `"params":${definition}`), `${name} ${shared}`).toBe(1);
+          expect(occurrences(wire, `"#/$defs/${shared}"`), `${name} ${shared} refs`).toBeGreaterThan(1);
+        }
+        // PART_REF_SCHEMA's two variants appear only inside $defs.ref.
+        expect(occurrences(wire, '"required":["pick"]'), name).toBe(1);
+        expect(occurrences(wire, '"required":["part"]'), name).toBe(1);
+        // A plan turn offers no point query, so it defines no point.
+        expect(defs.point, name).toBeUndefined();
+      }
+    }
+  });
+
+  it('shares each leaf a sharing turn uses twice or more, and writes a once-used leaf inline', () => {
+    const leaves: Record<string, Schema> = {
+      ref: { anyOf: [
+        { type: 'object', additionalProperties: false, required: ['pick'], properties: { pick: { type: 'integer', minimum: 1, maximum: 32 } } },
+        { type: 'object', additionalProperties: false, required: ['part'], properties: { part: { type: 'string' } } },
+      ] },
+      rgb: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'integer', minimum: 0, maximum: 255 } },
+      point: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer', minimum: 0, maximum: 10000 } },
+    };
+    const shared: Record<string, string[]> = {};
+    for (const [name, context] of Object.entries(equivalenceContexts)) {
+      for (const compact of [true, false]) {
+        const schema = generalImageLayerProgramSchema(context, true, compact);
+        const wire = JSON.stringify(schema);
+        if (!isRecord(schema.$defs)) {
+          expect(wire, name).not.toContain('$defs');
+          continue;
+        }
+        if (compact) shared[name] = Object.keys(schema.$defs);
+        for (const [leaf, definition] of Object.entries(leaves)) {
+          const refs = occurrences(wire, `"#/$defs/${leaf}"`);
+          const inline = occurrences(wire, JSON.stringify(definition));
+          if (schema.$defs[leaf] !== undefined) {
+            expect(schema.$defs[leaf], `${name} ${leaf}`).toEqual(definition);
+            expect([refs > 1, inline], `${name} ${leaf}`).toEqual([true, 1]);
+          } else {
+            expect([refs, inline <= 1], `${name} ${leaf}`).toEqual([0, true]);
+          }
+        }
+      }
+    }
+    console.info(`[shared-leaves] ${JSON.stringify(shared)}`);
+    expect(shared.plan).toEqual(['matte', 'layer', 'ref', 'rect', 'rgb']);
+    expect(shared.diff).toEqual(['matte', 'layer', 'ref', 'rect', 'point', 'rgb']);
+  });
+
+  it('gives the shared definitions the strict treatment matte and layer get', () => {
+    const unrequired: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (Array.isArray(node)) { node.forEach((child, index) => walk(child, `${path}[${index}]`)); return; }
+      if (!isRecord(node)) return;
+      if (isRecord(node.properties)) {
+        const required = Array.isArray(node.required) ? node.required : [];
+        if (Object.keys(node.properties).some(name => !required.includes(name))) unrequired.push(path);
+      }
+      for (const [key, child] of Object.entries(node)) if (key !== 'enum' && key !== 'const') walk(child, `${path}.${key}`);
+    };
+    let definitionsChecked = 0;
+    for (const [name, context] of Object.entries(contexts)) {
+      const compact = generalImageLayerProgramSchema(context, true, true);
+      const strict = generalImageLayerProgramSchema(context, true, false);
+      const compactDefs = isRecord(compact.$defs) ? compact.$defs : {};
+      const strictDefs = isRecord(strict.$defs) ? strict.$defs : {};
+      expect(Object.keys(strictDefs), name).toEqual(Object.keys(compactDefs));
+      // The strict layer also names each adjust op's parameters, so it is checked by the walk below, not against compact.
+      for (const shared of ['matte', 'ref', 'rect', 'point', 'rgb']) {
+        if (compactDefs[shared] === undefined) continue;
+        definitionsChecked += 1;
+        expect(strictDefs[shared], `${name} ${shared}`).toEqual(requireEveryProperty(compactDefs[shared]));
+      }
+      walk(strict, name);
+    }
+    console.info(`[shared-defs] strict definitions checked=${definitionsChecked}`);
+    expect(definitionsChecked).toBeGreaterThan(Object.keys(contexts).length * 3);
+    expect(unrequired).toEqual([]);
+  });
+
+  it('accepts exactly the values the fully inlined schema accepted before the definitions were shared', () => {
+    const hashes = inlinedSchemaHashes();
+    console.info(`[inlined-schema] ${JSON.stringify(hashes)}`);
+    expect(hashes).toEqual(INLINED_SCHEMA_SHA256);
+  });
+});
+
+// Captured on main 869f02fbc (before plan turns shared ref, rect and rgb): each turn's schema with every $ref resolved,
+// so sharing a definition leaves these unchanged and only a change to what a turn accepts moves one.
+const INLINED_SCHEMA_SHA256: Record<string, string> = {
+  'plan': 'fc235342820c7abf', 'plan strict': '8043268215436914', 'plan no-image': '4caaf3bc112fc275', 'plan no-image strict': '01d09f690a1fcaf2',
+  'plan-narrow': '30a24270981186ec', 'plan-narrow strict': '5908e55f79304380', 'plan-narrow no-image': '509d03c3d54093fb', 'plan-narrow no-image strict': 'be38607e16b18a11',
+  'plan-starting': '8262e46a3993a4b6', 'plan-starting strict': '32cb53d82aa4e6bc', 'plan-starting no-image': '7c97cdc6013d76cb', 'plan-starting no-image strict': '5504a1b2675ba522',
+  'diff': '4deba428785615ff', 'diff strict': 'd46db66a8a276d89', 'diff no-image': 'd2c90c8ca66d6599', 'diff no-image strict': 'd13465bbf1a5c45a',
+  'repair:fix': '50564008e5b14f2b', 'repair:fix strict': '71f1bfc8f5e0b4ee', 'repair:fix no-image': '10474acbdf501213', 'repair:fix no-image strict': '41a8614817055b87',
+  'repair:tone': '74f2d2cb8c20bb78', 'repair:tone strict': '985c1092c053bba6', 'repair:tone no-image': '87171cf6d74fbe01', 'repair:tone no-image strict': 'ea7cb8913d7fdfbe',
+  'repair:logo': '8f4273ef3d8abd25', 'repair:logo strict': 'a1ff4f14fd6334b8', 'repair:logo no-image': '0b6f02e6cd7d1678', 'repair:logo no-image strict': '7b2967b0fec21688',
+  'repair:shadow': '083738598fda516b', 'repair:shadow strict': '8ef227cda79af940', 'repair:shadow no-image': '762ce18813c118cb', 'repair:shadow no-image strict': '15ffc893d8d26511',
+  'repair:gen': '39d56951fa2b2d4a', 'repair:gen strict': 'f82ba146f3c02109', 'repair:gen no-image': 'eb837d4e629551e4', 'repair:gen no-image strict': '03cb45cefbe04d62',
+  'repair:geometry': 'bac8a2d4c081a02c', 'repair:geometry strict': 'd1271ca53089dcfe', 'repair:geometry no-image': 'e887c1cf3e6e3e3b', 'repair:geometry no-image strict': 'becc834c27d299eb',
+  'repair-findings': 'b557a32234e9d8bb', 'repair-findings strict': '32cd9815a19a0f38', 'repair-findings no-image': '697a76b18399f6ef', 'repair-findings no-image strict': '059f1cb89ad50571',
+  'point': '33e85c97a27803fe', 'point strict': '33e85c97a27803fe', 'point no-image': '33e85c97a27803fe', 'point no-image strict': '33e85c97a27803fe',
+  'review': '3b40b5c6ab0eb93c', 'review strict': 'dbb67f0d30cbb958', 'review no-image': '3b40b5c6ab0eb93c', 'review no-image strict': 'dbb67f0d30cbb958',
+};

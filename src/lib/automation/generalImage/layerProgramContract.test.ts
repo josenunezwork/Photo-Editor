@@ -110,6 +110,34 @@ describe('layerProgramContract', () => {
     expect(parseGeneralImageLayerProgramReply(cornerInset)).toBeNull();
   });
 
+  it('admits and parses a plan reply that uses every shared part ref, rect and colour, and refuses an out-of-range leaf', () => {
+    const rect = { left: 1000, top: 1200, right: 4000, bottom: 5000 };
+    const reply = (fill: unknown, near: unknown, pick: number) => ({
+      kind: 'layer-program-plan', intent: [{ id: 'i1', say: 'Remove the sticker and crop.', layerId: 'fix' }],
+      queries: [{ id: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one', within: { pick }, near } }],
+      pre: [{
+        id: 'fix', kind: 'patch', where: { union: [{ part: 'sticker' }, { pick }] }, protect: { ring: { pick: 2 }, px: 4 }, over: null,
+        source: { fill }, detail: 'none', blend: null,
+      }],
+      reframe: { kind: 'crop', box: rect, width: 0, height: 0, native: false, margin: 0, padding: [255, 255, 255] },
+      post: [], summary: 'Remove the sticker and crop.',
+    });
+    for (const compact of [true, false]) {
+      const schema = generalImageLayerProgramSchema(planContext, false, compact);
+      expect(Object.keys(schema.$defs as object)).toEqual(['matte', 'layer', 'ref', 'rect', 'rgb']);
+      const validate = new Ajv().compile(schema);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 1) }), JSON.stringify(validate.errors?.[0])).toBe(true);
+      expect(validate({ proposal: reply([256, 239, 236], rect, 1) }), `${compact} rgb`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], { ...rect, right: 10_001 }, 1) }), `${compact} rect`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 0) }), `${compact} pick`).toBe(false);
+    }
+    expect(parseGeneralImageLayerProgramReply(reply([240, 239, 236], rect, 1))).toMatchObject({
+      queries: [{ id: 'sticker', query: { kind: 'find', within: { pick: 1 }, near: rect } }],
+      pre: [{ id: 'fix', where: { union: [{ part: 'sticker' }, { pick: 1 }] }, protect: { ring: { pick: 2 }, px: 4 }, source: { fill: [240, 239, 236] } }],
+      reframe: { kind: 'crop', box: rect, padding: [255, 255, 255] },
+    });
+  });
+
   it('admits an optional print or decal finish on a logo source and still admits one without it', () => {
     const context = { ...planContext, scene: { ...baseScene, logoReference: true } };
     const validate = new Ajv().compile(generalImageLayerProgramSchema(context, false));

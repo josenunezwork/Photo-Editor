@@ -2564,10 +2564,21 @@ const SIGNED_RING_PX_SCHEMA = Object.freeze({
   anyOf: [{ type: 'integer', minimum: -LIMIT.maxRingPx, maximum: -1 }, RING_PX_SCHEMA],
 });
 
-/** Repair and diff wires name part refs, rects and points once under `$defs` (plan turns keep them inline). */
+/** Plan, diff and repair wires name part refs, rects, points and colours once under `$defs` (point turns keep them inline). */
 const SHARED_PART_REF = Object.freeze({ $ref: '#/$defs/ref' });
 const SHARED_NORM_RECT = Object.freeze({ $ref: '#/$defs/rect' });
 const SHARED_NORM_POINT = Object.freeze({ $ref: '#/$defs/point' });
+const SHARED_RGB = Object.freeze({ $ref: '#/$defs/rgb' });
+
+/** The rect and colour leaves a layer or reframe schema writes: inline, or as refs to the turn's `$defs`. */
+interface WireLeaves {
+  readonly rect: Record<string, unknown>;
+  readonly rgb: Record<string, unknown>;
+}
+const INLINE_LEAVES: WireLeaves = Object.freeze({ rect: NORM_RECT_SCHEMA, rgb: RGB_SCHEMA });
+const SHARED_LEAVES: WireLeaves = Object.freeze({ rect: SHARED_NORM_RECT, rgb: SHARED_RGB });
+/** Each shareable leaf by its `$defs` name; a turn defines only the names its wire references more than once. */
+const SHARED_LEAF_DEFINITIONS = [['ref', PART_REF_SCHEMA], ['rect', NORM_RECT_SCHEMA], ['point', NORM_POINT_SCHEMA], ['rgb', RGB_SCHEMA]] as const;
 
 function buildMatteExprSchema(
   depth: number,
@@ -2595,6 +2606,8 @@ function buildMatteExprSchema(
  * while `parseMatteExpr` still accepts up to depth 3 when composed programmatically.
  */
 const MATTE_EXPR_SCHEMA = buildMatteExprSchema(1);
+/** The plan matte: outward rings only, its part refs shared. */
+const PLAN_MATTE_EXPR_SCHEMA = buildMatteExprSchema(1, SHARED_PART_REF);
 /** The repair and diff matte: shared part refs, and the inner ring (negative px) that shrinks a protect or where. */
 const REPAIR_MATTE_EXPR_SCHEMA = buildMatteExprSchema(1, SHARED_PART_REF, SIGNED_RING_PX_SCHEMA);
 
@@ -2700,23 +2713,12 @@ function partQueryVariants(
 // capability-mask is not offered: no production host resolves it (every use grounds as missing). Saved role programs
 // still carry it, so parsePartQuery keeps reading it.
 const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection'];
-const PART_QUERY_SCHEMA = Object.freeze({
-  anyOf: partQueryVariants(PART_REF_SCHEMA, NORM_RECT_SCHEMA, NORM_POINT_SCHEMA)
-    .filter(variant => PLAN_QUERY_KINDS.includes(variant.properties.kind.enum[0]!)),
-});
 const SHARED_PART_QUERY_VARIANTS = partQueryVariants(SHARED_PART_REF, SHARED_NORM_RECT, SHARED_NORM_POINT);
 
-const NAMED_QUERY_SCHEMA = Object.freeze({
-  type: 'object',
-  additionalProperties: false,
-  required: ['id', 'query'],
-  properties: { id: { type: 'string' }, query: PART_QUERY_SCHEMA },
-});
-
-/** The repair and diff named query with only the listed kinds, its refs, rects and points shared under `$defs`. */
+/** The named query with only the listed kinds, its refs, rects and points shared under `$defs`. */
 function sharedNamedQuerySchema(kinds: readonly OfferedQueryKind[]): Record<string, unknown> {
   const variants = SHARED_PART_QUERY_VARIANTS.filter(variant => kinds.includes(variant.properties.kind.enum[0]!));
-  return { ...NAMED_QUERY_SCHEMA, properties: { id: { type: 'string' }, query: { anyOf: variants } } };
+  return { type: 'object', additionalProperties: false, required: ['id', 'query'], properties: { id: { type: 'string' }, query: { anyOf: variants } } };
 }
 
 const LAYER_INTENT_SCHEMA = Object.freeze({
@@ -2883,6 +2885,7 @@ function buildSourceSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
   offer: LayerProgramOperationOffer,
+  leaves: WireLeaves,
 ): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [];
   const { scene, refusedRungs } = context;
@@ -2893,7 +2896,7 @@ function buildSourceSchema(
       type: 'object',
       additionalProperties: false,
       required: ['fill'],
-      properties: { fill: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
+      properties: { fill: { anyOf: [leaves.rgb, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
     });
   }
   for (const op of layerProgramOfferedOperations(context, offer)) {
@@ -2936,7 +2939,7 @@ function buildSourceSchema(
         asset: { type: 'string' },
         fit: { type: 'string', enum: ['contain', 'mark'] },
         finish: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['print', 'decal'] }] },
-        box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+        box: { anyOf: [{ type: 'null' }, leaves.rect] },
       },
     }, {
       // corner-inset places itself in the corner, so parseSource refuses a finish or box on it.
@@ -3025,8 +3028,9 @@ function buildLayerSchema(
   matteSchema = MATTE_EXPR_SCHEMA,
   strict = false,
   offer = OFFER_EVERY_OPERATION,
+  leaves = INLINE_LEAVES,
 ): Record<string, unknown> {
-  const source = buildSourceSchema(context, imageServicesAllowed, offer);
+  const source = buildSourceSchema(context, imageServicesAllowed, offer, leaves);
   // A scoped repair whose family has no source on offer here keeps only the adjust layer.
   const patchOffered = (source.anyOf as unknown[]).length > 0;
   return {
@@ -3062,11 +3066,11 @@ function buildLayerSchema(
   };
 }
 
-function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EXPR_SCHEMA): Record<string, unknown> {
+function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EXPR_SCHEMA, leaves = INLINE_LEAVES): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [{ type: 'null' }];
   const frameRequired = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
   const frameKind = { type: 'string', enum: ['frame'] };
-  const framePadding = { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] };
+  const framePadding = { anyOf: [leaves.rgb, { type: 'string', enum: ['transparent', 'auto'] }] };
   variants.push({
     type: 'object',
     additionalProperties: false,
@@ -3155,12 +3159,12 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
     required: ['kind', 'box', 'width', 'height', 'margin', 'padding'],
     properties: {
       kind: { type: 'string', enum: ['crop'] },
-      box: NORM_RECT_SCHEMA,
+      box: leaves.rect,
       width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
       height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
       native: { type: 'boolean' },
       margin: { type: 'number', minimum: 0, maximum: 0.49 },
-      padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['auto', 'refuse'] }] },
+      padding: { anyOf: [leaves.rgb, { type: 'string', enum: ['auto', 'refuse'] }] },
     },
   });
   return { anyOf: variants };
@@ -3216,18 +3220,20 @@ export function generalImageLayerProgramSchema(
       },
     };
   }
-  // Share repeated matte and layer definitions in plan, diff and repair so strict schemas stay well under the 65 KiB wire cap.
+  // Share repeated matte, layer, part ref, rect, point and colour definitions in plan, diff and repair: strict schemas
+  // stay well under the 65 KiB wire cap and the planner reads each once.
   const shareDefinitions = context.mode === 'plan' || context.mode === 'diff' || context.mode === 'repair';
   const matteSchema = shareDefinitions ? { $ref: '#/$defs/matte' } : MATTE_EXPR_SCHEMA;
+  const leaves = shareDefinitions ? SHARED_LEAVES : INLINE_LEAVES;
   // Only the agy prompt is compact; every other planner sends this schema as strict structured output.
   const strict = !compactPrompt;
-  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict, offer);
+  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict, offer, leaves);
   const layerSchema = shareDefinitions ? { $ref: '#/$defs/layer' } : layerDefinition;
-  const reframeSchema = buildReframeSchema(context.scene, matteSchema);
+  const reframeSchema = buildReframeSchema(context.scene, matteSchema, leaves);
   // A repair scoped to one family offers only that family's queries, and a reframe only for geometry.
   const scope = repairScope(context);
   const repairReframeSchema = scope && !scope.reframe ? { type: 'null' } : reframeSchema;
-  const repairQuerySchema = sharedNamedQuerySchema(layerProgramOfferedQueryKinds(context));
+  const querySchema = sharedNamedQuerySchema(layerProgramOfferedQueryKinds(context));
   const proposals: Record<string, unknown>[] = [];
 
   if (context.mode === 'plan') {
@@ -3241,7 +3247,7 @@ export function generalImageLayerProgramSchema(
         properties: {
           kind: { type: 'string', enum: ['layer-program-diff'] },
           intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
           removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
           upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
           reframe: reframeSchema,
@@ -3258,7 +3264,7 @@ export function generalImageLayerProgramSchema(
         properties: {
           kind: { type: 'string', enum: ['layer-program-plan'] },
           intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
           pre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
           reframe: reframeSchema,
           post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
@@ -3292,7 +3298,7 @@ export function generalImageLayerProgramSchema(
                 operation: {
                   type: 'object', additionalProperties: false, required: ['queries', 'replacementLayers', 'reframe'],
                   properties: {
-                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
+                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
                     replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
                     reframe: repairReframeSchema,
                   },
@@ -3312,7 +3318,7 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-repair'] },
         targetLayerId: compactPrompt ? { type: 'string' } : { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
         replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
         reframe: repairReframeSchema,
         summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
@@ -3327,7 +3333,7 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-diff'] },
         intent: { type: 'array', maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
         removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
         upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
         reframe: reframeSchema,
@@ -3402,23 +3408,35 @@ export function generalImageLayerProgramSchema(
     });
   }
 
-  // Repair and diff also share part refs, rects and points; plan keeps them inline (its bytes are pinned).
   const repairWire = context.mode === 'repair' || context.mode === 'diff';
-  const sharedDefinitions: Record<string, unknown> = { matte: repairWire ? REPAIR_MATTE_EXPR_SCHEMA : MATTE_EXPR_SCHEMA, layer: layerDefinition };
-  if (repairWire) {
-    const wire = JSON.stringify(proposals) + JSON.stringify(sharedDefinitions);
-    for (const [name, definition] of [['ref', PART_REF_SCHEMA], ['rect', NORM_RECT_SCHEMA], ['point', NORM_POINT_SCHEMA]] as const) {
-      if (wire.includes(`"#/$defs/${name}"`)) sharedDefinitions[name] = definition;
-    }
-  }
-  const schema = {
+  const sharedDefinitions: Record<string, unknown> = { matte: repairWire ? REPAIR_MATTE_EXPR_SCHEMA : PLAN_MATTE_EXPR_SCHEMA, layer: layerDefinition };
+  const built = {
     ...(shareDefinitions ? { $defs: sharedDefinitions } : {}),
     type: 'object',
     additionalProperties: false,
     required: ['proposal'],
     properties: { proposal: proposals.length === 1 ? proposals[0] : { anyOf: proposals } },
   };
+  const schema = shareDefinitions ? withSharedLeaves(built) : built;
   return strict ? requireEveryProperty(schema) as Record<string, unknown> : schema;
+}
+
+/**
+ * Defines each leaf the wire refers to more than once under `$defs`, and writes a leaf it refers to once back inline
+ * (one ref plus its definition is longer than the leaf). Which values the schema accepts does not change.
+ */
+function withSharedLeaves(schema: Record<string, unknown>): Record<string, unknown> {
+  let wire = JSON.stringify(schema);
+  const leaves: Record<string, unknown> = {};
+  for (const [name, definition] of SHARED_LEAF_DEFINITIONS) {
+    const ref = JSON.stringify({ $ref: `#/$defs/${name}` });
+    const uses = wire.split(ref).length - 1;
+    if (uses === 1) wire = wire.replace(ref, () => JSON.stringify(definition));
+    else if (uses > 1) leaves[name] = definition;
+  }
+  const out = JSON.parse(wire) as Record<string, unknown>;
+  out.$defs = { ...(isRecord(out.$defs) ? out.$defs : {}), ...leaves };
+  return out;
 }
 
 function nullableSchema(schema: unknown): unknown {
