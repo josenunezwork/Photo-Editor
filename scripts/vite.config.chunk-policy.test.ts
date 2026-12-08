@@ -1033,6 +1033,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/generalImageServiceAvailability.ts': ['agent-run', 'agent-image-task'],
   'src/automationRuntime/generalImage/imageRouteAvailability.ts': ['agent-run', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts': ['agent-ask-draft', 'agent-run'],
   'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],

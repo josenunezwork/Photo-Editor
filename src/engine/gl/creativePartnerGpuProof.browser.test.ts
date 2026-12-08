@@ -399,4 +399,67 @@ describe('Creative Partner GPU native proof above 3 MP', () => {
       await page.close();
     }
   }, 120_000);
+
+  it('applies each masked alpha rule exactly as the CPU kept proof does, texel by texel', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const gpuMod = await (0, eval)('import("/src/engine/gl/creativePartnerGpuProof.ts")') as typeof import('@/engine/gl/creativePartnerGpuProof');
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl2')!;
+        gl.getExtension('EXT_color_buffer_float');
+        const proof = gpuMod.createCreativePartnerGpuProofV1(gl);
+        const width = 4, height = 4, probe = 5;
+        const texture = (data: Float32Array) => {
+          const handle = gl.createTexture()!;
+          gl.bindTexture(gl.TEXTURE_2D, handle);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, data);
+          return { handle, width, height, format: gl.RGBA, internalFormat: gl.RGBA16F, storageMutationGeneration: 0 };
+        };
+        // The CPU kept proof's per-texel rule (creativePartnerKeptProof.ts), float storage, maxAlpha 1.
+        const cpu = (rule: 0 | 1 | 2 | 3, left: number[], right: number[], selected: number) => {
+          for (let channel = 0; channel < 4; channel += 1) {
+            const l = left[channel]!, r = right[channel]!;
+            if (channel === 3 && rule === 1 && selected > 0) { if (r < 0 || r > l || l > 1) return false; }
+            else if (channel === 3 && rule === 2 && selected > 0) { if (l < 0 || r < l || r > 1) return false; }
+            else if (channel === 3 && rule === 3 && selected > 0) { if (l < 0 || l > 1 || r < 0 || r > 1) return false; }
+            else if ((channel === 3 || selected === 0) && l !== r) return false;
+          }
+          return true;
+        };
+        const alphas = [0, 0.25, 0.5, 1, 1.5];
+        const rows: string[] = [];
+        let cases = 0;
+        for (const rule of [0, 1, 2, 3] as const) for (const selected of [0, 255]) for (const la of alphas) for (const ra of alphas) for (const rgbMoves of [false, true]) {
+          const left = new Float32Array(width * height * 4).fill(0.5);
+          for (let i = 3; i < left.length; i += 4) left[i] = 1;
+          const right = left.slice();
+          left[probe * 4 + 3] = la; right[probe * 4 + 3] = ra;
+          if (rgbMoves) right[probe * 4] = 0.75;
+          const coverage = new Uint8Array(width * height);
+          // Probe texel (x 1, GL row 1) sits on canonical row height - 1 - 1.
+          coverage[(height - 2) * width + 1] = selected;
+          const before = texture(left), after = texture(right);
+          const pending = proof.submitComplement(before, after, coverage, { signal: new AbortController().signal, isCurrent: () => true,
+            allowMaskedAlphaReduction: rule === 1, allowMaskedAlphaIncrease: rule === 2, allowMaskedAlphaRange: rule === 3 });
+          const gpu = pending ? await proof.finishComplement(pending) : null;
+          pending?.dispose();
+          gl.deleteTexture(before.handle); gl.deleteTexture(after.handle);
+          const expected = cpu(rule, [...left.subarray(probe * 4, probe * 4 + 4)], [...right.subarray(probe * 4, probe * 4 + 4)], selected);
+          cases += 1;
+          if (gpu !== expected) rows.push(`rule ${rule} sel ${selected} ${la}->${ra} rgb ${rgbMoves}: gpu ${gpu} cpu ${expected}`);
+        }
+        proof.dispose();
+        return { cases, mismatches: rows, glError: gl.getError() };
+      });
+      expect(result.cases).toBe(400);
+      expect(result.mismatches).toEqual([]);
+      expect(result.glError).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
 });

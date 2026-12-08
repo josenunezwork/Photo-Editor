@@ -2650,7 +2650,8 @@ export class Compositor {
     beforeTicket: CreativePartnerNativeCaptureV1,
     afterTicket: CreativePartnerNativeCaptureV1,
     coverageValues: Uint8Array | Float32Array,
-    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean;
+      allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean }>,
   ): Promise<boolean> {
     const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
     const check = () => {
@@ -2675,6 +2676,8 @@ export class Compositor {
           signal: input.signal,
           isCurrent: check,
           allowMaskedAlphaReduction: input.allowMaskedAlphaReduction,
+          allowMaskedAlphaIncrease: input.allowMaskedAlphaIncrease,
+          allowMaskedAlphaRange: input.allowMaskedAlphaRange,
         });
         return holder.current !== null;
       }) ?? false,

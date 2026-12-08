@@ -11,7 +11,7 @@
 import { ASK_RISK_EDIT, ASK_RISK_PROTECTED, askMarkRepairWritesAt, centerAskRiskWindow, computePeakRiskWindows, type AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
-  commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
+  prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from '@/ui/canvas/agent/partner/creativePartnerProductDraft';
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
@@ -39,7 +39,7 @@ import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/crea
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { createId } from '@/model/Layer';
-import { useEditorStore, commandPublishedForDocument, commandPublishedForWitness, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore, commandPublishedForDocument, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CreativePartnerKeepOutcomeV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -49,7 +49,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAs
 import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
-import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
+import type { CreativePartnerNativeKeepPortsV1, CreativePartnerNativeKeepResultV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
 import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
@@ -792,7 +792,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return historyCommand;
   }
 
-  const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
+  const nativeKeepPorts: CreativePartnerNativeKeepPortsV1 = { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
       return c.publicationContext ? c.publicationContext.withPublication(action) : action();
@@ -930,7 +930,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       anchorModel = creativePartnerDocumentModelV1(publication.published);
       source = Object.freeze({ ...source, revision: publication.published.revision, historyEpoch: source.historyEpoch + 1, sourceDigest: c.proof!.nativeDigest ?? source.sourceDigest });
     },
-  });
+  };
+  // The native Keep is Keep-only, so it loads with the lazy `agent-ask-draft` chunk. The fetch comes before the
+  // ticket is claimed or the draft released: a failed fetch refuses with the draft and document untouched.
+  const executeKeep = async (ticket: CreativePartnerKeepTicketV1): Promise<CreativePartnerNativeKeepResultV1> => {
+    let nativeKeep: typeof import('@/lib/automation/agent/creative/creativePartnerNativeKeep');
+    try { nativeKeep = await import('@/lib/automation/agent/creative/creativePartnerNativeKeep'); }
+    catch { return { code: 'refused', reason: 'publication-refused' }; }
+    return nativeKeep.createCreativePartnerNativeKeepV1(nativeKeepPorts)(ticket);
+  };
   // ── 5. Host Routes and Masks ───────────────────────────────────────────────
 
   function capturePixels(document: Document, edge: number) {
@@ -1536,9 +1544,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           // Keep-only code sits in the lazy `agent-ask-draft` chunk so opening Ask does not download it. Load it
           // before the draft is released: a failed fetch then refuses with the draft and document untouched.
           let keepCommits: typeof import('./creativePartnerKeepCommits');
-          let layerFromArea: typeof import('./creativePartnerLayerFromArea');
           try {
-            [keepCommits, layerFromArea] = await Promise.all([import('./creativePartnerKeepCommits'), import('./creativePartnerLayerFromArea')]);
+            keepCommits = await import('./creativePartnerKeepCommits');
           } catch {
             return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
           }
@@ -1556,122 +1563,17 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             c.releasedForKeep = true;
             if (!clear(c)) return { code: 'refused' as const, reason: 'stale-frame' as const };
 
-            const hasModelAdjustments = c.split.mappedGraph.operations.length > 0;
-            let historyCommand: Command | null = null;
-            let layerFromAreaCompositeBefore: string | null = null;
-            if (c.split.crop !== null || c.split.straighten !== null) {
-              if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
-              const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
-              const frameEffectLayerId = c.frameEffectLayerId;
-              const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
-                after, built.document, c.draft.graph, claimed.commitIds.globalEffects, frameEffectLayerId,
-              ) : hasModelAdjustments ? (after: Document): Document => {
-                const extraLayers = built.document.layers.slice(claimed.anchor.document.layers.length).map(layer => ({
-                  ...layer,
-                  size: { w: after.width, h: after.height },
-                }));
-                const baseEffects = built.document.layers[0]?.effects ?? after.layers[0]?.effects ?? [];
-                return {
-                  ...after,
-                  layers: [
-                    ...after.layers.map((layer, index) => (index === 0 ? { ...layer, effects: structuredClone(baseEffects) } : layer)),
-                    ...structuredClone(extraLayers),
-                  ],
-                };
-              } : undefined;
-              const witness = await ports.commitDocumentGeometry(geomOp, afterTransform, false, keepCommits.creativeAssignmentHistoryLabelV1(c.draft.graph));
-              const post = useEditorStore.getState();
-              if (!witness || !post.document || post.document === claimed.anchor.document) {
-                if (post.history !== claimed.anchor.history || post.automationIsolationQuarantine) return { code: 'uncertain' as const };
-                return { code: 'refused' as const, reason: 'publication-refused' as const };
-              }
-              historyCommand = commandPublishedForWitness(witness);
-            } else if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
-              if (!c.subjectFrameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
-              const edits = shopEditsInGraphV1(c.draft.graph);
-              const frameOutcome = edits
-                ? await commitCreativePartnerProductDraftV1({
-                  sourceDocument: claimed.anchor.document, compiledDocument: built.document, graph: c.draft.graph,
-                  history: claimed.anchor.history, renderer, bridge: initialBridge, context: c.subjectFrameContext, edits, signal: claimed.signal,
-                })
-                : await keepCommits.commitFullSizeSubjectFrameOrShadowKeepV1({
-                  beforeDocument: claimed.anchor.document,
-                  afterModelDocument: built.document,
-                  graph: c.draft.graph,
-                  initialHistory: claimed.anchor.history,
-                  renderer,
-                  bridge: initialBridge,
-                  frameSubject: c.split.frameSubject,
-                  floorShadow: c.split.floorShadow,
-                  backdropRgb: c.split.backdropRgb,
-                  context: c.subjectFrameContext,
-                  hasModelAdjustments,
-                  signal: claimed.signal,
-                });
-              if (frameOutcome.code === 'refused') return frameOutcome;
-              if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = frameOutcome.historyCommand;
-            } else if (c.split.layerFromArea) {
-              const { cut, regionId } = c.split.layerFromArea;
-              const mask = (c.keepMasks ?? c.masks).find(value => value.region.regionId === regionId)?.alpha8;
-              if (!mask) return { code: 'refused' as const, reason: 'stale-region' as const };
-              const keepCurrent = () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c);
-              const compositeBefore = (await digestCreativePartnerNativeFrameV1({ renderer, document: claimed.anchor.document,
-                width: claimed.anchor.document.width, height: claimed.anchor.document.height, storage, localPreview: true,
-                allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop, isCurrent: keepCurrent }))?.nativeDigest ?? null;
-              if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
-              const made = layerFromArea.commitLayerFromAreaKeepV1({ document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph,
-                renderer, bridge: initialBridge, mask, cut, isCurrent: keepCurrent });
-              if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
-              if (made.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = made.historyCommand;
-              layerFromAreaCompositeBefore = compositeBefore;
-            } else if (c.markRepair) {
-              const repair = keepCommits.commitMarkRemovalKeep({
-                document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph, renderer, bridge: initialBridge,
-                ...c.markRepair, isCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c),
-              });
-              if (repair.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
-              if (repair.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = repair.historyCommand;
-            } else if (c.split.denoise !== null) {
-              const denoiseOutcome = await keepCommits.commitFullSizeDenoiseKeepV1({
-                beforeDocument: claimed.anchor.document,
-                afterModelDocument: built.document,
-                initialHistory: claimed.anchor.history,
-                renderer,
-                bridge: initialBridge,
-                denoisePermille: c.split.denoise.denoisePermille,
-                hasModelAdjustments,
-                signal: claimed.signal,
-                runDenoise: denoiseRunner.run,
-              });
-              if (denoiseOutcome.code === 'refused') return denoiseOutcome;
-              if (denoiseOutcome.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = denoiseOutcome.historyCommand;
-            }
-
-            const postState = useEditorStore.getState();
-            const published = postState.document;
-            if (!published || published.revision !== claimed.anchor.document.revision + 1
-              || !historyCommand || commandPublishedForDocument(published) !== historyCommand
-              || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
-            const keptDigest = (await digestCreativePartnerNativeFrameV1({
-              renderer,
-              document: published,
-              width: published.width,
-              height: published.height,
-              storage,
-              localPreview: true,
-              allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
-              isCurrent: () => useEditorStore.getState().document === published,
-            }))?.nativeDigest ?? null;
-            // A lift or a copy leaves the composite exactly as it was, whatever lies above the photo layer. If it does not,
-            // the Keep is taken back at once rather than left in History.
-            if (layerFromAreaCompositeBefore !== null && keptDigest && keptDigest !== layerFromAreaCompositeBefore && historyCommand) {
-              const undone = useEditorStore.getState().undoExpectedCommand(historyCommand);
-              return undone.code === 'undone' ? { code: 'refused' as const, reason: 'publication-refused' as const } : { code: 'uncertain' as const };
-            }
+            // The commit itself (crop or straighten, subject frame or shadow, lift or copy, mark removal, denoise)
+            // and its first full-size readback live in the lazy Keep module loaded above.
+            const made = await keepCommits.commitDestructiveKeepV1({ split: c.split, graph: c.draft.graph,
+              frameEffectLayerId: c.frameEffectLayerId, subjectFrameContext: c.subjectFrameContext, markRepair: c.markRepair,
+              masks: c.keepMasks ?? c.masks, anchorDocument: claimed.anchor.document, anchorHistory: claimed.anchor.history,
+              globalEffectIds: claimed.commitIds.globalEffects, signal: claimed.signal, builtDocument: built.document, renderer,
+              bridge: initialBridge, storage, allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+              commitDocumentGeometry: ports.commitDocumentGeometry, runDenoise: denoiseRunner.run,
+              keepCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c) });
+            if (made.code !== 'committed') return made;
+            const { historyCommand, published, postState, keptDigest } = made;
             // The tab mirror can lag the store publication until the next render. Use the
             // verified published document for the readback, then require the mirror to agree.
             const liveEnv = ports.readEnvironment();

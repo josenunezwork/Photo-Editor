@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ed8ac04227f89b0a0a6d13e895fdf7f8074fe480",
-  "editorRevision": "ed8ac04227f89b0a0a6d13e895fdf7f8074fe480",
+  "qualifiedBase": "f7f1dacf15f91fd1149576aacb5943624d219356",
+  "editorRevision": "f7f1dacf15f91fd1149576aacb5943624d219356",
   "files": [
     {
       "path": "index.html",
@@ -2966,8 +2966,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "0ff2797712240136fabaed233dcacabc140015447c94b4834dcc02a65e0248de",
-      "bytes": 265474
+      "sha256": "757a0f9025b141ce08071294f9c51f408b03e554a42a400e1e30a890bef4aac9",
+      "bytes": 265679
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3061,8 +3061,8 @@
     },
     {
       "path": "src/engine/gl/creativePartnerGpuProof.ts",
-      "sha256": "eb5e7061b0624cc537438c8940d42faa9d4b68d062d3ef4674068677899b9070",
-      "bytes": 29635
+      "sha256": "b7c095fa78453665207c49990eef00e5e3a90bab28a1879a4c7a3773900b8337",
+      "bytes": 30734
     },
     {
       "path": "src/engine/gl/creativePartnerTileReadback.ts",
@@ -13121,8 +13121,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "2ff33fc2320c4432b01317b0726e9a6e4510e98d5dc9176ac00e23ea28402ac2",
-      "bytes": 135237
+      "sha256": "e6921eae4d7f745dacf8b61fca18f5b74defe185263ff951495e9724a090df9c",
+      "bytes": 128769
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
@@ -13131,13 +13131,13 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeepCommits.ts",
-      "sha256": "bf6bc719dab2507ee6df274af669172399d428dafdc8dc91d51989666a6aa14f",
-      "bytes": 21362
+      "sha256": "111258561d8a8efb2ae4321d48c13bdfd6ed09adf7b85deeefa77ee4a09bf8d6",
+      "bytes": 30344
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeptProof.ts",
-      "sha256": "55a9cb7debc0dac3673a2726e0336efa1473ec0b790fe5affb63702f07d13dbf",
-      "bytes": 14961
+      "sha256": "0466a5f07407061d08f7da61e35b27e35e23dd3918cd51aa6bad87f67680161d",
+      "bytes": 18521
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerLayerFromArea.ts",
@@ -13596,8 +13596,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "691d4d7a4ad07daf210839830ae60536ab4dd1de414da43632b3f3e427f13211",
-      "bytes": 330481
+      "sha256": "b450925e7f1f4b5805a700454bf5b7eddeded55a943221a9dbc8890c2782ab9a",
+      "bytes": 331677
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -18426,8 +18426,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "68ffc0ac058ac179b37916fd6acf7c572e01274bb1dfe0ccea9c35fe70da34d7",
-      "bytes": 151256
+      "sha256": "57c7f0e8c7fbc3d30816632f405493298a59a80d06d9aa589cc2c1f46fe57bf8",
+      "bytes": 151376
     }
   ]
 }

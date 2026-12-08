@@ -4,7 +4,8 @@ import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creat
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
-import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
+import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, type CreativePartnerTileRectV1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
+import { CREATIVE_PARTNER_TILE_BATCH_LIMIT_V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { effectStackIsPointwise } from '@/engine/ops/opSpatialClass';
 
 /** Proves alpha and the unedited complement on the actual installed regional graph. */
@@ -19,13 +20,22 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   const { width, height } = document;
   const pool = createCreativePartnerProofBufferPoolV1();
   const current = () => { try { return !signal.aborted && input.isCurrent() && !signal.aborted; } catch { return false; } };
-  if (!pool || !current() || !Number.isSafeInteger(width * height) || width < 1 || height < 1
+  // The caller's currentness check is complete and costly (model serialisation, resource witnesses, GL error
+  // reads). It is evaluated in full after every await (`refresh`); between two awaits no other task can run, so
+  // the latch it leaves (`latched`) is the same answer for the captures' and reads' own synchronous checks.
+  // Nothing read is used before a full check after the read's await, and once false the latch stays false.
+  let live = current();
+  const latched = () => live && !signal.aborted;
+  const refresh = () => { live = live && current(); return live; };
+  if (!pool || !live || !Number.isSafeInteger(width * height) || width < 1 || height < 1
     || compiled.proofStages.length > 3 || compiled.resourcePlan.length !== compiled.proofStages.length) return false;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
   const bytesPerPixel = storage === 'rgba8' ? 4 : 8;
   const maximumRetainedBytes = width * height * bytesPerPixel * 2;
   const maxTilePixels = Math.min(width, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1) * Math.min(height, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1);
-  const lease = pool.reserve(maxTilePixels * (storage === 'rgba8' ? 8 : 32));
+  // Tile reads go in batches of consecutive tiles, one GL error scope per batch (see `readCreativePartnerNativeTilesV1`).
+  const batchLimit = typeof renderer.readCreativeNativeCaptureTilesInto === 'function' ? CREATIVE_PARTNER_TILE_BATCH_LIMIT_V1 : 1;
+  const lease = pool.reserve(maxTilePixels * batchLimit * (storage === 'rgba8' ? 8 : 32));
   if (!lease) { pool.dispose(); return false; }
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -55,8 +65,8 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
     const translucentBelow = (layers: Document['layers']): boolean => input.sourceAllowsTranslucent === true
       || layers.some(candidate => candidate.visible && isTransparentFillLayer(candidate));
     const maxAlpha = storage === 'rgba8' ? 255 : 1;
-    const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
-    const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
+    const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4 * batchLimit) : new Float32Array(maxTilePixels * 4 * batchLimit);
+    const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4 * batchLimit) : new Float32Array(maxTilePixels * 4 * batchLimit);
     const selection = compiled.proofStages.length === 0 ? document.selection : null;
     const stageCount = selection ? 1 : compiled.proofStages.length;
     for (let stageIndex = 0; stageIndex < stageCount; stageIndex += 1) {
@@ -82,7 +92,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         const index = document.layers.findIndex(layer => layer.id === stage.adjustmentLayerId);
         const layer = document.layers[index];
         const nativeMask = renderer.resources.getMask(stage.adjustmentLayerId);
-        if (!current() || !mask || mask.region.polarity !== 'edit-inside' || mask.region.width !== width || mask.region.height !== height
+        if (!refresh() || !mask || mask.region.polarity !== 'edit-inside' || mask.region.width !== width || mask.region.height !== height
           || !(mask.alpha8 instanceof Uint8Array) || mask.alpha8.length !== width * height
           || resource?.kind !== 'mask-only' || resource.targetLayerId !== stage.adjustmentLayerId || resource.regionId !== stage.regionId
           || index <= previousIndex || index < 1 || !layer || layer.type !== 'adjustment' || !layer.hasMask || !layer.maskEnabled
@@ -103,24 +113,30 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         renderer.invalidate();
         const largeSource = width * height > CREATIVE_MAX_SOURCE_PIXELS_V1;
         before = await renderer.openCreativeNativeCapture(beforeDocument,
-          { signal: controller.signal, isCurrent: current, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
-        if (!before || !current()) return false;
+          { signal: controller.signal, isCurrent: latched, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
+        if (!before || !refresh()) return false;
         if (largeSource) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
-          if (!current() || !renderer.creativeNativeCaptureIsCurrent(before)) return false;
+          if (!refresh() || !renderer.creativeNativeCaptureIsCurrent(before)) return false;
         }
         after = await renderer.openCreativeNativeCapture(afterDocument,
-          { signal: controller.signal, isCurrent: current, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
-        if (!after || !current() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
+          { signal: controller.signal, isCurrent: latched, maxRetainedBytes: maximumRetainedBytes, localPreview: true });
+        if (!after || !refresh() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
           || before.storage !== storage || after.storage !== storage) return false;
-        const valid = () => current() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
-        if (largeSource && !stageAllowsAlphaIncrease && !stageAllowsMaskedAlphaChange && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
+        // `valid` re-runs the caller's check in full; `validLatched` is for synchronous checks between two awaits.
+        const valid = () => refresh() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
+        const validLatched = () => latched() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
+        // Above 3 MP the GPU applies the same per-texel rules (alpha reduction, increase or in-range change inside
+        // the mask; every channel exact outside it) to every texel, so no full-size frame comes back to the CPU.
+        if (largeSource && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
           if (!valid()) return false;
           const verified = await renderer.verifyCreativeNativeComplementGpu(before, after, coverageValues, {
             signal: controller.signal,
             isCurrent: valid,
             allowMaskedAlphaReduction: stageAllowsAlphaReduction,
+            allowMaskedAlphaIncrease: stageAllowsAlphaIncrease,
+            allowMaskedAlphaRange: stageAllowsMaskedAlphaChange,
           });
           if (!verified || !valid()) return false;
           if (
@@ -149,35 +165,60 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
           }
           continue;
         }
+        const edge = CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, columns = Math.ceil(width / edge);
+        const tileAt = (index: number): CreativePartnerTileRectV1 => {
+          const x = index % columns * edge, y = Math.floor(index / columns) * edge;
+          const tileWidth = Math.min(edge, width - x), tileHeight = Math.min(edge, height - y);
+          return Object.freeze({ index, x, y, width: tileWidth, height: tileHeight, glY: height - y - tileHeight });
+        };
+        const readInto = async (ticket: NonNullable<typeof before>, reads: readonly Readonly<{ tile: CreativePartnerTileRectV1; target: Uint8Array | Float32Array }>[]) => {
+          if (batchLimit > 1) return renderer.readCreativeNativeCaptureTilesInto(ticket, { reads, pool, lease, signal: controller.signal, isCurrent: validLatched, localPreview: true });
+          const count = await renderer.readCreativeNativeCaptureTileInto(ticket, { tile: reads[0]!.tile, target: reads[0]!.target, pool, lease, signal: controller.signal, isCurrent: validLatched, localPreview: true });
+          return count === false ? false : [count];
+        };
         let deadline = performance.now() + 8;
-        for (let tile = coverage.next(); tile; tile = coverage.next()) {
-          if (!valid()) return false;
-          const pixels = tile.width * tile.height;
-          const a = first.subarray(0, pixels * 4);
-          const b = second.subarray(0, pixels * 4);
-          const baseCount = await renderer.readCreativeNativeCaptureTileInto(before, { tile, target: a, pool, lease, signal: controller.signal, isCurrent: valid, localPreview: true });
-          const resultCount = await renderer.readCreativeNativeCaptureTileInto(after, { tile, target: b, pool, lease, signal: controller.signal, isCurrent: valid, localPreview: true });
-          if (baseCount !== pixels || resultCount !== pixels || !valid()) return false;
-          for (let y = 0; y < tile.height; y += 1) for (let x = 0; x < tile.width; x += 1) {
-            const maskOffset = (height - 1 - (tile.glY + y)) * width + tile.x + x;
-            const offset = (y * tile.width + x) * 4;
-            const selected = coverageValues[maskOffset]!;
-            if (!Number.isFinite(selected) || selected < 0 || (selection && selected > 1)) return false;
-            for (let channel = 0; channel < 4; channel += 1) {
-              const left = a[offset + channel]!, right = b[offset + channel]!;
-              if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
-              if (channel === 3 && stageAllowsAlphaReduction && selected > 0) {
-                if (right < 0 || right > left || left > maxAlpha) return false;
-              } else if (channel === 3 && stageAllowsAlphaIncrease && selected > 0) {
-                if (left < 0 || right < left || right > maxAlpha) return false;
-              } else if (channel === 3 && stageAllowsMaskedAlphaChange && selected > 0) {
-                if (left < 0 || left > maxAlpha || right < 0 || right > maxAlpha) return false;
-              } else if ((channel === 3 || selected === 0) && left !== right) {
-                return false;
+        for (let head = coverage.next(); head; head = coverage.next()) {
+          if (!validLatched()) return false;
+          const tiles: CreativePartnerTileRectV1[] = [];
+          for (let index = head.index; index < Math.min(coverage.tileCount, head.index + batchLimit); index += 1) tiles.push(index === head.index ? head : tileAt(index));
+          const baseReads: Readonly<{ tile: CreativePartnerTileRectV1; target: Uint8Array | Float32Array }>[] = [];
+          const resultReads: typeof baseReads = [];
+          let scratch = 0;
+          for (const tile of tiles) {
+            const elements = tile.width * tile.height * 4;
+            baseReads.push(Object.freeze({ tile, target: first.subarray(scratch, scratch + elements) }));
+            resultReads.push(Object.freeze({ tile, target: second.subarray(scratch, scratch + elements) }));
+            scratch += elements;
+          }
+          const baseCounts = await readInto(before, baseReads);
+          if (!baseCounts || !valid()) return false;
+          const resultCounts = await readInto(after, resultReads);
+          if (!resultCounts || !valid() || baseCounts.length !== tiles.length || resultCounts.length !== tiles.length) return false;
+          for (let at = 0; at < tiles.length; at += 1) {
+            const tile = tiles[at]!, pixels = tile.width * tile.height;
+            const a = baseReads[at]!.target, b = resultReads[at]!.target;
+            if (baseCounts[at] !== pixels || resultCounts[at] !== pixels) return false;
+            for (let y = 0; y < tile.height; y += 1) for (let x = 0; x < tile.width; x += 1) {
+              const maskOffset = (height - 1 - (tile.glY + y)) * width + tile.x + x;
+              const offset = (y * tile.width + x) * 4;
+              const selected = coverageValues[maskOffset]!;
+              if (!Number.isFinite(selected) || selected < 0 || (selection && selected > 1)) return false;
+              for (let channel = 0; channel < 4; channel += 1) {
+                const left = a[offset + channel]!, right = b[offset + channel]!;
+                if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+                if (channel === 3 && stageAllowsAlphaReduction && selected > 0) {
+                  if (right < 0 || right > left || left > maxAlpha) return false;
+                } else if (channel === 3 && stageAllowsAlphaIncrease && selected > 0) {
+                  if (left < 0 || right < left || right > maxAlpha) return false;
+                } else if (channel === 3 && stageAllowsMaskedAlphaChange && selected > 0) {
+                  if (left < 0 || left > maxAlpha || right < 0 || right > maxAlpha) return false;
+                } else if ((channel === 3 || selected === 0) && left !== right) {
+                  return false;
+                }
               }
             }
+            if (!coverage.accept(tile)) return false;
           }
-          if (!coverage.accept(tile)) return false;
           if (performance.now() >= deadline) {
             await new Promise<void>(resolve => setTimeout(resolve, 0));
             if (!valid()) return false;
@@ -190,7 +231,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         if (before) renderer.releaseCreativeNativeCapture(before);
       }
     }
-    const ok = current();
+    const ok = refresh();
     if (!ok) promotedFinalComposite = false;
     return ok;
   } catch { promotedFinalComposite = false; return false; }
