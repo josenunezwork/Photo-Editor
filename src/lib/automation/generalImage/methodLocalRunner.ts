@@ -313,6 +313,9 @@ export interface LocalMethodReceipt {
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
   /** Recorded on `source-enlargement-required` refusals: true when the product fills at least `keepSizeMinFill` at native size. */
   readonly keepSizeEligible?: boolean;
+  /** Recorded on `source-enlargement-required` refusals: the scale the framing needs and the most the Look allows. */
+  readonly requiredEnlargement?: number;
+  readonly enlargementLimit?: number;
   readonly derived?: LocalMethodDerivedSummary;
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
@@ -1660,7 +1663,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (rectangularMarkOverlap && (!outlineRoute || matchesLegacyLocalMethodCatalog(artifact))) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {
-      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill) };
+      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill),
+        requiredEnlargement: Math.round(transform.scale * 100) / 100, enlargementLimit: maxEnlargement };
       return refuse('source-enlargement-required');
     }
     if (whenTooSmall === 'keep-size' && framingOptions

@@ -91,6 +91,8 @@ export async function runPaidOutline(input: {
   readonly pricing: PaidOutlinePricing;
   readonly send: PaidOutlineSend;
   readonly model?: string;
+  /** The most photos to send in this run, whatever the cap would still allow. */
+  readonly maxPhotos?: number;
   readonly concurrency?: number;
   readonly log?: (line: string) => void;
 }): Promise<PaidOutlineOutcome> {
@@ -117,7 +119,7 @@ export async function runPaidOutline(input: {
   const before = ledger.committedMicros();
   const affordable = Math.max(0, Math.floor((input.capMicros - before) / reserveMicros));
   input.log?.(`Paid outline: ${pending.length} held photo(s) would be sent to Google (${model}), each as one 1K copy, up to ${usd(reserveMicros)} a photo`
-    + ` (${usd(pending.length * reserveMicros)} in all). Cap ${usd(input.capMicros)}, already used ${usd(before)}: at most ${Math.min(affordable, pending.length)} will be sent.`);
+    + ` (${usd(pending.length * reserveMicros)} in all). Cap ${usd(input.capMicros)}, already used ${usd(before)}: at least ${Math.min(affordable, pending.length, input.maxPhotos ?? Infinity)} can be sent${input.maxPhotos === undefined ? '; calls that cost less than the reservation leave room for more, so use --paid-outline-max to limit the count' : `, never more than ${input.maxPhotos}`}.`);
   let sent = 0;
   let stopped: string | null = null;
   const one = async (row: MethodRunRow) => {
@@ -134,8 +136,10 @@ export async function runPaidOutline(input: {
     const body = buildGeminiOutlineBody({ carrier, plan, model });
     // Re-checked after the awaits above: another photo's call may have stopped the run meanwhile.
     if (stopped) return done({ status: 'not-sent', reason: stopped });
-    if (!await ledger.reserve(sha, reserveMicros)) return done({ status: 'not-sent', reason: 'spend-cap' });
+    if (input.maxPhotos !== undefined && sent >= input.maxPhotos) return done({ status: 'not-sent', reason: 'photo-limit' });
+    // Counted before the reservation's await, so photos in flight together cannot pass the limit.
     sent += 1;
+    if (!await ledger.reserve(sha, reserveMicros)) { sent -= 1; return done({ status: 'not-sent', reason: 'spend-cap' }); }
     let wire: PaidOutlineWire | null = null;
     try { wire = await input.send(body); } catch { wire = null; }
     if (!wire || !Number.isSafeInteger(wire.httpStatus) || wire.httpStatus >= 500) {

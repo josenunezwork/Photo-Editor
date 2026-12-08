@@ -1,5 +1,5 @@
 import { open, readFile } from 'node:fs/promises';
-import { isRecord } from '@/lib/guards';
+import { geminiImageActualCost, geminiRegionalLowCostBound, geminiTotalsOnlyCost } from '../generalImageWorker/imagePrices';
 
 /**
  * Money for the release command's paid outline: the cap the person typed, the price of one call, and an append-only
@@ -21,28 +21,14 @@ export interface PaidOutlinePricing {
   actual(model: string, usage: unknown): number | null;
 }
 
-const tokens = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
 /**
- * Nano Banana 3 standard rates, per million tokens: $1.50 input, $7.50 text and thinking output, $30 image output; one
- * 1K image is 1,120 tokens ($0.0336). STAND-IN for the `gemini-nano-banana-3` row of `imagePrices.ts` on the unlanded
- * cx/banana3 branch (source and review date are recorded there): once that lands, build this object from that row and
- * delete these numbers. The reservation allows 2,048 input tokens (one 1K carrier and the prompt measured near 1,100),
- * the image, and 4,096 thinking tokens at `thinking_level: medium`.
+ * Nano Banana 3 from the reviewed price row in `imagePrices.ts`. The reservation is that file's bound for a 1K regional
+ * call at `thinking_level: medium` (two 1K images in, one out, the thinking allowance); the real cost is its
+ * usage arithmetic, falling back to the totals-only price when the reply does not classify its tokens.
  */
 export const NANO_BANANA_3_OUTLINE_PRICING: PaidOutlinePricing = Object.freeze({
-  reserve: (model: string) => model === 'gemini-nano-banana-3' ? Math.ceil(2048 * 1.5 + 33_600 + 4096 * 7.5) : null,
-  actual: (model: string, usage: unknown) => {
-    if (model !== 'gemini-nano-banana-3' || !isRecord(usage)) return null;
-    const { total_input_tokens: input, total_output_tokens: output, total_thought_tokens: thought = 0 } = usage;
-    if (!tokens(input) || !tokens(output) || !tokens(thought)) return null;
-    // Only output the reply itself classifies as text gets the text rate; anything unclassified is charged as image.
-    const text = Array.isArray(usage.output_tokens_by_modality)
-      ? usage.output_tokens_by_modality.reduce<number>((sum, part) => sum
-        + (isRecord(part) && part.modality === 'text' && tokens(part.tokens) ? part.tokens : 0), 0) : 0;
-    if (text > output) return null;
-    return Math.ceil(input * 1.5 + (output - text) * 30 + (text + thought) * 7.5);
-  },
+  reserve: (model: string) => geminiRegionalLowCostBound(model, 1024, 1024, 512, 'medium', 0),
+  actual: (model: string, usage: unknown) => (geminiImageActualCost(model, usage, '1K') ?? geminiTotalsOnlyCost(model, usage))?.chargedMicros ?? null,
 });
 
 export type PaidOutlineSettlement = 'actual' | 'upper-bound' | 'no-charge';

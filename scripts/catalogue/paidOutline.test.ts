@@ -159,6 +159,15 @@ describe('paid outline: spend', () => {
     expect(again.summary.sent).toBe(0);
   });
 
+  it('never sends more photos than the count limit, even when the cap has room', async () => {
+    const { input, out, rows } = await folder(['a.png', 'b.png', 'c.png']);
+    const send = provider();
+    const result = await runPaidOutline({ input, out, rows, capMicros: 5_000_000, pricing, send, concurrency: 3, maxPhotos: 2 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result.summary).toMatchObject({ sent: 2, notSent: 1 });
+    expect(result.summary.photos.filter(photo => photo.reason === 'photo-limit')).toHaveLength(1);
+  });
+
   it('charges the whole reservation and stops when a reply is lost or cannot be priced', async () => {
     const { input, out, rows } = await folder(['a.png']);
     const lost = await runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send: async () => { throw new Error('socket'); } });

@@ -20,6 +20,8 @@ export interface ReleaseOptions {
   input: string; out: string; look?: string; concurrency?: number; jobs?: number; dryRun?: boolean;
   /** `--paid-outline`: the spend cap in micro-dollars. Absent, the release sends nothing anywhere. */
   paidOutlineCapMicros?: number;
+  /** `--paid-outline-max`: the most photos one run may send. */
+  paidOutlineMaxPhotos?: number;
 }
 
 /**
@@ -29,6 +31,14 @@ export interface ReleaseOptions {
  * ones). Method, which removes logos, then handles the photo.
  */
 export const RELEASE_BLOCKING_QC = ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'] as const;
+
+/**
+ * How far the fallback Look may enlarge a product to fill its frame. Measured on the folder's 24 MP originals reduced and
+ * enlarged again with the Method's own linear resample: at 1.5x edges stay clean and fine texture keeps about a third of
+ * its energy (0.43 at the old 1.25x); at 2x edges are visibly soft and texture falls to 0.14-0.22. 1.5x is also the most
+ * a Look may ask for. A photo that needs more stays held, with the factor it needs in its reason.
+ */
+export const RELEASE_MAX_ENLARGEMENT = 1.5;
 
 const MAX_RELEASE_WORKERS = 8;
 function workerNumber(name: string, value: number | undefined, max: number): number | undefined {
@@ -60,7 +70,7 @@ interface ReleaseDependencies {
   prepare: (options: Options) => Promise<readonly PrepareRow[]>;
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
   /** Only called with `--paid-outline`. */
-  outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number }) => Promise<PaidOutlineOutcome>;
+  outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
 }
 const dependencies: ReleaseDependencies = {
   prepare: async options => {
@@ -92,20 +102,21 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
       continue;
     }
     const value = args[++i];
-    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
+    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
       throw new Error('Unknown, repeated or missing argument: ' + key);
     }
-    if (key === '--concurrency' || key === '--jobs') {
+    if (key === '--concurrency' || key === '--jobs' || key === '--paid-outline-max') {
       if (!/^[1-9]\d{0,2}$/u.test(value)) throw new Error(key + ' must be a positive integer.');
       values.set(key, value);
     } else values.set(key, key === '--spend-cap' ? value : refuseHeldOutPath(resolve(value)));
   }
   if (!values.has('--in') || !values.has('--out')) throw new Error('--in and --out are required.');
-  if (values.has('--spend-cap') && !values.has('--paid-outline')) throw new Error('--spend-cap is only for --paid-outline.');
+  if ((values.has('--spend-cap') || values.has('--paid-outline-max')) && !values.has('--paid-outline')) throw new Error('--spend-cap and --paid-outline-max are only for --paid-outline.');
   return { input: values.get('--in')!, out: values.get('--out')!, ...(values.has('--look') ? { look: values.get('--look')! } : {}),
     ...(values.has('--concurrency') ? { concurrency: Number(values.get('--concurrency')) } : {}),
     ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}),
-    ...(values.has('--paid-outline') ? { paidOutlineCapMicros: paidOutlineSpendCap(values.get('--spend-cap')) } : {}) };
+    ...(values.has('--paid-outline') ? { paidOutlineCapMicros: paidOutlineSpendCap(values.get('--spend-cap')) } : {}),
+    ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -148,6 +159,13 @@ function reasonText(reason: string): string {
   return reason.split('\n', 1)[0]!.trim().replace(/^page\.evaluate: (?:Error: )?/u, '');
 }
 
+/** Says how much enlargement a too-small photo needs, so the owner knows what to supply. */
+function enlargementReason(failure: string, execution: unknown): string {
+  const needs = (execution as { requiredEnlargement?: unknown } | undefined)?.requiredEnlargement;
+  return failure === 'source-enlargement-required' && typeof needs === 'number'
+    ? `source-enlargement-required(needs=${needs.toFixed(2)}x,limit=${((execution as { enlargementLimit?: number }).enlargementLimit ?? RELEASE_MAX_ENLARGEMENT).toFixed(2)}x: supply a larger photo, or pass a --look with a smaller size)` : failure;
+}
+
 // Qualification reasons carry per-photo measurements in brackets, which would give every photo its
 // own group; group by the check and leave the measurements in the row's reasons.
 function reasonGroup(reason: string): string {
@@ -183,7 +201,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ...(!row.approvedForRelease && !row.exceptions.some(e => e.blocking) ? ['prepare:' + row.status] : []),
     ].map(reasonText)))];
     const methodReasons = fallback?.status === 'needs-check'
-      ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures,
+      ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
     return {
@@ -275,7 +293,7 @@ async function resolveRelease(options: ReleaseOptions) {
   const edge = releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
     : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
-      background: '#ffffff', margin: 0.075, shadow: 'keep', logos: { policy: 'remove' } })).definition;
+      background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: RELEASE_MAX_ENLARGEMENT, logos: { policy: 'remove' } })).definition;
   const invocation = await resolveLocalMethodInvocation(raw);
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
   const target = invocation.method.artifact.targetProfile;
@@ -351,7 +369,8 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
         sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs });
       if (options.paidOutlineCapMicros !== undefined) {
         if (!ports.outline) throw new Error('Paid outline is not available.');
-        const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros });
+        const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros,
+          ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) });
         outline = { summary: paid.summary, rows: [] };
         // A second Method pass in its own folder, over just the photos with an admitted outline, so the first pass's
         // journal (and every output it already wrote) is left exactly as it was.

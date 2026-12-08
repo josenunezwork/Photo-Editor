@@ -1,6 +1,6 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run]
-    [--paid-outline --spend-cap USD]
+    [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
 Input is a flat PNG/JPEG folder. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
   sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long
@@ -9,6 +9,8 @@ Input is a flat PNG/JPEG folder. Without --look the fallback Look is a white squ
   the count). \`audit-set\` shows the same size.
 Other files are not processed but are listed under "skipped" in the plan and report: WebP, TIFF, HEIC and other
   photo formats, and subfolders, count as not released (exit 2); dotfiles are ignored.
+The fallback Look enlarges a product by at most 1.5x to fill the frame; a photo that needs more is held as
+  source-too-small with the factor it needs, and wants a larger original or a --look with a smaller size.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this
@@ -19,7 +21,8 @@ Method learns shared marks and captions from every original in the folder; relea
   the output's pixels still come from your original. Before the first call it
   prints how many photos would be sent and the most they can cost. The price of a call is reserved before it starts,
   the real cost is read from the reply, and no call starts that could pass the cap. The cap is in US dollars, has no
-  default, and counts every earlier run of the same --out. Answers are saved, so a rerun sends nothing twice.
+  default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one
+  run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice.
 --help  Print this text from anywhere on the command line.
 Rerun the same command to verify and resume. Keep sources and Look unchanged.
 Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
