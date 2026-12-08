@@ -181,6 +181,12 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
     executor: 'device', available: () => true,
     description: 'Repair JPEG compression artefacts (8×8 blockiness, ringing beside edges, blurred colour edges) without inventing detail. Use for requests to fix compression, JPEG artefacts, blockiness or pixelation, or as a first clean-up before other edits. Use a pre patch on whole-photo with detail="none" and params={}. Pixels with no measured artefact stay exact.',
   },
+  'repair-glare': {
+    parameters: {},
+    measurements: ['specular-glare', 'outside-glare-exact'],
+    executor: 'device', available: () => true,
+    description: 'Reduce specular glare, hotspots and reflections of light on glossy packaging, glass, metal or plastic. Recovers the surface colour and the print visible under the reflection; white print and white surfaces are not reflections and stay unchanged. Use a pre patch with where on the product part (or whole-photo), detail="none" and params={}. Pixels with no measured reflection stay exact.',
+  },
 } as const satisfies Record<string, OperationDefinition>;
 
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
