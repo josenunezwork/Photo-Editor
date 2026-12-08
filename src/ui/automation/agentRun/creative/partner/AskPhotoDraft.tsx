@@ -222,6 +222,8 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const widthLayout = askDraftBarLayout(useElementWidth(section));
   const [controls, setControls] = useState<HTMLElement | null>(null);
   const [nameSqueezed, setNameSqueezed] = useState(false);
+  const settling = useRef(false);
+  settling.current = keep.pending || holding;
   const layout = nameSqueezed ? { ...widthLayout, stacked: true } : widthLayout;
   const statusId = useId();
   const visibleNameRef = useRef<HTMLParagraphElement | null>(null);
@@ -246,6 +248,9 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     const visible = visibleNameRef.current;
     if (!section || !controls || !visible) return undefined;
     const measure = () => {
+      // A Keep settling, or Before held, changes what the bar says for a moment. Restacking for that made the bar
+      // taller and re-zoomed the photo as it was being kept or compared; the bar holds the rows it had.
+      if (settling.current) return;
       let beside = 0;
       for (const child of Array.from(visible.parentElement?.children ?? [])) if (child !== visible) beside += (child as HTMLElement).offsetWidth + 8;
       setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside));
@@ -309,7 +314,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       '--ask-strength-slider-width': `${layout.slider}px`,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
-    className={`pointer-events-auto absolute z-[9] grid min-h-10 focus-ring -translate-x-1/2 items-center gap-x-2 gap-y-1 rounded-floating border border-border floating-material py-1.5 pl-3 pr-1.5 shadow-xl shadow-black/30 ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
+    className={`group/askbar pointer-events-auto absolute z-[9] grid min-h-10 focus-ring -translate-x-1/2 items-center gap-x-2 gap-y-1 rounded-floating border border-border floating-material py-1.5 pl-3 pr-1.5 shadow-xl shadow-black/30 ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
     <div className="flex min-w-0 items-center gap-2" data-ask-name-truncated={nameOverflow || undefined}>
       <p ref={visibleNameRef} className="relative min-w-0 truncate text-[12px] font-medium leading-4 text-primary" data-ask-draft-name="true" title={displayName}>
         <span ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
@@ -332,14 +337,24 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       title={askKeyTitle(ASK_COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{ASK_COPY.discard}</button>
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
         place never moves; the line beside the name says when it is checking or keeping. */}
+    {/* A draft that left the photo as it was ("Undo that", strength at 0 %) has nothing to keep. Keep is then not shown,
+        rather than sitting disabled, and the line beside the name says why; it keeps its seat so the bar does not reflow
+        as the strength slider passes through 0. */}
     <button type="button" className={`${ASK_DRAFT_BAR_KEEP_CLASS} ml-1.5`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
-      aria-describedby={keep.samePhoto ? statusId : undefined} disabled={!keep.canKeep} onClick={keep.keep}
+      disabled={!keep.canKeep} onClick={keep.keep} style={keep.samePhoto ? { visibility: 'hidden' } : undefined}
       onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
       onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
       onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
       onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
       title={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button>
     </div>
+    {/* The review keys work from the bar, not from the Ask box (K there is a letter). Said while the keyboard is on the
+        bar, which is where Esc from the box lands; it floats over the bar so the bar, and the photo's fit, keep their size. */}
+    <p aria-hidden="true" data-ask-draft-keys="true" className="pointer-events-none absolute bottom-full left-3 z-[10] mb-1.5 hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md group-focus-within/askbar:flex">
+      {keep.samePhoto ? null : <><kbd className="font-sans text-primary">{ASK_ARIA_KEYS.keep}</kbd> {ASK_COPY.keep}<span aria-hidden="true">·</span></>}
+      <kbd className="font-sans text-primary">{ASK_COPY.draftKeysEscape}</kbd> {ASK_COPY.discard}<span aria-hidden="true">·</span>
+      {ASK_COPY.draftKeysHold} <kbd className="font-sans text-primary">{ASK_ARIA_KEYS.before}</kbd> {ASK_COPY.before}
+    </p>
     {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
       <div
         data-ask-draft-meta="true"

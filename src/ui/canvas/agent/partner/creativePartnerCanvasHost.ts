@@ -2229,6 +2229,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         },
       });
     },
+    warmAudition(graph) {
+      if (!disposed && !recovering) starterAudition.warm(graph);
+    },
     async audition(graph, options) {
       const rules = mapProjectBriefRules(currentAskProject()?.brief);
       if (rules.protectLabelColours || rules.protectWhiteBackground) return refused('unsupported');

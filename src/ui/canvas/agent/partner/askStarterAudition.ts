@@ -2,6 +2,7 @@ import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/autom
 import { parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
+import { requestProgramWarmup } from '@/lib/shell/programWarmupRequest';
 import { createId } from '@/model/Layer';
 import type { CreativePartnerCandidateAdapterDependenciesV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import type { CreativePartnerAuditionV1 } from './creativePartnerCanvasTypes';
@@ -42,6 +43,19 @@ export function createAskStarterAudition(ports: Ports) {
     const next = adopt(entry.graph, entry.presentation, entry.mask);
     if (next.code === 'auditioning') {
       entry.delegated = next;
+    }
+  };
+  /**
+   * Asks the renderer to compile, in its idle time, the programs a first draft of `graph` would draw with (plain and
+   * with a protected light background). Nothing is drawn or shown; without it the first request of a session waits on
+   * those compiles.
+   */
+  const warm = (graph: CreativeAssignmentGraphV1): void => {
+    const live = ports.readEnvironment();
+    const parsed = live ? parseCreativeAssignmentGraphV1(graph) : null;
+    if (!live || !parsed) return;
+    for (const preview of [compileAskStarterGraphDocumentV1(live.document, parsed), compileAskLightBackgroundGraphDocumentV1(live.document, parsed)?.document]) {
+      if (preview) requestProgramWarmup(preview.layers.flatMap(layer => layer.effects), preview.width, preview.height);
     }
   };
   const show = (graph: CreativeAssignmentGraphV1, presentation: TransientDocumentPreviewPresentation, mask?: LightBackgroundMask | null): CreativePartnerAuditionV1 | CreativeAssignmentRefusedV1 => {
@@ -101,5 +115,5 @@ export function createAskStarterAudition(ports: Ports) {
     ports.markDirty();
     return handle;
   };
-  return { show, clear, transferTo };
+  return { show, clear, transferTo, warm };
 }
