@@ -10011,8 +10011,12 @@ export function CanvasView() {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
     // A lost, restoring or failed display shows no photo. A press on that
     // blank surface must not move, paint or pick what the person cannot see.
+    if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {
+      event.preventDefault();
+      return;
+    }
     // Under a Keep's presentation hold the photo on screen is a frozen draft frame, not the document a press would edit.
-    if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current) || canvasPresentationHeld()) {
+    if (canvasPresentationHeld()) {
       event.preventDefault();
       return;
     }
