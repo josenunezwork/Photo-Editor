@@ -2132,6 +2132,7 @@ export class OpExecutor {
       const sourceFinish = node.params.sourceFinish;
       const hasSourceFinish = typeof sourceFinish === 'string' && /^#[\da-f]{6}$/iu.test(sourceFinish) && sourceFinish !== '#000000';
       program.setUniform('uSourceFinish', hasSourceFinish ? colorParam(node, 'sourceFinish', '#808080') : [0, 0, 0]);
+      program.setUniform('uFinishLayers', hasSourceFinish && node.params.finishLayers === 1 ? 1 : 0);
       this.quad.drawFullscreen(program);
     });
   }

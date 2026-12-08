@@ -24,7 +24,9 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'color-range' } & import('./colorTreatments').ColorRangeValues>
   /** A measured on-device recolour of a private subject region: `referenceLumaPermille` is the finish's own luma, which lands on the named colour. */
   | Readonly<{ kind: 'recolor'; redByte: number; greenByte: number; blueByte: number; referenceLumaPermille: number; amountPermille: number;
-    sourceFinishRgb24?: number }>
+    sourceFinishRgb24?: number;
+    /** With `sourceFinishRgb24`: paint the finish's diffuse layer and keep its gloss (the tritone shader's two-layer branch). */
+    finishLayers?: 1 }>
   | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
   | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number }>

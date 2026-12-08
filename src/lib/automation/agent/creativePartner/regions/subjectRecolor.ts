@@ -455,11 +455,23 @@ function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly
 }
 
 /**
+ * The colour a neutral finish lit at `reference` (sRGB luma) shows after painting it `target`: the named colour on a
+ * light finish, a deeper shade of it on a dark one (`finishDestinationRgb`), except that white or near-white lifts a
+ * dark finish all the way, as white paint over black does; never brighter than white paint's lit tone.
+ */
+function neutralFinishSwatch(target: Rgb, reference: number): Rgb {
+  const lightNeutral = Math.max(...target) - Math.min(...target) <= NEUTRAL_CHROMA && srgbLuma709(...target) >= 200;
+  const rgb = lightNeutral && reference < LIGHT_PAINT_MIN_LIT_LUMA ? target : finishDestinationRgb(target, reference);
+  const peak = Math.max(...rgb);
+  return peak > PAINT_LIT_MAX ? [byte(rgb[0] * PAINT_LIT_MAX / peak), byte(rgb[1] * PAINT_LIT_MAX / peak), byte(rgb[2] * PAINT_LIT_MAX / peak)] : rgb;
+}
+
+/**
  * A white, grey or black object has no hue to shift, so a hue-matched recolour would take only its few tinted pixels
  * (a warm reflection, the floor at its edge). Instead the neutral surface is painted by its luma: the finish's lit
- * tone lands on the named colour (as that finish would show it, see `finishDestinationRgb`), shading and texture keep
- * their luma ratios, specular glints stay the light's colour, pale tinted parts take the colour by their own luma and
- * saturated details keep theirs. Returns undefined when the mark is not mostly neutral (the ordinary hue path
+ * tone lands on the named colour (as that finish would show it, see `neutralFinishSwatch`), the shader's two-layer
+ * branch keeps the shading and holds the gloss at its own level and the light's colour (`finishLayers`), pale tinted
+ * parts take the colour by their own luma and saturated details keep theirs. Returns undefined when the mark is not mostly neutral (the ordinary hue path
  * decides), and null for an unlit black silhouette, which has no shading to carry a colour.
  */
 function prepareNeutralFinishRecolor(
@@ -491,7 +503,8 @@ function prepareNeutralFinishRecolor(
   // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
   const litLuma = histogramPercentile(lumaHistogram, neutral, NEUTRAL_FINISH_LIT_PERCENTILE);
   if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA) return null;
-  const paint = finishPaint(request.destinationRgb, litLuma, histogramPercentile(lumaHistogram, neutral, FINISH_HIGH_PERCENTILE));
+  const swatch = neutralFinishSwatch(request.destinationRgb, litLuma);
+  const grey = byte(litLuma);
   // Each tinted hue is one material: pale ones are painted whole (their stronger patches too), saturated ones kept whole.
   // A material spans neighbouring hue bins, so each bin is judged with its neighbours; a sliver never outvotes the part.
   const binCover = Array.from(tintWeight, (weight, bin) => {
@@ -508,9 +521,6 @@ function prepareNeutralFinishRecolor(
   // Deep shadow (contact shadow, gaps) on a light finish fades out between luma 40 and 80; on a dark finish every shade
   // is the object's own, and the luma map already keeps it dark.
   const shadowStart = litLuma >= 100 ? Math.min(40, litLuma * 0.2) : 0;
-  // Specular glints (well above the lit tone) stay the light's colour, as on painted plastic; on a light finish only
-  // near-white glints do, on a dark finish anything much brighter than its lit tone is reflected light.
-  const glintStart = Math.max(litLuma + 12, Math.min(236, litLuma * 1.8));
   const alpha8 = new Uint8Array(subject.length);
   for (let i = 0; i < subject.length; i++) {
     const weight = subject[i]!;
@@ -521,14 +531,14 @@ function prepareNeutralFinishRecolor(
     const tintCover = tint === 0 ? 1 : 1 - tint + tint * paleCover(hueOf(r, g, b, max, chroma));
     const luma = srgbLuma709(r, g, b);
     const shadowCover = shadowStart > 0 ? Math.max(0, Math.min(1, (luma - shadowStart) / shadowStart)) : 1;
-    // Painted white by ratio, a glint already lands on white; left unpainted it would print as a dark fleck.
-    const glintCover = paint.sourceFinishRgb24 !== undefined ? 1 : Math.max(0, Math.min(1, (glintStart + 12 - luma) / 12));
-    alpha8[i] = Math.round(weight * tintCover * shadowCover * glintCover);
+    // Glints are painted too: the shader keeps their gloss at the light's level, where leaving them unpainted would
+    // print white flecks on a dark colour (or dark flecks on a light one).
+    alpha8[i] = Math.round(weight * tintCover * shadowCover);
   }
-  const [redByte, greenByte, blueByte] = paint.rgb;
+  const [redByte, greenByte, blueByte] = swatch;
   return { alpha8, operation: {
-    kind: 'recolor', redByte, greenByte, blueByte, referenceLumaPermille: paint.referenceLumaPermille, amountPermille: 1000,
-    ...(paint.sourceFinishRgb24 !== undefined ? { sourceFinishRgb24: paint.sourceFinishRgb24 } : {}),
+    kind: 'recolor', redByte, greenByte, blueByte, referenceLumaPermille: Math.max(1, Math.min(1000, Math.round(litLuma / 255 * 1000))),
+    amountPermille: 1000, sourceFinishRgb24: (grey << 16) | (grey << 8) | grey, finishLayers: 1,
   } };
 }
 

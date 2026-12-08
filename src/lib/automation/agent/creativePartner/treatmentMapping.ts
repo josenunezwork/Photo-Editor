@@ -73,6 +73,7 @@ export function mapCreativeAssignmentTreatmentV1(
   let type: AdjustmentNode['type'] = admitted.kind as AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
   let sourceFinish: string | undefined;
+  let finishLayers = false;
   switch (admitted.kind) {
     case 'color-range':
       type = 'hue-saturation';
@@ -93,6 +94,7 @@ export function mapCreativeAssignmentTreatmentV1(
         // reference, scale by the peak channel so highlights keep chromaticity instead of clamping to #ffffff.
         const highlightScale = Math.max(reference, ...linearSwatch);
         sourceFinish = `#${rgb.toString(16).padStart(6, '0')}`;
+        finishLayers = admitted.finishLayers === 1;
         params = { shadow: '#000000', midtone: hexOf(swatch.map(v => v / 255)),
           highlight: hexOf(linearSwatch.map(v => encodeLinear(v / highlightScale) / 255)), amount: unit(admitted.amountPermille) };
         break;
@@ -190,7 +192,7 @@ export function mapCreativeAssignmentTreatmentV1(
       && value.length === spec.defaultValue.length && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= spec.min && item <= spec.max)) continue;
     if (spec.kind !== 'slider' || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) return null;
   }
-  return { id: effectId, type, params: sourceFinish === undefined ? params : { ...params, sourceFinish },
+  return { id: effectId, type, params: sourceFinish === undefined ? params : { ...params, sourceFinish, ...(finishLayers ? { finishLayers: 1 } : {}) },
     enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
 }
 

@@ -91,6 +91,18 @@ function hueSaturation(params: AdjustmentNode['params'], [r, g, b]: Rgb): Rgb {
 function tritone(params: AdjustmentNode['params'], rgb: Rgb): Rgb {
   const y = luma709(rgb), shadow = hex(params.shadow), mid = hex(params.midtone), high = hex(params.highlight);
   const amount = params.amount as number;
+  if (params.sourceFinish && params.finishLayers === 1) {
+    const ref = Math.min(1, Math.max(1e-6, luma709(hex(params.sourceFinish).map(toLinear) as Rgb)));
+    const m = mid.map(toLinear) as Rgb, gain = Math.max(luma709(m), 1e-6) / ref;
+    const light = Math.max(0, luma709(rgb.map(toLinear) as Rgb));
+    const diffuse = light <= ref ? light : ref + 0.15 * (light - ref);
+    const shade = (diffuse / ref) ** (gain ** -0.05);
+    return rgb.map((v, c) => {
+      let lit = m[c]! * shade + (light - diffuse);
+      if (lit >= 0.8) lit = 0.8 + 0.2 * Math.tanh((lit - 0.8) / 0.2);
+      return toSrgb(toLinear(v) * (1 - amount) + lit * amount);
+    }) as Rgb;
+  }
   if (params.sourceFinish) {
     const finish = hex(params.sourceFinish), ref = luma709(finish.map(toLinear) as Rgb);
     const diffuse = finish.map(channel => toLinear(Math.min(1, Math.max(0, channel + y - luma709(finish))))) as Rgb;
@@ -412,9 +424,13 @@ describe('marked recolour reads as one deliberate colour on every finish', () =>
     expect(luma709(lit)).toBeGreaterThan(luma709(pixel(black.data, 20 * size + 46)));
     expect(luma709(lit)).toBeLessThan(70);
     expect(luma709(shade)).toBeLessThan(luma709(lit) * 0.6);
-    // A specular glint stays the light's colour.
+    // A specular glint is gloss over red paint: it stays far brighter than the lit red, and the light it adds is the
+    // light's (neutral) colour, the same amount in every channel, not red magnified with the paint.
     const glint = pixel(rendered, 6 * size + 5);
-    expect(chromaOf(glint)).toBeLessThan(12);
+    expect(luma709(glint)).toBeGreaterThan(luma709(lit) + 40);
+    const added = [1, 2].map(c => toLinear(glint[c]! / 255) - toLinear(lit[c]! / 255));
+    expect(added[0]).toBeGreaterThan(0.1);
+    expect(Math.abs(added[0]! - added[1]!)).toBeLessThan(0.02);
   });
 
   it('keeps a black object black, and paints white on it by ratio so its shading stays visible', () => {
@@ -434,6 +450,36 @@ describe('marked recolour reads as one deliberate colour on every finish', () =>
     expect(luma709(pixel(white.rendered, 6 * size + 5))).toBeGreaterThan(215);
     // An unlit silhouette has no shading to carry any colour.
     expect(paint('make this red', patch(() => [6, 6, 6]))).toBeNull();
+  });
+
+  it('keeps the gloss of a black object at its own level when it is painted white, so the highlight still reads', () => {
+    // Black leather under one light: shading 15..45 and a broad sheen in the middle reaching luma 120.
+    const glossy = patch((x, y) => {
+      const sheen = Math.max(0, 1 - Math.hypot(x - 24, y - 24) / 10);
+      const v = Math.round(15 + 30 * (x / (size - 1)) + 75 * sheen * sheen);
+      return [v, v, v];
+    });
+    const { prepared, rendered } = paint('make this white', glossy)!;
+    expect(prepared.operation).toMatchObject({ kind: 'recolor', finishLayers: 1 });
+    const litWhite = luma709(pixel(rendered, 40 * size + 46)), sheen = luma709(pixel(rendered, 24 * size + 24));
+    // One gain on everything squeezed the sheen into the last few levels below white (a flat highlight).
+    expect(litWhite).toBeLessThan(245);
+    expect(sheen).toBeGreaterThan(litWhite + 12);
+    // The shaded side stays clearly darker than the lit side.
+    expect(luma709(pixel(rendered, 40 * size + 2))).toBeLessThan(litWhite - 40);
+  });
+
+  it('paints the glints of a white object asked to be black as gloss on black, not left as white flecks', () => {
+    const glinty = patch((x, y) => {
+      const v = 190 + Math.round(20 * (x / (size - 1)));
+      return x % 7 === 3 && y % 5 === 2 ? [255, 255, 255] : [v, v, v];
+    });
+    const { prepared, rendered } = paint('make this black', glinty)!;
+    const glint = luma709(pixel(rendered, 2 * size + 24)), lit = luma709(pixel(rendered, 20 * size + 40));
+    expect(prepared.alpha8[2 * size + 24]).toBe(255);
+    // Darker than the white glint it came from, brighter than the black around it: the light's reflection on black.
+    expect(glint).toBeLessThan(230);
+    expect(glint).toBeGreaterThan(lit + 40);
   });
 
   it('paints a black request on a white object as a lit black that still shows its texture', () => {
