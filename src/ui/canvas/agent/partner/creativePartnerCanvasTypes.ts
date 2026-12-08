@@ -258,6 +258,11 @@ export interface CreativePartnerCanvasSessionV1 {
    * `source` says the photo, not the request, was refused (see `CreativePartnerSourceRefusalDetailV1`).
    */
   admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | Readonly<CreativeAssignmentRefusedV1 & Partial<CreativePartnerSourceRefusalDetailV1>>>;
+  /**
+   * True when the bound photo and the live one differ only by editor selection steps. A selection marks the area
+   * to change, so the host admits the live photo itself instead of waiting for Continue From This Photo.
+   */
+  selectionOnlyChange?(): boolean;
   /** MAGIC1 T — see `CreativePartnerSelectedAreaControlsV1`. Optional only for fakes; the canvas host always provides it. */
   readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   /**

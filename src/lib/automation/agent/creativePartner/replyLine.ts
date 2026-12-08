@@ -15,7 +15,7 @@ import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
 import { quoteCreativeAssignmentWorkingExamplesV1 } from './workingExamples';
 import {
-  findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
+  findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1, readCropToAreaIntentV1,
 } from './geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
@@ -106,7 +106,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyLevel: 'This photo already looks level.',
   alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
-  croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
+  // A ratio only reads as one when a person would say it: a crop to a marked area can come out at 282:341.
+  croppedAspect: (aw: number, ah: number) => aw <= 32 && ah <= 32 ? `Cropped to ${aw}:${ah}` : 'Cropped',
+  croppedToArea: 'Cropped to the marked area',
   croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
   croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
@@ -497,6 +499,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const cropIntent = readCropIntentV1(repairedInput.text);
     const outputEdge = afterCrop?.outputSquarePixels ?? 0;
     const cropWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
+      : !cropIntent && readCropToAreaIntentV1(repairedInput.text, true) ? copy.croppedToArea
       : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
         : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
           ? copy.croppedTighter(cropIntent?.kind === 'tighter' ? cropIntent.scale === 'small' : Boolean(follow?.small))

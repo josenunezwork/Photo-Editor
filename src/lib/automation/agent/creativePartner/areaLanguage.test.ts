@@ -4,7 +4,7 @@ import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { readMarkRemovalRequest } from './markRemovalRequest';
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
 import { CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1 } from './workingExamples';
 
 // A 1500 × 1000 photo with a drawn area. Every reading below goes through the real on-device interpreter and the
@@ -211,6 +211,22 @@ describe('crop to the marked area', () => {
   it('a bare “crop” without a marked area is not read as a crop to an area', () => {
     expect(cropOf('crop', { inArea: false, withBounds: false }).operations.some(operation => operation.kind === 'crop'
       && operation.leftPixels === 300)).toBe(false);
+  });
+
+  // Lane areafix: “crop to this” replied “Cropped to 282:341.”, a ratio nobody says.
+  function cropReply(text: string, crop: Readonly<{ leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number }>) {
+    const graph = (operations: CreativeAssignmentOperationValueV1[]) => ({ version: 'creative-assignment-graph-v1' as const, sourceDigest: DIGEST,
+      operations: operations.map(operation => ({ ...operation, instanceId: 'crop', scope: { kind: 'whole-photo' as const } })), regions: [], protection: null });
+    return describeCreativeAssignmentDraftReplyV1({ text, before: graph([]), after: graph([{ kind: 'crop', ...crop }]) })?.text;
+  }
+  const oddArea = { leftPixels: 300, topPixels: 200, rightPixels: 918, bottomPixels: 459, aspectWidth: 282, aspectHeight: 341 };
+  it.each(['crop to this', 'crop to the selection', 'Crop to this.'])('“%s” says it cropped to the marked area, not a ratio', text => {
+    expect(cropReply(text, oddArea)).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.croppedToArea);
+    expect(cropReply(text, { ...toArea })).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.croppedToArea);
+  });
+  it('a named ratio still reads as one, and an odd one never does', () => {
+    expect(cropReply('crop to 4:5', { leftPixels: 350, topPixels: 0, rightPixels: 350, bottomPixels: 0, aspectWidth: 4, aspectHeight: 5 })).toBe('Cropped to 4:5');
+    expect(cropReply('crop to 4:5', oddArea)).not.toMatch(/\d:\d/u);
   });
 
   it.each([
