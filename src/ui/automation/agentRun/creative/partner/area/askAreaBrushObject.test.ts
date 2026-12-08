@@ -47,7 +47,7 @@ describe('a brush mark resolved to the object it points at', () => {
     expect(await resolveAskAreaBrushObject(mark, signal)).toBe(object);
     expect(await resolveAskAreaBrushObject(mark, signal)).toBe(object);
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(resolve.mock.calls[0]![0]).toEqual({ x: 6.5, y: 6.5 });
+    expect((resolve.mock.calls as unknown[][])[0]?.[0]).toEqual({ x: 6.5, y: 6.5 });
 
     const spread = rect(8, 4, 20, 9);
     noteAskAreaBrushStroke(spread, W, H, async () => object);
