@@ -2538,7 +2538,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
         repairFindingFeasibility: status.layerRepairFindings === true,
-        propose: async (lpContext, draftRaster) => {
+        propose: async (lpContext, draftRaster, _signal, evidence) => {
           const groundingParts = lpContext.review?.groundingQuestions?.flatMap(question => question.candidates);
           const overlayPreview =
             captured.sharePreviews && (lpContext.mode === 'plan' || lpContext.mode === 'point' || groundingParts?.length)
@@ -2555,6 +2555,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           const findingEvidence = captured.sharePreviews && repairDoubt && draftRaster && lpContext.currentProgram?.reframe === null
             ? buildRepairFindingEvidence({
                 doubt: repairDoubt, before: workingRaster, after: draftRaster, measurements: reviewedMeasurements.get(draftRaster),
+                ...(evidence?.matteAlpha ? { matteAlpha: evidence.matteAlpha } : {}),
               })
             : null;
           const previews = captured.sharePreviews

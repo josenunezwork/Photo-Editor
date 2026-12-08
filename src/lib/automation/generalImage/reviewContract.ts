@@ -6,6 +6,7 @@ import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
   GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   generalImageVerificationMaxCropPairs,
+  type UncoveredChange,
 } from './criticCoverageKernel';
 import type {
   CandidateLabel,
@@ -220,6 +221,25 @@ export function reviewDefectArraySchema(allowedLayerIds: readonly string[] = [],
   };
 }
 
+/** Uncovered changed regions named in the review text; the rest are counted. */
+export const REVIEW_UNCOVERED_LISTED = 6;
+
+/**
+ * The review line naming changed regions no attached crop shows at 1:1 (`overview.uncovered`, draft px on
+ * `overview.after`), largest first, as 0..10000 boxes; null when there are none, so such reviews are unchanged.
+ */
+export function uncoveredChangesLine(overview: ReviewOverview & Readonly<{ uncovered?: readonly UncoveredChange[] }>): string | null {
+  const uncovered = (overview.uncovered ?? []).filter(item => item.changedPixels > 0 && item.roi.width > 0 && item.roi.height > 0);
+  if (!uncovered.length) return null;
+  const { width, height } = overview.after;
+  const listed = [...uncovered].sort((a, b) => b.changedPixels - a.changedPixels).slice(0, REVIEW_UNCOVERED_LISTED).map(item => {
+    const box = pixelRectToNormRect(item.roi, width, height);
+    return `${box.left},${box.top},${box.right},${box.bottom} (${item.changedPixels} px)`;
+  });
+  const more = uncovered.length - listed.length;
+  return `Changed regions no attached crop shows at 1:1 (check them on overview-after): ${listed.join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
+}
+
 export const DEFECT_ONLY_REVIEW_INSTRUCTIONS = [
   'Return only visible edit defects or uncertainty about a required check in findings. Omit passed checks and flaws already visible identically in before or the unchanged control. Use findings=[] when clear.',
   'For each finding copy the layer ID into l. Put the box in b as [left, top, right, bottom] on the full draft’s 0..10000 grid or null when permitted. Give one short note in n.',
@@ -286,6 +306,7 @@ export function buildReviewPromptPayload(
     ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
     ...(overview.measurements?.length ? ['Device measurements (visual quality still requires review):', ...overview.measurements] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
+    ...[uncoveredChangesLine(overview)].filter((line): line is string => line !== null),
   ].join('\n');
 
   return Object.freeze({

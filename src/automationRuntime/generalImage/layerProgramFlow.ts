@@ -27,6 +27,7 @@ import {
   interiorBlotchDominates,
   measureRemovalDraftDefects,
   shouldEscalateRemoval,
+  type RemovalDraftDefectOptions,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
 import type { Layer, MatteExpr, PartId, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -39,7 +40,8 @@ import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from
 import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
-import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { rankCrops, rankCropsWithOptions, type RankCropsHotspot } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { buildVerificationDossier, type DossierRemovalWitness } from '@/lib/automation/generalImage/verificationDossier';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
 import { warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
@@ -747,11 +749,16 @@ export interface LayerProgramFlowInput {
   readonly rankCrops?: RankCropsFn;
   readonly nextRepair?: NextRepairFn;
   readonly repairFindingFeasibility?: boolean;
-  /** Stateless worker turn dispatch for Plan, Point, Repair, and Diff. */
+  /**
+   * Stateless worker turn dispatch for Plan, Point, Repair, and Diff. A repair turn whose target layer wrote a patch on
+   * the draft's grid also gets `evidence.matteAlpha`: that layer's matte (draft grid, 255 inside), so the finding strip
+   * outlines the true matte; absent otherwise.
+   */
   readonly propose: (
     context: GeneralImageLayerProgramContext,
     draftRaster: Raster | null,
     signal: AbortSignal,
+    evidence?: Readonly<{ matteAlpha?: Uint8Array }>,
   ) => Promise<GeneralImageProposal | null>;
   /** Optional progressive preview callback fenced by steerEpoch. */
   readonly onPartialPreview?: LayerProgramPartialListener;
@@ -2677,6 +2684,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    */
   const removalDraftDefects = (
     active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined, other?: Raster,
+    options?: RemovalDraftDefectOptions,
   ) => {
     const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
     const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
@@ -2685,7 +2693,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
     const core = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
     const matte = layerSourceVerificationMatte(layer.source, { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
-    return measureRemovalDraftDefects({ before: workingSource, draft: raster, matte, ...(core?.some(Boolean) ? { core } : {}) });
+    return measureRemovalDraftDefects({ before: workingSource, draft: raster, matte, ...(core?.some(Boolean) ? { core } : {}) },
+      ...(options ? [options] as const : []));
+  };
+  /**
+   * The target layer's matte for a repair turn's finding strip: its retained patch alpha (>= 128) on the full draft grid,
+   * 255 inside. Null when the layer kept no patch or the patch is not on the draft's grid (a reframed draft).
+   */
+  const repairTargetMatte = (draft: LayerProgramExecutionResult | null, layerId: string, raster: Raster): Uint8Array | null => {
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!patch || raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
+    const { roi, alpha } = patch;
+    if (alpha.length !== roi.width * roi.height || roi.x < 0 || roi.y < 0
+      || roi.x + roi.width > raster.width || roi.y + roi.height > raster.height) return null;
+    const out = new Uint8Array(raster.width * raster.height);
+    let inside = 0;
+    for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+      if (alpha[y * roi.width + x]! < 128) continue;
+      out[(roi.y + y) * raster.width + roi.x + x] = 255;
+      inside += 1;
+    }
+    return inside ? out : null;
   };
   /** The draft-defect witness on a removal layer's retained patch, or null when there is no patch to measure. */
   const removalDraftWitness = (
@@ -4811,6 +4839,29 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           // Reuse visual findings for the same rendered pixels. Measured checks above still run on the new program.
           if (reviewVerdict === null) {
             onPhase?.('reviewing', COPY.reviewingStatus);
+            // Verification dossier: the removal witness (with its advisory local reads) and the product-protection record
+            // on this draft, as review measurement lines and crop seeds. Evidence only: it adds no doubt and decides no
+            // call. Empty when nothing is flagged, and then the measurements and crops are main's.
+            const dossierWitnesses: DossierRemovalWitness[] = [];
+            for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+              const witness = removalDraftDefects(activeProgram, layer.id, execution, undefined, { advisory: true });
+              if (witness) dossierWitnesses.push({ layerId: layer.id, witness });
+            }
+            const dossier = buildVerificationDossier({ width: workingSource.width, height: workingSource.height,
+              witnesses: dossierWitnesses, productFacts: measured.productFacts });
+            const removalLayerIds = new Set(dossierWitnesses.map(item => item.layerId));
+            // The default ranker takes the dossier's hotspots (working grid only) and, for a removal layer, adds the 4x
+            // amplified difference view to its top crop. An injected ranker, or neither input, ranks as before.
+            const rankReviewCrops = (before: Raster, after: Raster, layerMattes: typeof mattes, k: number) => {
+              const layerIds = new Set(layerMattes.map(item => item.layerId));
+              const hotspots: RankCropsHotspot[] = after.width === workingSource.width && after.height === workingSource.height
+                ? dossier.hotspots.filter(spot => layerIds.has(spot.layerId)) : [];
+              const amplifiedDifference = layerMattes.some(item => removalLayerIds.has(item.layerId));
+              return input.rankCrops || (!hotspots.length && !amplifiedDifference)
+                ? rankCropsFn(before, after, layerMattes, k)
+                : rankCropsWithOptions(before, after, layerMattes, k,
+                  { ...(hotspots.length ? { hotspots } : {}), ...(amplifiedDifference ? { amplifiedDifference } : {}) });
+            };
             const preRaster = execution.preReframeRaster ?? execution.raster;
             const postRaster = execution.postReframeRaster;
             const needsReframeCrops = execution.reframeFrame !== null
@@ -4822,11 +4873,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               ? (mattes.length > 0 ? Math.max(1, 2 - Math.min(1, reserveReframeSlots)) : 0)
               : Math.max(0, 4 - reserveReframeSlots);
             const preCrops = preBudget > 0 && (!execution.reframeFrame || mattes.length > 0)
-              ? rankCropsFn(workingSource, preRaster, mattes, preBudget)
+              ? rankReviewCrops(workingSource, preRaster, mattes, preBudget)
               : [];
             const postBudget = Math.max(0, 4 - preCrops.length - reserveReframeSlots);
             const postCrops = postRaster && postMattes.length > 0 && postBudget > 0
-              ? rankCropsFn(postRaster, execution.raster, postMattes, postBudget)
+              ? rankReviewCrops(postRaster, execution.raster, postMattes, postBudget)
                   .map(crop => Object.freeze({ ...crop, id: `post-${crop.id}` }))
               : [];
             const remainingSlots = Math.max(0, 4 - preCrops.length - postCrops.length);
@@ -4851,6 +4902,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 ...(tiltDegrees === null ? [] : [`Residual vertical tilt: ${tiltDegrees.toFixed(2)} degrees.`]),
                 ...effectEntries.map(([layerId, effect]) => `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`),
                 ...(surgery?.markResidue ? [`[${surgery.layerId}] Measured leftover mark ink: ${surgery.markResidue.before} px before a local touch-up, ${surgery.markResidue.after} px after.`] : []),
+                ...dossier.lines,
               ];
               reviewVerdict = await review(
                 Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(activeProgram.reframe === null ? { aligned: true as const } : {}), measurements }),
@@ -5438,7 +5490,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     } else {
       modelCalls += 1;
       try {
-        repairReply = await propose(repairCtx, execution?.raster ?? bestExecution?.raster ?? null, signal);
+        const repairDraftRaster = execution?.raster ?? bestExecution?.raster ?? null;
+        const matteAlpha = repairDraftRaster ? repairTargetMatte(execution ?? bestExecution, step.layerId, repairDraftRaster) : null;
+        repairReply = await propose(repairCtx, repairDraftRaster, signal, ...(matteAlpha ? [{ matteAlpha }] as const : []));
       } catch (error) {
         const halted = checkLive(program);
         if (halted) return halted;
