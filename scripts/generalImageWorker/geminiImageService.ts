@@ -61,11 +61,17 @@ const GEMINI_GENERATION_BLOCK_CODES = new Set([
   'safety', 'recitation', 'language', 'prohibited_content', 'spii', 'blocklist',
   'image_safety', 'image_prohibited_content', 'image_recitation', 'image_other', 'content_blocked',
 ]);
-const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
+/** The default (owner, 2026-12-08): Nano Banana 3, the newest Gemini image model (ADR 0156). */
+const REVIEWED_MODEL = 'gemini-nano-banana-3';
+export const GEMINI_IMAGE_DEFAULT_MODEL = REVIEWED_MODEL;
+/** The previous default stays admitted, priced and on its own canvases so a saved configuration still runs. */
+export const GEMINI_IMAGE_NANO_BANANA_2_1_MODEL = 'gemini-nano-banana-2.1' as const;
 /** Opt-in Nano Banana 2 Lite: 1K only, its own revision suffix, hold and usage pricing. The default stays REVIEWED_MODEL. */
 export const GEMINI_IMAGE_LITE_MODEL = 'gemini-3.1-flash-lite-image';
-export type GeminiImageModel = typeof REVIEWED_MODEL | typeof GEMINI_IMAGE_LITE_MODEL;
+export type GeminiImageModel = typeof REVIEWED_MODEL | typeof GEMINI_IMAGE_NANO_BANANA_2_1_MODEL | typeof GEMINI_IMAGE_LITE_MODEL;
 export const GEMINI_IMAGE_LITE_REVISION_SUFFIX = '-lite-v1';
+/** Nano Banana 3 bodies differ from 2.1 (own canvases, no max_output_tokens), so they carry their own revision suffix. */
+export const GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX = '-nb3-v1';
 export const GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS = 300_000;
 const LITE_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']);
 export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v4';
@@ -80,11 +86,12 @@ export const GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION = 'gemini-ima
 export const GEMINI_IMAGE_FULL_FRAME_REFERENCE_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-reference-v3';
 export const GEMINI_IMAGE_FULL_FRAME_REFERENCE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-full-frame-reference-2k-v3';
 export const GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES = 48 * 1024 * 1024;
-// The live models list (2026-12-06) gives 65,536 input tokens; the bound prices twice that at $1.50 per million, 4,096
+// 2.1: the live models list (2026-12-06) gives 65,536 input tokens; the bound prices twice that at $1.50 per million, 4,096
 // output tokens at $30, 32,768 separately billed thought tokens at $7.50 per million and one 2K image at $0.0504
-// (geminiImageCostBound, $0.62), well below this $1.50 hold, which is unchanged. See the model and pricing pages:
+// (geminiImageCostBound, $0.62). Nano Banana 3 (read 2026-12-08) has the same rates and twice the input limit (131,072),
+// so its bound is $0.81; both stay below this $1.50 hold, which is unchanged. See the model and pricing pages:
 // https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1
-// https://ai.google.dev/gemini-api/docs/pricing
+// https://aistudio.google.com/docs/pricing#gemini-nano-banana-3
 export const GEMINI_IMAGE_MIN_RESERVATION_MICROS = 1_500_000;
 export const GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS = 150_000;
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
@@ -101,6 +108,20 @@ const CANVASES: readonly Canvas[] = [
   { ratio: '1:8', width: 384, height: 3072 }, { ratio: '8:1', width: 3072, height: 384 },
 ];
 /**
+ * Nano Banana 3 1K canvases, from https://aistudio.google.com/docs/image-generation#aspect-ratios-and-image-size (read
+ * 2026-12-08). They differ from 2.1 for every ratio but 1:1, 1:4 and 4:1; 3:2 (1248x832) and 4:5 (895x1120) were
+ * confirmed live on 2026-12-08.
+ */
+const NANO_BANANA_3_CANVASES: readonly Canvas[] = Object.freeze([
+  { ratio: '1:1', width: 1024, height: 1024 }, { ratio: '2:3', width: 832, height: 1248 },
+  { ratio: '3:2', width: 1248, height: 832 }, { ratio: '3:4', width: 864, height: 1152 },
+  { ratio: '4:3', width: 1152, height: 864 }, { ratio: '4:5', width: 895, height: 1120 },
+  { ratio: '5:4', width: 1120, height: 895 }, { ratio: '9:16', width: 756, height: 1344 },
+  { ratio: '16:9', width: 1344, height: 756 }, { ratio: '21:9', width: 1493, height: 640 },
+  { ratio: '1:4', width: 512, height: 2048 }, { ratio: '4:1', width: 2048, height: 512 },
+  { ratio: '1:8', width: 352, height: 2816 }, { ratio: '8:1', width: 2816, height: 352 },
+].map(canvas => Object.freeze(canvas)));
+/**
  * 2K canvases for the ten aspect ratios every Gemini 3 image model documents (twice each 1K canvas). Each size was
  * confirmed live on gemini-nano-banana-2.1 on 2026-12-06 (one probe per ratio; 1:1 and 3:2 by the imgneon probes).
  */
@@ -111,6 +132,20 @@ export const GEMINI_2K_CANVASES: readonly Canvas[] = Object.freeze([
   { ratio: '5:4', width: 2304, height: 1856 }, { ratio: '9:16', width: 1536, height: 2752 },
   { ratio: '16:9', width: 2752, height: 1536 }, { ratio: '21:9', width: 3168, height: 1344 },
 ].map(canvas => Object.freeze(canvas)));
+/** Nano Banana 3 2K canvases for the same ten ratios, from the same table (read 2026-12-08); the largest is 4.13 MP. */
+export const GEMINI_NANO_BANANA_3_2K_CANVASES: readonly Canvas[] = Object.freeze([
+  { ratio: '1:1', width: 2048, height: 2048 }, { ratio: '2:3', width: 1664, height: 2496 },
+  { ratio: '3:2', width: 2496, height: 1664 }, { ratio: '3:4', width: 1752, height: 2336 },
+  { ratio: '4:3', width: 2336, height: 1752 }, { ratio: '4:5', width: 1817, height: 2272 },
+  { ratio: '5:4', width: 2272, height: 1817 }, { ratio: '9:16', width: 1530, height: 2720 },
+  { ratio: '16:9', width: 2720, height: 1530 }, { ratio: '21:9', width: 3061, height: 1312 },
+].map(canvas => Object.freeze(canvas)));
+/** `false` is the 2.1 table (the historical default for offline callers), `true` the Lite table. */
+export type GeminiCanvasModel = boolean | GeminiImageModel;
+interface CanvasTable { readonly oneK: readonly Canvas[]; readonly twoK: readonly Canvas[]; readonly focus2K: readonly Canvas[]; readonly autoFullFrame2K: Canvas }
+function canvasTable(model: GeminiCanvasModel): CanvasTable {
+  return model === REVIEWED_MODEL ? NANO_BANANA_3_TABLE : model === true || model === GEMINI_IMAGE_LITE_MODEL ? LITE_TABLE : NANO_BANANA_2_1_TABLE;
+}
 function byRatioCloseness(canvases: readonly Canvas[], width: number, height: number): Canvas[] {
   const target = width / height;
   return [...canvases].sort((a, b) => Math.abs(Math.log(a.width / a.height / target)) - Math.abs(Math.log(b.width / b.height / target)) || a.width * a.height - b.width * b.height);
@@ -121,7 +156,7 @@ export interface GeminiImageServiceOptions {
   /** '1K' (default), '2K', or 'auto' (full-frame only: chooses 2K when padded focus crop or frame exceeds 1024 px or upscale detail is requested). */
   readonly imageSize?: '1K' | '2K' | 'auto';
   readonly maxCostMicrosPerCall: number;
-  /** Omitted = 'gemini-nano-banana-2.1' with unchanged bodies; the Lite model is an explicit opt-in. */
+  /** Omitted = 'gemini-nano-banana-3' (the default); 'gemini-nano-banana-2.1' keeps its bodies for saved configurations; Lite is an explicit opt-in. */
   readonly model?: GeminiImageModel;
   readonly fetcher?: typeof fetch;
   /**
@@ -353,16 +388,25 @@ export function extractGeminiUpstreamFailure(
   return parseGeneralImageUpstreamFailureReason(candidate) ?? Object.freeze({ httpStatus: Math.max(100, Math.min(599, Math.trunc(httpStatus))) });
 }
 // ── 3. Canvas, full-frame and reference planning ─────────────────────────────
-function canvasFor(width: number, height: number, imageSize: '1K' | '2K', lite = false): Canvas | null {
-  const canvases = imageSize === '2K' ? GEMINI_2K_CANVASES : lite ? CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)) : CANVASES;
+function canvasFor(width: number, height: number, imageSize: '1K' | '2K', canvasModel: GeminiCanvasModel = false): Canvas | null {
+  const table = canvasTable(canvasModel);
+  const canvases = imageSize === '2K' ? table.twoK : table.oneK;
   const candidates = canvases.filter(canvas => canvas.width >= width && canvas.height >= height);
   candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
   return candidates[0] ?? null;
 }
 const FOCUS_1K_RATIOS = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9']);
-const FOCUS_2K_CANVASES = GEMINI_2K_CANVASES.filter(canvas => FOCUS_1K_RATIOS.has(canvas.ratio));
-/** The only 2K carrier automatic full-photo sizing may choose (unchanged from before all ten 2K ratios). */
-const AUTO_FULL_FRAME_2K: Canvas = GEMINI_2K_CANVASES.find(canvas => canvas.ratio === '3:2')!;
+function buildCanvasTable(oneK: readonly Canvas[], twoK: readonly Canvas[]): CanvasTable {
+  return Object.freeze({
+    oneK, twoK,
+    focus2K: twoK.filter(canvas => FOCUS_1K_RATIOS.has(canvas.ratio)),
+    // The only 2K carrier automatic full-photo sizing may choose (unchanged from before all ten 2K ratios).
+    autoFullFrame2K: twoK.find(canvas => canvas.ratio === '3:2')!,
+  });
+}
+const NANO_BANANA_2_1_TABLE = buildCanvasTable(CANVASES, GEMINI_2K_CANVASES);
+const LITE_TABLE = buildCanvasTable(CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)), GEMINI_2K_CANVASES);
+const NANO_BANANA_3_TABLE = buildCanvasTable(NANO_BANANA_3_CANVASES, GEMINI_NANO_BANANA_3_2K_CANVASES);
 
 export function isGeminiUpscaleDetailPrompt(prompt: string): boolean {
   return /\b(upscal\w*|enlarg\w*|super[- ]?res\w*|high[- ]?res\w*|crisp\s+detail|1000\s*px)\b/i.test(prompt);
@@ -470,7 +514,7 @@ function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null)
 
 /**
  * Selects the full-frame or focus-window carrier and effective size ('1K' | '2K').
- * Under imageSize 'auto', uses '2K' (2528x1696) whenever the padded focus crop or unmasked frame has
+ * Under imageSize 'auto', uses the 3:2 '2K' canvas (2528x1696 on 2.1, 2496x1664 on Nano Banana 3) whenever the padded focus crop or unmasked frame has
  * max(width, height) > 1024 or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K'
  * otherwise. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
  */
@@ -481,14 +525,17 @@ export function selectGeminiFullFramePlan(
   prompt: string,
   imageSize: '1K' | '2K' | 'auto',
   focusMode: 'off' | 'auto',
-  lite = false,
+  canvasModel: GeminiCanvasModel = false,
   source: Uint8Array | null = null,
   cropOnly = false,
   patchKind?: PaidPatchKind,
   avoidBisectBoxes?: readonly GeminiPixelRect[],
 ): GeminiFullFramePlan | null {
+  const table = canvasTable(canvasModel);
+  const lite = canvasModel === true || canvasModel === GEMINI_IMAGE_LITE_MODEL;
+  const FOCUS_2K_CANVASES = table.focus2K, AUTO_FULL_FRAME_2K = table.autoFullFrame2K;
   if (cropOnly) {
-    const wholeFrame = fullFrameCanvasFor(width, height, '1K', lite) ?? undefined;
+    const wholeFrame = fullFrameCanvasFor(width, height, '1K', canvasModel) ?? undefined;
     const surgical = patchKind === 'surgical-repair' || (patchKind === undefined && detectPaidPatchKind(prompt) === 'surgical-repair');
     const surgicalOptions = surgical
       ? {
@@ -503,7 +550,7 @@ export function selectGeminiFullFramePlan(
       // 2K tries the canvas closest to the target box's ratio first and keeps the first that admits the crop.
       const canvases = size === '2K'
         ? (maskBox ? byRatioCloseness(FOCUS_2K_CANVASES, maskBox.width, maskBox.height) : FOCUS_2K_CANVASES)
-        : CANVASES.filter(candidate => FOCUS_1K_RATIOS.has(candidate.ratio));
+        : table.oneK.filter(candidate => FOCUS_1K_RATIOS.has(candidate.ratio));
       let best: { plan: GeminiFullFramePlan; anchorsReady: boolean; cropArea: number } | null = null;
       for (const canvas of canvases) {
         if (size === '2K' && !surgical && best) break;
@@ -531,7 +578,7 @@ export function selectGeminiFullFramePlan(
     return null;
   }
   if (imageSize !== 'auto') {
-    const canvas = fullFrameCanvasFor(width, height, imageSize, lite);
+    const canvas = fullFrameCanvasFor(width, height, imageSize, canvasModel);
     if (!canvas) return null;
     const frameMapping = createGeminiFrameMapping(width, height, canvas.width, canvas.height);
     if (!frameMapping) return null;
@@ -539,7 +586,7 @@ export function selectGeminiFullFramePlan(
     const focus = rawFocus && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, rawFocus) ? rawFocus : null;
     return { imageSize, canvas, focus, mapping: focus ? focus.mapping : frameMapping };
   }
-  const fullFrame1K = fullFrameCanvasFor(width, height, '1K', lite);
+  const fullFrame1K = fullFrameCanvasFor(width, height, '1K', canvasModel);
   const upscaleDetail = isGeminiUpscaleDetailPrompt(prompt);
   if (mask !== null && focusMode === 'auto') {
     // Automatic sizing of a full-photo request keeps the historical 3:2-only 2K carrier, so it never sends more of the photo
@@ -549,7 +596,7 @@ export function selectGeminiFullFramePlan(
       return { imageSize: '2K', canvas: AUTO_FULL_FRAME_2K, focus: focus2K, mapping: focus2K.mapping };
     }
     const planned2K = focus2K ? { canvas: AUTO_FULL_FRAME_2K, focus: focus2K } : null;
-    const candidates1K = CANVASES.filter(c => FOCUS_1K_RATIOS.has(c.ratio));
+    const candidates1K = table.oneK.filter(c => FOCUS_1K_RATIOS.has(c.ratio));
     let best1K: { canvas: Canvas; focus: GeminiFocusWindow; scale: number } | null = null;
     for (const candidateCanvas of candidates1K) {
       const candidateFocus = planGeminiFocusWindow(mask, width, height, candidateCanvas.width, candidateCanvas.height, fullFrame1K ?? undefined);
@@ -679,9 +726,10 @@ function prepareSamePhotoReferenceForRequest(
   }
 }
 
-// Exact Nano Banana 2.1 sizes: https://aistudio.google.com/docs/image-generation#aspect-ratios-and-image-size
-function fullFrameCanvasFor(width: number, height: number, imageSize: '1K' | '2K', lite = false): Canvas | null {
-  const canvases = imageSize === '2K' ? GEMINI_2K_CANVASES : lite ? CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)) : CANVASES;
+// Exact Nano Banana 2.1 and 3 sizes: https://aistudio.google.com/docs/image-generation#aspect-ratios-and-image-size
+function fullFrameCanvasFor(width: number, height: number, imageSize: '1K' | '2K', canvasModel: GeminiCanvasModel = false): Canvas | null {
+  const table = canvasTable(canvasModel);
+  const canvases = imageSize === '2K' ? table.twoK : table.oneK;
   const candidates = canvases.filter(canvas => createGeminiFrameMapping(width, height, canvas.width, canvas.height) !== null);
   candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
   return candidates[0] ?? null;
@@ -892,7 +940,7 @@ function imageBytes(
   canvas: Canvas,
   receipt: GeneralImageImageReceipt | undefined,
   cropMapping: GeminiFrameMapping | null,
-  lite: boolean,
+  canvasModel: GeminiCanvasModel,
 ): { bytes: Uint8Array; width: number; height: number; alternateMapping: GeminiFrameMapping | null } {
   const invalid = (reason: GeneralImageResponseFailureReason) =>
     responseFailure(reason, receipt, reason === 'response-envelope' || reason === 'image-count' ? summarizeGeminiResponseEnvelope(payload, model) : undefined);
@@ -916,8 +964,7 @@ function imageBytes(
   if (frame.width === canvas.width && frame.height === canvas.height) return { bytes, ...frame, alternateMapping: null };
   // The response can snap to another 1K canvas. The requested tier still bounds the call and an unrequested 2K
   // output cannot enter the 1K decode path. Bind the inverse to the original crop, including its pixel centres.
-  if (cropMapping && CANVASES.some(allowed => allowed.width === frame.width && allowed.height === frame.height
-    && (!lite || LITE_RATIOS.has(allowed.ratio)))) {
+  if (cropMapping && canvasTable(canvasModel).oneK.some(allowed => allowed.width === frame.width && allowed.height === frame.height)) {
     const alternateMapping = createGeminiFrameMapping(cropMapping.sourceWidth, cropMapping.sourceHeight, frame.width, frame.height);
     if (alternateMapping && Math.max(alternateMapping.scaleX / alternateMapping.scaleY, alternateMapping.scaleY / alternateMapping.scaleX) <= 1.08) {
       return { bytes, ...frame, alternateMapping };
@@ -948,10 +995,10 @@ type GeminiRoutableService<D extends GeminiRouteDescriptor> = Readonly<{ status(
 /**
  * Routes each call to one model. Routine 1K regional patches (GEMINI_ROUTINE_PATCH_KINDS, cropOnly, no same-photo donor)
  * go to `routine` (Nano Banana 2 Lite, ~4 s); everything else (structural repair, additions, relighting, outpainting,
- * full-frame requests, crops that need 2K) goes to `structural` (Nano Banana 2.1). A Lite refusal before dispatch (crop
- * needs 2K, Lite missing from the catalog, allowance) moves the same call to 2.1 at no cost. A dispatched Lite attempt is
+ * full-frame requests, crops that need 2K) goes to `structural` (the default, Nano Banana 3). A Lite refusal before dispatch
+ * (crop needs 2K, Lite missing from the catalog, allowance) moves the same call to the structural model at no cost. A dispatched Lite attempt is
  * never re-sent inside the call (its reservation covers one call); the next call for the same target (task, intent
- * epoch, region) is the one retry and goes to 2.1. status() reports the structural identity, so holds, admission and
+ * epoch, region) is the one retry and goes to the structural model. status() reports the structural identity, so holds, admission and
  * execution revisions are unchanged.
  */
 export const GEMINI_ROUTED_REVISION_SUFFIX = '-route-lite-first-v1';
@@ -1040,8 +1087,10 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
   if (taskRegions !== null && (!fullFrame)) throw new Error('Gemini task regions are not admitted.');
   if (selectedReference && !fullFrame) throw new Error('Gemini selected reference transport is not admitted.');
   const imageModel = options.model ?? REVIEWED_MODEL;
-  if (imageModel !== REVIEWED_MODEL && imageModel !== GEMINI_IMAGE_LITE_MODEL) throw new Error('Gemini image model is not admitted.');
+  if (imageModel !== REVIEWED_MODEL && imageModel !== GEMINI_IMAGE_NANO_BANANA_2_1_MODEL && imageModel !== GEMINI_IMAGE_LITE_MODEL) throw new Error('Gemini image model is not admitted.');
   const lite = imageModel === GEMINI_IMAGE_LITE_MODEL;
+  // Nano Banana 3 rejects max_output_tokens ("not supported for this model", live 2026-12-08); 2.1 and Lite keep it.
+  const sendsOutputCap = imageModel !== REVIEWED_MODEL;
   if (lite && imageSize !== '1K') throw new Error('Gemini Lite image model supports only the 1K carrier.');
   const baseRevision = selectedReference
     ? (imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_REFERENCE_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_REFERENCE_EXECUTION_REVISION)
@@ -1050,7 +1099,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
     : fullFrame
     ? (imageSize === 'auto' ? GEMINI_IMAGE_FULL_FRAME_AUTO_EXECUTION_REVISION : imageSize === '2K' ? GEMINI_IMAGE_FULL_FRAME_2K_EXECUTION_REVISION : GEMINI_IMAGE_FULL_FRAME_EXECUTION_REVISION)
     : imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
-  const executionRevision = lite ? baseRevision + GEMINI_IMAGE_LITE_REVISION_SUFFIX : baseRevision;
+  const executionRevision = lite ? baseRevision + GEMINI_IMAGE_LITE_REVISION_SUFFIX
+    : imageModel === REVIEWED_MODEL ? baseRevision + GEMINI_IMAGE_NANO_BANANA_3_REVISION_SUFFIX : baseRevision;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
   const fullFrameMinimum = lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS;
@@ -1084,6 +1134,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
     }
     if (next !== null) throw new Error('Gemini model catalog is incomplete.');
     if (lite) { if (!names.includes(GEMINI_IMAGE_LITE_MODEL)) throw new Error('Gemini Lite image model is unavailable.'); return GEMINI_IMAGE_LITE_MODEL; }
+    // A saved configuration that names 2.1 keeps running on 2.1 while the catalog still lists it.
+    if (imageModel === GEMINI_IMAGE_NANO_BANANA_2_1_MODEL) {
+      if (!names.includes(GEMINI_IMAGE_NANO_BANANA_2_1_MODEL)) throw new Error('Gemini image model is unavailable.');
+      return GEMINI_IMAGE_NANO_BANANA_2_1_MODEL;
+    }
     const family = names.map(name => ({ name, version: /^gemini-nano-banana-(\d+)(?:\.(\d+))?(?:-.+)?$/.exec(name) }))
       .filter(item => item.version !== null)
       .sort((a, b) => Number(b.version![1]) - Number(a.version![1]) || Number(b.version![2] ?? 0) - Number(a.version![2] ?? 0) || Number(a.name !== REVIEWED_MODEL) - Number(b.name !== REVIEWED_MODEL));
@@ -1158,13 +1213,13 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           const softZoneRgba = request.softZone === undefined ? null : decodeGeminiSoftZone(request.softZone, width, height);
           const avoidBisectBoxes = softZoneRgba ? geminiPlaneComponentBoxes(softZoneRgba, width, height, 1, GEMINI_AVOID_BISECT_MIN_PIXELS) : undefined;
           const fullPlan = fullFrame || cropOnly
-            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, cropOnly, resolvedPatchKind, avoidBisectBoxes)
+            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, imageModel, source, cropOnly, resolvedPatchKind, avoidBisectBoxes)
             : null;
           if (cropOnly && !fullPlan?.focus) {
             throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
           }
           const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
-          const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, lite);
+          const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, imageModel);
           if (!canvas) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const focus = fullPlan ? fullPlan.focus : null;
           const mapping = fullPlan ? fullPlan.mapping : null;
@@ -1264,7 +1319,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           ...context,
         ];
         abortIfNeeded(signal);
-        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: cropOnly ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
+        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { ...(sendsOutputCap ? { max_output_tokens: cropOnly ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS } : {}), thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
         return { preparedSource, body };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
       if ((selectedReference || preparedApprovedReferences.length > 0 || preparedSamePhotoReference !== null) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
@@ -1434,7 +1489,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       try {
         return await runWorkerRaster(signal, async () => {
           const regionalPatch = cropOnly ? true : undefined;
-          const returned = imageBytes(payload, model, canvas, receipt, regionalPatch ? mapping : null, lite);
+          const returned = imageBytes(payload, model, canvas, receipt, regionalPatch ? mapping : null, imageModel);
           const returnMapping = returned.alternateMapping ?? mapping;
           const decoded = await decodeGeminiJpeg(returned.bytes, returned.width, returned.height, signal,
             returned.alternateMapping ? '1K' : effectiveImageSize);

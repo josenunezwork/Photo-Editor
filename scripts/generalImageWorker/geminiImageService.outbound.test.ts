@@ -76,10 +76,10 @@ describe('Gemini outbound request bytes', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const padded = await outboundDigest(createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }),
+    const padded = await outboundDigest(createGeminiImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }),
       { version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound', intentEpoch: 0, prompt: 'Recolor the panel.', ...fixture(96, 64), maxCostMicros: cap }, sent);
     sent.length = 0;
-    const fullFrameAdapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const fullFrameAdapter = createExperimentalGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const identity = await fullFrameAdapter.status(new AbortController().signal);
     const fullFrame = await outboundDigest(fullFrameAdapter,
       { version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound', intentEpoch: 0, prompt: 'Recolor the panel.', ...fixture(240, 240), maxCostMicros: cap, imageService: identity }, sent);
@@ -102,7 +102,7 @@ describe('Gemini outbound request bytes', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(new AbortController().signal);
     const digest = await outboundDigest(adapter, {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
@@ -131,7 +131,7 @@ describe('Gemini outbound request bytes', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(new AbortController().signal);
     const request: GeneralImageServiceRequest = {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
@@ -168,7 +168,7 @@ describe('Gemini outbound request bytes', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(new AbortController().signal);
     const { ref: validRef, cropBytes } = makeSamePhotoRef(sourceBytes, width, height, { x: 16, y: 16, width: 128, height: 128 });
     const { ref: downsampledRef } = makeSamePhotoRef(sourceBytes, width, height, { x: 16, y: 360, width: 300, height: 260 });

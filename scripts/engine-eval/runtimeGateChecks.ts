@@ -27,7 +27,7 @@ import { srgbLuma709 } from '@/lib/marketplace/color';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 import { createImageProviderFallback } from '../generalImageWorker/imageProviderFallback';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImageWorker/openAIImageService';
@@ -642,14 +642,14 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
 
     // Gemini crop-hold: high quality above 250_000 maxCostMicros must refuse with dispatch:'notSent'; low quality 1K admits.
     const geminiPrompt = 'Remove the printed mark and continue the adjacent surface.';
-    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', false, cropSource, true);
+    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', GEMINI_IMAGE_DEFAULT_MODEL, cropSource, true);
     if (!geminiPlan?.focus) {
       return { reason: 'selectGeminiFullFramePlan rejected a valid crop-only region.', executed: { openAiSends }, metrics: {} };
     }
     const geminiCarrier = prepareGeminiFullFrame(cropGeminiFocusWindow(cropSource, geminiPlan.focus), geminiPlan.mapping);
     const geminiReplyJpeg = jpeg.encode({ width: geminiPlan.canvas.width, height: geminiPlan.canvas.height, data: geminiCarrier }, 100).data;
     let geminiPosts = 0;
-    const geminiModel = 'gemini-nano-banana-2.1';
+    const geminiModel = GEMINI_IMAGE_DEFAULT_MODEL;
     const geminiService = createGeminiFullFrameImageService({
       apiKey: 'rtgate-mock-key',
       maxCostMicrosPerCall: 1_500_000,
@@ -699,7 +699,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
     let fallbackAdmittedMaxCost = 0;
     const geminiDescriptor = {
       provider: 'gemini',
-      model: 'gemini-nano-banana-2.1',
+      model: GEMINI_IMAGE_DEFAULT_MODEL,
       maxCostMicrosPerCall: 1_500_000,
       executionRevision: 'rtgate-mock-v1',
     } as const;

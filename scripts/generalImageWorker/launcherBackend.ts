@@ -14,7 +14,7 @@ import {
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
-import { createGeminiFullFrameImageService, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
+import { createGeminiFullFrameImageService, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
 import { withPaidResponseArchive } from './paidResponseArchive';
 import { createGeneralImageHybridBackend } from './hybridBackend';
@@ -60,12 +60,13 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly imageProviders?: readonly GeneralImageProvider[];
   readonly imageCost: number | null;
   /**
-   * Gemini image model routing. 'nano-banana-2.1' (default) sends every call to 2.1. 'lite-first' (opt-in) sends routine 1K
+   * Gemini image model routing. 'nano-banana-3' (default, owner 2026-12-08) sends every call to Nano Banana 3;
+   * 'nano-banana-2.1' keeps a saved configuration on the previous default. 'lite-first' (opt-in) sends routine 1K
    * regional removals, clean plates and harmonising to Nano Banana 2 Lite first and everything else, plus the one retry,
-   * to 2.1. Live A/B 2026-12-06 (lane igwire): Lite was ~40% faster but its truth error on planted marks was higher in
-   * every run (5.0-7.3 vs 3.9-4.5 MAE), so Lite stays opt-in until a prompt or blend change closes that gap.
+   * to the default. Live A/B 2026-12-06 (lane igwire): Lite was ~40% faster but its truth error on planted marks was
+   * higher in every run (5.0-7.3 vs 3.9-4.5 MAE against 2.1), so Lite stays opt-in until a prompt or blend change closes that gap.
    */
-  readonly geminiImageModel?: 'lite-first' | 'nano-banana-2.1';
+  readonly geminiImageModel?: 'lite-first' | 'nano-banana-3' | 'nano-banana-2.1';
   readonly model?: string;
   readonly operationPlanEffort?: 'low' | 'medium';
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
@@ -148,8 +149,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || (imageProviders ?? [imageProvider]).includes('gemini') && imageCost < GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS)) throw new Error('Invalid --image-cost-micros value.');
   if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
   for (const retired of ['--image-best-of', '--image-original-reference']) if (args.includes(retired)) throw new Error(retired + ' was retired; the Gemini image service no longer supports it.');
-  const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-2.1';
-  if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-2.1 or lite-first.');
+  const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-3';
+  if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-3' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-3, nano-banana-2.1 or lite-first.');
   const operationPlanEffort = stringArgument('--operation-plan-reasoning-effort');
   if (operationPlanEffort !== null && (plannerProvider !== 'codex-cli' || operationPlanEffort !== 'low' && operationPlanEffort !== 'medium')) {
     throw new Error('Operation plan effort requires a Codex CLI planner and low or medium effort.');
@@ -190,7 +191,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     imageProvider,
     ...(imageProviders ? { imageProviders } : {}),
     imageCost,
-    ...(geminiImageModel === 'lite-first' ? { geminiImageModel } : {}),
+    ...(geminiImageModel === 'lite-first' || geminiImageModel === 'nano-banana-2.1' ? { geminiImageModel } : {}),
     model: selectedModel,
     maxRepairCallsPerTask,
     maxConcurrentModelCalls,
@@ -406,8 +407,9 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       const unavailable = async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); };
       return { status: unavailable, imageEdit: unavailable };
     }
-    const base = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
-    // Opt-in Lite-first routing keeps the 2.1 identity and ceiling; a ceiling below Lite's floor keeps every call on 2.1.
+    const structuralModel = configuration.geminiImageModel === 'nano-banana-2.1' ? { model: GEMINI_IMAGE_NANO_BANANA_2_1_MODEL } : {};
+    const base = archive(createGeminiFullFrameImageService({ ...common, ...structuralModel, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
+    // Opt-in Lite-first routing keeps the default's identity and ceiling; a ceiling below Lite's floor keeps every call on the default.
     if (configuration.geminiImageModel !== 'lite-first' || imageCost < GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS) return base;
     const routine = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, model: GEMINI_IMAGE_LITE_MODEL, imageSize: '1K', focusWindow: 'auto', allowApprovedReference: false }));
     return createGeminiRoutedImageService({ routine, structural: base });

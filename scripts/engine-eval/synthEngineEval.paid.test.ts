@@ -35,11 +35,12 @@ describe('synthetic suite stage scenes (paid escalation, repair, native Keep)', 
     expect(shadow.paid!.shadowLeft).toBe(0);
     expect(shadow.protectedMaxChange).toBe(0);
     expect(shadow.reached).toEqual(expect.arrayContaining(['witness-read', 'paid-call', 'paid-comparison']));
-    // Recorded baseline (seed 1010): the paid draft wins and takes the shadow (truth error 1.329 against 48.078 for the
-    // source), but 160 delivered pixels moved outside the cable-and-shadow zone plus its 4 px allowance (the paid
-    // zone's relight band). A lane that tightens the paid footprint flips this pin.
-    expect(shadow.truthError).toBe(1.329);
-    expect(shadow.changedOutsideZone).toBe(160);
+    // Recorded baseline (seed 1010, Nano Banana 3 carriers since 2026-12-08; 2.1 carriers gave 1.329 and 160): the paid
+    // draft wins and takes the shadow (truth error 1.251 against 48.078 for the source), but 155 delivered pixels moved
+    // outside the cable-and-shadow zone plus its 4 px allowance (the paid zone's relight band). A lane that tightens the
+    // paid footprint flips this pin.
+    expect(shadow.truthError).toBe(1.251);
+    expect(shadow.changedOutsideZone).toBe(155);
     expect(card.totals.stagesReached).toBe(`${SYNTH_STAGES.length}/${SYNTH_STAGES.length}`);
   }, 240_000);
 
@@ -64,11 +65,12 @@ describe('synthetic suite stage scenes (paid escalation, repair, native Keep)', 
     expect(scene!.paid).toMatchObject({ calls: 1, posts: 1, targetNamed: true });
     expect(scene!.protectedMaxChange).toBe(0);
     // Recorded defect (seed 1010): the reply zoomed 12% about its centre is NOT refused here (the dry run's cable scene
-    // refuses it): it is accepted and wins the comparison, with truth error 2.442 (clean reply 1.329) and 475 pixels
-    // moved outside the zone (clean reply 160). The lane that makes alignment catch it flips these pins to a refusal.
+    // refuses it): it is accepted and wins the comparison, with truth error 2.406 (clean reply 1.251) and 518 pixels
+    // moved outside the zone (clean reply 155), on Nano Banana 3 carriers (2.1 carriers: 2.442 and 475). The lane that
+    // makes alignment catch it flips these pins to a refusal.
     expect(scene!.paid).toMatchObject({ refusals: [], winner: 'paid' });
-    expect(scene!.truthError).toBe(2.442);
-    expect(scene!.changedOutsideZone).toBe(475);
+    expect(scene!.truthError).toBe(2.406);
+    expect(scene!.changedOutsideZone).toBe(518);
   }, 120_000);
 
   it('records one repair turn with its failure brief and finding strip, and one review after it', async () => {

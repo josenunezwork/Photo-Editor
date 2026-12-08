@@ -41,7 +41,7 @@ async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | n
     sent.push(String(init.body));
     return output(replyBytes);
   });
-  const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow });
+  const adapter = createExperimentalGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow });
   const identity = await adapter.status(signal());
   const result = await adapter.imageEdit({ ...base, mask: mask ? asset('mask', mask) : null, imageService: identity, ...(singlePaneCrop ? { singlePaneCrop } : {}) }, signal());
   expect(sent).toHaveLength(1);
@@ -50,7 +50,7 @@ async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | n
 
 describe('Gemini focus window service option', () => {
   it('defaults off with the pinned v3 identity and selects the v4 identity only when asked', async () => {
-    const statusOf = async (options: Partial<Parameters<typeof createExperimentalGeminiFullFrameImageService>[0]>) => (await createExperimentalGeminiFullFrameImageService({ ...options, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async () => catalog()) }).status(signal())).executionRevision;
+    const statusOf = async (options: Partial<Parameters<typeof createExperimentalGeminiFullFrameImageService>[0]>) => (await createExperimentalGeminiFullFrameImageService({ model, ...options, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async () => catalog()) }).status(signal())).executionRevision;
     expect(await statusOf({})).toBe('gemini-image-jpeg-full-frame-v3');
     expect(await statusOf({ focusWindow: 'off' })).toBe('gemini-image-jpeg-full-frame-v3');
     expect(await statusOf({ focusWindow: 'auto' })).toBe('gemini-image-jpeg-full-frame-v4');
@@ -83,7 +83,7 @@ describe('Gemini focus window edits', () => {
       sent.push(String(init.body));
       return output(reply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const scoped = { ...base, prompt, source: asset('source', source), mask: asset('mask', mask),
       imageService, cropOnly: true as const, maxCostMicros: 250_000 };
@@ -145,7 +145,7 @@ describe('Gemini focus window edits', () => {
     });
     const decode = vi.spyOn(jpegDecode, 'decodeGeminiJpeg');
     try {
-      const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+      const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
       const imageService = await adapter.status(signal());
       const request = { ...base, source: { ...base.source, ...encodeGeneralImagePixels(width, height, source)! },
         mask: { id: 'mask', name: 'mask', role: 'mask' as const, ...encodeGeneralImagePixels(width, height, mask)! },
@@ -323,7 +323,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       sent.push(String(init.body));
       return output(idealReply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const identity = await adapter.status(signal());
     expect(identity.executionRevision).toBe(GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION);
 
@@ -420,7 +420,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       sent.push(String(init.body));
       return output(reply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const baseReq = {
       ...base,
@@ -535,7 +535,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       sent.push(String(init.body));
       return output(replyBytes);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const result = await adapter.imageEdit({
       ...base,
@@ -574,7 +574,7 @@ describe('Gemini regional removal at the photo frame', () => {
       sent.push(String(init.body));
       return output(Buffer.from(jpeg.encode({ width: 1024, height: 1024, data: new Uint8Array(1024 * 1024 * 4).fill(128) }, 90).data));
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     await adapter.imageEdit({ ...base, prompt: 'the surface under the cable', patchKind: 'remove', mask: asset('mask', mask),
       imageService, cropOnly: true, quality: 'low', maxCostMicros: 250_000 }, signal()).catch(() => null);

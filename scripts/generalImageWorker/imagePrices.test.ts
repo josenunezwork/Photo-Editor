@@ -7,6 +7,7 @@ import {
   geminiImageActualCost,
   geminiNoImageActualCost,
   geminiImageCostBound,
+  geminiImagePublishedPrice,
   geminiRegional2KCostBound,
   geminiRegionalLowCostBound,
   openAIImageCostBound,
@@ -43,6 +44,32 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
 });
 
 const geminiModel = 'gemini-nano-banana-2.1';
+
+it('prices Nano Banana 3 from its reviewed row and settles usage up to its own model limits', () => {
+  // https://aistudio.google.com/docs/pricing#gemini-nano-banana-3 and GET v1beta/models/gemini-nano-banana-3, read 2026-12-08.
+  expect(IMAGE_PRICES['gemini-nano-banana-3']).toMatchObject({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, image1K: 33_600, image2K: 50_400,
+    source: 'https://aistudio.google.com/docs/pricing#gemini-nano-banana-3', reviewedAt: '2026-12-08' });
+  expect(geminiImagePublishedPrice('gemini-nano-banana-3', '1K')).toBe(33_600);
+  expect(geminiImagePublishedPrice('gemini-nano-banana-3', '2K')).toBe(50_400);
+  // Twice its 131,072 input limit at $1.50, the 4,096 output allowance at $30, 32,768 thought tokens at $7.50, one image.
+  expect(geminiImageCostBound('gemini-nano-banana-3', '1K')).toBe(795_456);
+  expect(geminiImageCostBound('gemini-nano-banana-3', '2K')).toBe(812_256);
+  // Same rates, so the regional quote on the same carrier equals 2.1's.
+  expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'medium')).toBe(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium'));
+  expect(geminiImageCostBound('gemini-nano-banana-4', '1K')).toBeNull();
+  const usage = (input: number, image: number, thought: number) => ({ total_input_tokens: input, initial_input_tokens: input, total_cached_tokens: 0,
+    input_tokens_by_modality: [{ modality: 'text', tokens: 100 }, { modality: 'image', tokens: input - 100 }],
+    total_output_tokens: image, output_tokens_by_modality: [{ modality: 'image', tokens: image }], total_tool_use_tokens: 0, total_thought_tokens: thought, total_tokens: input + image + thought });
+  // The live 2026-12-08 probe shape: 1,120 image tokens and 217 thought tokens.
+  expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 1120, 217), '1K')?.chargedMicros).toBe(Math.ceil(1524 * 1.5 + 1120 * 30 + 217 * 7.5));
+  // Nano Banana 3 takes no output cap, so a reply beyond 2.1's request cap settles at its real cost instead of failing closed.
+  expect(geminiImageActualCost('gemini-nano-banana-3', usage(100_000, 5000, 40_000), '2K')?.chargedMicros).toBe(Math.ceil(100_000 * 1.5 + 5000 * 30 + 40_000 * 7.5));
+  expect(geminiImageActualCost(geminiModel, usage(100_000, 5000, 40_000), '2K')).toBeNull();
+  expect(geminiImageActualCost(geminiModel, usage(1524, 5000, 217), '2K')).toBeNull();
+  expect(geminiImageActualCost('gemini-nano-banana-3', usage(140_000, 1680, 0), '2K')).toBeNull();
+  expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 70_000, 0), '2K')).toBeNull();
+  expect(geminiNoImageActualCost('gemini-nano-banana-3', { total_input_tokens: 1000, total_output_tokens: 0, total_thought_tokens: 300 })?.chargedMicros).toBe(Math.ceil(1000 * 1.5 + 300 * 7.5));
+});
 
 it('prices both crop tiers at the bounded output limit, including carrier size and medium-thinking thought allowance', () => {
   expect(GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS).toBe(3072);
