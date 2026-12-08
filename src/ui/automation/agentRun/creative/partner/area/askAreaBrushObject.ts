@@ -27,9 +27,21 @@ interface BrushEntry {
 }
 
 const brushed = new WeakMap<Float32Array, BrushEntry>();
+/** The one object outline being found right now; a newer stroke or Point click cancels it. */
+let inflight: { readonly entry: BrushEntry; readonly abort: AbortController } | null = null;
+
+/** Cancels the object outline still being found for an older stroke. Asked again later, that stroke starts over. */
+export function cancelAskAreaBrushObjectResolution(): void {
+  const current = inflight;
+  inflight = null;
+  if (!current) return;
+  current.abort.abort();
+  current.entry.pending = null;
+}
 
 /** Records that `mask` came from a Brush stroke; `resolve` outlines the object at a seed point, run only on demand. */
 export function noteAskAreaBrushStroke(mask: Float32Array, width: number, height: number, resolve: ResolveObject): Float32Array {
+  cancelAskAreaBrushObjectResolution();
   if (mask.length === width * height) brushed.set(mask, { width, height, resolve, pending: null });
   return mask;
 }
@@ -88,8 +100,11 @@ export async function resolveAskAreaBrushObject(mask: Float32Array, signal: Abor
   entry.pending ??= (async () => {
     const seed = brushMarkSeed(mask, entry.width);
     if (!seed) return null;
-    const object = await entry.resolve(seed, new AbortController().signal).catch(() => null);
-    return object && brushObjectHoldsMark(mask, object) ? object : null;
+    const run = { entry, abort: new AbortController() };
+    inflight = run;
+    const object = await entry.resolve(seed, run.abort.signal).catch(() => null);
+    if (inflight === run) inflight = null;
+    return object && !run.abort.signal.aborted && brushObjectHoldsMark(mask, object) ? object : null;
   })();
   const pending = entry.pending;
   return new Promise(resolve => {

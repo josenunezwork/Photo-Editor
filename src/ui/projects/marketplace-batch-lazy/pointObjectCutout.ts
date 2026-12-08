@@ -6,7 +6,9 @@ import { assessSubjectMatteConfidenceV1, subjectMatteInteriorHoleFraction } from
 import { measureSubjectCutoutQuality, subjectCutoutNeedsEdgeCheck } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
-import { computeSubjectCutout } from './subjectCutout';
+// The local module, not './subjectCutout': this file also runs inside the subject-cutout worker, and the worker client
+// that './subjectCutout' can load would import that worker into itself. With no retained runtime both are the same call.
+import { computeSubjectCutout } from './subjectCutoutLocal';
 
 export interface PointObjectCutoutResult {
   readonly alpha: Uint8Array;

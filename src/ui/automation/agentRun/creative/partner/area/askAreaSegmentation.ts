@@ -1,188 +1,95 @@
 import type { IsolatePointedObjectOptions } from '@/ui/projects/marketplace-batch-lazy/pointObjectCutout';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
+import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
 
-export interface AskAreaPoint {
-  readonly x: number;
-  readonly y: number;
+export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
+
+/** A pick reads the photo's merged pixels at most this size on the long edge. */
+export const ASK_AREA_PICK_SAMPLE_EDGE = 1024;
+
+/** Names one revision's pick pixels. Any edit changes the revision, so the worker never reuses stale pixels. */
+export function askAreaPickSampleKey(binding: Readonly<{ documentId: string; revision: number }>): string {
+  return `${binding.documentId}:${binding.revision}:${ASK_AREA_PICK_SAMPLE_EDGE}`;
 }
 
 export interface PickObjectAtPointOptions {
-  readonly sample: PixelBuffer;
+  /**
+   * The photo's merged pixels, or a reader that is called only when they are needed: a pick in the worker skips it
+   * when the worker already holds the pixels named by `sampleKey`. The pixels' buffer moves to the worker.
+   */
+  readonly sample: PixelBuffer | (() => PixelBuffer | null);
+  /** Names the pixels (document, revision, sample size) so later picks on the same photo send none. */
+  readonly sampleKey?: string;
   readonly docWidth: number;
   readonly docHeight: number;
   readonly docX: number;
   readonly docY: number;
   readonly documentId: string;
   readonly signal: AbortSignal;
+  /** A cutout supplied by the caller runs the pick on this thread, since a function cannot cross to the worker. */
   readonly computeCutout?: IsolatePointedObjectOptions['computeCutout'];
   /**
    * When set, a click that found no object is refused (null) instead of falling back to a rough disc,
    * and this is called so the caller can say so.
    */
   readonly onFallbackRefused?: () => void;
+  /** Called (and the pick returns null) when the reader could not read the photo's pixels. */
+  readonly onNoSample?: () => void;
   readonly excludePeople?: boolean;
 }
 
-function defaultFeatherRadius(width: number, height: number): number {
-  const shortEdge = Math.min(width, height);
-  return Math.max(2, Math.min(24, Math.round(shortEdge * 0.006)));
+let anonymousSampleKeys = 0;
+
+function canPickInWorker(options: PickObjectAtPointOptions): boolean {
+  return !options.computeCutout && typeof window !== 'undefined' && typeof Worker !== 'undefined';
 }
 
 /**
- * Rasterizes one rough brush gesture into a full-document feathered mask (`0..1`).
- * Only the stroke's padded bounding box is blurred so brushing stays immediate on 48 MP photos.
+ * The pick in the subject-cutout worker, so the page never stops for it. Undefined when the worker failed: the
+ * caller then runs the same pick on this thread.
  */
-export function rasterizeRoughBrushStroke(
-  points: readonly AskAreaPoint[],
-  radiusPx: number,
-  width: number,
-  height: number,
-  baseMask?: Float32Array | null,
-): Float32Array {
-  const total = width * height;
-  const output = baseMask && baseMask.length === total ? new Float32Array(baseMask) : new Float32Array(total);
-  if (points.length === 0 || width <= 0 || height <= 0) return output;
-
-  const r = Math.max(2, radiusPx);
-  const strokeFeather = Math.max(
-    defaultFeatherRadius(width, height),
-    Math.min(72, Math.round(r * 0.55)),
-  );
-  const feather = Math.max(2, Math.min(strokeFeather, Math.max(2, Math.floor(r * 0.75))));
-  const pad = Math.ceil(r + feather * 2 + 4);
-
-  let minX = width - 1;
-  let minY = height - 1;
-  let maxX = 0;
-  let maxY = 0;
-  for (const pt of points) {
-    if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
-    minX = Math.min(minX, Math.floor(pt.x - pad));
-    minY = Math.min(minY, Math.floor(pt.y - pad));
-    maxX = Math.max(maxX, Math.ceil(pt.x + pad));
-    maxY = Math.max(maxY, Math.ceil(pt.y + pad));
+async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: Float32Array | null; fellBack: boolean } | null | undefined> {
+  const { sample, signal } = options;
+  let read = false;
+  try {
+    const { runPointObjectWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+    if (signal.aborted) return null;
+    const pick = await runPointObjectWorker({
+      sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
+      docWidth: options.docWidth,
+      docHeight: options.docHeight,
+      docX: options.docX,
+      docY: options.docY,
+      documentId: options.documentId,
+      preferWholeSubject: Boolean(options.onFallbackRefused),
+      excludePeople: options.excludePeople === true,
+    }, () => {
+      read = true;
+      const pixels = typeof sample === 'function' ? sample() : sample;
+      return pixels && pixels.width > 0 && pixels.height > 0 ? pixels : null;
+    }, signal);
+    if (!pick && read && !signal.aborted) options.onNoSample?.();
+    return pick;
+  } catch {
+    if (signal.aborted) return null;
+    // A worker that failed (it could not start, it crashed) hands the pick back to this thread. A reader reads the
+    // pixels again; pixels handed over as an array have moved to the worker and cannot be.
+    return read && typeof sample !== 'function' ? null : undefined;
   }
-  minX = Math.max(0, minX);
-  minY = Math.max(0, minY);
-  maxX = Math.min(width - 1, maxX);
-  maxY = Math.min(height - 1, maxY);
-  if (maxX < minX || maxY < minY) return output;
-
-  const boxW = maxX - minX + 1;
-  const boxH = maxY - minY + 1;
-  const localRaw = new Float32Array(boxW * boxH);
-  const rSq = r * r;
-
-  const stampSegment = (ax: number, ay: number, bx: number, by: number) => {
-    const segMinX = Math.max(minX, Math.floor(Math.min(ax, bx) - r - 1));
-    const segMaxX = Math.min(maxX, Math.ceil(Math.max(ax, bx) + r + 1));
-    const segMinY = Math.max(minY, Math.floor(Math.min(ay, by) - r - 1));
-    const segMaxY = Math.min(maxY, Math.ceil(Math.max(ay, by) + r + 1));
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lenSq = dx * dx + dy * dy;
-
-    for (let y = segMinY; y <= segMaxY; y += 1) {
-      const py = y + 0.5;
-      const rowOffset = (y - minY) * boxW;
-      for (let x = segMinX; x <= segMaxX; x += 1) {
-        const px = x + 0.5;
-        let t = 0;
-        if (lenSq > 1e-6) {
-          t = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-        }
-        const cx = ax + t * dx;
-        const cy = ay + t * dy;
-        const distSq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
-        if (distSq <= rSq) {
-          localRaw[rowOffset + (x - minX)] = 1;
-        }
-      }
-    }
-  };
-
-  if (points.length === 1) {
-    stampSegment(points[0]!.x, points[0]!.y, points[0]!.x, points[0]!.y);
-  } else {
-    for (let i = 1; i < points.length; i += 1) {
-      stampSegment(points[i - 1]!.x, points[i - 1]!.y, points[i]!.x, points[i]!.y);
-    }
-    const firstPt = points[0]!;
-    const lastPt = points[points.length - 1]!;
-    if (points.length >= 6 && Math.hypot(lastPt.x - firstPt.x, lastPt.y - firstPt.y) <= r * 2.2) {
-      stampSegment(lastPt.x, lastPt.y, firstPt.x, firstPt.y);
-      const intersections: number[] = [];
-      for (let y = minY; y <= maxY; y += 1) {
-        const py = y + 0.5;
-        intersections.length = 0;
-        for (let i = 0; i < points.length; i += 1) {
-          const a = points[i]!;
-          const b = points[(i + 1) % points.length]!;
-          if ((a.y <= py && b.y > py) || (b.y <= py && a.y > py)) {
-            intersections.push(a.x + ((py - a.y) * (b.x - a.x)) / (b.y - a.y));
-          }
-        }
-        intersections.sort((a, b) => a - b);
-        const rowOffset = (y - minY) * boxW;
-        for (let k = 0; k + 1 < intersections.length; k += 2) {
-          const xStart = Math.max(minX, Math.floor(intersections[k]!));
-          const xEnd = Math.min(maxX, Math.ceil(intersections[k + 1]!));
-          for (let x = xStart; x <= xEnd; x += 1) {
-            localRaw[rowOffset + (x - minX)] = 1;
-          }
-        }
-      }
-    }
-  }
-
-  const localFeathered = ensureFeatheredAreaMask(localRaw, boxW, boxH, { featherRadiusPx: feather });
-  for (let ly = 0; ly < boxH; ly += 1) {
-    const dstRow = (minY + ly) * width + minX;
-    const srcRow = ly * boxW;
-    for (let lx = 0; lx < boxW; lx += 1) {
-      const v = localFeathered[srcRow + lx]!;
-      if (v > output[dstRow + lx]!) {
-        output[dstRow + lx] = v;
-      }
-    }
-  }
-  return output;
-}
-
-/**
- * Takes one rough brush gesture away from `baseMask`: the stroke's soft edge becomes the area's new soft edge.
- * Returns a new mask; an area brushed away entirely comes back with no editable pixel.
- */
-export function eraseRoughBrushStroke(
-  points: readonly AskAreaPoint[],
-  radiusPx: number,
-  width: number,
-  height: number,
-  baseMask: Float32Array,
-): Float32Array {
-  const output = new Float32Array(baseMask);
-  if (baseMask.length !== width * height) return output;
-  const stroke = rasterizeRoughBrushStroke(points, radiusPx, width, height);
-  for (let i = 0; i < output.length; i += 1) {
-    const s = stroke[i]!;
-    if (s > 0) output[i] = output[i]! * (1 - s);
-  }
-  return output;
 }
 
 /**
  * Picks the object or background under `(docX, docY)` using the on-device Subject/Background
- * segmenter combined with adaptive colour-connected component isolation.
+ * segmenter combined with adaptive colour-connected component isolation. The work runs in the subject-cutout
+ * worker; this thread only reads the pixels (once per photo revision) and receives the mask.
  */
 export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Promise<Float32Array | null> {
-  const { sample, docWidth, docHeight, docX, docY, signal } = options;
+  const { docWidth, docHeight, docX, docY, signal } = options;
   if (
     signal.aborted
     || docWidth <= 0
     || docHeight <= 0
-    || sample.width <= 0
-    || sample.height <= 0
     || docX < 0
     || docY < 0
     || docX >= docWidth
@@ -190,11 +97,28 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   ) {
     return null;
   }
+  if (canPickInWorker(options)) {
+    const picked = await pickInWorker(options);
+    if (picked !== undefined) {
+      if (!picked || signal.aborted) return null;
+      if (picked.fellBack && options.onFallbackRefused) {
+        options.onFallbackRefused();
+        return null;
+      }
+      return picked.mask;
+    }
+  }
+  const sample = typeof options.sample === 'function' ? options.sample() : options.sample;
+  if (!sample || sample.width <= 0 || sample.height <= 0) {
+    if (!signal.aborted) options.onNoSample?.();
+    return null;
+  }
   const { isolatePointedObjectMask } = await import('@/ui/projects/marketplace-batch-lazy/pointObjectCutout');
   if (signal.aborted) return null;
   let fellBack = false;
   const mask = await isolatePointedObjectMask({
     ...options,
+    sample,
     preferWholeSubject: Boolean(options.onFallbackRefused),
     defaultFeatherRadiusPx: defaultFeatherRadius(docWidth, docHeight),
     featherMask: (mask, width, height, featherRadiusPx) =>
