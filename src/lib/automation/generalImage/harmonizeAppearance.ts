@@ -4,7 +4,7 @@
  *
  * A pure TypeScript port of the statistics in `scripts/generalImageWorker/harmonizeSubject.py`
  * (CIELAB mean/contrast/cast transfer with clamps, neutral-pixel white balance, IRLS planar plus
- * hemispherical log-linear illumination field from the ring, specular-highlight preservation and
+ * hemispherical log-linear illumination field from the ring, keeps specular highlights, and
  * skin damping). Hole repair, floor-edge recovery and rim-light wrap are not ported.
  *
  * Two additions over the Python step:
