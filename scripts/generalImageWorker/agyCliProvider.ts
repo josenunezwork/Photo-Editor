@@ -92,6 +92,15 @@ export interface AgyCliTurnDiagnostic {
   readonly stream: AgyCliStreamDiagnostic | null;
   readonly usage: GeneralImageModelUsage | null;
   readonly sessionReused: boolean;
+  /** JSON-format retries this turn spent (0 or 1): unparseable text or a reply without the proposal envelope. */
+  readonly invalidJson: number;
+  /** Contract-refusal retries this turn spent (0 or 1): parsed JSON whose proposal the contract refused. */
+  readonly invalidProposal: number;
+  /** Silent-hang retries (0 or 1) and clean protocol-reset retries (0 or 1). */
+  readonly inactivityRetries: number;
+  readonly protocolErrorRetries: number;
+  /** The last admitted stream's envelope outcome; null when the reply parsed with its own `proposal` root or no stream was read. */
+  readonly proposalEnvelope: 'host-wrapped' | 'missing' | null;
   readonly chargedMicros: 0;
   readonly delivery: 'refused' | 'pending';
 }
@@ -276,6 +285,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let sessionReused = false;
       let stage: AgyCliTurnDiagnostic['stage'] = 'configuration';
       let delivered = false;
+      let invalidJsonRetries = 0;
+      let invalidProposalRetries = 0;
+      let inactivityRetries = 0;
+      let protocolErrorRetries = 0;
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
@@ -292,11 +305,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
-        let invalidJsonRetries = 0;
-        let invalidProposalRetries = 0;
         const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
-        let inactivityRetries = 0;
-        let protocolErrorRetries = 0;
         for (;;) {
           stage = 'process';
           let result: AgyProcessResult;
@@ -423,6 +432,11 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           stream,
           usage,
           sessionReused,
+          invalidJson: invalidJsonRetries,
+          invalidProposal: invalidProposalRetries,
+          inactivityRetries,
+          protocolErrorRetries,
+          proposalEnvelope: stream?.proposalEnvelope ?? null,
           chargedMicros: 0,
           delivery: delivered ? 'pending' : 'refused',
         });
