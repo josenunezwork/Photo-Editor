@@ -57,6 +57,18 @@ describe('agy wire previews', () => {
     expect(projected.imageCount).toBe(3);
   });
 
+  it('sends the repair turn\'s candidate-draft overview as JPEG and keeps its finding strip and zoom crops PNG', () => {
+    const png = noisyPhoto(320, 240);
+    const projected = projectAgyRequest(withPreviews([
+      preview('candidate-draft', 'candidate', png),
+      preview('repair-finding-before-after-diff4x', 'candidate', png),
+      preview('candidate-draft-zoom-1', 'candidate', png),
+      preview('scene-overlay', 'candidate', png),
+    ]));
+    const images = projected.promptBlocks.filter(block => block.type === 'image');
+    expect(images.map(image => (image as { mimeType: string }).mimeType)).toEqual(['image/jpeg', 'image/png', 'image/png', 'image/png']);
+  });
+
   it('keeps alpha overlays, flat annotations and small previews as PNG', () => {
     const alpha = noisyPhoto(320, 240, 200);
     const flatPng = flat(320, 240);
