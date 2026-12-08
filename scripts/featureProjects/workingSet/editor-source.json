@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dc576b2d706be65c620d5497fa0b082c7338540b",
-  "editorRevision": "dc576b2d706be65c620d5497fa0b082c7338540b",
+  "qualifiedBase": "ab31a95ad67ce7d4730ce358a1057177395fce63",
+  "editorRevision": "ab31a95ad67ce7d4730ce358a1057177395fce63",
   "files": [
     {
       "path": "index.html",
@@ -13661,8 +13661,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "88fed7c2b8e834d33675d780d48cfa9b5a25ada1abd95c6292ec7e6db85eebd7",
-      "bytes": 331882
+      "sha256": "bd3c8c0c2b8693a37a816b906879a32ac1a59d517ff758a4e7027642f06d55cd",
+      "bytes": 335866
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -13978,6 +13978,16 @@
       "path": "src/ui/canvas/pixelOps/boundedRegionPixelOpTransaction.ts",
       "sha256": "1abc4c294b1a63b560989c97112598696554d01a64bcc0c9000bf0b7828a2994",
       "bytes": 4750
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/bucketFillCoverage.ts",
+      "sha256": "d3899362fe42e9a701dbae07aae9eed09ddb8c5febdb5affcba4210afb2fa0a6",
+      "bytes": 4511
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/bucketFillRegion.ts",
+      "sha256": "6c38b38e316dcb67429087c27b44b466541dc3d04c68b5c77208eba342caea73",
+      "bytes": 4218
     },
     {
       "path": "src/ui/canvas/pixelOps/cloneSourceTileCache.ts",
