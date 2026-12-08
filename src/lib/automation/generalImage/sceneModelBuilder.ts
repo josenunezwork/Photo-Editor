@@ -311,6 +311,29 @@ function expandCornerBox(
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/**
+ * Per-channel `q` percentile of an opaque window: the value at index `floor(n * q)` of the sorted channel,
+ * read from 256-bin counts. Null when any window pixel has alpha under 240. Exported for tests.
+ */
+export function cornerWindowPercentileRgb(
+  image: RgbaImage, wx: number, wy: number, ww: number, wh: number, q: number,
+): [number, number, number] | null {
+  const counts = new Uint32Array(768);
+  for (let ly = 0; ly < wh; ly++) {
+    for (let p = ((wy + ly) * image.width + wx) * 4, end = p + ww * 4; p < end; p += 4) {
+      if (image.data[p + 3]! < 240) return null;
+      counts[image.data[p]!]++; counts[256 + image.data[p + 1]!]++; counts[512 + image.data[p + 2]!]++;
+    }
+  }
+  const rank = Math.floor(ww * wh * q);
+  const channel = (offset: number) => {
+    let seen = 0, value = 0;
+    while (value < 255 && (seen += counts[offset + value]!) <= rank) value++;
+    return value;
+  };
+  return [channel(0), channel(256), channel(512)];
+}
+
 function proposeDetachedCornerSpecks(
   image: RgbaImage,
   corner: OperationCorner,
@@ -322,20 +345,8 @@ function proposeDetachedCornerSpecks(
   const wh = Math.max(16, Math.round(image.height * 0.16));
   const wx = isRight ? image.width - ww : 0;
   const wy = isBottom ? image.height - wh : 0;
-  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
-  for (let ly = 0; ly < wh; ly++) {
-    for (let lx = 0; lx < ww; lx++) {
-      const p = ((wy + ly) * image.width + wx + lx) * 4;
-      if (image.data[p + 3]! < 240) return null;
-      rs.push(image.data[p]!); gs.push(image.data[p + 1]!); bs.push(image.data[p + 2]!);
-    }
-  }
-  rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
-  const bg: [number, number, number] = [
-    rs[Math.floor(rs.length * 0.8)]!,
-    gs[Math.floor(gs.length * 0.8)]!,
-    bs[Math.floor(bs.length * 0.8)]!,
-  ];
+  const bg = cornerWindowPercentileRgb(image, wx, wy, ww, wh, 0.8);
+  if (!bg) return null;
   if (Math.min(...bg) < 180 || Math.max(...bg) - Math.min(...bg) > 30) return null;
   const diffMap = new Uint8Array(ww * wh);
   const product = new Uint8Array(ww * wh);
@@ -3575,7 +3586,9 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
 
   if (matte && (sourceAlphaCutout || isPlain)) {
     const border = !sourceAlphaCutout ? cutoutBorderStatistics(analysis.working) : null;
-    const sweep = !sourceAlphaCutout && !refractiveTrimap ? estimateStudioSweepField(analysis.working) : null;
+    // The plain route already measured this raster's sweep; measure only when it did not.
+    const sweep = sourceAlphaCutout || refractiveTrimap ? null
+      : analysis.sweep === undefined ? estimateStudioSweepField(analysis.working) : analysis.sweep;
     backdropRgb = sweep?.borderRgb ?? (border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const : null);
 
     const primary = analysis.workingAlpha
