@@ -1,11 +1,27 @@
 import { describe, expect, it } from 'vitest';
+import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { APPROVED_REMOTE_MODEL_ARTIFACTS, evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 
 describe('first-use remote model allowlist', () => {
-  it('pins exactly the runtime model, by URL and hash', () => {
-    expect(APPROVED_REMOTE_MODEL_ARTIFACTS).toEqual({ [SALIENT_OBJECT_MODEL.url]: SALIENT_OBJECT_MODEL.sha256 });
-    expect(SALIENT_OBJECT_MODEL.url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
+  it('pins exactly the runtime models, by URL and hash', () => {
+    const files = Object.values(PROMPT_OBJECT_MODEL.files);
+    expect(APPROVED_REMOTE_MODEL_ARTIFACTS).toEqual({
+      [SALIENT_OBJECT_MODEL.url]: SALIENT_OBJECT_MODEL.sha256,
+      ...Object.fromEntries(files.map((file) => [file.url, file.sha256])),
+    });
+    for (const url of [SALIENT_OBJECT_MODEL.url, ...files.map((file) => file.url)]) expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
+  });
+
+  it('checks the object selector constants file like the model files, not only .tflite', () => {
+    const constants = PROMPT_OBJECT_MODEL.files.promptConst.url;
+    expect(evaluateRemoteModelArtifacts({ 'segmentation-lazy/prompt-segmentation-abc.js': `fetch("${constants}")` })).toEqual([]);
+    expect(evaluateRemoteModelArtifacts({ 'assets/index-abc.js': `fetch("${constants}")` })).toEqual([
+      expect.stringContaining('outside segmentation-lazy/'),
+    ]);
+    expect(evaluateRemoteModelArtifacts({ 'segmentation-lazy/x.js': `fetch("${constants.replace(/resolve\/[0-9a-f]{40}/, 'resolve/main')}")` })).toEqual([
+      expect.stringContaining('unapproved remote model file'),
+    ]);
   });
 
   it('admits the approved model URL only from the first-use segmentation root', () => {
