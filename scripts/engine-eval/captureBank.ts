@@ -22,13 +22,14 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from '../generalImageWorker/pythonToolContext';
+import { developmentSplit, type DevelopmentSplit } from './developmentSplit';
 import { assertCaptureDevelopmentPath, layerProgramContractDigest } from './frozenCapture';
 import { readImageRgba } from './imageIo';
 import type { RecordedFrozenReplayCapture } from './types';
 
 const execFileAsync = promisify(execFile);
 
-export type CaptureBankSplit = 'tune' | 'check';
+export type CaptureBankSplit = DevelopmentSplit;
 
 export interface CaptureBankEntry {
   readonly captureId: string;
@@ -52,16 +53,6 @@ export interface CaptureBankEntry {
 export interface CaptureBankManifest {
   readonly schemaVersion: 1;
   readonly captures: readonly CaptureBankEntry[];
-}
-
-/**
- * The split is a property of the source photo alone, so every capture of one photo lands on the same side:
- * about two thirds tune (per-item results are shown), one third check (totals only).
- */
-export function captureBankSplit(sourceSha256: string): CaptureBankSplit {
-  if (!/^[0-9a-f]{64}$/.test(sourceSha256)) throw new Error('A capture split needs the source sha256.');
-  const bucket = createHash('sha256').update(`capture-bank-split-v1\n${sourceSha256}`).digest().readUInt32BE(0) % 3;
-  return bucket === 0 ? 'check' : 'tune';
 }
 
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
@@ -234,7 +225,7 @@ export async function addCapturesToBank(input: {
         contractDigest: stringOrNull(record.contractDigest),
         date: stringOrNull(record.capturedAt) ?? stringOrNull(record.finishedAt) ?? (await lstat(recordPath)).mtime.toISOString(),
         addedAt: now,
-        split: captureBankSplit(sourceSha256),
+        split: developmentSplit(sourceSha256),
         programs: capture.programs.length,
         mattes: capture.mattes.length,
         bytes: files.reduce((sum, file) => sum + file.bytes, 0),

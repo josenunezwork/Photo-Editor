@@ -7,7 +7,6 @@ import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types
 import {
   addCapturesToBank,
   captureAgeBucket,
-  captureBankSplit,
   formatCaptureBankSummary,
   isCaptureBankCommand,
   readCaptureBankManifest,
@@ -16,6 +15,7 @@ import {
   summarizeCaptureBank,
   type CaptureBankEntry,
 } from './captureBank';
+import { developmentSplit } from './developmentSplit';
 import { alpha8ToRgba, writePngRgba, type RgbaImage } from './imageIo';
 import { askTierDockerMemoryLimit, rehearseFrozenSolver } from './rehearseFrozenSolver';
 
@@ -93,7 +93,7 @@ it('copies a capture into the bank, files it in the manifest, and the frozen sol
   expect(entry).toMatchObject({
     taskId: 'C01-mark', taskFamily: 'overlay-text', sourceSha256: rgbaSha(source), engineRevision: 'b'.repeat(40),
     plannerProvider: 'fixture-cli', plannerModel: 'fixture-model', contractDigest: 'digest-1', date: '2026-12-07T01:02:03.000Z',
-    addedAt: '2026-12-07T05:00:00.000Z', split: captureBankSplit(rgbaSha(source)), programs: 1, mattes: 1,
+    addedAt: '2026-12-07T05:00:00.000Z', split: developmentSplit(rgbaSha(source)), programs: 1, mattes: 1,
   });
   expect(entry.captureId).toMatch(/^cap-[0-9a-f]{20}$/);
   expect(entry.bytes).toBeGreaterThan(0);
@@ -140,11 +140,11 @@ it('puts every capture of one source photo in the same split, whatever the run o
 
   // The split depends on the source alone and both sides are populated at about one third check.
   const hashes = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`photo-${String(index)}`).digest('hex'));
-  const check = hashes.filter(hash => captureBankSplit(hash) === 'check').length;
+  const check = hashes.filter(hash => developmentSplit(hash) === 'check').length;
   expect(check).toBeGreaterThan(150);
   expect(check).toBeLessThan(250);
-  expect(hashes.map(captureBankSplit)).toEqual(hashes.map(captureBankSplit));
-  expect(() => captureBankSplit('not-a-digest')).toThrow();
+  expect(hashes.map(developmentSplit)).toEqual(hashes.map(developmentSplit));
+  expect(() => developmentSplit('not-a-digest')).toThrow();
 });
 
 it('refuses a held-out receipt path, a symlink into one, and a held-out bank, before writing anything', async () => {
