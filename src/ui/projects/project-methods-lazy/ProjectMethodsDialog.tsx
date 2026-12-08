@@ -38,7 +38,7 @@ import { rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjec
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
-import { handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import {
   removeApprovedMarginMarkFromLook,
@@ -1663,7 +1663,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onReturnToResults={version && trials.length === samples.length && trials.length > 0 && trials.every(trial => samples.includes(trial.refId))
           ? () => setView('proof') : undefined}
         onAuthored={async (result, previews) => {
-          const authored = await newProjectMethodVersion(result.method, result.model);
+          // The engine is sent only the description: the person's size choices are written over its Look here.
+          const authored = await newProjectMethodVersion(withPersonSizeChoice(result.method, settings), result.model);
           setAuthoredSettings(authored);
           if (!handSettingsEdited.current && !base && !reproof) {
             applyAuthoredSettings(withAuthoredSettings(settings, authored));
