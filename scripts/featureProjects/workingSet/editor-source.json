@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ef0ef628795107b8440a9dca494d4e1dfe346ee2",
-  "editorRevision": "ef0ef628795107b8440a9dca494d4e1dfe346ee2",
+  "qualifiedBase": "c7249fa9ce2c1f2c4acb3f9d500dcd8798036d19",
+  "editorRevision": "c7249fa9ce2c1f2c4acb3f9d500dcd8798036d19",
   "files": [
     {
       "path": "index.html",
@@ -4046,8 +4046,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "887c721c3c32821b7c20a2caa1575ae17e3a18b937fc474203e9054fffe0ac9e",
-      "bytes": 69718
+      "sha256": "ca54a3f1021171970cc868422e9dee363e9228dae9a20be2ab10870c67a2903d",
+      "bytes": 70025
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -11521,8 +11521,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "38e81b9e77d7ccd663e603896418421482b593810123585e330d8cb79f7c3b46",
-      "bytes": 157134
+      "sha256": "439e487e610da7795e15a0e136e8ab72042b71cd400870f0dc52131d8a0765a9",
+      "bytes": 157683
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -13016,8 +13016,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "6242a7dbc9b248b58b8388afd9aefba811321f94fb870687b7932ff5f152375e",
-      "bytes": 129452
+      "sha256": "703ea6606d0eea07e4be630c2544f5b90db942072264affce1708788199cfeda",
+      "bytes": 129978
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
@@ -13171,13 +13171,13 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "a86211079e949b7722e6af9007e51990b5522243df9b962b296fb97cc73fb144",
-      "bytes": 167077
+      "sha256": "f54feac6a6e11abb289fc93cd115f872c31f5d07c3cf18e45715d8ce4c598a6c",
+      "bytes": 168999
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
-      "sha256": "f69f1274c4ae0234c5c34e2d8c7d720659e3963aa8403124b2c53e41f68c296b",
-      "bytes": 18445
+      "sha256": "2eb13d804fd86edbce73b0cc6be089e9409305c453aa58299f0eb1e90036f5bb",
+      "bytes": 18712
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerContextHost.ts",
