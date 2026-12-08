@@ -1694,7 +1694,7 @@ export function CanvasView() {
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
   });
-  const setCanvasActions = useCanvasActionsRegistry().setActions;
+  const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const effectDraft = useEditorStore((state) => state.effectDraft);
@@ -9721,6 +9721,7 @@ export function CanvasView() {
     creativeStudioRendererGeneration: canvasGeneration,
     renderPrecision,
     register: setCanvasActions,
+    publishView: publishCanvasActionsView,
     commands: {
       ensureRendererReady,
       isCanvasEditActive: guideWorkflowEditIsActive,
