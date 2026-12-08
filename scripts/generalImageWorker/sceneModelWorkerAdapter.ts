@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   getOrBuildSceneModel,
@@ -94,6 +95,20 @@ async function detectGlassPaneBank(
   }
 }
 
+/** One remembered mask: its metadata (alpha emptied, key order kept) and the gzip'd alpha bytes. */
+interface PackedSceneMask {
+  readonly shape: SceneRawSegmentMask;
+  readonly packed: Buffer;
+  readonly length: number;
+}
+
+interface SceneSamMemoEntry {
+  readonly masks: readonly PackedSceneMask[];
+  readonly bytes: number;
+}
+
+const EMPTY_ALPHA = new Uint8Array(0);
+
 /**
  * Remembers completed SAM answers by (source sha, size, mode, prompt) so a task that asks the same question again
  * (live runs repeated identical queries 3-6 times, up to 23 calls per photo) reuses the answer. In the service, raw
@@ -101,11 +116,15 @@ async function detectGlassPaneBank(
  * decode and `cleanSamMask` work on every repeat. SAM decodes the same
  * cached image embedding for the same prompt, so a remembered answer is the answer a repeat call would give.
  * Only completed searches are kept (an empty search included); failures, aborts and mismatched replies are not.
- * Bounded by entry count and retained mask bytes; least recently used answers go first. Callers get their own
+ * Bounded by entry count and retained packed bytes; least recently used answers go first. Callers get their own
  * copies of the mask bytes, so a caller that edits a mask cannot change a later answer.
+ *
+ * Masks are held gzip'd at level 1, as `Sam31TextCache` holds them: a 1536x1024 blob mask packs to about 10 KB and
+ * unpacks in about 0.3 ms, against 1.5 MB raw (about twenty masks fitted the old raw 32 MB budget) or 192 KB and
+ * about 1 ms for one bit per pixel, which would also lose the non-0/255 values a guarded (uncleaned) mask keeps.
  */
 export class SceneSamMemo {
-  private readonly entries = new Map<string, readonly SceneRawSegmentMask[]>();
+  private readonly entries = new Map<string, SceneSamMemoEntry>();
   private bytes = 0;
   hits = 0;
   misses = 0;
@@ -120,22 +139,34 @@ export class SceneSamMemo {
   }
 
   get size(): number { return this.entries.size; }
+  /** Packed bytes held, the quantity `maxBytes` bounds. */
   get retainedBytes(): number { return this.bytes; }
 
+  /** Whether an answer is held, without counting a hit or a miss or touching recency. */
+  has(key: string): boolean { return this.entries.has(key); }
+
   get(key: string): readonly SceneRawSegmentMask[] | undefined {
-    const masks = this.entries.get(key);
-    if (!masks) { this.misses += 1; return undefined; }
+    const entry = this.entries.get(key);
+    if (!entry) { this.misses += 1; return undefined; }
+    const masks = unpackMasks(entry.masks);
+    if (!masks) { this.delete(key); this.misses += 1; return undefined; }
     this.hits += 1;
     this.entries.delete(key);
-    this.entries.set(key, masks);
-    return copyMasks(masks);
+    this.entries.set(key, entry);
+    return masks;
   }
 
   set(key: string, masks: readonly SceneRawSegmentMask[]): void {
-    const size = masks.reduce((sum, mask) => sum + mask.alpha.byteLength, 0);
-    if (size > this.maxBytes || this.maxEntries < 1) return;
+    if (this.maxEntries < 1) return;
+    const packed = masks.map((mask): PackedSceneMask => ({
+      shape: Object.freeze({ ...mask, alpha: EMPTY_ALPHA }),
+      packed: gzipSync(mask.alpha, { level: 1 }),
+      length: mask.alpha.byteLength,
+    }));
+    const size = packed.reduce((sum, mask) => sum + mask.packed.byteLength, 0);
+    if (size > this.maxBytes) return;
     this.delete(key);
-    this.entries.set(key, copyMasks(masks));
+    this.entries.set(key, { masks: packed, bytes: size });
     this.bytes += size;
     for (const oldest of this.entries.keys()) {
       if (this.entries.size <= this.maxEntries && this.bytes <= this.maxBytes) break;
@@ -144,15 +175,49 @@ export class SceneSamMemo {
   }
 
   private delete(key: string): void {
-    const masks = this.entries.get(key);
-    if (!masks) return;
+    const entry = this.entries.get(key);
+    if (!entry) return;
     this.entries.delete(key);
-    this.bytes -= masks.reduce((sum, mask) => sum + mask.alpha.byteLength, 0);
+    this.bytes -= entry.bytes;
   }
 }
 
-function copyMasks(masks: readonly SceneRawSegmentMask[]): readonly SceneRawSegmentMask[] {
-  return Object.freeze(masks.map(mask => Object.freeze({ ...mask, alpha: Uint8Array.from(mask.alpha) })));
+function unpackMasks(masks: readonly PackedSceneMask[]): readonly SceneRawSegmentMask[] | null {
+  const out: SceneRawSegmentMask[] = [];
+  for (const { shape, packed, length } of masks) {
+    // A fresh exact-size array per call, so a caller that edits it cannot reach the memo or another caller.
+    const alpha = Uint8Array.from(gunzipSync(packed));
+    if (alpha.byteLength !== length) return null;
+    out.push(Object.freeze({ ...shape, alpha }));
+  }
+  return Object.freeze(out);
+}
+
+/** One scene SAM question, as the scene-query route and `SceneModelTools` ask it. */
+export type SceneSamQuestion =
+  | { readonly mode: 'text'; readonly text: string }
+  | { readonly mode: 'box'; readonly box: SceneNormalizedBox }
+  | { readonly mode: 'points'; readonly prompt: ScenePointPrompt };
+
+/** The memo key the worker tools use for this question, or null when the tools would refuse it before SAM. */
+export function sceneSamMemoKey(
+  sourceSha256: string, width: number, height: number, question: SceneSamQuestion,
+): string | null {
+  if (question.mode === 'text') return SceneSamMemo.key(sourceSha256, width, height, 'text', question.text);
+  if (question.mode === 'box') return SceneSamMemo.key(sourceSha256, width, height, 'box', boxKey(question.box));
+  const parsed = parseScenePointPrompt(question.prompt);
+  return parsed ? SceneSamMemo.key(sourceSha256, width, height, 'points', pointPromptKey(parsed)) : null;
+}
+
+/**
+ * The remembered answer to `question`, or undefined when the memo does not hold it. Needs no segmenter and no slot,
+ * so the service can answer a repeat before queueing for the native slot. The caller checks the source digest first.
+ */
+export function rememberedSceneSamAnswer(
+  memo: SceneSamMemo, source: Pick<GeneralImagePixels, 'width' | 'height'>, sourceSha256: string, question: SceneSamQuestion,
+): readonly SceneRawSegmentMask[] | undefined {
+  const key = sceneSamMemoKey(sourceSha256, source.width, source.height, question);
+  return key !== null && memo.has(key) ? memo.get(key) : undefined;
 }
 
 const gridPoint = ([x, y]: readonly [number, number]): [number, number] => [x / SCENE_MODEL_GRID, y / SCENE_MODEL_GRID];
@@ -218,14 +283,14 @@ export function createWorkerSceneModelTools(
   };
 
   const remembered = async (
-    mode: 'text' | 'box' | 'points',
-    prompt: string,
+    question: SceneSamQuestion,
     signal: AbortSignal,
     run: () => Promise<readonly SceneRawSegmentMask[] | null>,
   ): Promise<readonly SceneRawSegmentMask[] | null> => {
     // An aborted call fails exactly as the segmenter would have failed it.
     if (signal.aborted) return null;
-    const key = SceneSamMemo.key(sourceSha256, source.width, source.height, mode, prompt);
+    const key = sceneSamMemoKey(sourceSha256, source.width, source.height, question);
+    if (key === null) return null;
     const known = memo.get(key);
     if (known) return known;
     const masks = await run();
@@ -245,7 +310,7 @@ export function createWorkerSceneModelTools(
     return response && response.requestId === requestId ? parseMasks(response, 'interactive', 'predicted-iou') : null;
   };
 
-  const segmentText = async (text: string, signal: AbortSignal) => remembered('text', text, signal, async () => {
+  const segmentText = async (text: string, signal: AbortSignal) => remembered({ mode: 'text', text }, signal, async () => {
     const requestId = `scene-text-${++seq}`;
     const response = await segmenter.segment({
       version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text,
@@ -264,13 +329,13 @@ export function createWorkerSceneModelTools(
     segmentText,
     // The label is a description only; SAM's interactive decoder does not read it, so it is not part of the memo key.
     segmentBox: async (box: SceneNormalizedBox, _label: string | undefined, signal: AbortSignal) =>
-      remembered('box', boxKey(box), signal, () => interactive('scene-box', {
+      remembered({ mode: 'box', box }, signal, () => interactive('scene-box', {
         foreground: [], background: [], box: gridBox(box),
       }, signal)),
     segmentPoints: async (prompt: ScenePointPrompt, _label: string | undefined, signal: AbortSignal) => {
       const parsed = parseScenePointPrompt(prompt);
       if (!parsed) return null;
-      return remembered('points', pointPromptKey(parsed), signal, () => interactive('scene-points', {
+      return remembered({ mode: 'points', prompt: parsed }, signal, () => interactive('scene-points', {
         foreground: parsed.foreground.map(gridPoint),
         background: parsed.background.map(gridPoint),
         box: parsed.box ? gridBox(parsed.box) : null,

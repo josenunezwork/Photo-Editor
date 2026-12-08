@@ -25,7 +25,8 @@ import {
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
 import type { NativeLamaInpainter } from './lamaNativeRunner';
-import { createWorkerSceneModelTools, SceneSamMemo } from './sceneModelWorkerAdapter';
+import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
+import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, type SceneSamQuestion } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
@@ -1752,6 +1753,27 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!sam) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
         const actualSha = sourceDigest(parsed.source);
         if (!actualSha || actualSha !== parsed.sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const maskResult = (rawMasks: readonly SceneRawSegmentMask[] | null): GeneralImageSceneSamResult => Object.freeze({
+          kind: 'masks' as const,
+          ...(rawMasks === null ? { unavailable: true as const } : {}),
+          ...(rawMasks?.length === 0 ? { confirmedEmpty: true as const } : {}),
+          masks: Object.freeze(
+            (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
+              ...metadata,
+              alpha8Base64: bytesToBase64(alpha),
+            })),
+          ),
+        });
+        // A question already answered for this photo needs no SAM, so it does not queue behind the native slot.
+        const question: SceneSamQuestion | null = parsed.kind === 'segment-text' ? { mode: 'text', text: parsed.text }
+          : parsed.kind === 'segment-box' ? { mode: 'box', box: parsed.box }
+            : parsed.kind === 'segment-points' ? { mode: 'points', prompt: parsed.prompt } : null;
+        const known = question && !controller.signal.aborted
+          ? rememberedSceneSamAnswer(sceneSamMemo, parsed.source, parsed.sourceSha256, question) : undefined;
+        if (known) {
+          if (beforeDeadline()) send(response, 200, maskResult(known), origin);
+          return;
+        }
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
         const tools = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, {
@@ -1782,17 +1804,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             : parsed.kind === 'segment-points'
               ? await tools.segmentPoints?.(parsed.prompt, parsed.label, controller.signal) ?? null
               : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
-          result = Object.freeze({
-            kind: 'masks' as const,
-            ...(rawMasks === null ? { unavailable: true as const } : {}),
-            ...(rawMasks?.length === 0 ? { confirmedEmpty: true as const } : {}),
-            masks: Object.freeze(
-              (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
-                ...metadata,
-                alpha8Base64: bytesToBase64(alpha),
-              })),
-            ),
-          });
+          result = maskResult(rawMasks);
         }
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
