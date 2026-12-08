@@ -60,6 +60,7 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
 }
 
 const SURFACE_BUTTON_CLASS = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const SURFACE_PRIMARY_BUTTON_CLASS = 'focus-ring rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50';
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'
@@ -91,21 +92,33 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
   }, [offerReload, checkpoint]);
   const unprotected = !result?.ok;
   const buttonClass = SURFACE_BUTTON_CLASS;
+  if (offerReload) {
+    // What happened, what is safe, one action: a reload is the only remedy that can work here, so it is the
+    // primary; Close (or Try Again for a seat with no Close) stays quiet beside it.
+    const safe = saving && !result ? COPY.saving : result?.ok ? COPY.saved : result?.failed.length ? COPY.failed(result.failed) : COPY.loss;
+    const secondary = onClose ? { label: COPY.close, run: onClose } : onRetry ? { label: COPY.retry, run: onRetry } : null;
+    return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>
+      <div className="space-y-3 text-[12px] text-primary">
+        <p role="alert" className="leading-5 text-secondary">{stale ? COPY.updated : COPY.stillFailing(name)}</p>
+        <p className="break-words leading-5 text-secondary">{safe}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={SURFACE_PRIMARY_BUTTON_CLASS} disabled={saving} onClick={() => {
+            setSaving(true);
+            void checkpointThenReload(async () => {
+              const next = await checkpoint().catch(() => ({ ok: false, saved: 0, failed: [] }));
+              setResult(next);
+              return next.ok || unprotected;
+            }, reload).then(() => setSaving(false));
+          }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : COPY.reloadToUpdate}</button>
+          {secondary ? <button type="button" className={buttonClass} disabled={saving && secondary.run === onRetry} onClick={secondary.run}>{secondary.label}</button> : null}
+        </div>
+      </div>
+    </SurfaceFrame>;
+  }
   const body = <div className="space-y-3 text-[12px] text-primary">
     <p role="alert" className="leading-5 text-secondary">{stale ? COPY.updated : COPY.message(name)}</p>
-    {offerReload ? <p className="leading-5 text-secondary">{unprotected ? COPY.loss : COPY.saved}</p> : null}
-    {offerReload && result?.failed.length ? <p className="break-words leading-5 text-secondary">{COPY.failed(result.failed)}</p> : null}
-    {offerReload && result?.ok ? <p className="leading-5 text-secondary">{COPY.checkpoint}</p> : null}
     <div className="flex flex-wrap gap-2">
-      {offerReload ? <button type="button" className={buttonClass} disabled={saving} onClick={() => {
-        setSaving(true);
-        void checkpointThenReload(async () => {
-          const next = await checkpoint().catch(() => ({ ok: false, saved: 0, failed: [] }));
-          setResult(next);
-          return next.ok || unprotected;
-        }, reload).then(() => setSaving(false));
-      }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : COPY.reload}</button> : null}
-      {onRetry ? <button type="button" className={buttonClass} disabled={saving} onClick={onRetry}>{COPY.retry}</button> : null}
+      {onRetry ? <button type="button" className={buttonClass} onClick={onRetry}>{COPY.retry}</button> : null}
       {onClose ? <button type="button" className={buttonClass} onClick={onClose}>{COPY.close}</button> : null}
     </div>
   </div>;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Component, Suspense, type ReactNode } from 'react';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { render as renderReact } from '@testing-library/react';
@@ -85,7 +85,7 @@ describe('retryable lazy surfaces', () => {
     function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
     render(<LazySurfaceBoundary name="Export" checkpoint={checkpoint} reload={reload}><Missing /></LazySurfaceBoundary>);
     expect(screen.getByText(COPY.updated)).toBeTruthy();
-    const button = await screen.findByRole('button', { name: COPY.reload });
+    const button = await screen.findByRole('button', { name: COPY.reloadToUpdate });
     expect(screen.getByText(COPY.saved)).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(button);
@@ -100,6 +100,20 @@ describe('retryable lazy surfaces', () => {
       expect(screen.queryByText(COPY.saved)).toBeNull();
       expect(reload).not.toHaveBeenCalled();
     }
+  });
+
+  it.each([
+    [{ ok: true, saved: 1, failed: [] }, 'reloadToUpdate'],
+    [{ ok: false, saved: 0, failed: ['Portrait'] }, 'unsafeReload'],
+  ] as const)('cuts a stale download to what happened, what is safe and one reload (%j)', async (result, primaryKey) => {
+    function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
+    render(<LazySurfaceBoundary name="Export" checkpoint={vi.fn().mockResolvedValue(result)} reload={vi.fn()} onRetry={() => undefined} onClose={() => undefined}><Missing /></LazySurfaceBoundary>);
+    const primary = await screen.findByRole('button', { name: COPY[primaryKey] });
+    const frame = screen.getByRole('region', { name: 'Export' });
+    expect(frame.querySelectorAll('p')).toHaveLength(2);
+    expect(frame.textContent).not.toMatch(/8-bit|precision/u);
+    expect(within(frame).getAllByRole('button').map((button) => button.textContent)).toEqual([COPY[primaryKey], COPY.close]);
+    expect(primary.className).toContain('bg-action');
   });
 
   it('uses the mounted canvas writer and awaits even an explicitly accepted unsafe reload', async () => {
