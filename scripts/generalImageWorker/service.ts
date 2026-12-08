@@ -188,7 +188,7 @@ export interface GeneralImageWorkerServiceOptions {
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -856,7 +856,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
   // Repeated identical scene SAM questions on the same photo reuse the completed answer (bounded LRU).
-  const sceneSamMemo = new SceneSamMemo();
+  const sceneSamMemo = options.sceneSamMemo ?? new SceneSamMemo();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1773,6 +1773,25 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (known) {
           if (beforeDeadline()) send(response, 200, maskResult(known), origin);
           return;
+        }
+        // A text question whose detection the SAM text cache still holds (the memo may have dropped it, or another
+        // route asked it) needs no SAM either. The same tools parse and clean the cached detection, as the slot path
+        // does after `segmentTextBatch` reads the cache, so the reply bytes are the same; a cache miss changes nothing.
+        if (question?.mode === 'text' && !controller.signal.aborted) {
+          let cached = false;
+          const cacheOnly = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, {
+            segment: async query => {
+              const response = query.mode === 'text' ? sceneTextCache.get(query) : undefined;
+              if (!response) throw new Error('scene-text-cache-miss');
+              cached = true;
+              return response;
+            },
+          }, sceneSamMemo);
+          const fromCache = await cacheOnly.segmentText?.(question.text, controller.signal) ?? null;
+          if (cached && fromCache) {
+            if (beforeDeadline()) send(response, 200, maskResult(fromCache), origin);
+            return;
+          }
         }
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
