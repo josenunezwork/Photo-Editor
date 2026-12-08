@@ -1,0 +1,6 @@
+{
+  "lane": "tl-cylmark",
+  "files": ["src/lib/automation/generalImage/logoPlacement.ts"],
+  "kind": "identity-change",
+  "reason": "Mark replacement on a detected side-on cylinder (bottle, mug, can) now wraps the artwork on the cylinder projection and, on that curved path only, applies a clamped scene white-balance cast, specular lift and a legibility floor. A saved Look that replaces a mark on a curved part can therefore produce different pixels and must be qualified again. Flat quads, canvas anchors and every placement without a detected cylinder are unchanged: paintBrandMark only takes the new finish when the caller sets surface.sceneLight, which only the curved mark-replace path does."
+}
