@@ -869,6 +869,24 @@ export function createGeneralImageProgramTask<RequestToken>(
                   ).catch(() => null);
                   return decodeSceneSamMasks(res);
                 },
+                segmentPoints: async (
+                  prompt: import('@/lib/automation/generalImage/sceneModelTypes').ScenePointPrompt,
+                  label: string | undefined,
+                  toolSignal: AbortSignal,
+                ) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'segment-points',
+                      source: samSourcePixels,
+                      sourceSha256,
+                      prompt,
+                      ...(label ? { label } : {}),
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  return decodeSceneSamMasks(res);
+                },
                 countGlassPanes: async (toolSignal: AbortSignal) => {
                   const res = await worker.sceneSamQuery!(
                     {
