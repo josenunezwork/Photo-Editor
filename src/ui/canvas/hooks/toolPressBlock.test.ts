@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+
+import { createDocument } from '@/model/Document';
+import { createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { TOOL_IDS, type ToolId } from '@/model/toolRegistry';
+
+import { toolPressBlock, type ToolPressBlockInput } from './toolPressBlock';
+import { isProtectedLayerRasterMutationTool } from './useCanvasInteraction';
+
+function docWith(layer: Layer, extra: Layer[] = []) {
+  return createDocument({ name: 'press', width: 32, height: 32, layers: [...extra, layer], activeLayerId: layer.id });
+}
+
+function input(layer: Layer, overrides: Partial<ToolPressBlockInput> = {}, extra: Layer[] = []): ToolPressBlockInput {
+  return { activeTool: 'brush', document: docWith(layer, extra), activeEditTarget: null, quickMaskActive: false, settingSource: false, ...overrides };
+}
+
+const raster = (options: Partial<Parameters<typeof createRasterLayer>[0]> = {}) =>
+  createRasterLayer({ id: 'paint', name: 'Paint', width: 32, height: 32, ...options });
+
+describe('toolPressBlock', () => {
+  it('covers exactly the tools the press handler protects', () => {
+    // A tool here that the press does not refuse would show "not allowed" over a working tool.
+    const covered = (tool: ToolId) => toolPressBlock(input(raster({ locked: true }), { activeTool: tool })) !== null;
+    for (const tool of TOOL_IDS) expect(covered(tool), tool).toBe(isProtectedLayerRasterMutationTool(tool));
+  });
+
+  it('leaves an ordinary unlocked visible pixel layer alone', () => {
+    for (const tool of ['brush', 'eraser', 'clone', 'heal', 'smudge', 'liquify', 'gradient', 'bucket'] as const) {
+      expect(toolPressBlock(input(raster(), { activeTool: tool })), tool).toBeNull();
+    }
+  });
+
+  it('names a hidden layer, including one hidden by its group', () => {
+    expect(toolPressBlock(input(raster({ visible: false })))?.kind).toBe('hidden');
+    const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32, visible: false });
+    expect(toolPressBlock(input(raster({ parentId: 'g' }), {}, [group]))?.kind).toBe('hidden');
+  });
+
+  it('names locked, non-pixel and live-content layers', () => {
+    expect(toolPressBlock(input(raster({ locked: true })))?.kind).toBe('locked');
+    const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
+    expect(toolPressBlock({ ...input(raster()), document: docWith(group) })?.kind).toBe('not-pixels');
+    const text = { ...raster(), text: createTextContent(20, 10) };
+    expect(toolPressBlock(input(text))).toMatchObject({ kind: 'text', reason: expect.stringMatching(/Text layers/) });
+    expect(toolPressBlock(input({ ...raster(), vector: {} as Layer['vector'] }))?.kind).toBe('shape');
+    expect(toolPressBlock(input({ ...raster(), smartObject: {} as Layer['smartObject'] }))?.kind).toBe('smart-object');
+  });
+
+  it('lets a mask target through on a live-content or group layer, but not a hidden one', () => {
+    const text = { ...raster({ hasMask: true }), text: createTextContent(20, 10) };
+    const mask = { layerId: 'paint', kind: 'mask' } as ToolPressBlockInput['activeEditTarget'];
+    expect(toolPressBlock(input(text, { activeEditTarget: mask }))).toBeNull();
+    expect(toolPressBlock(input({ ...text, visible: false }, { activeEditTarget: mask }))?.kind).toBe('hidden');
+  });
+
+  it('follows quick mask: the three paint tools route to the mask, the rest pause', () => {
+    const locked = raster({ locked: true });
+    expect(toolPressBlock(input(locked, { quickMaskActive: true }))).toBeNull();
+    expect(toolPressBlock(input(locked, { quickMaskActive: true, activeTool: 'eraser' }))).toBeNull();
+    expect(toolPressBlock(input(raster(), { quickMaskActive: true, activeTool: 'clone' }))?.kind).toBe('quick-mask');
+  });
+
+  it('allows a Clone or Heal source press where the source can still be set', () => {
+    for (const activeTool of ['clone', 'heal'] as const) {
+      expect(toolPressBlock(input(raster({ visible: false }), { activeTool, settingSource: true }))).toBeNull();
+      expect(toolPressBlock(input(raster({ locked: true }), { activeTool, settingSource: true }))).toBeNull();
+      // The press still refuses live content before it reads the source.
+      expect(toolPressBlock(input({ ...raster(), text: createTextContent(20, 10) }, { activeTool, settingSource: true }))?.kind).toBe('text');
+    }
+    // Alt does not set a source for the brush.
+    expect(toolPressBlock(input(raster({ locked: true }), { settingSource: true }))?.kind).toBe('locked');
+  });
+
+  it('says nothing without a document or an active layer', () => {
+    expect(toolPressBlock({ ...input(raster()), document: null })).toBeNull();
+    expect(toolPressBlock({ ...input(raster()), document: createDocument({ name: 'e', width: 4, height: 4 }) })).toBeNull();
+  });
+});

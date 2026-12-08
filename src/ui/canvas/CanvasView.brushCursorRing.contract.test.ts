@@ -19,7 +19,8 @@ import { TOOL_IDS, toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
  */
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 
-const RING_GATE = "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {";
+// The last term hides the ring while a press would be refused (`toolPressBlock`); not-allowed shows instead.
+const RING_GATE = "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {";
 
 describe('canvas brush-cursor ring gate', () => {
   it('asks the tool registry for the family instead of re-listing tool ids', () => {
