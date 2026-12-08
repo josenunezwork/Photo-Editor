@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -61,8 +61,7 @@ function presented(visit: GuideVisit, records: MutationRecord[] = []): boolean {
 }
 
 /** This resident owner observes loading and open visits; native edit proof lives in guide-workflow-lazy. */
-/** Memoised on its two props: it sits in the view bar, which re-renders on every zoom step. */
-export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props) {
+export function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props) {
   const contextRef = useRef(editIsActive);
   contextRef.current = editIsActive;
   const visitRef = useRef<GuideVisit | null>(null);
@@ -253,4 +252,4 @@ export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLaun
       className="focus-ring shrink-0 rounded border border-border px-2 py-1 text-[11px] text-primary hover:bg-hover"
       onClick={() => close()} type="button">{COPY.cancelLoading}</button> : null}
   </>;
-});
+}

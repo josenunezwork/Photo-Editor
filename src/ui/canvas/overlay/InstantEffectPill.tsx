@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -37,8 +37,7 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
 const BUTTON_CLASS = 'focus-ring inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11';
 
 /** History owns the offer; navigation keeps it available while editing gestures retire it. */
-/** Memoised: it takes no props, and CanvasView re-renders on every layer, tool and zoom change. */
-export const InstantEffectPill = memo(function InstantEffectPill() {
+export function InstantEffectPill() {
   const [offer, setOffer] = useState<AppliedEffectOfferV1 | null>(null);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   // A primitive keeps the selector stable between renders; an empty value retires a stale offer.
@@ -143,4 +142,4 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
     </>,
     portal,
   );
-});
+}
