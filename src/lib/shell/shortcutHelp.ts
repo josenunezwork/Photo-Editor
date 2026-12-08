@@ -4,6 +4,7 @@ import { ASK_SHORTCUT_HINTS } from './askKeys';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 import {
+  CHECK_STRIP_SHORTCUT_HINTS,
   PROJECT_GRID_SHORTCUT_HINTS,
   QUICK_LOOK_SHORTCUT_HINTS,
   REVIEW_INSPECTOR_SHORTCUT_HINTS,
@@ -306,6 +307,7 @@ const hintRows = (hints: readonly ShortcutHint[]): ShortcutHelpRow[] => hints.ma
 const REGISTRY_SECTIONS: Readonly<Record<string, ShortcutHelpSection>> = {
   'Project photos': { title: 'Project photos', rows: hintRows(PROJECT_GRID_SHORTCUT_HINTS) },
   'Quick Look': { title: 'Quick Look', rows: hintRows(QUICK_LOOK_SHORTCUT_HINTS) },
+  'Checking photos': { title: 'Checking photos', rows: hintRows(CHECK_STRIP_SHORTCUT_HINTS) },
   'Review photos': { title: 'Review photos', rows: hintRows(REVIEW_PHOTO_SHORTCUT_HINTS) },
   'Review inspector': { title: 'Review inspector', rows: hintRows(REVIEW_INSPECTOR_SHORTCUT_HINTS) },
 };
@@ -335,6 +337,8 @@ export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHe
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'quicklook':
       return sectionTitled('Quick Look');
+    case 'checking':
+      return [...sectionTitled('Checking photos'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'review':
       return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
   }
