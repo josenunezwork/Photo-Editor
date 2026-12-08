@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "564a2b686742d1d24fa0544830b8bc39ffcd1a4d",
-  "editorRevision": "564a2b686742d1d24fa0544830b8bc39ffcd1a4d",
+  "qualifiedBase": "2d9a4b044faf9035b9e8555966a5c08bb05f6d33",
+  "editorRevision": "2d9a4b044faf9035b9e8555966a5c08bb05f6d33",
   "files": [
     {
       "path": "index.html",
@@ -8491,8 +8491,8 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "68defb51114a7a99d8507354cdc03e7eb7f961478cd1821cc2fea022a4eea00a",
-      "bytes": 12899
+      "sha256": "b403585f2c6d2d888b20e3bc6ab312a496258efb71d6b7d54d0e3e4a80736ef4",
+      "bytes": 13038
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
@@ -8751,8 +8751,8 @@
     },
     {
       "path": "src/lib/library/batchExportSettings.ts",
-      "sha256": "08709793c3da8096b8eb14a79306344f2cac0ea50b4fcad2672db0e3c7d9cbaa",
-      "bytes": 10834
+      "sha256": "076d3a7afebe93bef920a9ab4e1dafc6e19db2bffbf043efcd080efd7058041b",
+      "bytes": 10580
     },
     {
       "path": "src/lib/library/brandKitStore.ts",
@@ -9108,6 +9108,11 @@
       "path": "src/lib/library/tileIntegrity.ts",
       "sha256": "5c693ed7f5005d0b46658522afe65bf1f24e689495521ada1618be571d1b785b",
       "bytes": 6415
+    },
+    {
+      "path": "src/lib/library/transparentLookBackground.ts",
+      "sha256": "75f65fc3b5f29d72ef7f7d075f92482be627a20b872476086538d25d998de52e",
+      "bytes": 618
     },
     {
       "path": "src/lib/library/types.ts",
@@ -17206,8 +17211,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProofSheetDialog.tsx",
-      "sha256": "3facdda211ce303a8ddffaea1320760b7bc74292f667ef98e3c126a30df0a234",
-      "bytes": 14488
+      "sha256": "44129bbbf26ef181c2099e1241ec2d69482b84b4e5bd5aa3631bbe5e3cf4f74f",
+      "bytes": 14628
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRecoveredReceipt.tsx",
@@ -17221,8 +17226,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "47c0d78b758fb6781720d03df14e8676c8ab7d9a9ff77a6b923fc5ee92002eec",
-      "bytes": 130664
+      "sha256": "0a5377dcdfbb8dd92c479dbd77d36785c7e1b1a3c9be2c25853f48b5f3c291ee",
+      "bytes": 130670
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -17271,8 +17276,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "296c888c3cde0ea04fe7f88c36172f9e663b9fa32cf4b200258744b03b962588",
-      "bytes": 123366
+      "sha256": "f8197132392444098c3ce389e6d9b2aeee67d27fb3481121acb10d39ca9f6dce",
+      "bytes": 123372
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -18216,8 +18221,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "1de8c8756049b8693c5b1fa74e841c64ac226bd8629c08784ef35292687cbf8c",
-      "bytes": 145585
+      "sha256": "0c752575fdac806d566ac078a50791aec93b077a15513149fd5a789aa1016e32",
+      "bytes": 148613
     }
   ]
 }
