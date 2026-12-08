@@ -27,6 +27,7 @@ import {
   type AskAreaWashMask,
 } from './askAreaState';
 import { noteAskAreaPointPick } from './askAreaHideCover';
+import { noteAskAreaBrushStroke } from './askAreaBrushObject';
 
 const MAX_WASH_EDGE = 1536;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
@@ -467,6 +468,21 @@ export function AskAreaCanvasOverlay({
     target.releasePointerCapture?.(pointerId);
     const committed = strokeMask(stroke);
     setLiveBrushMask(null);
+    if (!stroke.erase && sampleMergedPixels) {
+      // An object-level request may later ask which object this rough stroke points at (askAreaBrushObject.ts).
+      noteAskAreaBrushStroke(committed, stroke.width, stroke.height, async (seed, signal) => {
+        const doc = useEditorStore.getState().document;
+        const sample = doc?.id === stroke.docId && doc.revision === stroke.revision ? sampleMergedPixels(1024) : null;
+        if (!sample) return null;
+        return pickObjectAtPoint({
+          sample, docWidth: stroke.width, docHeight: stroke.height, docX: seed.x, docY: seed.y,
+          documentId: stroke.docId, signal,
+          ...(computeCutout ? { computeCutout } : {}),
+          // A stroke that finds no object keeps its own outline rather than a rough disc.
+          onFallbackRefused: () => undefined,
+        });
+      });
+    }
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
       const binding = {

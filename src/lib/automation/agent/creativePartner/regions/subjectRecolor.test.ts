@@ -342,3 +342,37 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     expect(prepared.alpha8[(tipY + inset) * size + tipX + inset]).toBe(255);
   });
 });
+
+describe('marked recolour of a white or grey object', () => {
+  const signal = new AbortController().signal;
+  // A white shoe upper with mesh shading, a pale blue sole along the bottom row, and a warm reflection pixel.
+  const width = 10, height = 10;
+  const shoe = (lumaOf: (x: number, y: number) => number) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const v = lumaOf(x, y);
+        const rgb = y === height - 1 ? [120, 160, 210] : x === 0 && y === 0 ? [230, 170, 140] : [v, v, v + 4];
+        data.set([...rgb, 255], (y * width + x) * 4);
+      }
+    }
+    return { width, height, data };
+  };
+  const mark = new Uint8Array(width * height).fill(255);
+
+  it('paints the neutral surface by its luma and leaves the tinted sole and reflection alone', () => {
+    const sample = shoe((x, y) => 200 + ((x + y) % 3) * 12);
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this red')!, sample, mark, signal, true)!;
+    expect(prepared.operation.kind).toBe('recolor');
+    const op = prepared.operation as Extract<typeof prepared.operation, { kind: 'recolor' }>;
+    expect([op.redByte, op.greenByte, op.blueByte]).toEqual(readSubjectRecolor('make this red')!.destinationRgb);
+    expect(op.referenceLumaPermille).toBeGreaterThan(780);
+    expect(prepared.alpha8[5 * width + 5]).toBe(255);
+    expect(prepared.alpha8[(height - 1) * width + 5]).toBe(0);
+    expect(prepared.alpha8[0]).toBe(0);
+  });
+
+  it('refuses a dark neutral finish rather than painting it muddy', () => {
+    expect(prepareSubjectRecolor(readSubjectRecolor('make this red')!, shoe(() => 50), mark, signal, true)).toBeNull();
+  });
+});
