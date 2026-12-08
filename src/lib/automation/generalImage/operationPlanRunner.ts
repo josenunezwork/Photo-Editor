@@ -15,6 +15,7 @@ import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } f
 import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { replayContainAssetCrop, replayLocalMarkReplaceCrop } from './sources/assetSource';
+import { componentLocalFill } from './sources/componentLocalFill';
 import { renderGroundRatioReplay, renderNativeMatchRing } from './sources/layerSourceComposite';
 import { SourceUnavailableError } from './sources/types';
 import { renderBackgroundLayerSource } from './sources/opSource';
@@ -225,7 +226,46 @@ export function applyRetainedMaskedPatch(
   const studioShadow = step.nativeReplay?.kind === 'studio-shadow';
   const recolor = step.nativeReplay?.kind === 'recolor';
   const structural = step.nativeReplay?.kind === 'seam' || step.nativeReplay?.kind === 'rail';
-  const replay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
+  const stepReplay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
+  if (stepReplay?.kind === 'component-local') {
+    // On an edge matte the heal writes only inside the matte; outer cells the edge fit grew keep the edge replay.
+    const { declined } = stepReplay;
+    const interior = declined?.kind === 'edge' ? declined.matte.alpha : step.mask;
+    if (!mapping && step.mask?.length === workingRoi.width * workingRoi.height && interior?.length === step.mask.length
+      && (!limit || limit.length === nativeRoi.width * nativeRoi.height)
+      && (!permission || permission.length === current.width * current.height)) {
+      const cover = step.nativeProtection?.(nativeRoi, current);
+      if (step.nativeProtection && (!cover || cover.length !== nativeRoi.width * nativeRoi.height)) return current;
+      const alpha = project(interior).slice();
+      for (let i = 0; i < alpha.length; i += 1) {
+        const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
+        alpha[i] = cover?.[i] ? 0 : Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
+      }
+      const healed = alpha.some(Boolean)
+        ? healComponentLocalNative(current, step.sourceSize, nativeRoi, alpha, step.nativeProtection, stepReplay)
+        : null;
+      if (healed) {
+        const composited = compositeDetailTransferPatch({
+          destination: current, roi: nativeRoi, alpha, patch: healed, workingSource: null, detail: 'none', inwardFeatherPx: 0,
+        }).raster;
+        const healedKeep = blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
+        const mask = step.mask;
+        if (!interior.some((value, i) => value !== mask[i])) return healedKeep;
+        // The fit grew the matte: the edge replay writes the whole step, then the native heal replaces the interior.
+        const rim = applyRetainedMaskedPatch(current, { ...step, nativeReplay: declined }, permission, tileEdge, expansion);
+        const data = rim.data.slice();
+        for (let i = 0; i < alpha.length; i += 1) {
+          if (!alpha[i]) continue;
+          const o = ((nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width) * 4;
+          data.set(healedKeep.data.subarray(o, o + 4), o);
+        }
+        return { ...rim, data };
+      }
+    }
+  }
+  // A native mask that is no longer a set of specks, a cluster without clean native source, or protection that
+  // cannot answer for the collar keeps the replay this step had before the component-local one existed.
+  const replay = stepReplay?.kind === 'component-local' ? stepReplay.declined : stepReplay;
   if (replay?.kind === 'recolor') {
     const alpha = project(replay.allowed);
     if ((limit && limit.length !== alpha.length) || (permission && permission.length !== current.width * current.height)) return current;
@@ -549,6 +589,66 @@ export function applyRetainedMaskedPatch(
     renderEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
   return blend(constrain(result), nativeRoi, nativeAlpha, limit);
+}
+
+/**
+ * Reruns `componentLocalFill` on native pixels under the native write alpha. Sources come from a native window
+ * covering every collar; the working-grid exclusion is projected onto it (protected parts and people grown by half a
+ * working pixel, so a rounded boundary never lends their colour) and native protection is added across the whole
+ * window, since collars reach past the ROI. Protection that cannot answer for the window declines the heal.
+ */
+function healComponentLocalNative(
+  current: RgbaImage, sourceSize: Size, nativeRoi: PixelRect, alpha: Uint8Array,
+  protection: GeneralImageMaskedPatchStep['nativeProtection'],
+  replay: Extract<LayerEdgeReplay, { kind: 'component-local' }>,
+): RgbaImage | null {
+  const sx = current.width / sourceSize.width, sy = current.height / sourceSize.height;
+  const { rect, mask } = replay.excluded;
+  if (!(sx > 1 || sy > 1) || mask.length !== rect.width * rect.height) return null;
+  const x0 = Math.max(0, Math.floor(rect.x * sx)), y0 = Math.max(0, Math.floor(rect.y * sy));
+  const x1 = Math.min(current.width, Math.ceil((rect.x + rect.width) * sx));
+  const y1 = Math.min(current.height, Math.ceil((rect.y + rect.height) * sy));
+  const window = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  if (nativeRoi.x < x0 || nativeRoi.y < y0 || nativeRoi.x + nativeRoi.width > x1 || nativeRoi.y + nativeRoi.height > y1) return null;
+  const { width, height } = window;
+  const excluded = new Uint8Array(width * height);
+  const other = new Uint8Array(width * height);
+  const columns = new Int32Array(width);
+  for (let x = 0; x < width; x++) columns[x] = Math.floor((x0 + x + 0.5) / sx) - rect.x;
+  for (let y = 0; y < height; y++) {
+    const py = Math.floor((y0 + y + 0.5) / sy) - rect.y;
+    if (py < 0 || py >= rect.height) continue;
+    for (let x = 0; x < width; x++) {
+      const px = columns[x]!;
+      if (px < 0 || px >= rect.width) continue;
+      const value = mask[py * rect.width + px]!;
+      if (value === 2) excluded[y * width + x] = 1;
+      else if (value) other[y * width + x] = 1;
+    }
+  }
+  const radius = Math.ceil(Math.max(sx, sy) / 2);
+  const rows = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!other[y * width + x]) continue;
+      for (let dx = Math.max(0, x - radius); dx <= Math.min(width - 1, x + radius); dx++) rows[y * width + dx] = 1;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!rows[y * width + x]) continue;
+      for (let dy = Math.max(0, y - radius); dy <= Math.min(height - 1, y + radius); dy++) excluded[dy * width + x] = 1;
+    }
+  }
+  if (protection) {
+    const cover = protection(window, current);
+    if (!cover || cover.length !== width * height) return null;
+    for (let i = 0; i < cover.length; i++) if (cover[i]) excluded[i] = 1;
+  }
+  const fill = componentLocalFill({ width, height, data: sliceDestinationRoi(current, window) },
+    { ...nativeRoi, x: nativeRoi.x - x0, y: nativeRoi.y - y0 }, alpha,
+    { excludedFrame: excluded, seed: replay.seed, scale: Math.min(sx, sy) });
+  return fill ? { width: nativeRoi.width, height: nativeRoi.height, data: fill.crop.data } : null;
 }
 
 function nativeAdjustmentRoi(adjustment: GeneralImageRetainedMaskedAdjustment, { width, height }: Size): PixelRect {

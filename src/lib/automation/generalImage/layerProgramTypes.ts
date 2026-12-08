@@ -404,6 +404,16 @@ export interface FlatAssetReplay {
   readonly insetPx: number;
 }
 
+/**
+ * What Keep needs to heal scattered specks again on the native grid with `componentLocalFill`: the seed the preview used
+ * and the frame-grid source exclusion (protected parts, people, the whole mark) within reach of any collar.
+ */
+export interface ComponentLocalReplay {
+  readonly seed: number;
+  /** Non-zero pixels never enter a source patch. `rect` is on the working frame grid; `mask` is `rect`-sized. */
+  readonly excluded: Readonly<{ rect: PixelRect; mask: Uint8Array }>;
+}
+
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
@@ -415,6 +425,8 @@ export interface RgbCrop extends RgbaImage {
   readonly placedAssetBox?: NormRect;
   readonly matchRingReplay?: true;
   readonly deviceDonorReplay?: true;
+  /** `componentLocalFill` healed these specks; Keep heals them again from native texture. */
+  readonly componentLocalReplay?: ComponentLocalReplay;
   /** `op:repair-compression` measured and repaired the native pixels under this crop; Keep repeats it on the native grid. */
   readonly compressionRepairReplay?: true;
   /**
@@ -494,7 +506,12 @@ export type StandardLayerEdgeReplay =
       offset?: Float32Array;
     }>
   /** `op:repair-compression` ran on native pixels for the preview; Keep reruns the same repair on the native grid. */
-  | Readonly<{ kind: 'compression-repair' }>;
+  | Readonly<{ kind: 'compression-repair' }>
+  /**
+   * Scattered specks healed per cluster from their own collar; Keep reruns `componentLocalFill` on native pixels.
+   * `declined` is the replay Keep uses when the native heal declines (the matte-edge replay on an edge matte).
+   */
+  | Readonly<{ kind: 'component-local'; declined?: StandardLayerEdgeReplay } & ComponentLocalReplay>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';

@@ -379,7 +379,9 @@ export async function renderLayerSource(
       try {
         patch = await runSource(source, crop, bevelAlpha, bevelRing, stage);
         alpha = bevelAlpha;
-        nativeReplay = matchRing && patch.matchRingReplay
+        nativeReplay = matchRing && patch.componentLocalReplay
+          ? { kind: 'component-local', ...patch.componentLocalReplay }
+          : matchRing && patch.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && patch.deviceDonorReplay
             ? { kind: 'device-donor' }
@@ -392,11 +394,15 @@ export async function renderLayerSource(
       const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
       if (!edge.fitted.some(Boolean)) {
         patch = await runSource(source, crop, alpha, matte.band, stage);
-        nativeReplay = matchRing && patch.matchRingReplay
+        const edgeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch } as const;
+        // Nothing fitted, so the heal writes only the matte; a declined native heal keeps the edge replay.
+        nativeReplay = matchRing && patch.componentLocalReplay
+          ? { kind: 'component-local', ...patch.componentLocalReplay, declined: edgeReplay }
+          : matchRing && patch.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && patch.deviceDonorReplay
             ? { kind: 'device-donor' }
-            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
+            : edgeReplay;
       } else {
         const solverAlpha = new Uint8Array(alpha.length);
         const outer = repairing && open ? new Uint8Array(alpha.length) : null;
@@ -443,12 +449,18 @@ export async function renderLayerSource(
         if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
           throw new RangeError('Edge Source returned a patch on a different grid.');
         }
-        nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
+        const edgeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+          ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) } as const;
+        // Keep heals the specks natively only inside the matte (`edgeReplay.matte.alpha`). Outer cells the fit grew
+        // publish at full alpha in the preview; there the edge replay refits them on the native grid instead of
+        // overwriting their clean native subpixels, and it is the whole replay when the native heal declines.
+        nativeReplay = matchRing && raw.componentLocalReplay && fallback.componentLocalReplay
+          ? { kind: 'component-local', ...raw.componentLocalReplay, declined: edgeReplay }
+          : matchRing && raw.matchRingReplay && fallback.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
             ? { kind: 'device-donor' }
-            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
-                ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+            : edgeReplay;
         const output = fallback.data.slice();
         const previewAlpha = alpha.slice();
         for (let i = 0; i < alpha.length; i++) {
@@ -506,6 +518,9 @@ export async function renderLayerSource(
     if ('fill' in source && source.fill === 'match-ring' && patch.matchRingReplay) {
       nativeReplay = { kind: 'match-ring' };
     }
+    if ('fill' in source && source.fill === 'match-ring' && patch.componentLocalReplay) {
+      nativeReplay = { kind: 'component-local', ...patch.componentLocalReplay };
+    }
     if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
       nativeReplay = { kind: 'device-donor' };
     }
@@ -531,11 +546,13 @@ export async function renderLayerSource(
     const solved = patch.grownCoverage!.data;
     patch = withGrownPixels(patch, solved, grownAllowed);
     alpha = alpha.map((value, i) => grownAllowed[i] ? 255 : value);
-    if (nativeReplay?.kind === 'edge') {
-      const replayAlpha = nativeReplay.matte.alpha.map((value, i) => grownAllowed[i] ? 255 : value);
-      nativeReplay = { ...nativeReplay, matte: { ...nativeReplay.matte, alpha: replayAlpha },
-        patch: withGrownPixels(nativeReplay.patch, solved, grownAllowed),
-        ...(nativeReplay.fallback ? { fallback: withGrownPixels(nativeReplay.fallback, solved, grownAllowed) } : {}) };
+    const grow = (replay: Extract<StandardLayerEdgeReplay, { kind: 'edge' }>): StandardLayerEdgeReplay => ({
+      ...replay, matte: { ...replay.matte, alpha: replay.matte.alpha.map((value, i) => grownAllowed[i] ? 255 : value) },
+      patch: withGrownPixels(replay.patch, solved, grownAllowed),
+      ...(replay.fallback ? { fallback: withGrownPixels(replay.fallback, solved, grownAllowed) } : {}) });
+    if (nativeReplay?.kind === 'edge') nativeReplay = grow(nativeReplay);
+    if (nativeReplay?.kind === 'component-local' && nativeReplay.declined?.kind === 'edge') {
+      nativeReplay = { ...nativeReplay, declined: grow(nativeReplay.declined) };
     }
   }
   // Removal sources composite as full replace inside the matte so no soft inward blend retains the removed rim.

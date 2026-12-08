@@ -1,7 +1,7 @@
 import { inpaintDetailed } from '@/lib/patchMatch';
 import { labelComponents, type MaskComponent } from '@/lib/pixelOps/connectedComponents';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
-import type { PixelRect, Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { ComponentLocalReplay, PixelRect, Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 
 /**
  * Scattered small marks (crumbs, specks, dust) each heal from their own clean collar. One surround colour for every
@@ -40,14 +40,32 @@ function boxGap(a: MaskComponent['box'], b: MaskComponent['box']): number {
   return Math.max(dx, dy);
 }
 
+/** Pixel thresholds on a grid `scale` times the working grid; a projected working pixel spans up to `ceil(scale)`. */
+function scaledLimits(scale: number) {
+  const { maxComponentPx, smallComponentPx, clusterGapPx, collarPx } = COMPONENT_LOCAL_FILL;
+  if (scale === 1) return { maxComponentPx, smallComponentPx, clusterGapPx, collarPx };
+  const slack = Math.ceil(scale);
+  return {
+    maxComponentPx: Math.round(maxComponentPx * scale) + slack,
+    smallComponentPx: Math.round(smallComponentPx * scale) + slack,
+    clusterGapPx: Math.round(clusterGapPx * scale),
+    collarPx: { small: Math.round(collarPx.small * scale), medium: Math.round(collarPx.medium * scale) },
+  };
+}
+
+/** Working-grid pixels a collar can reach beyond the mask ROI; Keep carries the source exclusion this far. */
+export const COMPONENT_LOCAL_REACH_PX = COMPONENT_LOCAL_FILL.collarPx.medium * COMPONENT_LOCAL_FILL.collarSteps;
+
 /**
  * Groups the written pixels of a multi-component mask into tight clusters. Returns null (no candidate) unless the
- * mask has at least two components and every one is speck-sized.
+ * mask has at least two components and every one is speck-sized. `scale` > 1 plans on a grid that many times the
+ * working grid (native Keep), with the speck and gap thresholds scaled to match.
  */
-export function planComponentClusters(alpha: Uint8Array, width: number, height: number): ComponentClusterPlan | null {
+export function planComponentClusters(alpha: Uint8Array, width: number, height: number, scale = 1): ComponentClusterPlan | null {
   if (alpha.length !== width * height) return null;
   const { labels, components } = labelComponents(alpha, width, height, 8);
-  const { maxComponentPx, maxComponents, clusterGapPx } = COMPONENT_LOCAL_FILL;
+  const { maxComponents } = COMPONENT_LOCAL_FILL;
+  const { maxComponentPx, clusterGapPx } = scaledLimits(scale);
   if (components.length < 2 || components.length > maxComponents) return null;
   if (components.some(({ box }) => Math.max(box.width, box.height) > maxComponentPx)) return null;
   const parent = components.map((_, i) => i);
@@ -92,6 +110,11 @@ export interface ComponentLocalFillOptions {
   /** Frame-sized; non-zero pixels (protected parts, people, other marks) never enter a source patch. */
   readonly excludedFrame?: Uint8Array;
   readonly seed?: number;
+  /**
+   * Native Keep: `frame` is this many times the working grid. Speck size, cluster gap and collar scale with it; the
+   * result carries no replay marker. Default 1 (the working grid).
+   */
+  readonly scale?: number;
 }
 
 export interface ComponentLocalFillResult {
@@ -116,7 +139,9 @@ export function componentLocalFill(
   if (frame.data.length !== frameCount * 4 || alpha.length !== roi.width * roi.height
     || roi.x < 0 || roi.y < 0 || roi.x + roi.width > frame.width || roi.y + roi.height > frame.height) return null;
   if (options.excludedFrame && options.excludedFrame.length !== frameCount) return null;
-  const plan = planComponentClusters(alpha, roi.width, roi.height);
+  const scale = options.scale ?? 1;
+  if (!(scale >= 1)) return null;
+  const plan = planComponentClusters(alpha, roi.width, roi.height, scale);
   if (!plan) return null;
   const marked = (fx: number, fy: number) => {
     const x = fx - roi.x, y = fy - roi.y;
@@ -127,7 +152,10 @@ export function componentLocalFill(
     const start = ((roi.y + row) * frame.width + roi.x) * 4;
     out.set(frame.data.subarray(start, start + roi.width * 4), row * roi.width * 4);
   }
-  const { smallComponentPx, collarPx, collarSteps, minSourcePatches } = COMPONENT_LOCAL_FILL;
+  const { collarSteps, minSourcePatches } = COMPONENT_LOCAL_FILL;
+  const { smallComponentPx, collarPx } = scaledLimits(scale);
+  // Native grain is `scale` times coarser; a working-size patch cannot lock onto it. Measured on planted specks.
+  const nativePatchGrowth = 2 * Math.round(1.5 * (Math.min(scale, 4) - 1));
   let blended = 0;
   for (let c = 0; c < plan.clusters.length; c++) {
     const { box, componentIds } = plan.clusters[c]!;
@@ -154,7 +182,7 @@ export function componentLocalFill(
         }
       }
       const { image, validSources } = inpaintDetailed({ ...window, data }, hole, {
-        patchSize: small ? 5 : 7, iterations: small ? 4 : 6, seed: (options.seed ?? 1) + c, excludeSourceMask: exclude,
+        patchSize: (small ? 5 : 7) + nativePatchGrowth, iterations: small ? 4 : 6, seed: (options.seed ?? 1) + c, excludeSourceMask: exclude,
       });
       if (validSources < minSourcePatches) continue;
       // A seam against a protected or transparent neighbour would pull that colour into the speck.
@@ -176,7 +204,8 @@ export function componentLocalFill(
     if (!healed) return null;
     const { image, hole, window, guarded } = healed;
     let result = image;
-    if (!guarded) try {
+    // On a native grid the seam solve flattens fine texture (a 4x weave: truth MAE 3.05 without, 8.49 with).
+    if (!guarded && scale === 1) try {
       const draft = { ...image, data: Uint8Array.from(image.data, (v, i) => i % 4 === 3 && hole[i >> 2] ? 255 : v) };
       const seam = screenedPoissonBlend(draft, hole.map(v => v ? 255 : 0));
       result = seam.raster;
@@ -194,10 +223,37 @@ export function componentLocalFill(
       out[o + 3] = 255;
     }
   }
+  const replay = scale === 1 ? componentLocalReplay(frame, roi, alpha, options) : undefined;
   return Object.freeze({
-    crop: Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: out }),
+    crop: Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: out,
+      ...(replay ? { componentLocalReplay: replay } : {}) }),
     clusters: plan.clusters.length,
     components: plan.components,
     blended,
   });
+}
+
+/**
+ * The marker a working-grid fill carries so Keep can heal again on native pixels: its seed and its source exclusion
+ * within collar reach of the ROI. Mask value 2 is the mark itself, 1 any other excluded pixel (protected part, person).
+ */
+function componentLocalReplay(
+  frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions,
+): ComponentLocalReplay {
+  const reach = COMPONENT_LOCAL_REACH_PX;
+  const left = Math.max(0, roi.x - reach), top = Math.max(0, roi.y - reach);
+  const rect = Object.freeze({
+    x: left, y: top,
+    width: Math.min(frame.width, roi.x + roi.width + reach) - left,
+    height: Math.min(frame.height, roi.y + roi.height + reach) - top,
+  });
+  const mask = new Uint8Array(rect.width * rect.height);
+  for (let y = 0; y < rect.height; y++) {
+    for (let x = 0; x < rect.width; x++) {
+      const fx = rect.x + x, fy = rect.y + y, rx = fx - roi.x, ry = fy - roi.y;
+      if (rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && alpha[ry * roi.width + rx]! > 0) mask[y * rect.width + x] = 2;
+      else if (options.excludedFrame?.[fy * frame.width + fx]) mask[y * rect.width + x] = 1;
+    }
+  }
+  return Object.freeze({ seed: options.seed ?? 1, excluded: Object.freeze({ rect, mask }) });
 }

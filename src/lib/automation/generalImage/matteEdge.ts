@@ -438,7 +438,7 @@ export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
   return copyStandardLayerEdgeReplay(replay);
 }
 
-function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
+function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay): StandardLayerEdgeReplay {
   if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
   if (replay.kind === 'seam') return { ...replay, continuation: structuredClone(replay.continuation) };
   if (replay.kind === 'rail') return { ...replay, extrusion: structuredClone(replay.extrusion), excluded: replay.excluded.slice() };
@@ -466,6 +466,10 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
     };
   }
   if (replay.kind === 'match-ring' || replay.kind === 'device-donor' || replay.kind === 'compression-repair') return { ...replay };
+  if (replay.kind === 'component-local') {
+    return { ...replay, excluded: { rect: { ...replay.excluded.rect }, mask: replay.excluded.mask.slice() },
+      ...(replay.declined ? { declined: copyStandardLayerEdgeReplay(replay.declined) } : {}) };
+  }
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },
