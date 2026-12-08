@@ -27,9 +27,11 @@ import {
   type AskAreaWashMask,
 } from './askAreaState';
 import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
-import { isAskAreaBrushStroke, noteAskAreaBrushStroke, resolveAskAreaBrushObject } from './askAreaBrushObject';
+import { isAskAreaBrushStroke, noteAskAreaBrushStroke, resolveAskAreaBrushObject, useAskAreaBrushUse } from './askAreaBrushObject';
 
 const MAX_WASH_EDGE = 1536;
+/** The brushed stroke's own edge while the resolved object's outline is shown around it, before any request. */
+const QUIET_STROKE_OPACITY = 0.4;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
 const SELECTION_WASH_EDGE = 1024;
 const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
@@ -360,6 +362,9 @@ export function AskAreaCanvasOverlay({
     return () => abort.abort();
   }, [brushMark]);
   const objectMask = brushMark && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
+  // The outline is the area the edit uses. Before a request: the object Ask thinks the stroke means, with the stroke
+  // itself quieter inside it. Once a request is understood: only the area it acted on, object or exact stroke.
+  const brushUse = useAskAreaBrushUse(brushMark);
   const [objectShown, setObjectShown] = useState(false);
   useEffect(() => {
     if (!objectMask) {
@@ -659,7 +664,7 @@ export function AskAreaCanvasOverlay({
               role="img"
               aria-label={ASK_AREA_COPY.canvasWashLabel}
               data-ask-area-wash={outline ? 'outline' : 'true'}
-              style={{ opacity: objectShown ? 0 : 1 }}
+              style={{ opacity: !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY }}
               className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
             />
           </>
@@ -669,7 +674,7 @@ export function AskAreaCanvasOverlay({
             ref={objectCanvasRef}
             aria-hidden="true"
             data-ask-area-object="true"
-            style={{ opacity: objectShown ? 1 : 0 }}
+            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0 }}
             className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
           />
         ) : null}

@@ -7,7 +7,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
-import { noteAskAreaBrushStroke } from './askAreaBrushObject';
+import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
@@ -283,8 +283,18 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
       return element!;
     });
     await waitFor(() => expect(objectEdge.style.opacity).toBe('1'));
-    expect(workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity).toBe('0');
+    const strokeEdge = () => workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity;
+    // Before a request: the object's outline, with the stroke itself quieter inside it.
+    expect(strokeEdge()).toBe('0.4');
     expect(objectEdge.className).toContain('motion-reduce:transition-none');
+    // An exact-area request (blur this, remove dust here) used the stroke: the outline goes back to the stroke.
+    act(() => noteAskAreaBrushUse(stroke, 'stroke'));
+    expect(strokeEdge()).toBe('1');
+    expect(objectEdge.style.opacity).toBe('0');
+    // An object-level request (recolour, background, lift) used the object: only the object's outline remains.
+    act(() => noteAskAreaBrushUse(stroke, 'object'));
+    expect(strokeEdge()).toBe('0');
+    expect(objectEdge.style.opacity).toBe('1');
   });
 
   it('keeps the brush stroke as the mark when the object does not hold it', async () => {

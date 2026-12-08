@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 /**
  * A rough Brush mark points at an object; it is not a precise mask. For a request about the object itself (recolour
  * it, cut it out or change its background, put it on its own layer) the mark is resolved to the object under it:
@@ -98,4 +100,37 @@ export async function resolveAskAreaBrushObject(mask: Float32Array, signal: Abor
       resolve(signal.aborted ? null : object);
     });
   });
+}
+
+/**
+ * Which area the last understood request used for a Brush mark: `object` (the resolved object) or `stroke` (the
+ * mark exactly as brushed). The canvas outline follows it, so the outline always shows the area the edit uses.
+ */
+export type AskAreaBrushUse = 'object' | 'stroke';
+
+const uses = new WeakMap<Float32Array, AskAreaBrushUse>();
+const useListeners = new Set<() => void>();
+let useVersion = 0;
+
+/** Records the area a request used for the Brush mark `mask`; other marks are ignored. */
+export function noteAskAreaBrushUse(mask: Float32Array | null | undefined, use: AskAreaBrushUse): void {
+  if (!mask || !brushed.has(mask) || uses.get(mask) === use) return;
+  uses.set(mask, use);
+  useVersion += 1;
+  for (const listener of [...useListeners]) listener();
+}
+
+export function readAskAreaBrushUse(mask: Float32Array | null | undefined): AskAreaBrushUse | null {
+  return mask ? uses.get(mask) ?? null : null;
+}
+
+function subscribeBrushUse(listener: () => void): () => void {
+  useListeners.add(listener);
+  return () => useListeners.delete(listener);
+}
+
+/** The area the last understood request used for `mask`, or null before any request. */
+export function useAskAreaBrushUse(mask: Float32Array | null): AskAreaBrushUse | null {
+  useSyncExternalStore(subscribeBrushUse, () => useVersion, () => 0);
+  return readAskAreaBrushUse(mask);
 }

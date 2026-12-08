@@ -25,7 +25,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
-import { resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
+import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -704,6 +704,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
         if (!activeArea?.hasArea || !activeArea.featheredMask || activeArea.featheredMask.length !== width * height) return null;
+        // This request acts on the mark exactly as drawn; the canvas outline shows the stroke.
+        noteAskAreaBrushUse(activeArea.featheredMask, 'stroke');
         const out = new Uint8Array(width * height);
         let hasEditable = false, hasProtected = false;
         for (let i = 0; i < out.length; i += 1) {
@@ -722,6 +724,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!mark || mark.length !== width * height) return null;
         const object = await resolveAskAreaBrushObject(mark, signal);
         if (!object || object.length !== mark.length) return null;
+        noteAskAreaBrushUse(mark, 'object');
         const out = new Uint8Array(object.length);
         let hasEditable = false, hasProtected = false;
         for (let i = 0; i < out.length; i += 1) {
@@ -1242,6 +1245,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? await resolveAskAreaBrushObject(activeAskArea.featheredMask, signal) : null;
         if (signal.aborted) return refused('cancelled');
         const markedMask = hasMarkedAskArea ? pointMask ?? liftedObject ?? activeAskArea.featheredMask : selection?.data;
+        if (hasMarkedAskArea) noteAskAreaBrushUse(activeAskArea.featheredMask, liftedObject ? 'object' : 'stroke');
         if (selection && request.scope.kind === 'whole-photo' && !adoptMarked) return refused('needs-target');
         if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (
