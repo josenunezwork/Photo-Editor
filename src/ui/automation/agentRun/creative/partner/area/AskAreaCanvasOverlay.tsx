@@ -27,12 +27,95 @@ import {
   type AskAreaWashMask,
 } from './askAreaState';
 import { noteAskAreaPointPick } from './askAreaHideCover';
-import { noteAskAreaBrushStroke } from './askAreaBrushObject';
+import { isAskAreaBrushStroke, noteAskAreaBrushStroke, resolveAskAreaBrushObject } from './askAreaBrushObject';
 
 const MAX_WASH_EDGE = 1536;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
 const SELECTION_WASH_EDGE = 1024;
 const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
+
+interface PaintAskMarkOptions {
+  readonly documentWidth: number;
+  readonly documentHeight: number;
+  readonly zoom: number;
+  /** The soft accent wash inside the area. */
+  readonly fill: boolean;
+  /** The two-tone edge: light core inside, dark halo outside. */
+  readonly contour: boolean;
+}
+
+/** Paints one layer of a mark (its wash, its edge, or both) into a canvas the size of the photo frame. */
+function paintAskMark(element: HTMLCanvasElement, displayedMask: AskAreaWashMask, options: PaintAskMarkOptions): void {
+  let context: CanvasRenderingContext2D | null = null;
+  try {
+    context = element.getContext('2d');
+  } catch {
+    context = null;
+  }
+  if (!context) return;
+  const openDocument = { width: options.documentWidth, height: options.documentHeight };
+  const { zoom } = options;
+
+  const longest = Math.max(openDocument.width, openDocument.height);
+  const scale = longest > MAX_WASH_EDGE ? MAX_WASH_EDGE / longest : 1;
+  const washW = Math.max(1, Math.round(openDocument.width * scale));
+  const washH = Math.max(1, Math.round(openDocument.height * scale));
+  if (element.width !== washW) element.width = washW;
+  if (element.height !== washH) element.height = washH;
+
+  const [askR, askG, askB] = readAskSignatureRgb();
+  const image = context.createImageData(washW, washH);
+  const pixels = image.data;
+  const docW = displayedMask.width;
+  const docH = displayedMask.height;
+  const maskData = displayedMask.data;
+  const weights = new Float32Array(washW * washH);
+
+  for (let y = 0; y < washH; y += 1) {
+    const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
+    const srcRow = sy * docW;
+    const dstRow = y * washW;
+    for (let x = 0; x < washW; x += 1) {
+      const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
+      weights[dstRow + x] = maskData[srcRow + sx]!;
+    }
+  }
+  // Two-tone contour: a light core inside the area's half-weight edge and a dark halo just outside it, so the mark
+  // reads on light, dark, warm and saturated photo content alike. Widths are held near MARK_LINE_SCREEN_PX on
+  // screen whatever the zoom, so a zoomed-out photo keeps a visible edge.
+  const washPerScreenPx = scale / Math.max(0.05, zoom);
+  const core = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
+  const halo = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
+  const dist = markEdgeDistance(weights, washW, washH);
+  for (let i = 0; i < weights.length; i += 1) {
+    const w = weights[i]!;
+    const isIn = w > 0.5;
+    const d = dist[i]!;
+    let r: number;
+    let g: number;
+    let b: number;
+    let alpha: number;
+    if (options.contour && isIn && d <= core) {
+      r = 255; g = 255; b = 255; alpha = 240;
+    } else if (options.contour && !isIn && d <= halo) {
+      r = MARK_HALO_RGB[0]; g = MARK_HALO_RGB[1]; b = MARK_HALO_RGB[2]; alpha = 215;
+    } else if (!options.fill || w <= 0.002) {
+      continue;
+    } else {
+      // The fill is the accent lightened toward white: it lifts dark and warm content and still tints white objects.
+      r = Math.round(askR * 0.55 + 255 * 0.45);
+      g = Math.round(askG * 0.55 + 255 * 0.45);
+      b = Math.round(askB * 0.55 + 255 * 0.45);
+      alpha = Math.min(MARK_FILL_ALPHA_MAX, Math.max(1, Math.round(w * MARK_FILL_ALPHA_MAX)));
+    }
+    const idx = i * 4;
+    pixels[idx] = r;
+    pixels[idx + 1] = g;
+    pixels[idx + 2] = b;
+    pixels[idx + 3] = alpha;
+  }
+  context.putImageData(image, 0, 0);
+}
 
 export function parseCssColorRgb(raw: string): readonly [number, number, number] {
   const trimmed = raw.trim();
@@ -183,6 +266,8 @@ export function AskAreaCanvasOverlay({
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
   const [erasing, setErasing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fillCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const objectCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokeRef = useRef<{
     pointerId: number;
     points: AskAreaPoint[];
@@ -259,78 +344,42 @@ export function AskAreaCanvasOverlay({
   const visible = active && !suppressed && host !== null && openDocument !== null
     && (interactive || displayedMask !== null);
 
+  // A Brush stroke may point at an object (askAreaBrushObject.ts). Resolved as soon as the stroke ends, so the
+  // object's outline is on the photo before the person types; the stroke's own outline eases out as it eases in.
+  const [resolvedObject, setResolvedObject] = useState<{ mark: Float32Array; object: Float32Array } | null>(null);
+  const brushMark = showsArea && area.source === 'ask' && !liveBrushMask && isAskAreaBrushStroke(area.featheredMask)
+    ? area.featheredMask : null;
   useEffect(() => {
-    const element = canvasRef.current;
-    if (!element || !visible || !openDocument || !displayedMask) return;
+    if (!brushMark) return undefined;
+    const abort = new AbortController();
+    void resolveAskAreaBrushObject(brushMark, abort.signal).then((object) => {
+      if (object && !abort.signal.aborted) setResolvedObject({ mark: brushMark, object });
+    });
+    return () => abort.abort();
+  }, [brushMark]);
+  const objectMask = brushMark && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
+  const [objectShown, setObjectShown] = useState(false);
+  useEffect(() => {
+    if (!objectMask) {
+      setObjectShown(false);
+      return undefined;
+    }
+    // One frame at opacity 0 first, so the outline change is a transition rather than a jump.
+    const frame = requestAnimationFrame(() => setObjectShown(true));
+    return () => cancelAnimationFrame(frame);
+  }, [objectMask]);
+
+  useEffect(() => {
+    if (!visible || !openDocument || !displayedMask) return;
     if (displayedMask.data.length !== displayedMask.width * displayedMask.height) return;
-    let context: CanvasRenderingContext2D | null = null;
-    try {
-      context = element.getContext('2d');
-    } catch {
-      context = null;
+    const paint = { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom };
+    if (fillCanvasRef.current) paintAskMark(fillCanvasRef.current, displayedMask, { ...paint, fill: !outline, contour: false });
+    if (canvasRef.current) paintAskMark(canvasRef.current, displayedMask, { ...paint, fill: false, contour: true });
+    if (objectCanvasRef.current && objectMask) {
+      paintAskMark(objectCanvasRef.current, { data: objectMask, width: openDocument.width, height: openDocument.height },
+        { ...paint, fill: false, contour: true });
     }
-    if (!context) return;
-
-    const longest = Math.max(openDocument.width, openDocument.height);
-    const scale = longest > MAX_WASH_EDGE ? MAX_WASH_EDGE / longest : 1;
-    const washW = Math.max(1, Math.round(openDocument.width * scale));
-    const washH = Math.max(1, Math.round(openDocument.height * scale));
-    if (element.width !== washW) element.width = washW;
-    if (element.height !== washH) element.height = washH;
-
-    const [askR, askG, askB] = readAskSignatureRgb();
-    const image = context.createImageData(washW, washH);
-    const pixels = image.data;
-    const docW = displayedMask.width;
-    const docH = displayedMask.height;
-    const maskData = displayedMask.data;
-    const weights = new Float32Array(washW * washH);
-
-    for (let y = 0; y < washH; y += 1) {
-      const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
-      const srcRow = sy * docW;
-      const dstRow = y * washW;
-      for (let x = 0; x < washW; x += 1) {
-        const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
-        weights[dstRow + x] = maskData[srcRow + sx]!;
-      }
-    }
-    // Two-tone contour: a light core inside the area's half-weight edge and a dark halo just outside it, so the mark
-    // reads on light, dark, warm and saturated photo content alike. Widths are held near MARK_LINE_SCREEN_PX on
-    // screen whatever the zoom, so a zoomed-out photo keeps a visible edge.
-    const washPerScreenPx = scale / Math.max(0.05, zoom);
-    const core = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
-    const halo = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
-    const dist = markEdgeDistance(weights, washW, washH);
-    for (let i = 0; i < weights.length; i += 1) {
-      const w = weights[i]!;
-      const isIn = w > 0.5;
-      const d = dist[i]!;
-      let r: number;
-      let g: number;
-      let b: number;
-      let alpha: number;
-      if (isIn && d <= core) {
-        r = 255; g = 255; b = 255; alpha = 240;
-      } else if (!isIn && d <= halo) {
-        r = MARK_HALO_RGB[0]; g = MARK_HALO_RGB[1]; b = MARK_HALO_RGB[2]; alpha = 215;
-      } else if (outline || w <= 0.002) {
-        continue;
-      } else {
-        // The fill is the accent lightened toward white: it lifts dark and warm content and still tints white objects.
-        r = Math.round(askR * 0.55 + 255 * 0.45);
-        g = Math.round(askG * 0.55 + 255 * 0.45);
-        b = Math.round(askB * 0.55 + 255 * 0.45);
-        alpha = Math.min(MARK_FILL_ALPHA_MAX, Math.max(1, Math.round(w * MARK_FILL_ALPHA_MAX)));
-      }
-      const idx = i * 4;
-      pixels[idx] = r;
-      pixels[idx + 1] = g;
-      pixels[idx + 2] = b;
-      pixels[idx + 3] = alpha;
-    }
-    context.putImageData(image, 0, 0);
-  }, [displayedMask, openDocument, outline, visible, zoom]);
+  }, [displayedMask, objectMask, openDocument, outline, visible, zoom]);
 
   if (!visible || !host || !openDocument) return null;
 
@@ -597,12 +646,29 @@ export function AskAreaCanvasOverlay({
         }}
       >
         {displayedMask ? (
+          <>
+            <canvas
+              ref={fillCanvasRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full select-none"
+            />
+            <canvas
+              ref={canvasRef}
+              role="img"
+              aria-label={ASK_AREA_COPY.canvasWashLabel}
+              data-ask-area-wash={outline ? 'outline' : 'true'}
+              style={{ opacity: objectShown ? 0 : 1 }}
+              className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
+            />
+          </>
+        ) : null}
+        {displayedMask && objectMask ? (
           <canvas
-            ref={canvasRef}
-            role="img"
-            aria-label={ASK_AREA_COPY.canvasWashLabel}
-            data-ask-area-wash={outline ? 'outline' : 'true'}
-            className="pointer-events-none absolute inset-0 h-full w-full select-none"
+            ref={objectCanvasRef}
+            aria-hidden="true"
+            data-ask-area-object="true"
+            style={{ opacity: objectShown ? 1 : 0 }}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
           />
         ) : null}
         {interactive && keyboardRect ? (

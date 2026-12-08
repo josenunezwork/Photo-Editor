@@ -323,6 +323,8 @@ function enclosedByFinish(mask: Uint8Array, width: number, height: number, pixel
 const NEUTRAL_FINISH_MIN_SHARE = 0.6;
 /** A neutral finish this light (mean sRGB luma) can carry a colour: its shading maps onto the named colour. */
 const NEUTRAL_FINISH_MIN_LUMA = 110;
+/** The lit tone of a neutral surface: this share of its pixels is darker. */
+const NEUTRAL_FINISH_LIT_PERCENTILE = 0.85;
 
 /**
  * A white or pale grey object has no hue to shift, so a hue-matched recolour would take only its few tinted pixels
@@ -337,6 +339,7 @@ function prepareNeutralFinishRecolor(
   subject: Uint8Array,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
   let total = 0, neutral = 0, lumaSum = 0;
+  const lumaHistogram = new Float64Array(256);
   for (let i = 0; i < subject.length; i++) {
     const weight = subject[i]!;
     if (!weight || rgba[i * 4 + 3] === 0) continue;
@@ -344,11 +347,21 @@ function prepareNeutralFinishRecolor(
     total += weight;
     if (Math.max(r, g, b) - Math.min(r, g, b) > NEUTRAL_CHROMA) continue;
     neutral += weight;
-    lumaSum += weight * srgbLuma709(r, g, b);
+    const luma = srgbLuma709(r, g, b);
+    lumaSum += weight * luma;
+    lumaHistogram[Math.min(255, Math.round(luma))]! += weight;
   }
   if (total < 4 * 255 || neutral < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
   const finishLuma = lumaSum / neutral;
   if (finishLuma < NEUTRAL_FINISH_MIN_LUMA) return null;
+  // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
+  // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
+  // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
+  let litLuma = 255;
+  for (let level = 0, seen = 0; level < 256; level++) {
+    seen += lumaHistogram[level]!;
+    if (seen >= neutral * NEUTRAL_FINISH_LIT_PERCENTILE) { litLuma = level; break; }
+  }
   const alpha8 = new Uint8Array(subject.length);
   for (let i = 0; i < subject.length; i++) {
     const weight = subject[i]!;
@@ -356,13 +369,16 @@ function prepareNeutralFinishRecolor(
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
     // Full paint up to the neutral limit, fading out over the next 12 levels of chroma; deep shadow fades too.
     const chromaCover = Math.max(0, Math.min(1, (NEUTRAL_CHROMA + 12 - (Math.max(r, g, b) - Math.min(r, g, b))) / 12));
-    const shadowCover = Math.max(0, Math.min(1, (srgbLuma709(r, g, b) - 40) / 40));
-    alpha8[i] = Math.round(weight * chromaCover * shadowCover);
+    const luma = srgbLuma709(r, g, b);
+    const shadowCover = Math.max(0, Math.min(1, (luma - 40) / 40));
+    // Specular glints (well above the lit tone and near white) stay the light's colour, as on painted plastic.
+    const glintCover = Math.max(0, Math.min(1, (Math.max(litLuma + 12, 236) + 12 - luma) / 12));
+    alpha8[i] = Math.round(weight * chromaCover * shadowCover * glintCover);
   }
   const [redByte, greenByte, blueByte] = request.destinationRgb;
   return { alpha8, operation: {
     kind: 'recolor', redByte, greenByte, blueByte,
-    referenceLumaPermille: Math.max(1, Math.min(1000, Math.round(finishLuma / 255 * 1000))),
+    referenceLumaPermille: Math.max(1, Math.min(1000, Math.round(litLuma / 255 * 1000))),
     amountPermille: 1000,
   } };
 }

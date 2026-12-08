@@ -7,6 +7,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
+import { noteAskAreaBrushStroke } from './askAreaBrushObject';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
@@ -255,6 +256,54 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('eases the mark from the brush stroke to the outline of the object it resolved to', async () => {
+    const w = 40;
+    const h = 30;
+    const doc = createBlankDocument(w, h, 'Product');
+    const stroke = new Float32Array(w * h);
+    for (let y = 12; y < 16; y += 1) for (let x = 14; x < 24; x += 1) stroke[y * w + x] = 1;
+    const object = new Float32Array(w * h);
+    for (let y = 8; y < 22; y += 1) for (let x = 10; x < 30; x += 1) object[y * w + x] = 1;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => useEditorStore.getState().setDocument(doc));
+    noteAskAreaBrushStroke(stroke, w, h, async () => object);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: w, height: h }, stroke));
+    render(<AskAreaCanvasOverlay active />);
+    const objectEdge = await waitFor(() => {
+      const element = workspace.querySelector<HTMLCanvasElement>('[data-ask-area-object]');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    await waitFor(() => expect(objectEdge.style.opacity).toBe('1'));
+    expect(workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity).toBe('0');
+    expect(objectEdge.className).toContain('motion-reduce:transition-none');
+  });
+
+  it('keeps the brush stroke as the mark when the object does not hold it', async () => {
+    const w = 40;
+    const h = 30;
+    const doc = createBlankDocument(w, h, 'Product');
+    const stroke = new Float32Array(w * h);
+    for (let y = 12; y < 16; y += 1) for (let x = 2; x < 38; x += 1) stroke[y * w + x] = 1;
+    const object = new Float32Array(w * h);
+    for (let y = 8; y < 22; y += 1) for (let x = 16; x < 22; x += 1) object[y * w + x] = 1;
+    const resolve = vi.fn(async () => object);
+    act(() => useEditorStore.getState().setDocument(doc));
+    noteAskAreaBrushStroke(stroke, w, h, resolve);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: w, height: h }, stroke));
+    render(<AskAreaCanvasOverlay active />);
+    await waitFor(() => expect(resolve).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(workspace.querySelector('[data-ask-area-object]')).toBeNull();
+    expect(workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity).toBe('1');
   });
 
   it('keeps a marked area visible as a quiet outline while a draft shows, and the wash returns after', () => {
