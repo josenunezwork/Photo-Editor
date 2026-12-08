@@ -40,7 +40,7 @@ import {
   assertCaptureDevelopmentPath, createFrozenReplayRecorder, engineRevisionStamp, layerProgramContractDigest,
   LIVE_TASK_CAPTURE_RUN_KEY, writeLiveTaskReplayCapture, type FrozenReplayRecorder,
 } from '../engine-eval/frozenCapture';
-import { captureCliModelTurns, type LiveModelOutput } from './liveTaskModelOutputs';
+import { captureCliModelTurns, createAgyDiagnosticInbox, type LiveModelOutput } from './liveTaskModelOutputs';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
@@ -197,11 +197,20 @@ async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralIma
   return { id, name: id === 'source' ? 'Photo' : 'Mask', role: id, ...encoded };
 }
 
+const POINT_LIMIT = 8;
+const boundedPoints = (value: unknown): [number, number][] => Array.isArray(value)
+  ? value.slice(0, POINT_LIMIT).flatMap(point => Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number' ? [[point[0], point[1]] as [number, number]] : [])
+  : [];
+function boundedPointPrompt(prompt: Record<string, unknown>): { foreground: [number, number][]; background: [number, number][]; box: Record<string, number> | null } {
+  const box = isRecord(prompt.box) ? Object.fromEntries(['left', 'top', 'right', 'bottom'].flatMap(key => typeof prompt.box![key as never] === 'number' ? [[key, prompt.box![key as never] as number]] : [])) : null;
+  return { foreground: boundedPoints(prompt.foreground), background: boundedPoints(prompt.background), box };
+}
+
 /**
  * What grounding saw, kept beside the receipt: each scene text query with its masks (PNG per mask, box and score),
  * and each image the paid provider returned. A missed target otherwise leaves no trace of which step dropped it.
  */
-async function keepGroundingEvidence(
+export async function keepGroundingEvidence(
   out: string, route: string, body: unknown, text: string, diagnostics: { evidence: unknown[]; images: number },
 ): Promise<void> {
   try {
@@ -228,7 +237,9 @@ async function keepGroundingEvidence(
         await writeFile(join(out, file), encodeRgba8Png({ width, height, data: rgba }));
         masks.push({ file, score: mask.score, label: mask.label ?? null, unreliable: mask.unreliable === true, area, box: area ? { left, top, right, bottom } : null });
       }
-      diagnostics.evidence.push({ index, kind: asked.kind, text: asked.text ?? null, box: asked.box ?? null, masks });
+      // A points query is kept with its clicks and label (numbers and a short label only), so a miss can be read against what was aimed at.
+      const clicks = asked.kind === 'segment-points' && isRecord(asked.prompt) ? { prompt: boundedPointPrompt(asked.prompt), label: typeof asked.label === 'string' ? asked.label.slice(0, 160) : null } : {};
+      diagnostics.evidence.push({ index, kind: asked.kind, text: asked.text ?? null, box: asked.box ?? null, ...clicks, masks });
       return;
     }
     if (!route.startsWith('/v1beta/') || !text.includes('"data"')) return;
@@ -334,7 +345,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   }
   // Every paid return is kept beside the receipt with the planes and per-check measurements its composition read
   // (`paid-responses/call-*/`), so a refused patch can be replayed at $0. The archive refuses held-out paths.
-  const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task');
+  const agyInbox = createAgyDiagnosticInbox();
+  const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task', undefined, { onAgyDiagnostic: agyInbox.push });
   const propose = backend.propose.bind(backend);
   let plannerModel: string | null = null;
   backend.propose = async (request, signal, deadlineAt) => {
@@ -347,7 +359,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     } catch (error) { timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), error: error instanceof Error ? error.name : 'other' }); throw error; }
   };
   // A CLI planner or critic makes no HTTP call to read, so its turns are captured at the backend boundary.
-  captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[]);
+  captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[], agyInbox);
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
   const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });

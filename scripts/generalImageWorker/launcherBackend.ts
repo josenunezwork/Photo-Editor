@@ -9,6 +9,7 @@ import {
   AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT,
   createAgyCliGeneralImageProviderBackend,
   type AgyCliRouteConfiguration,
+  type AgyCliTurnDiagnostic,
 } from './agyCliProvider';
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
@@ -247,6 +248,7 @@ function createSingleModelBackend(options: Readonly<{
   readonly turnTimeoutMs?: number;
   readonly maxRepairCallsPerTask: number;
   readonly maxConcurrentModelCalls: number;
+  readonly onAgyDiagnostic?: (diagnostic: AgyCliTurnDiagnostic) => unknown;
 }>): GeneralImageWorkerBackend {
   const cliRoutes = buildCliRoutes({
     plannerModel: options.plannerModel,
@@ -286,6 +288,7 @@ function createSingleModelBackend(options: Readonly<{
   if (options.provider === 'agy-cli') {
     return createAgyCliGeneralImageProviderBackend({
       ...cli,
+      ...(options.onAgyDiagnostic ? { onDiagnostic: options.onAgyDiagnostic } : {}),
       ...(options.executable ? { executablePath: options.executable } : {}),
       ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
     });
@@ -314,7 +317,8 @@ function createSingleModelBackend(options: Readonly<{
 }
 
 /** Only the selected model recipient(s) receive credentials (a CLI provider receives none); image recipients are selected independently. */
-export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string; GENERAL_IMAGE_EVAL_PAID_ARCHIVE?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
+export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string; GENERAL_IMAGE_EVAL_PAID_ARCHIVE?: string }>, workerId: string, fetcher?: typeof fetch, hooks: Readonly<{ onAgyDiagnostic?: (diagnostic: AgyCliTurnDiagnostic) => unknown }> = {}): GeneralImageWorkerBackend {
+  const onAgyDiagnostic = hooks.onAgyDiagnostic ? { onAgyDiagnostic: hooks.onAgyDiagnostic } : {};
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
@@ -339,6 +343,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
       maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
+      ...onAgyDiagnostic,
     });
   } else {
     const plannerEfforts = configuration.reasoningEffort
@@ -369,6 +374,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
       maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
+      ...onAgyDiagnostic,
     });
     const critic = createSingleModelBackend({
       provider: effectiveCriticProvider,
@@ -384,6 +390,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
       maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
+      ...onAgyDiagnostic,
     });
     modelBackend = createGeneralImageHybridBackend({ planner, critic });
   }
