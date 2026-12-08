@@ -1448,3 +1448,44 @@ describe('whole-target finding after the first-pass competition (sneaker)', () =
     expect(nextRepairWithContext(recolorProgram, ghost, whole)).not.toMatchObject({ mode: 'generative-source' });
   });
 });
+
+describe('flat match-ring competition alternative over a textured surround (w14-mug)', () => {
+  const removalProgram: LayerProgram = {
+    programId: 'prog-flat-alt', sourceSha256: 'd'.repeat(64), steerEpoch: 0,
+    intent: [{ id: 'i-crumb', say: 'Remove the crumb from the table.', layerId: 'crumb' }],
+    queries: [], reframe: null, post: [], attempts: [],
+    pre: [{ id: 'crumb', kind: 'patch', where: { part: 'crumb' }, source: { inpaint: 'donor' }, detail: 'none' }],
+  };
+  const flat: CompetitionAlternative = { candidateId: 'crumb:flat', label: 'B', source: { fill: 'match-ring' }, detail: 'none',
+    sourceKind: 'fill:match-ring', rationale: 'Flat ring colour.', measuredScore: 0.8 };
+  const lama: CompetitionAlternative = { candidateId: 'crumb:lama', label: 'C', source: { inpaint: 'lama' }, detail: 'none',
+    sourceKind: 'inpaint:lama', rationale: 'LaMa.', measuredScore: 0.7 };
+  // A whole-layer surface finding: no localized touch-up, so the competition runner-up is the next free rung.
+  const doubt: Doubt = { layerId: 'crumb', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true,
+    note: 'The table grain looks smeared where the crumb was.' };
+  const step = (surroundTexture: NextRepairContext['surroundTexture'], alternatives = [flat, lama]) => {
+    const calls: string[] = [];
+    const next = nextRepairWithContext(removalProgram, doubt, {
+      competitionAlternatives: { crumb: alternatives }, imageServicesAllowed: false,
+      ...(surroundTexture ? { surroundTexture: layerId => { calls.push(layerId); return surroundTexture(layerId); } } : {}),
+    });
+    return { next, calls };
+  };
+
+  it('skips the flat runner-up over wood grain and takes the next textured one', () => {
+    const { next, calls } = step(() => 4.4);
+    expect(calls).toEqual(['crumb']);
+    expect(next).toMatchObject({ kind: 'host-step', rung: `${COMPETITION_ALT_RUNG_PREFIX}crumb:lama` });
+  });
+
+  it('offers no flat alternative at all over wood grain when it is the only runner-up', () => {
+    const { next } = step(() => 4.4, [flat]);
+    expect(next.kind === 'host-step' && next.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)).toBe(false);
+  });
+
+  it('keeps the flat runner-up on a plain backdrop, when unmeasured, and when no measure is wired (output as before)', () => {
+    for (const texture of [() => 0.9, () => null, undefined]) {
+      expect(step(texture).next).toMatchObject({ kind: 'host-step', rung: `${COMPETITION_ALT_RUNG_PREFIX}crumb:flat` });
+    }
+  });
+});
