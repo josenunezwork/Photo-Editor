@@ -1,4 +1,4 @@
-# Draft: one next step per engine state (lane enginepanel)
+# ADR 0225 — Draft: one next step per engine state (lane enginepanel)
 
 Decided by the lane under the owner's delegation of product decisions, 2026-12-07.
 
