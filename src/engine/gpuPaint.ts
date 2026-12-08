@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
+import type { Selection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
 
 import type { CompositeReadbackWitnessV1, DrawableKind } from './Compositor';
@@ -28,6 +29,16 @@ const GPU_DAB_CHUNK_SIZE = 32;
  */
 const GPU_COVERAGE_MAX_SCALE = GPU_COVERAGE_BLEED_PX - 1;
 
+/**
+ * The active selection for a stroke whose layer maps to the document by translation
+ * alone: source texel (x, y) reads selection texel (x + shiftX, y + shiftY).
+ */
+export interface GpuSelectionClip {
+  readonly selection: Selection;
+  readonly shiftX: number;
+  readonly shiftY: number;
+}
+
 export interface GpuBrushDabInput {
   readonly x: number;
   readonly y: number;
@@ -38,9 +49,32 @@ export interface GpuBrushDabInput {
   readonly pencil: boolean;
 }
 
-const gpuBrushDabBlendFragmentShader = [
+/**
+ * The selection scales each dab before it accumulates, as the CPU stamper does, so a
+ * feathered edge under overlapping dabs builds toward the flow exactly as it does there.
+ * Texels are fetched by integer index: the coverage grid is the source grid (scale 1)
+ * whenever a selection is bound, and a filtered read would paint outside a hard edge.
+ * These lines exist only in the selection variants; the plain programs must not declare
+ * `uSelection`, because an unset sampler reads unit 0, which can hold the render target.
+ */
+const selectionUniformLines = [
+  'uniform sampler2D uSelection;',
+  'uniform vec2 uSelectionShift;',
+];
+const selectionFetchLines = [
+  '  ivec2 selTexel = ivec2(floor(srcPos)) + ivec2(uSelectionShift);',
+  '  ivec2 selSize = textureSize(uSelection, 0);',
+  '  float sel = 0.0;',
+  '  if (selTexel.x >= 0 && selTexel.y >= 0 && selTexel.x < selSize.x && selTexel.y < selSize.y) {',
+  // ResourceManager uploads selection rows in document order, so row 0 is the top row.
+  '    sel = clamp(texelFetch(uSelection, selTexel, 0).r, 0.0, 1.0);',
+  '  }',
+];
+
+const gpuBrushDabBlendFragmentShader = (clipped: boolean): string => [
   '#version 300 es',
   'precision highp float;',
+  ...(clipped ? ['precision highp sampler2D;', ...selectionUniformLines] : []),
   'uniform vec2 uTexSize;',
   'uniform vec2 uOrigin;',
   'uniform float uScale;',
@@ -51,6 +85,7 @@ const gpuBrushDabBlendFragmentShader = [
   'void main() {',
   '  vec2 coarsePos = vec2(uOrigin.x + gl_FragCoord.x, uOrigin.y + (uTexSize.y - gl_FragCoord.y));',
   '  vec2 srcPos = coarsePos * uScale;',
+  ...(clipped ? [...selectionFetchLines, '  if (sel <= 0.0) { outColor = vec4(0.0); return; }'] : []),
   '  float batchMask = 0.0;',
   '  float flow = uDabParams[0].x;',
   `  for (int i = 0; i < ${GPU_DAB_CHUNK_SIZE}; i++) {`,
@@ -72,6 +107,7 @@ const gpuBrushDabBlendFragmentShader = [
   '        mask = f < 0.5 ? 1.0 - 2.0 * f * f : 2.0 * (1.0 - f) * (1.0 - f);',
   '      }',
   '    }',
+  ...(clipped ? ['    mask *= sel;'] : []),
   '    if (mask > 0.0) {',
   '      batchMask = batchMask + (1.0 - batchMask) * mask;',
   '    }',
@@ -80,10 +116,11 @@ const gpuBrushDabBlendFragmentShader = [
   '}',
 ].join('\n');
 
-const gpuBrushDabSeqFragmentShader = [
+const gpuBrushDabSeqFragmentShader = (clipped: boolean): string => [
   '#version 300 es',
   'precision highp float;',
   'precision highp sampler2D;',
+  ...(clipped ? selectionUniformLines : []),
   'uniform sampler2D uPrevCoverage;',
   'uniform vec2 uTexSize;',
   'uniform vec2 uOrigin;',
@@ -97,6 +134,7 @@ const gpuBrushDabSeqFragmentShader = [
   '  vec2 coarsePos = vec2(uOrigin.x + gl_FragCoord.x, uOrigin.y + (uTexSize.y - gl_FragCoord.y));',
   '  vec2 srcPos = coarsePos * uScale;',
   '  float cov = texelFetch(uPrevCoverage, ivec2(gl_FragCoord.xy) - uScratchOffset, 0).r;',
+  ...(clipped ? [...selectionFetchLines, '  if (sel <= 0.0) { outColor = vec4(cov, 0.0, 0.0, 1.0); return; }'] : []),
   `  for (int i = 0; i < ${GPU_DAB_CHUNK_SIZE}; i++) {`,
   '    if (i >= uDabCount) break;',
   '    vec4 cr = uDabCentersRadii[i];',
@@ -116,6 +154,7 @@ const gpuBrushDabSeqFragmentShader = [
   '        mask = f < 0.5 ? 1.0 - 2.0 * f * f : 2.0 * (1.0 - f) * (1.0 - f);',
   '      }',
   '    }',
+  ...(clipped ? ['    mask *= sel;'] : []),
   '    if (mask > 0.0 && params.x > cov) {',
   '      cov = min(params.x, cov + (params.x - cov) * mask);',
   '    }',
@@ -334,6 +373,8 @@ export interface GpuPaintHost {
   captureMergedWitness(document: Document): CompositeReadbackWitnessV1 | null;
   mergedWitnessMatches(witness: CompositeReadbackWitnessV1, document: Document): boolean;
   copyTexture(source: Texture, destination: Texture): void;
+  /** The selection as a texture that is current for `selection` now, uploading it if the document has not read it yet. */
+  selectionTexture(selection: Selection): Texture | null;
 }
 
 export class GpuPaintEvaluator {
@@ -343,6 +384,8 @@ export class GpuPaintEvaluator {
   private readonly quad: FullscreenQuad;
   private gpuBrushDabProgram: Program | null = null;
   private gpuBrushDabSeqProgram: Program | null = null;
+  private gpuClippedDabProgram: Program | null = null;
+  private gpuClippedDabSeqProgram: Program | null = null;
   private gpuPaintCoverageProgram: Program | null = null;
   private paintCloneCoverageProgram: Program | null = null;
   private readonly gpuDabCentersScratch = new Float32Array(GPU_DAB_CHUNK_SIZE * 4);
@@ -412,6 +455,8 @@ export class GpuPaintEvaluator {
   destroyPrograms(): void {
     this.gpuBrushDabProgram?.destroy();
     this.gpuBrushDabSeqProgram?.destroy();
+    this.gpuClippedDabProgram?.destroy();
+    this.gpuClippedDabSeqProgram?.destroy();
     this.gpuPaintCoverageProgram?.destroy();
     this.paintCloneCoverageProgram?.destroy();
   }
@@ -421,7 +466,7 @@ export class GpuPaintEvaluator {
     paint: Program;
     clone: Program;
   } {
-    this.gpuBrushDabProgram ??= new Program(this.gl, fullscreenVertexShader, gpuBrushDabBlendFragmentShader);
+    this.gpuBrushDabProgram ??= new Program(this.gl, fullscreenVertexShader, gpuBrushDabBlendFragmentShader(false));
     this.gpuPaintCoverageProgram ??= new Program(this.gl, fullscreenVertexShader, gpuPaintCoverageFragmentShader);
     this.paintCloneCoverageProgram ??= new Program(this.gl, fullscreenVertexShader, paintCloneCoverageFragmentShader);
     return {
@@ -452,6 +497,7 @@ export class GpuPaintEvaluator {
     dabs: readonly GpuBrushDabInput[],
     restyle: boolean,
     dabProgram: Program,
+    selection: { readonly texture: Texture; readonly shiftX: number; readonly shiftY: number } | null = null,
   ): {
     coverageTexture: Texture;
     scale: number;
@@ -472,7 +518,8 @@ export class GpuPaintEvaluator {
 
     const scale = isFreshStroke
       ? (() => {
-          if (!this.caps?.colorBufferFloat) return 1;
+          // A selection is fetched per source texel, so its strokes never use a coarse grid.
+          if (!this.caps?.colorBufferFloat || selection) return 1;
           const first = dabs[0]!;
           const feather = first.pencil ? 0 : (1 - first.hardness) * Math.min(first.radiusX, first.radiusY);
           // Never above GPU_COVERAGE_MAX_SCALE: undo tiles are padded for that reach only.
@@ -661,6 +708,11 @@ export class GpuPaintEvaluator {
               gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
               try {
                 dabProgram.use();
+                if (selection) {
+                  selection.texture.bind(0);
+                  dabProgram.setUniform('uSelection', { kind: 'sampler2D', value: 0 });
+                  dabProgram.setUniform('uSelectionShift', [selection.shiftX, selection.shiftY]);
+                }
                 dabProgram.setUniform('uTexSize', [coverageTexture.width, coverageTexture.height]);
                 dabProgram.setUniform('uOrigin', [activeState.originX, activeState.originY]);
                 dabProgram.setUniform('uScale', activeState.scale);
@@ -678,7 +730,9 @@ export class GpuPaintEvaluator {
                 gl.disable(gl.BLEND);
               }
             } else {
-              const seqProgram = (this.gpuBrushDabSeqProgram ??= new Program(gl, fullscreenVertexShader, gpuBrushDabSeqFragmentShader));
+              const seqProgram = selection
+                ? (this.gpuClippedDabSeqProgram ??= new Program(gl, fullscreenVertexShader, gpuBrushDabSeqFragmentShader(true)))
+                : (this.gpuBrushDabSeqProgram ??= new Program(gl, fullscreenVertexShader, gpuBrushDabSeqFragmentShader(false)));
               let scratch = this.gpuCoverageScratchTexture;
               if (!scratch || scratch.width < lw || scratch.height < lh) {
                 const sw = Math.max(scratch?.width ?? 0, (lw + 255) & ~255);
@@ -708,6 +762,11 @@ export class GpuPaintEvaluator {
               seqProgram.use();
               scratch.bind(0);
               seqProgram.setUniform('uPrevCoverage', { kind: 'sampler2D', value: 0 });
+              if (selection) {
+                selection.texture.bind(1);
+                seqProgram.setUniform('uSelection', { kind: 'sampler2D', value: 1 });
+                seqProgram.setUniform('uSelectionShift', [selection.shiftX, selection.shiftY]);
+              }
               seqProgram.setUniform('uTexSize', [coverageTexture.width, coverageTexture.height]);
               seqProgram.setUniform('uOrigin', [activeState.originX, activeState.originY]);
               seqProgram.setUniform('uScale', activeState.scale);
@@ -743,6 +802,26 @@ export class GpuPaintEvaluator {
       fullCoarseW,
       fullCoarseH,
     };
+  }
+
+  /**
+   * The dab program and bound selection for a stroke. `undefined` means the selection
+   * could not be put on the GPU: the caller must report failure so the stroke is
+   * rasterized on the CPU, never painted unclipped.
+   */
+  private resolveSelectionClip(clip: GpuSelectionClip | null | undefined, plain: Program): {
+    dab: Program;
+    selection: { readonly texture: Texture; readonly shiftX: number; readonly shiftY: number } | null;
+  } | undefined {
+    if (!clip) {
+      return { dab: plain, selection: null };
+    }
+    const texture = this.host.selectionTexture(clip.selection);
+    if (!texture || !Number.isFinite(clip.shiftX) || !Number.isFinite(clip.shiftY)) {
+      return undefined;
+    }
+    this.gpuClippedDabProgram ??= new Program(this.gl, fullscreenVertexShader, gpuBrushDabBlendFragmentShader(true));
+    return { dab: this.gpuClippedDabProgram, selection: { texture, shiftX: clip.shiftX, shiftY: clip.shiftY } };
   }
 
   /**
@@ -826,6 +905,7 @@ export class GpuPaintEvaluator {
     erase = false,
     blendMode: BlendMode = 'normal',
     effect?: PaintCoverageEffect,
+    selectionClip?: GpuSelectionClip | null,
   ): boolean {
     if (this.host.unavailable()) {
       return false;
@@ -845,8 +925,12 @@ export class GpuPaintEvaluator {
     if (rw <= 0 || rh <= 0) {
       return true;
     }
-    this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     const programs = this.ensurePrograms();
+    const clipped = this.resolveSelectionClip(selectionClip, programs.dab);
+    if (!clipped) {
+      return false;
+    }
+    this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,
@@ -854,7 +938,8 @@ export class GpuPaintEvaluator {
       { x: rx, y: ry, w: rw, h: rh },
       dabs,
       restyle,
-      programs.dab,
+      clipped.dab,
+      clipped.selection,
     );
     if (!stamped) {
       return false;

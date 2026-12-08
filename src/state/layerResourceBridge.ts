@@ -13,6 +13,7 @@ import type { Document } from '@/model/Document';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
 
 /** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
@@ -221,6 +222,8 @@ export interface LayerResourceBridge {
     erase?: boolean,
     blendMode?: BlendMode,
     effect?: PaintCoverageEffect,
+    /** The stroke's selection, when its layer maps to the document by translation alone. */
+    selectionClip?: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
   ) => boolean;
   applyGpuCloneDabs?: (
     layerId: string,

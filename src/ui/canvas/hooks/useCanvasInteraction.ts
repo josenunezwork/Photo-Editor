@@ -116,7 +116,9 @@ import {
   forkBrushStroke,
   strokeCoverageSource,
   strokeDirtyRect,
+  selectionClipTexelShift,
   strokeHasCoverage,
+  strokeSelectionClip,
   strokePendingDirtyRect,
   type BrushOptions,
   type BrushSample,
@@ -2478,6 +2480,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               erase,
               blendMode,
               effect,
+              strokeSelectionClip(strokes),
             )
           ) {
             dirtyRef.current = true;
@@ -2691,7 +2694,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
       const gpuStrokeKey = (
         !paintOptions.tip
-        && !document?.selection
+        && (!document?.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
         && !target.layer.quad
         && Boolean(useEditorStore.getState().resourceBridge?.applyGpuBrushDabs)
       )

@@ -8,6 +8,9 @@ import { selectionValueAt, type Selection } from '@/model/Selection';
 import type { BrushPressureMode } from '@/model/EditorValueTypes';
 import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
+import { dabRectTouchesSelection, forEachClippedDabTexel, selectionClipTexelShift, type StrokeSelectionClip } from './strokeSelectionClip';
+
+export { selectionClipTexelShift, type StrokeSelectionClip };
 
 const SPARSE_COVERAGE_TILE_SHIFT = 8;
 const SPARSE_COVERAGE_TILE_SIZE = 1 << SPARSE_COVERAGE_TILE_SHIFT;
@@ -51,6 +54,8 @@ interface StrokeCoverageBacking {
   readonly pendingDabs: BrushDab[];
   deferredDabCursor: number;
   readonly subtileBounds: Map<number, SubtileBounds>;
+  /** Set at stroke start; every deferred dab of the stroke is clipped by it. */
+  selectionClip: StrokeSelectionClip | null;
 }
 
 const strokeCoverageBackings = new WeakMap<BrushStroke, StrokeCoverageBacking>();
@@ -73,6 +78,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
       pendingDabs: [],
       deferredDabCursor: 0,
       subtileBounds: new Map<number, SubtileBounds>(),
+      selectionClip: null,
     };
   }
   return {
@@ -89,6 +95,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
     pendingDabs: [],
     deferredDabCursor: 0,
     subtileBounds: new Map<number, SubtileBounds>(),
+    selectionClip: null,
   };
 }
 
@@ -325,6 +332,8 @@ export function beginBrushStroke(
       }
     : rotationOrGeometry;
   const backing = createStrokeCoverageBacking(width, height);
+  const clipShift = selection ? selectionClipTexelShift({ ...geometry, offset: documentOffset }, width, height) : null;
+  backing.selectionClip = selection && clipShift ? { selection, ...clipShift } : null;
   const stroke: BrushStroke = {
     width,
     height,
@@ -633,6 +642,12 @@ export function consumePendingStrokeDabs(strokes: readonly BrushStroke[]): Brush
   const dabs = backing.pendingDabs.slice();
   backing.pendingDabs.length = 0;
   return dabs;
+}
+
+/** The selection a deferred stroke's GPU flush must bind; null for an unclipped stroke. */
+export function strokeSelectionClip(strokes: readonly BrushStroke[]): StrokeSelectionClip | null {
+  const primary = strokes[0];
+  return (primary ? strokeCoverageBackings.get(primary)?.selectionClip : null) ?? null;
 }
 
 /** Return the full stroke dab sequence for full-stroke restyles, clearing pending dabs. */
@@ -965,8 +980,12 @@ function recordDeferredStandardDab(backing: StrokeCoverageBacking, stroke: Brush
       extendPendingBounds(stroke, dabX0, dabY0);
       extendPendingBounds(stroke, dabX1, dabY1);
       if (backing.subtileBoundsAuthoritative) {
-        backing.hasNonZero = true;
-        recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+        // A dab wholly outside the selection's bounds changes nothing; a stroke made only
+        // of such dabs must still read as empty so pointer-up discards it.
+        if (!backing.selectionClip || dabRectTouchesSelection(backing.selectionClip, dabX0, dabY0, dabX1, dabY1)) {
+          backing.hasNonZero = true;
+          recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+        }
       }
     }
   }
@@ -1234,9 +1253,28 @@ function flushDeferredCpuDabs(backing: StrokeCoverageBacking): void {
     return;
   }
   backing.deferredDabCursor = backing.allDabs.length;
+  const clip = backing.selectionClip;
   for (let i = start; i < backing.allDabs.length; i += 1) {
-    rasterizeStandardDabToBacking(backing, backing.allDabs[i]!);
+    if (clip) rasterizeClippedDabToBacking(backing, backing.allDabs[i]!, clip);
+    else rasterizeStandardDabToBacking(backing, backing.allDabs[i]!);
   }
+}
+
+function rasterizeClippedDabToBacking(backing: StrokeCoverageBacking, dab: BrushDab, clip: StrokeSelectionClip): void {
+  forEachClippedDabTexel(dab, clip, backing.width, backing.height, brushValue, (x, y, amount) => {
+    let target = backing.flat;
+    let index = y * backing.width + x;
+    if (!target && backing.tiles) {
+      const tileKey = (y >>> SPARSE_COVERAGE_TILE_SHIFT) * backing.tilesX + (x >>> SPARSE_COVERAGE_TILE_SHIFT);
+      target = backing.tiles.get(tileKey) ?? null;
+      if (!target) backing.tiles.set(tileKey, target = new Float32Array(SPARSE_COVERAGE_TILE_AREA));
+      index = ((y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT) + (x & SPARSE_COVERAGE_TILE_MASK);
+    }
+    if (!target) return;
+    const current = target[index] ?? 0;
+    if (dab.flow > current) target[index] = Math.min(dab.flow, current + (dab.flow - current) * amount);
+    if ((target[index] ?? 0) > 0) backing.hasNonZero = true;
+  });
 }
 
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
@@ -1258,7 +1296,13 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const pencil = options.kind === 'pencil';
   const backing = strokeCoverageBackings.get(stroke);
 
-  if (!tip && !selection && backing && !backing.externalFlatRead) {
+  // Under a selection only a deferred stroke with a translation-only clip takes the dab
+  // list: the GPU multiplies each dab by the selection texel. Everything else is stamped
+  // per pixel below.
+  const clippedDeferred = selection !== null
+    && options.deferCpuRaster === true
+    && backing?.selectionClip?.selection === selection;
+  if (!tip && (!selection || clippedDeferred) && backing && !backing.externalFlatRead) {
     const dabDesc: BrushDab = {
       x: sample.x,
       y: sample.y,
