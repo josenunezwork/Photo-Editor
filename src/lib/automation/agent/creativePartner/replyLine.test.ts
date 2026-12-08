@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
+import { COLOR_NEUTRAL } from './colorTreatments';
+import { prepareSubjectRecolor, readSubjectRecolor } from './regions/subjectRecolor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import {
@@ -367,6 +369,34 @@ describe('one-gesture part-drag fallback hints', () => {
       reason: 'needs-area',
       text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
     });
+  });
+});
+
+describe('creativeAssignmentHistoryLabelV1 names a marked recolour by its new colour', () => {
+  const region = { ...creativeAssignmentRegionFixtureV1(), regionId: 'mark', provenance: 'local-match' as const };
+  const graphOf = (operation: CreativeAssignmentOperationValueV1): CreativeAssignmentGraphV1 => ({
+    ...EMPTY, regions: [region], operations: [{ ...operation, instanceId: 'recolor-1', scope: { kind: 'region', regionId: region.regionId } }],
+  });
+  // A saturated green and a warm red product both take "recolour the product blue" as a hue turn of their own colour range.
+  it.each([[[70, 150, 60], 'blue'], [[190, 40, 35], 'blue'], [[60, 70, 170], 'red'], [[200, 60, 50], 'green']] as const)(
+    'labels %j recoloured %s as that colour, not as the range it left', (finish, colour) => {
+      const data = new Uint8Array(Array.from({ length: 64 }, (_, i) => [...finish.map(v => v + (i % 5)), 255]).flat());
+      const prepared = prepareSubjectRecolor(readSubjectRecolor(`recolour the product ${colour}`)!, { width: 8, height: 8, data },
+        new Uint8Array(64).fill(255), new AbortController().signal, false)!;
+      expect(prepared.operation.kind).toBe('color-range');
+      expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe(`Ask: recoloured ${colour}`);
+    });
+
+  it('labels a marked "make this blue" by the colour it painted', () => {
+    const data = new Uint8Array(Array.from({ length: 64 }, (_, i) => [120 + (i % 5), 112, 48, 255]).flat());
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this blue')!, { width: 8, height: 8, data },
+      new Uint8Array(64).fill(255), new AbortController().signal, true)!;
+    expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe('Ask: recoloured blue');
+  });
+
+  it('keeps a small hue nudge described as an adjusted range', () => {
+    const operation = { kind: 'color-range', ...COLOR_NEUTRAL, bluesHuePermille: -170 } as CreativeAssignmentOperationValueV1;
+    expect(creativeAssignmentHistoryLabelV1(graphOf(operation))).toBe('Ask: adjusted blues');
   });
 });
 
