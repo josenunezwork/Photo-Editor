@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { HAND_BUILT_SIZES, handBuiltSettingsOf } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import { applyLookChip, type LookChip } from './catalogueLookChips';
+import { reviseHandBuiltLook } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
+import { applyLookChip, restoreLookSnapshot, type LookChip } from './catalogueLookChips';
 import { useProjectLookAuthoring, type ProjectLookSaved } from './useProjectLookAuthoring';
 
 // A look changed with the proposal's chips and the same look changed in the dialog's settings form save identically:
@@ -116,4 +117,32 @@ it('Original size goes back to the photos\' own size the way the dialog\'s "phot
   expect(chips.result.current.settings.size).toEqual({ width: 1600, height: 1600 });
   apply({ kind: 'size', value: 'photos' });
   expect(chips.result.current.settings.size).toEqual(photos);
+});
+
+it('saves the same look whether it was typed or made with the chips', async () => {
+  const chips = await proposedLook();
+  const chip = (change: LookChip) => act(() => {
+    const a = chips.result.current;
+    applyLookChip({ settings: a.settings, photoSize: a.photoDefaults.size, updateSettings: a.updateSettings, usePhotoSize: a.usePhotoSize }, change);
+  });
+  chip({ kind: 'background', value: '#f2f2f2' });
+  chip({ kind: 'room', direction: 1 });
+  chip({ kind: 'size', value: 'square-2000' });
+  chip({ kind: 'shadow', on: true });
+  const byChips = await trySaveAndRead(chips.result, chips.onLookSaved);
+
+  cleanup();
+  const typed = await proposedLook();
+  // The proposal's typed path: the words read into whole settings, made through the same form calls as Undo Change.
+  act(() => {
+    const a = typed.result.current;
+    const revision = reviseHandBuiltLook({ words: 'Light grey and a bit more room, square 2000 with a soft shadow', settings: a.settings,
+      photoSize: a.photoDefaults.size });
+    if (revision.kind !== 'change') throw new Error(revision.reply);
+    restoreLookSnapshot({ settings: a.settings, photoSize: a.photoDefaults.size, updateSettings: a.updateSettings, usePhotoSize: a.usePhotoSize },
+      { settings: revision.settings, photoSize: revision.followsPhotos });
+  });
+  const byWords = await trySaveAndRead(typed.result, typed.onLookSaved);
+  expect(handBuiltSettingsOf(byWords)).toMatchObject({ background: '#f2f2f2', shadow: 'add', size: { width: 2000, height: 2000 } });
+  expect(byWords.contentDigest).toBe(byChips.contentDigest);
 });

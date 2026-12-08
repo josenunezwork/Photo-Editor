@@ -60,6 +60,8 @@ export const PAID_PIPELINE_DRY_RUN_LIMITS = Object.freeze({
   darkDrift: 2.5,
   /** Mean |result - truth| over the core (levels): the removal really happened. */
   coreError: 12,
+  /** Share of the source's cast-shadow pixels still darker than the truth by more than 8 levels (the zone cut the shadow). */
+  shadowLeft: 0.02,
 });
 
 function segmentDistance(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
@@ -129,13 +131,38 @@ function twoMarkScene(): Scene {
   return { truth, source, core, targetNoun: null, parts: [{ id: 'marks', kind: 'mark', label: 'marks', box: { left: 0.4 * G, top: 0.45 * G, right: 0.6 * G, bottom: 0.55 * G }, reliable: true }] };
 }
 
+/**
+ * A long thin lead on lit wood under a low light from the right: its cast shadow runs LONG_SHADOW.length px to the left
+ * of the lead (the last LONG_SHADOW.penumbra px fading out). Live check w6 (cable photo): the relight band ended inside
+ * such a shadow, so the reply's shadow-free surface met the kept shadow in a straight step at the zone's edge.
+ */
+const LONG_SHADOW = { x: 640, top: 120, bottom: 780, radius: 5, length: 80, penumbra: 8, ratio: 0.6 } as const;
+function longShadowScene(): Scene {
+  const lit: Pixel = (x, y) => 150 + 5 * Math.sin(x / 9) * Math.cos(y / 11) + 4 * (hash(x, y) - 0.5);
+  const inY = (y: number) => y >= LONG_SHADOW.top && y <= LONG_SHADOW.bottom;
+  const shade = (x: number, y: number) => {
+    const behind = LONG_SHADOW.x - LONG_SHADOW.radius - x;
+    if (!inY(y) || behind <= 0 || behind > LONG_SHADOW.length) return 1;
+    const fade = Math.max(0, Math.min(1, (behind - (LONG_SHADOW.length - LONG_SHADOW.penumbra)) / LONG_SHADOW.penumbra));
+    return LONG_SHADOW.ratio + (1 - LONG_SHADOW.ratio) * fade;
+  };
+  const inLead = (x: number, y: number) => inY(y) && Math.abs(x - LONG_SHADOW.x) <= LONG_SHADOW.radius;
+  const truth = raster(lit);
+  const source = raster((x, y) => inLead(x, y) ? 236 : lit(x, y) * shade(x, y));
+  const core = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inLead(x, y)) core[y * W + x] = 255;
+  const box = (x0: number, y0: number, x1: number, y1: number) => ({ left: Math.round(x0 * G / W), top: Math.round(y0 * G / H), right: Math.round(x1 * G / W), bottom: Math.round(y1 * G / H) });
+  return { truth, source, core, targetNoun: 'cable',
+    parts: [{ id: 'cable', kind: 'object', label: 'white charging cable', box: box(634, 114, 646, 786), reliable: true }] };
+}
+
 /** How the scripted reply departs from the clean truth on the carrier the service planned. */
 type ReplyShape = 'clean' | 'dark-lift' | 'reframed';
 
 export interface DryRunScenario {
   readonly name: string;
   readonly describes: string;
-  readonly scene: 'cable' | 'two-marks';
+  readonly scene: 'cable' | 'two-marks' | 'long-shadow';
   readonly reply: ReplyShape;
   /** The flow brief's input: 'structured' = paidRemovalBrief on the grounded noun; else the finding fallback wording. */
   readonly brief: 'structured' | 'no-trace-fallback';
@@ -155,6 +182,8 @@ export const PAID_PIPELINE_DRY_RUN_SCENARIOS: readonly DryRunScenario[] = [
     scene: 'cable', reply: 'reframed', brief: 'structured', expect: 'refused', maskImage: false },
   { name: 'two-marks-mask', describes: 'two separate marks: the mask image is sent and is the gate\'s own geometry',
     scene: 'two-marks', reply: 'clean', brief: 'structured', expect: 'accepted', maskImage: true },
+  { name: 'long-shadow-clean', describes: 'a long lead under low light: the reply also removes its long cast shadow, which the zone must take whole',
+    scene: 'long-shadow', reply: 'clean', brief: 'structured', expect: 'accepted', maskImage: false },
 ];
 
 export interface DryRunScenarioResult {
@@ -253,6 +282,13 @@ function measureResult(result: Uint8Array, scene: Scene, zoneMask: Uint8Array, c
   let coreSum = 0, coreN = 0;
   for (let i = 0; i < W * H; i++) if (scene.core[i]) { coreSum += Math.abs(luma(result, i) - luma(scene.truth, i)); coreN++; }
   const metrics: Record<string, number> = { outsideZoneChanged: outsideChanged, coreError: round2(coreSum / Math.max(1, coreN)) };
+  let shadowPixels = 0, shadowLeft = 0;
+  for (let i = 0; i < W * H; i++) {
+    if (scene.core[i] || luma(scene.truth, i) - luma(scene.source, i) <= 8) continue;
+    shadowPixels++;
+    if (luma(scene.truth, i) - luma(result, i) > 8) shadowLeft++;
+  }
+  if (shadowPixels) metrics.shadowLeft = round2(shadowLeft / shadowPixels);
   if (!cable) return metrics;
   let ringSum = 0, ringN = 0, darkSum = 0, darkN = 0;
   const hp = (img: Uint8Array, x: number, y: number) => {
@@ -282,7 +318,7 @@ export async function runPaidPipelineDryRunScenario(
   scenario: DryRunScenario,
   options: Readonly<{ wrapService?: (service: GeneralImageImageService) => GeneralImageImageService }> = {},
 ): Promise<DryRunScenarioResult> {
-  const scene = scenario.scene === 'cable' ? cableScene() : twoMarkScene();
+  const scene = scenario.scene === 'cable' ? cableScene() : scenario.scene === 'long-shadow' ? longShadowScene() : twoMarkScene();
   const issues: string[] = [];
   const posts: string[] = [];
   const urls: string[] = [];
@@ -378,6 +414,7 @@ export async function runPaidPipelineDryRunScenario(
     if (metrics.coreError! > limits.coreError) issues.push(`the target was not removed (core error ${metrics.coreError} > ${limits.coreError})`);
     if (metrics.outlineRing !== undefined && metrics.outlineRing > limits.outlineRing) issues.push(`a ring remains on the target's outline (${metrics.outlineRing} > ${limits.outlineRing} levels)`);
     if (metrics.stippleRatio !== undefined && metrics.stippleRatio > limits.stippleRatio) issues.push(`stipple over the written core (high-pass ${metrics.stippleRatio}x the truth's > ${limits.stippleRatio})`);
+    if (metrics.shadowLeft !== undefined && metrics.shadowLeft > limits.shadowLeft) issues.push(`the zone cut the target's cast shadow: ${Math.round(metrics.shadowLeft * 100)}% of it is left (> ${Math.round(limits.shadowLeft * 100)}%)`);
     if (metrics.darkDrift !== undefined && Math.abs(metrics.darkDrift) > limits.darkDrift) issues.push(`the written core drifted in the dark area (${metrics.darkDrift} levels, limit ${limits.darkDrift})`);
   }
   return { name: scenario.name, issues, outcome, refusal, posts: posts.length, sentImages, targetMentions, instruction: sentInstruction, metrics };

@@ -121,6 +121,7 @@ interface LibHeif {
 let libheif: Promise<LibHeif> | null = null;
 
 function loadLibheif(): Promise<LibHeif> {
+  // Keep this exact import: the worker build rewrites it to the page's precached decoder file (`libheifFromPageChunk` in vite.config.ts).
   libheif ??= import('libheif-js/libheif-wasm/libheif-bundle.mjs').then(module => {
     // The factory returns the ready module synchronously when the WebAssembly binary is inlined.
     const factory = (module as { default: () => LibHeif }).default;

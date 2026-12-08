@@ -258,3 +258,41 @@ describe('local interior blotch on a quality tie', () => {
     } finally { spy.mockRestore(); }
   });
 });
+
+// Live check 15 (sneaker): the witness flagged the local draft (tonal ring 33%), the witness call's paid patch came back
+// clean under the same witness and passed every hard check, and the comparison kept the ringed local draft on the margin.
+describe('witness-flagged local draft on a quality tie', () => {
+  const before = raster((_, __, i) => core[i] ? [200, 40, 40] : [140, 120, 100]);
+  const draft = (tone: number) => raster(() => [tone, tone - 20, tone - 40]);
+  const matte = { roi, alpha, band, reliable: true };
+  const tie = () => vi.spyOn(draftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(() => {
+    const signals = { retainedContour: null } as unknown as draftSelection.TruthFreeDraftSignals;
+    return { winner: 'local', reason: 'no-measurable-improvement', improvement: 0.001, local: signals, paid: signals,
+      localCandidateScore: {} as never, paidCandidateScore: {} as never };
+  });
+  const run = (localWitnessDefects?: readonly string[]) => paidPatchWins({ before, incumbent: draft(140), paid: draft(141), matte, core,
+    layerId: 'sticker', intent: 'Remove the sticker.', signal: new AbortController().signal, ...(localWitnessDefects ? { localWitnessDefects } : {}) });
+
+  it('delivers the paid patch the witness calls clean over the local draft it flagged', async () => {
+    const spy = tie();
+    try {
+      await expect(run(['tonal-ring'])).resolves.toEqual({ winner: 'paid', rankCalls: 0, reason: 'local-witness-defect (tonal-ring)' });
+    } finally { spy.mockRestore(); }
+  });
+
+  it('keeps the local draft without that witness reading, and never overrides a hard rejection', async () => {
+    const spy = tie();
+    try {
+      await expect(run()).resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+      await expect(run([])).resolves.toMatchObject({ winner: 'local', reason: 'no-measurable-improvement' });
+    } finally { spy.mockRestore(); }
+    const hard = vi.spyOn(draftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(() => {
+      const signals = { retainedContour: null } as unknown as draftSelection.TruthFreeDraftSignals;
+      return { winner: 'local', reason: 'hard-check-failed', improvement: 0.2, local: signals, paid: signals,
+        localCandidateScore: {} as never, paidCandidateScore: {} as never };
+    });
+    try {
+      await expect(run(['tonal-ring'])).resolves.toMatchObject({ winner: 'local', reason: 'hard-check-failed' });
+    } finally { hard.mockRestore(); }
+  });
+});

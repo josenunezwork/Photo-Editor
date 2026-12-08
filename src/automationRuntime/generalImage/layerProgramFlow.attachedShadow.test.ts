@@ -12,8 +12,8 @@ const removal: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', wh
 const plan = { kind: 'layer-program-plan' as const, reframe: null, post: [], pre: [removal],
   queries: [{ id: 's1', query: { kind: 'find' as const, noun: 'white charging cable', count: 'one' as const } }],
   intent: [{ id: 'i-s1', layerId: 's1', say: 'Remove the cable.' }], summary: 'Remove the cable.' };
-// Rows 62–66: further below the cable (rows 30–39) than the zone's halo and relight band reach.
-const shadow = rect(40, 62, 16, 5);
+// Rows 70–74: further below the cable (rows 30–39) than the zone's halo and relight band reach (to row 64).
+const shadow = rect(40, 70, 16, 5);
 
 function setup(sceneModel: LayerProgramFlowInput['sceneModel']) {
   const f = createFixture('single');
@@ -59,7 +59,7 @@ it('the attached cast shadow of a removal target joins the paid removal zone', a
   const { input, paid } = setup(model);
   await runLayerProgramFlow(input);
   expect(paid).toHaveLength(1);
-  expect(zoneAt(paid[0], 48, 64), 'a shadow pixel').toBe(255);
+  expect(zoneAt(paid[0], 48, 72), 'a shadow pixel').toBe(255);
 });
 
 it('without an attached shadow (or one on another grid) the zone stays around the target', async () => {
@@ -67,6 +67,6 @@ it('without an attached shadow (or one on another grid) the zone stays around th
     const { input, paid } = setup(model);
     await runLayerProgramFlow(input);
     expect(paid).toHaveLength(1);
-    expect(zoneAt(paid[0], 48, 64)).toBe(0);
+    expect(zoneAt(paid[0], 48, 72)).toBe(0);
   }
 });
