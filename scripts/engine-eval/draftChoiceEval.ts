@@ -17,6 +17,7 @@ import {
   buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals,
 } from '@/lib/automation/generalImage/sources/removalDraftSignals';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { developmentSplit } from './developmentSplit';
 import { developmentPath } from './removalPhysicsBank';
 
 export const DRAFT_CHOICE_DUMP_VERSION = 1;
@@ -262,11 +263,6 @@ export async function loadDraftChoiceDump(directory: string, options: { allowInc
   return { manifest, cases };
 }
 
-/** Stable development split by source photo, so every case of one photo lands on the same side. About a third is `check`. */
-export function draftChoiceSplit(sourceSha256: string): 'tune' | 'check' {
-  return createHash('sha256').update(sourceSha256).digest().readUInt32BE(0) % 3 === 0 ? 'check' : 'tune';
-}
-
 const compareTruth = (a: DraftChoiceTruth, b: DraftChoiceTruth) => a.loss - b.loss || a.outsideChanged - b.outsideChanged;
 const visible = (truth: DraftChoiceTruth) => Math.max(truth.ink, truth.shadow ?? 0) > VISIBLE_RGB_MAE;
 
@@ -406,7 +402,7 @@ export function evaluateDraftChoice(cases: readonly DraftChoiceCase[], choose: D
     const loss = truthOf(truth, choice).loss;
     const bestLoss = (best(truth)?.truth ?? truth.noDraft).loss;
     return {
-      id: truth.id, split: draftChoiceSplit(truth.sourceSha256),
+      id: truth.id, split: developmentSplit(truth.sourceSha256),
       selectable: truth.candidates.some(candidate => !visible(candidate.truth)),
       choice, loss, mainLoss: truthOf(truth, truth.mainChoice).loss, bestLoss, regret: loss - bestLoss,
     };
@@ -494,6 +490,8 @@ async function main() {
   const { values } = parseArgs({ options: {
     dump: { type: 'string' }, 'budget-csv': { type: 'string' }, study: { type: 'string' },
     seed: { type: 'string', default: '1' }, rows: { type: 'boolean' }, json: { type: 'boolean' },
+    // Scores the cases a dump holds so far (a subset run, or a full run still in progress).
+    'allow-incomplete': { type: 'boolean' },
   } });
   const started = performance.now();
   const table = values['budget-csv']
@@ -501,7 +499,8 @@ async function main() {
   const reports: Record<string, DraftChoiceReport> = {};
   const notes: string[] = [];
   if (values.dump) {
-    const { manifest, cases } = await loadDraftChoiceDump(values.dump);
+    const { manifest, cases } = await loadDraftChoiceDump(values.dump, { allowIncomplete: values['allow-incomplete'] });
+    if (!manifest.complete) notes.push(`INCOMPLETE dump: ${cases.length} cases only. These numbers do not describe the 80-case bank.`);
     notes.push(`Dump: ${cases.length} cases, ${cases.reduce((sum, item) => sum + item.truth.candidates.length, 0)} drafts, `
       + `revision ${manifest.revision}, worker ${manifest.image}, ${manifest.memory}.`);
     if (values.study) {

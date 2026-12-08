@@ -487,6 +487,27 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getAllByRole('button', { name: ASK_COPY.returnToConversation })).toHaveLength(1);
   });
 
+  it('scrolls the engine line under a reply the quick edits cannot serve into view, not only the reply', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const refused = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
+    const entry = <section aria-label="Engine entry"><button type="button">Set Up</button></section>;
+    const rect = (bottom: number) => ({ x: 0, y: 0, top: 0, left: 0, right: 0, width: 0, height: bottom, bottom, toJSON: () => ({}) }) as DOMRect;
+    const measured = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.matches('[data-ask-conversation-scroll]')) return rect(300);
+      // The entry wrapper is `display: contents`: only what it holds has a box.
+      if (this.matches('[data-ask-engine-entry]')) return rect(0);
+      return rect(this.closest('[data-ask-engine-entry]') ? 380 : 280);
+    });
+    try {
+      const rendered = render(<AskExperience {...props({ view, slots: { workspaceSwitch: entry }, draft: { text: 'Add a unicorn', context: view.inputContext } })} />);
+      fireEvent.click(document.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+      const scroll = rendered.container.querySelector<HTMLElement>('[data-ask-conversation-scroll]')!;
+      rendered.rerender(<AskExperience {...props({ view: refused, slots: { workspaceSwitch: entry }, draft: { text: 'Add a unicorn', context: view.inputContext } })} />);
+      expect(screen.getByRole('region', { name: 'Engine entry' }).closest('[hidden]')).toBeNull();
+      expect(scroll.scrollTop).toBe(92);
+    } finally { measured.mockRestore(); }
+  });
+
   it('preserves the textarea, selection and conversation scroll across Context and Activity', () => {
     function Controlled() {
       const [body, setBody] = useState<AskBodyView>('conversation');

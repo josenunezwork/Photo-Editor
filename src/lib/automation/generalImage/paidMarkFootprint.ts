@@ -226,8 +226,8 @@ function erodeSquare(mask: Uint8Array, width: number, height: number, radius: nu
   return Uint8Array.from(grown, (value, i) => mask[i] && !value ? 1 : 0);
 }
 
-/** ROI-local flags: pixels within `radius` (chamfer 3-4 distance) of a nonzero `mask` pixel on the full frame. */
-function chamferReach(mask: Uint8Array, width: number, roi: PixelRect, radius: number): Uint8Array {
+/** ROI-local chamfer 3-4 distance (3 per pixel step) to the nearest nonzero `mask` pixel on the full frame. */
+function chamferDistance(mask: Uint8Array, width: number, roi: PixelRect): Float32Array {
   const w = roi.width, h = roi.height, d = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = mask[(roi.y + y) * width + roi.x + x] ? 0 : 1e9;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -254,7 +254,7 @@ function chamferReach(mask: Uint8Array, width: number, roi: PixelRect, radius: n
     }
     d[i] = v;
   }
-  return Uint8Array.from(d, value => (value <= radius * 3 ? 1 : 0));
+  return d;
 }
 
 /** Builds the paid edit zone so the halo ring and cast shadow outside a tight matte are replaced too. */
@@ -298,13 +298,17 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
     // Round (chamfer) growth, so the band never ends in the straight sides a square kernel draws around a plug or
     // corner; and a margin from crop sides inside the photo, so the zone never stops exactly on the crop line.
     const margin = Math.max(4, Math.round(relightPx / 8));
-    const reach = chamferReach(zone, width, roi, relightPx);
+    const distance = chamferDistance(zone, width, roi);
     for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
       const gx = roi.x + x, gy = roi.y + y, i = gy * width + gx;
-      if (!reach[y * roi.width + x] || protect[i] || zone[i]) continue;
-      const nearInteriorSide = (roi.x > 0 && x < margin) || (roi.y > 0 && y < margin)
-        || (roi.x + roi.width < width && roi.width - 1 - x < margin) || (roi.y + roi.height < height && roi.height - 1 - y < margin);
-      if (!nearInteriorSide) zone[i] = 255;
+      const reach = distance[y * roi.width + x]! / 3;
+      if (reach > relightPx || protect[i] || zone[i]) continue;
+      // Distance to the nearest crop side inside the photo (photo edges do not count). The band may reach no further
+      // than that distance less the margin: near a side its outline follows the zone's own shape inward instead of
+      // being cut along the crop line, so no straight box edge crosses a shadow there (live check 10: the plug's shadow).
+      const side = Math.min(roi.x > 0 ? x : Infinity, roi.y > 0 ? y : Infinity,
+        roi.x + roi.width < width ? roi.width - 1 - x : Infinity, roi.y + roi.height < height ? roi.height - 1 - y : Infinity);
+      if (reach <= side - margin) zone[i] = 255;
     }
   }
   // A regional call stays regional: when the grown zone would cover most of the frame (a large target on a small

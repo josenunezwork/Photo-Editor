@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskDraftBar, askDraftBarLayout, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askDraftBarLayout, askDraftBarNameSqueezed, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
 import { ASK_COPY } from './askCopy';
 import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
@@ -146,4 +146,29 @@ it('remeasures the full reply on one line and keeps it available when the visibl
   expect(visible.querySelector('.sr-only')).toBeNull();
   expect(visible.parentElement?.hasAttribute('data-ask-name-truncated')).toBe(false);
   expect(visible.title).toBe(name);
+});
+
+describe('a long Keep label', () => {
+  it('counts the name squeezed only when one row leaves it under about ten characters', () => {
+    // 640 px bar, ordinary controls, the Draft label beside the name: plenty of room.
+    expect(askDraftBarNameSqueezed(640, 411, 38)).toBe(false);
+    // The same bar with "Keep Supported Changes" and the 1:1 loupe: the name had 34 px and read "M".
+    expect(askDraftBarNameSqueezed(640, 502, 76)).toBe(true);
+    // Nothing measured yet (no layout): leave the width steps alone.
+    expect(askDraftBarNameSqueezed(0, 0, 0)).toBe(false);
+  });
+
+  it('gives the name its own row when the partial Keep label crowds it out, and one row again when it fits', () => {
+    const widths = { controls: 540 };
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.askDraftControls ? widths.controls : this.dataset.askDraftStatus ? 30 : 0;
+    });
+    const { bar, rendered, props } = mountBar();
+    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keepPartial} />);
+    expect(bar.className).toContain('grid-cols-1');
+    expect(bar.querySelector('[data-ask-draft-controls]')?.className).toContain('justify-end');
+    widths.controls = 411;
+    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keep} />);
+    expect(bar.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+  });
 });
