@@ -12,7 +12,9 @@ import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/gene
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError, localRemovalTarget } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  computeLayerHash, computeMatteDigest, computeRasterDigest, createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError, localRemovalTarget,
+} from '@/lib/automation/generalImage/layerProgramRunner';
 import type {
   Layer,
   LayerProgram,
@@ -66,6 +68,7 @@ export function askTierDockerMemoryLimit(): string {
  * - off: proposes candidates and runs the competition with no ranker and previews unshared, so it stops at the physical leader.
  * - compete: the same proposal and competition, ranked the way the flow ranks without a model: previews shared and
  *   ranking deferred, so a contested removal pair is settled by the draft-signal finalist choice before the physical leader.
+ *   The program then replays the winner's own ranked pixels, as the flow does.
  */
 export const FROZEN_SOLVER_RANKING_MODES = ['source', 'captured', 'off', 'compete'] as const;
 export type FrozenSolverRankingMode = typeof FROZEN_SOLVER_RANKING_MODES[number];
@@ -808,6 +811,7 @@ export async function replayFrozenCase(input: {
   let sourcesForcedFromProgram = 0;
   let stalePicksIgnored = 0;
   const capturedWinners = new Map<string, { layer: Layer; sourceKind: string; baseRaster: Raster }>();
+  const cache = createLayerRenderCache();
   const resolveLayer = async (layer: Layer, baseRaster: Raster, refusedSourceKind?: string): Promise<Layer> => {
     if (!isRemovalPatchLayer(layer)) return layer;
     const capturedEntry = mattesByLayerId.get(layer.id);
@@ -878,10 +882,22 @@ export async function replayFrozenCase(input: {
       } : {}),
     });
     if (!competition) return layer;
-    forcedRankPicks[layer.id] = competition.winner.proposal.sourceKind;
-    return { ...layer, source: competition.winner.proposal.source, detail: competition.winner.proposal.detail };
+    const { winner } = competition;
+    forcedRankPicks[layer.id] = winner.proposal.sourceKind;
+    const competed: Layer = { ...layer, source: winner.proposal.source, detail: winner.proposal.detail };
+    if (ranking === 'compete') {
+      // As the flow does (layerProgramFlow cacheCandidate): the program keeps the exact pixels that were ranked. A
+      // synthesized winner (guided-patch, component-local, bounded fill) is not reproducible from its source alone.
+      const matteDigest = await computeMatteDigest(winner.writeScope.matte, winner.writeScope.limit);
+      cache.set(
+        await computeRasterDigest(baseRaster),
+        computeLayerHash(competed, matteDigest, 'preview', runSource.cacheKey?.(competed.source)),
+        { raster: winner.raster, patch: winner.crop, patchAlpha: winner.alpha, nativeReplay: winner.nativeReplay,
+          nativeRoi: winner.nativeRoi, preserveCoverage: winner.preserveCoverage },
+      );
+    }
+    return competed;
   };
-  const cache = createLayerRenderCache();
   const protectedLayers = new Set<string>();
   const protectedPartIds = new Set([...(loaded.atlasMeta?.edgeProtectedParts ?? []),
     ...(loaded.atlasMeta?.parts.filter(part => part.kind === 'product' || part.kind === 'product-subpart').map(part => part.id) ?? [])]);

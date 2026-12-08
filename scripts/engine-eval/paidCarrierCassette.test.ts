@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
@@ -9,7 +9,7 @@ import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarri
 import { createGeminiFrameMapping, cropGeminiFocusWindow, type GeminiFocusWindow } from '../generalImageWorker/geminiFrameMapping';
 import { paidCarrierDiagnostics, withPaidResponseArchive } from '../generalImageWorker/paidResponseArchive';
 import { findPaidCarrierCassettes, loadPaidCarrierCassette, replayPaidCarrierCassette } from './paidCarrierCassette';
-import { main } from './replayPaidCarrierCassette';
+import { isReplayCliEntry, main } from './replayPaidCarrierCassette';
 
 // Synthetic only: a textured surface with a dark mark (the removal target) and, outside the mask, a light "bowl".
 // A fake paid service composes exactly like the Gemini adapter (same plane names and check record), wrapped in the real
@@ -169,11 +169,51 @@ it('the CLI replays an archive root and refuses held-out paths', async () => {
 });
 
 /** Runs a script under plain `vite-node <file>`, the way `npx vite-node` does (argv[1] becomes the vite-node bin). */
-function viteNode(script: string, args: readonly string[] = []) {
+function viteNode(script: string, args: readonly string[] = [], path = process.env.PATH) {
   return spawnSync(process.execPath, [join(process.cwd(), 'node_modules/vite-node/vite-node.mjs'), script, ...args], {
-    cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { PATH: path, HOME: process.env.HOME },
   });
 }
+
+it('the replay CLI is the entry only as the first file of a vite-node command line, spaces in paths included', () => {
+  const self = '/work/Photo Editor/scripts/engine-eval/replayPaidCarrierCassette.ts';
+  const url = `file://${self.replace(' ', '%20')}`;
+  const launcher = '/work/Photo Editor/node_modules/vite-node/vite-node.mjs';
+  const argv = ['node', launcher];
+  const entry = (line: string) => isReplayCliEntry(url, argv, () => line);
+  expect(entry(`node ${launcher} ${self}`)).toBe(true);
+  expect(entry(`node ${launcher} --mode dev ${self} --json /calls`)).toBe(true);
+  expect(entry(`node ${launcher} /work/Photo Editor/.tmp/importer.ts ${self}`)).toBe(false);
+  expect(entry(`node ${launcher} ${self}x`)).toBe(false);
+  expect(entry('')).toBe(true);
+  expect(isReplayCliEntry(url, ['node', self], () => '')).toBe(true);
+  expect(isReplayCliEntry(url, ['node', '/work/vitest.mjs'], () => `node ${launcher} ${self}`)).toBe(false);
+});
+
+it('the replay CLI still runs under vite-node when its own command line cannot be read', () => {
+  // A PATH holding only node: `ps` cannot be spawned, so the process command line is unknown. Silence would read as a pass.
+  const direct = viteNode('scripts/engine-eval/replayPaidCarrierCassette.ts', [], dirname(process.execPath));
+  expect(direct.stderr).toContain('Usage: replayPaidCarrierCassette.ts');
+  expect(direct.status).toBe(2);
+}, 240_000);
+
+it('a script that imports the replay CLI does not run it when its arguments name the CLI file', async () => {
+  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
+  try {
+    const cli = join(process.cwd(), 'scripts/engine-eval/replayPaidCarrierCassette.ts');
+    const importer = join(dir, 'importer.ts');
+    await writeFile(importer, `import { main } from '${cli}';\nconsole.log(\`imported \${typeof main}\`);\n`);
+    for (const named of ['scripts/engine-eval/replayPaidCarrierCassette.ts', cli]) {
+      const imported = viteNode(relative(process.cwd(), importer), [named]);
+      expect(imported.stdout.trim()).toBe('imported function');
+      expect(imported.stderr).not.toContain('Usage:');
+      expect(imported.status).toBe(0);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 240_000);
 
 it('the replay CLI prints under vite-node, and a script that imports it does not run it', async () => {
   const direct = viteNode('scripts/engine-eval/replayPaidCarrierCassette.ts');

@@ -177,10 +177,31 @@ describe('report', () => {
     expect(renderReplayAbMarkdown(source)).not.toContain(REPLAY_AB_SIGNALS_CAVEAT);
   });
 
-  it('warns that a verdict from the draft comparator is weak evidence', () => {
+  it('compete: a change no competition produced is not reached because another capture competed', () => {
+    const competed = (digest: string, competitionsRun: number): ReplayAbArmOutcome => ({ ...ok(digest), competitionsRun } as ReplayAbArmOutcome);
+    const changedWithout = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm({ truthLoss: 9 }), arm({ truthLoss: 3 })) });
+    const tieWith = item('2', { arms: { A: competed('z', 1), B: competed('z', 1) } });
+    const built = buildReplayAbReport({ ...reportInput([changedWithout, tieWith]), ranking: 'compete' });
+    expect(built.competitionsRun).toEqual({ A: 1, B: 1 });
+    expect(built.reach).toBe('no-evidence');
+    expect(renderReplayAbMarkdown(built).split('\n')[1]).toBe(REPLAY_AB_NO_COMPETITION);
+    expect(replayAbExitCode(built, { requireReach: true })).toBe(2);
+    // One arm competing on the changed capture is enough.
+    const oneArm = buildReplayAbReport({ ...reportInput([{ ...changedWithout, arms: { A: ok('a'), B: competed('b', 1) } }, tieWith]), ranking: 'compete' });
+    expect(oneArm.reach).toBe('reached');
+  });
+
+  it('source ranking keeps the old JSON and markdown when a verdict came from signals', () => {
     const bySignals = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm(), arm(), { A: 0, B: 1 }) });
     const built = report([bySignals]);
     expect(built.items[0]!.classification.decidedBy).toBe('signals');
+    expect(Object.keys(built)).not.toContain('signalDecided');
+    expect(renderReplayAbMarkdown(built)).not.toContain(REPLAY_AB_SIGNALS_CAVEAT);
+  });
+
+  it('in compete ranking warns that a verdict from the draft comparator is weak evidence', () => {
+    const bySignals = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm(), arm(), { A: 0, B: 1 }) });
+    const built = buildReplayAbReport({ ...reportInput([bySignals]), ranking: 'compete' });
     expect(built.signalDecided).toBe(1);
     expect(renderReplayAbMarkdown(built)).toContain(REPLAY_AB_SIGNALS_CAVEAT);
   });

@@ -201,7 +201,8 @@ export async function replayCapturesInProcess(input: {
           runKey: item.runKey, sha256: item.sha256, width: item.width, height: item.height, file: join(outDir, `${item.runKey}.png`),
         })),
         wallMs: Math.round(performance.now() - start),
-        competitionsRun: report.competitionsRun,
+        // Only this capture's runs: the solver's report also counts the siblings its `only` matched.
+        competitionsRun: cases.reduce((sum, item) => sum + item.competitionsRun, 0),
       });
     } catch (error) {
       if (input.signal.aborted) throw error;

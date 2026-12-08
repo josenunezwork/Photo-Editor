@@ -214,7 +214,7 @@ export interface ReplayAbReport {
   readonly ranking: ReplayAbRanking;
   /** Layer competitions each arm ran over all captures; present in `compete` ranking only. */
   readonly competitionsRun?: Readonly<Record<ReplayAbArmName, number>>;
-  /** Captures (both splits) whose verdict came from the draft comparator; present only when there are any. */
+  /** Captures (both splits) whose verdict came from the draft comparator; compete ranking only, present when there are any. */
   readonly signalDecided?: number;
   readonly arms: ReplayAbReportInput['arms'];
   readonly sameRevision: boolean;
@@ -265,7 +265,7 @@ export function replayAbHeadline(totals: ReplayAbTotals): string {
 }
 
 export const REPLAY_AB_NO_EVIDENCE = 'no evidence: the bank does not reach this change';
-export const REPLAY_AB_NO_COMPETITION = 'no evidence: no layer competition ran in either arm (ranking compete)';
+export const REPLAY_AB_NO_COMPETITION = 'no evidence: no changed capture ran a layer competition in either arm (ranking compete)';
 export const REPLAY_AB_SIGNALS_CAVEAT = 'Caveat: a "signals" verdict is the production draft comparator (compareRemovalDrafts) voting on a '
   + 'witness tie; the development choice bank scored that comparator worse than random as a general ranker, so treat it as undecided.';
 
@@ -279,14 +279,19 @@ export function buildReplayAbReport(input: ReplayAbReportInput): ReplayAbReport 
   const tune = rows.filter(row => row.split === 'tune');
   const check = rows.filter(row => row.split === 'check');
   const ranking = input.ranking ?? 'source';
-  const competitions = (arm: ReplayAbArmName) => rows.reduce((sum, row) => {
+  const competitionsOf = (row: ReplayAbItemRow, arm: ReplayAbArmName) => {
     const outcome = row.arms[arm];
-    return sum + (outcome.status === 'ok' ? outcome.competitionsRun : 0);
-  }, 0);
+    return outcome.status === 'ok' ? outcome.competitionsRun : 0;
+  };
+  const competitions = (arm: ReplayAbArmName) => rows.reduce((sum, row) => sum + competitionsOf(row, arm), 0);
   const competitionsRun = ranking === 'compete' ? { A: competitions('A'), B: competitions('B') } : null;
-  const signalDecided = rows.filter(row => row.classification.decidedBy === 'signals').length;
-  // In compete ranking a change that no competition produced did not exercise the ranking this mode exists to test.
-  const reached = totals.changed > 0 && (!competitionsRun || competitionsRun.A + competitionsRun.B > 0);
+  // Source ranking keeps the report it had before compete ranking existed, key for key.
+  const signalDecided = ranking === 'compete' ? rows.filter(row => row.classification.decidedBy === 'signals').length : 0;
+  // In compete ranking a change that no competition produced did not exercise the ranking this mode exists to test,
+  // so reach needs a changed capture that ran a competition in at least one arm; another capture's competitions do not count.
+  const reached = competitionsRun
+    ? rows.some(row => row.classification.changed && competitionsOf(row, 'A') + competitionsOf(row, 'B') > 0)
+    : totals.changed > 0;
   return {
     schemaVersion: 1,
     headline: competitionsRun
@@ -346,7 +351,8 @@ function armCell(row: ReplayAbItemRow, arm: ReplayAbArmName): string {
 export function renderReplayAbMarkdown(report: ReplayAbReport): string {
   const { totals } = report;
   const lines = [report.headline];
-  if (report.competitionsRun && report.competitionsRun.A + report.competitionsRun.B === 0) {
+  if (report.competitionsRun && report.reach === 'no-evidence'
+    && (totals.changed > 0 || report.competitionsRun.A + report.competitionsRun.B === 0)) {
     lines.push(REPLAY_AB_NO_COMPETITION);
   } else if (report.reach === 'no-evidence') {
     lines.push(report.sameRevision && totals.ties === totals.captures && totals.captures > 0
@@ -364,7 +370,7 @@ export function renderReplayAbMarkdown(report: ReplayAbReport): string {
       + (report.loadAverage ? `, load ${report.loadAverage.start.toFixed(1)} -> ${report.loadAverage.end.toFixed(1)}` : ''),
     `- Model calls ${report.modelCalls}, judge calls ${report.judgeCalls}, paid calls ${report.paidCalls}`,
     `- Byte ties ${totals.ties}, undecided ${totals.undecided}, failed in both arms ${totals.bothFailed}`,
-    ...(report.ranking === 'compete' || report.signalDecided ? [`- ${REPLAY_AB_SIGNALS_CAVEAT}`] : []),
+    ...(report.ranking === 'compete' ? [`- ${REPLAY_AB_SIGNALS_CAVEAT}`] : []),
     `- Photos: changed ${totals.photos.changed}, improved ${totals.photos.improved}, worse ${totals.photos.worse}, `
       + `mixed ${totals.photos.mixed}; p(better)=${formatP(totals.signTestP)}, p(worse)=${formatP(totals.signTestPWorse)}`,
     `- Stale: ${report.staleDetail.olderThanThreshold} older than ${report.staleAfterLandings} landings, `
