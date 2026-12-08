@@ -691,6 +691,17 @@ const WITNESS_CHROMA_AXIS_MIN = 8;
 const WITNESS_SMEAR_MIN_INTERIOR = 48;
 const WITNESS_SMEAR_MIN_DEPARTURE = 6;
 const WITNESS_SMEAR_SPREAD_RATIO = 1.2;
+/**
+ * A localized blotch: box-smoothed interior departure past max(4 L*, 2x plane spread). Read only pairwise (see
+ * interiorBlotchDominates): on the dev draft bank the share alone fires on the truth-best draft (the far-ring plane
+ * extrapolates poorly across a large fill), but every draft of one photo shares that bias.
+ */
+const WITNESS_BLOTCH_RADIUS = 7;
+const WITNESS_BLOTCH_MIN_DEPARTURE = 4;
+const WITNESS_BLOTCH_SPREAD_RATIO = 2;
+const WITNESS_BLOTCH_MIN_INTERIOR = 400;
+export const INTERIOR_BLOTCH_MIN_SHARE = 0.4;
+const INTERIOR_BLOTCH_DOMINANCE = 2;
 const WITNESS_SHADOW_BAND_PX = 10;
 const WITNESS_SHADOW_RING_START = 12;
 const WITNESS_SHADOW_RING_END = 24;
@@ -752,6 +763,11 @@ export interface RemovalDraftDefectScores {
   readonly coherentSeamStep: number;
   /** Interior L* median departure from the surround plane, net of the just-outside ring; and the plane's spread. */
   readonly interiorDeparture: number | null;
+  /**
+   * Share of the interior (>= 3 px in) whose 15 px box-mean departure is past max(4 L*, 2x the plane spread) on one
+   * side: a dark or bright blotch over part of the fill that the interior median dilutes.
+   */
+  readonly interiorBlotchShare: number;
   readonly surroundPlaneSpread: number | null;
   /** Share of the 1-10 px exterior band that is a chroma-preserving partial darkening of the surround plane. */
   readonly castShadowFraction: number;
@@ -846,6 +862,43 @@ function blockMedianRobustStd(values: Float32Array, select: (i: number) => boole
 }
 
 /**
+ * Share of the selected interior whose box mean (radius WITNESS_BLOTCH_RADIUS, over selected pixels only) of
+ * `departure` reaches `limit` on one side (the larger of the dark and bright shares).
+ */
+function measureInteriorBlotchShare(
+  departure: (i: number) => number, select: (i: number) => boolean, width: number, height: number, limit: number,
+): number {
+  const stride = width + 1;
+  const sum = new Float64Array(stride * (height + 1));
+  const count = new Float64Array(stride * (height + 1));
+  let total = 0;
+  for (let y = 0; y < height; y += 1) {
+    let rowSum = 0, rowCount = 0;
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (select(i)) { rowSum += departure(i); rowCount += 1; total += 1; }
+      sum[(y + 1) * stride + x + 1] = sum[y * stride + x + 1]! + rowSum;
+      count[(y + 1) * stride + x + 1] = count[y * stride + x + 1]! + rowCount;
+    }
+  }
+  if (!total) return 0;
+  const r = WITNESS_BLOTCH_RADIUS;
+  let dark = 0, bright = 0;
+  for (let y = 0; y < height; y += 1) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(height, y + r + 1);
+    for (let x = 0; x < width; x += 1) {
+      if (!select(y * width + x)) continue;
+      const x0 = Math.max(0, x - r), x1 = Math.min(width, x + r + 1);
+      const at = (table: Float64Array) => table[y1 * stride + x1]! - table[y0 * stride + x1]! - table[y1 * stride + x0]! + table[y0 * stride + x0]!;
+      const mean = at(sum) / at(count);
+      if (mean <= -limit) dark += 1;
+      else if (mean >= limit) bright += 1;
+    }
+  }
+  return Math.max(dark, bright) / total;
+}
+
+/**
  * Fast truth-free witness on a local removal draft: retained outline, halo/ring residue just
  * outside or inside the matte edge, a luma seam step across the edge, and texture collapse
  * (a flat fill where the surround is textured; a long thin region uses a looser bar so a flat
@@ -865,7 +918,8 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     maskPixels, maxInscribedRadius: 0, thinRegion: false, retainedContour: null, haloFraction: 0, haloPixels: 0,
     seamStep: 0, surroundStep: 0, interiorHighPassStd: null, surroundHighPassStd: null, textureRatio: null,
     invertedContour: null, chromaHaloFraction: 0, chromaHaloPixels: 0, labSeamStep: 0, labSeamFloor: 0,
-    chromaSeamStep: 0, chromaSeamFloor: 0, coherentSeamStep: 0, interiorDeparture: null, surroundPlaneSpread: null,
+    chromaSeamStep: 0, chromaSeamFloor: 0, coherentSeamStep: 0, interiorDeparture: null, interiorBlotchShare: 0,
+    surroundPlaneSpread: null,
     castShadowFraction: 0, tonalRingFraction: 0, tonalRingNullFraction: 0, tonalRingDepth: 0,
   };
   if (
@@ -1109,6 +1163,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
   // net of what the just-outside ring already departs (so a curved backdrop is not read as a smear).
   const surroundPlane = fitSurroundPlane(labBefore.l, farRing, width, height, band);
   let interiorDeparture: number | null = null;
+  let interiorBlotchShare = 0;
   if (surroundPlane) {
     const inner: number[] = [];
     const nearRing: number[] = [];
@@ -1120,7 +1175,19 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
       else if (!mask[i] && dOut[i]! >= 1 && dOut[i]! <= 4 && exteriorIsSurround(i)) nearRing.push(labDraft.l[i]! - surroundPlane.at(x, y));
     }
     if (inner.length >= WITNESS_SMEAR_MIN_INTERIOR && nearRing.length >= WITNESS_SMEAR_MIN_INTERIOR) {
-      interiorDeparture = medianInPlace(inner) - medianInPlace(nearRing);
+      const nearMedian = medianInPlace(nearRing);
+      interiorDeparture = medianInPlace(inner) - nearMedian;
+      if (inner.length >= WITNESS_BLOTCH_MIN_INTERIOR) {
+        interiorBlotchShare = measureInteriorBlotchShare(
+          (i) => {
+            const x = i % width;
+            return labDraft.l[i]! - surroundPlane.at(x, (i - x) / width) - nearMedian;
+          },
+          (i) => mask[i] === 1 && dIn[i]! >= 3,
+          width, height,
+          Math.max(WITNESS_BLOTCH_MIN_DEPARTURE, WITNESS_BLOTCH_SPREAD_RATIO * surroundPlane.spread),
+        );
+      }
     }
   }
   const interiorSmear = interiorDeparture !== null && surroundPlane !== null
@@ -1203,6 +1270,7 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     chromaSeamFloor: round4(labSeam.chromaFloor),
     coherentSeamStep: round4(labSeam.lumaCoherent),
     interiorDeparture: interiorDeparture === null ? null : round4(interiorDeparture),
+    interiorBlotchShare: round4(interiorBlotchShare),
     surroundPlaneSpread: surroundPlane === null ? null : round4(surroundPlane.spread),
     castShadowFraction: round4(castShadowFraction),
     tonalRingFraction: round4(tonalTrough ? tonal.troughFraction : tonal.ridgeFraction),
@@ -1210,6 +1278,16 @@ export function measureRemovalDraftDefects(input: RemovalDraftDefectInput): Remo
     tonalRingDepth: round4(tonal.depth),
   };
   return Object.freeze({ defect: kinds.length > 0, kinds: Object.freeze(kinds), scores: Object.freeze(scores) });
+}
+
+/**
+ * Pairwise: draft `a` (measured on the same matte as `b`) carries a dark or bright blotch over at least 40% of its fill
+ * and at least twice `b`'s share, and `b` is not a flat fill (texture collapse reads blotch-free by construction).
+ */
+export function interiorBlotchDominates(a: RemovalDraftDefectWitness, b: RemovalDraftDefectWitness): boolean {
+  const share = a.scores.interiorBlotchShare;
+  return share >= INTERIOR_BLOTCH_MIN_SHARE && share >= INTERIOR_BLOTCH_DOMINANCE * b.scores.interiorBlotchShare
+    && !b.kinds.includes('texture-collapse') && !b.kinds.includes('interior-smear');
 }
 
 /**

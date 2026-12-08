@@ -24,6 +24,7 @@ import {
 import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import {
   evaluateRemovalFloorTrigger,
+  interiorBlotchDominates,
   measureRemovalDraftDefects,
   shouldEscalateRemoval,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
@@ -2162,10 +2163,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (!needsPaid(fullIncumbent)) return null;
     // A visual rank can prefer a worse removal. A checked local alternative is evidence
     // that the task already has a local solution, even when it did not win the rank.
+    let incumbentDefects: ReturnType<typeof measureRemovalDraftDefects> | undefined;
     if (localRemovalRunners.get(layer.id)?.some(raster => {
       const data = sliceDestinationRoi(raster, roi);
-      return !data.every((byte, index) => byte === incumbentCrop.data[index])
-        && !needsPaid(raster);
+      if (data.every((byte, index) => byte === incumbentCrop.data[index]) || needsPaid(raster)) return false;
+      // A runner whose fill is a blotch the incumbent does not have is not a local solution.
+      incumbentDefects ??= measureRemovalDraftDefects({ before: workingSource, draft: fullIncumbent, matte: triggerMatte, core });
+      return !interiorBlotchDominates(
+        measureRemovalDraftDefects({ before: workingSource, draft: raster, matte: triggerMatte, core }), incumbentDefects);
     })) return null;
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
@@ -2454,12 +2459,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const patch = draft.retainedPatches.find(item => item.layerId === layerId);
     if (!patch) return false;
     const incumbent = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    let incumbentDefects: ReturnType<typeof removalDraftDefects> | undefined;
     return (localRemovalRunners.get(layerId) ?? []).some(raster => {
       if (raster.width !== incumbent.width || raster.height !== incumbent.height) return false;
       const data = sliceDestinationRoi(raster, patch.roi), current = sliceDestinationRoi(incumbent, patch.roi);
       if (data.every((byte, index) => byte === current[index])) return false;
       const defects = removalDraftDefects(active, layerId, draft, raster);
-      return defects !== null && !shouldEscalateRemoval(defects).escalate;
+      if (defects === null || shouldEscalateRemoval(defects).escalate) return false;
+      // A runner whose fill is a blotch the flagged draft does not have is not a local solution (w14 sneaker: LaMa's
+      // dark smear read clean and held the witness call back).
+      incumbentDefects ??= removalDraftDefects(active, layerId, draft);
+      return !(incumbentDefects && interiorBlotchDominates(defects, incumbentDefects));
     });
   };
   /**
