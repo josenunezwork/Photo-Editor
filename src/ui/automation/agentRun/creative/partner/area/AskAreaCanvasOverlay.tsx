@@ -26,6 +26,7 @@ import {
   useActiveAskArea,
   type AskAreaWashMask,
 } from './askAreaState';
+import { noteAskAreaPointPick } from './askAreaHideCover';
 
 const MAX_WASH_EDGE = 1536;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
@@ -400,6 +401,7 @@ export function AskAreaCanvasOverlay({
             && liveDoc.id === binding.documentId
             && liveDoc.revision === binding.revision
           ) {
+            noteAskAreaPointPick(mask);
             if (getAskAreaRawState().pendingRequest !== null) {
               completeAskAreaMarkedGesture(binding, mask);
             } else {

@@ -126,6 +126,15 @@ it('shortens only overflowing multi-clause replies, at a clause boundary', () =>
   expect(askDraftBarReply(clauses[0]!, true)).toBe(clauses[0]);
 });
 
+it('reads one edit named with its amount as one edit, never as "…and 1 more"', () => {
+  for (const one of ['Pixelated, 45 px blocks', 'Blurred, 24 px', 'Straightened, +2.1°', 'Less yellow, 12 %', 'Warmer, +6 %', 'Brighter, −0.5 EV']) {
+    expect(askDraftBarReply(`${one}.`, true)).toBe(one);
+  }
+  expect(askDraftBarReply('Pixelated, 45 px blocks; Warmer, +6 %', true)).toBe(`Pixelated, 45 px blocks ${ASK_COPY.draftMoreParts(1)}`);
+  expect(askDraftBarReply('Adjusted all blues in this area: richer, +20 %; Warm highlights and cool shadows, 30 %', true))
+    .toBe(`Adjusted all blues in this area: richer, +20 % ${ASK_COPY.draftMoreParts(1)}`);
+});
+
 it('remeasures the full reply on one line and keeps it available when the visible summary fits', () => {
   const { bar, props, rendered, resize } = mountBar(572);
   const name = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'].join(', ');
