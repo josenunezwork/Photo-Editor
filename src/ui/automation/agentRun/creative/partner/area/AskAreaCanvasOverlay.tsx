@@ -6,6 +6,8 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
+  ASK_AREA_PICK_SAMPLE_EDGE,
+  askAreaPickSampleKey,
   eraseRoughBrushStroke,
   pickObjectAtPoint,
   rasterizeRoughBrushStroke,
@@ -27,7 +29,13 @@ import {
   type AskAreaWashMask,
 } from './askAreaState';
 import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
-import { isAskAreaBrushStroke, noteAskAreaBrushStroke, resolveAskAreaBrushObject, useAskAreaBrushUse } from './askAreaBrushObject';
+import {
+  cancelAskAreaBrushObjectResolution,
+  isAskAreaBrushStroke,
+  noteAskAreaBrushStroke,
+  resolveAskAreaBrushObject,
+  useAskAreaBrushUse,
+} from './askAreaBrushObject';
 
 const MAX_WASH_EDGE = 1536;
 /** The brushed stroke's own edge while the resolved object's outline is shown around it, before any request. */
@@ -44,6 +52,38 @@ interface PaintAskMarkOptions {
   readonly fill: boolean;
   /** The two-tone edge: light core inside, dark halo outside. */
   readonly contour: boolean;
+}
+
+/** A mark's wash-size weights and edge distances, which every layer of that mark (wash, edge) paints from. */
+interface MarkGeometry {
+  readonly washW: number;
+  readonly washH: number;
+  readonly weights: Float32Array;
+  readonly dist: Float32Array;
+}
+
+const markGeometryCache = new WeakMap<Float32Array, MarkGeometry>();
+
+/** Resamples the mark to the wash and measures its edge once per mark, not once per canvas or zoom step. */
+function markGeometry(displayedMask: AskAreaWashMask, washW: number, washH: number): MarkGeometry {
+  const cached = markGeometryCache.get(displayedMask.data);
+  if (cached && cached.washW === washW && cached.washH === washH) return cached;
+  const docW = displayedMask.width;
+  const docH = displayedMask.height;
+  const maskData = displayedMask.data;
+  const weights = new Float32Array(washW * washH);
+  for (let y = 0; y < washH; y += 1) {
+    const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
+    const srcRow = sy * docW;
+    const dstRow = y * washW;
+    for (let x = 0; x < washW; x += 1) {
+      const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
+      weights[dstRow + x] = maskData[srcRow + sx]!;
+    }
+  }
+  const geometry = { washW, washH, weights, dist: markEdgeDistance(weights, washW, washH) };
+  markGeometryCache.set(displayedMask.data, geometry);
+  return geometry;
 }
 
 /** Paints one layer of a mark (its wash, its edge, or both) into a canvas the size of the photo frame. */
@@ -68,27 +108,13 @@ function paintAskMark(element: HTMLCanvasElement, displayedMask: AskAreaWashMask
   const [askR, askG, askB] = readAskSignatureRgb();
   const image = context.createImageData(washW, washH);
   const pixels = image.data;
-  const docW = displayedMask.width;
-  const docH = displayedMask.height;
-  const maskData = displayedMask.data;
-  const weights = new Float32Array(washW * washH);
-
-  for (let y = 0; y < washH; y += 1) {
-    const sy = Math.min(docH - 1, Math.floor(((y + 0.5) * docH) / washH));
-    const srcRow = sy * docW;
-    const dstRow = y * washW;
-    for (let x = 0; x < washW; x += 1) {
-      const sx = Math.min(docW - 1, Math.floor(((x + 0.5) * docW) / washW));
-      weights[dstRow + x] = maskData[srcRow + sx]!;
-    }
-  }
+  const { weights, dist } = markGeometry(displayedMask, washW, washH);
   // Two-tone contour: a light core inside the area's half-weight edge and a dark halo just outside it, so the mark
   // reads on light, dark, warm and saturated photo content alike. Widths are held near MARK_LINE_SCREEN_PX on
   // screen whatever the zoom, so a zoomed-out photo keeps a visible edge.
   const washPerScreenPx = scale / Math.max(0.05, zoom);
   const core = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
   const halo = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
-  const dist = markEdgeDistance(weights, washW, washH);
   for (let i = 0; i < weights.length; i += 1) {
     const w = weights[i]!;
     const isIn = w > 0.5;
@@ -164,13 +190,16 @@ const MARK_HALO_RGB: readonly [number, number, number] = [18, 18, 24];
 export function markEdgeDistance(weights: Float32Array, width: number, height: number): Float32Array {
   const far = 1e6;
   const dist = new Float32Array(width * height).fill(far);
-  const inside = (x: number, y: number) => weights[y * width + x]! > 0.5;
+  const inside = new Uint8Array(width * height);
+  for (let i = 0; i < inside.length; i += 1) inside[i] = weights[i]! > 0.5 ? 1 : 0;
   for (let y = 0; y < height; y += 1) {
+    const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      const here = inside(x, y);
-      if ((x > 0 && inside(x - 1, y) !== here) || (x < width - 1 && inside(x + 1, y) !== here)
-        || (y > 0 && inside(x, y - 1) !== here) || (y < height - 1 && inside(x, y + 1) !== here)) {
-        dist[y * width + x] = 0;
+      const i = row + x;
+      const here = inside[i]!;
+      if ((x > 0 && inside[i - 1] !== here) || (x < width - 1 && inside[i + 1] !== here)
+        || (y > 0 && inside[i - width] !== here) || (y < height - 1 && inside[i + width] !== here)) {
+        dist[i] = 0;
       }
     }
   }
@@ -267,6 +296,8 @@ export function AskAreaCanvasOverlay({
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
   const [erasing, setErasing] = useState(false);
+  /** Where a Point pick in flight was clicked: the mark there pulses until the object's outline arrives. */
+  const [findingAt, setFindingAt] = useState<AskAreaPoint | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fillCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const objectCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -351,16 +382,22 @@ export function AskAreaCanvasOverlay({
   // A Brush stroke may point at an object (askAreaBrushObject.ts). Resolved as soon as the stroke ends, so the
   // object's outline is on the photo before the person types; the stroke's own outline eases out as it eases in.
   const [resolvedObject, setResolvedObject] = useState<{ mark: Float32Array; object: Float32Array } | null>(null);
+  /** The stroke whose object is still being found: its mark pulses until then. */
+  const [resolvingMark, setResolvingMark] = useState<Float32Array | null>(null);
   const brushMark = showsArea && area.source === 'ask' && !liveBrushMask && isAskAreaBrushStroke(area.featheredMask)
     ? area.featheredMask : null;
   useEffect(() => {
     if (!brushMark) return undefined;
     const abort = new AbortController();
+    setResolvingMark(brushMark);
     void resolveAskAreaBrushObject(brushMark, abort.signal).then((object) => {
-      if (object && !abort.signal.aborted) setResolvedObject({ mark: brushMark, object });
+      if (abort.signal.aborted) return;
+      setResolvingMark(null);
+      if (object) setResolvedObject({ mark: brushMark, object });
     });
     return () => abort.abort();
   }, [brushMark]);
+  const findingObject = brushMark !== null && resolvingMark === brushMark;
   const objectMask = brushMark && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
   // The outline is the area the edit uses. Before a request: the object Ask thinks the stroke means, with the stroke
   // itself quieter inside it. Once a request is understood: only the area it acted on, object or exact stroke.
@@ -443,7 +480,7 @@ export function AskAreaCanvasOverlay({
     : rasterizeRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!interactive || event.button !== 0 || area.finding) return;
+    if (!interactive || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     const grounding = area.pendingRequest?.pointTarget === 'grounding';
@@ -469,21 +506,21 @@ export function AskAreaCanvasOverlay({
         composerRef?.current?.focus({ preventScroll: true });
         return;
       }
-      const sample = sampleMergedPixels?.(1024) ?? null;
       // A one-click subject confirmation (subject or background replacement) never applies the rough disc.
       const pendingConfirm = getAskAreaRawState().pendingRequest;
       const confirmingSubject = pendingConfirm?.mode === 'point';
       const excludePeople = confirmingSubject && readSubjectCorrectionV1(pendingConfirm.text)?.excludesPerson === true;
-      if (!sample && confirmingSubject) {
-        refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
-        return;
-      }
-      if (!sample) {
+      const docSize = { width: openDocument.width, height: openDocument.height };
+      const withoutPixels = () => {
+        if (confirmingSubject) {
+          refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
+          return;
+        }
         const fallbackSpot = rasterizeRoughBrushStroke(
           [pt],
-          Math.max(8, Math.round(Math.min(openDocument.width, openDocument.height) * 0.08)),
-          openDocument.width,
-          openDocument.height,
+          Math.max(8, Math.round(Math.min(docSize.width, docSize.height) * 0.08)),
+          docSize.width,
+          docSize.height,
         );
         if (getAskAreaRawState().pendingRequest !== null) {
           completeAskAreaMarkedGesture(binding, fallbackSpot);
@@ -492,15 +529,25 @@ export function AskAreaCanvasOverlay({
           setAskAreaToolMode('idle');
         }
         composerRef?.current?.focus({ preventScroll: true });
+      };
+      if (!sampleMergedPixels) {
+        withoutPixels();
         return;
       }
+      // A newer click replaces any pick still in flight, and any Brush stroke's object still being found.
       pickAbortRef.current?.abort();
+      cancelAskAreaBrushObjectResolution();
       const abort = new AbortController();
       pickAbortRef.current = abort;
+      setFindingAt(pt);
       setAskAreaFinding(true);
       let refused = false;
+      let noPixels = false;
       void pickObjectAtPoint({
-        sample,
+        // Read only when the worker does not already hold this revision's pixels.
+        sample: () => sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE),
+        sampleKey: askAreaPickSampleKey(binding),
+        onNoSample: () => { noPixels = true; },
         docWidth: openDocument.width,
         docHeight: openDocument.height,
         docX: pt.x,
@@ -513,6 +560,10 @@ export function AskAreaCanvasOverlay({
       })
         .then((mask) => {
           if (abort.signal.aborted || getAskAreaRawState().pendingRequest !== pendingConfirm) return;
+          if (noPixels) {
+            withoutPixels();
+            return;
+          }
           const liveDoc = useEditorStore.getState().document;
           if (
             mask
@@ -537,12 +588,20 @@ export function AskAreaCanvasOverlay({
         .finally(() => {
           if (pickAbortRef.current === abort) {
             pickAbortRef.current = null;
+            setFindingAt(null);
             setAskAreaFinding(false);
           }
         });
       return;
     }
 
+    // A new stroke replaces a Point pick still in flight.
+    if (pickAbortRef.current) {
+      pickAbortRef.current.abort();
+      pickAbortRef.current = null;
+      setFindingAt(null);
+      setAskAreaFinding(false);
+    }
     const pointerId = event.pointerId ?? 0;
     event.currentTarget.setPointerCapture?.(pointerId);
     // A stroke refines the area that is already there, whether Ask marked it or the editor selection supplied it.
@@ -589,11 +648,16 @@ export function AskAreaCanvasOverlay({
     if (!stroke.erase && sampleMergedPixels) {
       // An object-level request may later ask which object this rough stroke points at (askAreaBrushObject.ts).
       noteAskAreaBrushStroke(committed, stroke.width, stroke.height, async (seed, signal) => {
-        const doc = useEditorStore.getState().document;
-        const sample = doc?.id === stroke.docId && doc.revision === stroke.revision ? sampleMergedPixels(1024) : null;
-        if (!sample) return null;
+        const current = () => {
+          const doc = useEditorStore.getState().document;
+          return doc?.id === stroke.docId && doc.revision === stroke.revision;
+        };
+        if (!current()) return null;
         return pickObjectAtPoint({
-          sample, docWidth: stroke.width, docHeight: stroke.height, docX: seed.x, docY: seed.y,
+          // Read only when the worker does not already hold this revision's pixels.
+          sample: () => (current() ? sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE) : null),
+          sampleKey: askAreaPickSampleKey({ documentId: stroke.docId, revision: stroke.revision }),
+          docWidth: stroke.width, docHeight: stroke.height, docX: seed.x, docY: seed.y,
           documentId: stroke.docId, signal,
           ...(computeCutout ? { computeCutout } : {}),
           // A stroke that finds no object keeps its own outline rather than a rough disc.
@@ -664,8 +728,9 @@ export function AskAreaCanvasOverlay({
               role="img"
               aria-label={ASK_AREA_COPY.canvasWashLabel}
               data-ask-area-wash={outline ? 'outline' : 'true'}
+              data-ask-area-finding={findingObject ? 'true' : undefined}
               style={{ opacity: !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY }}
-              className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none${findingObject ? ' motion-safe:animate-pulse' : ''}`}
             />
           </>
         ) : null}
@@ -691,6 +756,20 @@ export function AskAreaCanvasOverlay({
           <p aria-hidden="true" className="pointer-events-none absolute left-2 top-2 hidden rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md [[data-ask-area-surface]:focus-visible_&]:block">
             {ASK_AREA_COPY.keyboardMark}
           </p>
+        ) : null}
+        {findingAt ? (
+          // The Point mark while its object is found: the brush ring's two-tone edge, pulsing gently.
+          <svg
+            aria-hidden="true"
+            data-ask-area-finding="point"
+            className="pointer-events-none absolute inset-0 h-full w-full motion-safe:animate-pulse"
+            viewBox={`0 0 ${openDocument.width} ${openDocument.height}`}
+          >
+            <circle cx={findingAt.x} cy={findingAt.y} r={brushRadiusDocPx} fill="#ffffff" fillOpacity="0.16"
+              stroke="rgb(18 18 24 / 0.85)" strokeWidth="4" vectorEffect="non-scaling-stroke" />
+            <circle cx={findingAt.x} cy={findingAt.y} r={brushRadiusDocPx} fill="none"
+              stroke="#ffffff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          </svg>
         ) : null}
         {area.toolMode === 'brush' && cursorDoc ? (
           <svg
