@@ -102,6 +102,8 @@ const OP_PARAMS: FieldRanges = Object.freeze({
     ['transparentPermille', 0, 1000],
   ],
   'mark-removal': [['retouchPermille', 0, 1000]],
+  // Last, so every older kind keeps its canonical rank; 96 is the native Pixelize block ceiling.
+  pixelate: [['blockPixels', 0, 96]],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;

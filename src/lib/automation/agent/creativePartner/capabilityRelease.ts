@@ -91,10 +91,10 @@ const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
 const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen'] as const);
 /**
  * A background colour fill and a measured subject recolour are only ever admitted on a private
- * subject/background region, never on the whole photo.
+ * subject/background region, never on the whole photo; a pixelation only ever on a marked area.
  */
 const CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
-  Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind => kind !== 'color-fill' && kind !== 'recolor'));
+  Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind => kind !== 'color-fill' && kind !== 'recolor' && kind !== 'pixelate'));
 export const CREATIVE_ASSIGNMENT_LOCAL_DEVICE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze([...CREATIVE_ASSIGNMENT_WHOLE_PHOTO_OPERATIONS_V1, 'crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'mark-removal']);
 export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
