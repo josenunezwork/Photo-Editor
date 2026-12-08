@@ -3816,6 +3816,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [selectionSourceCacheRef],
   );
 
+  const runBucketFill = useCallback(
+    function fill(docPoint: LocalPoint) {
+      if (deferSelectionMath(() => fill(docPoint))) return;
+      enqueueBucketFillRef.current(docPoint);
+    },
+    [deferSelectionMath],
+  );
+  // Assigned below, once the fill itself is declared; a click can only arrive
+  // after this render has finished.
+  const enqueueBucketFillRef = useRef<(docPoint: LocalPoint) => void>(() => {});
+
   const commitBucketFill = useCallback(
     (target: DrawableTarget, region: Selection, documentSelection: Selection | null, regionIsDocumentSized: boolean) => {
       if (toolOptions.fillOpacity <= 0) return;
@@ -3957,28 +3968,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
     [commitBucketFill, compositorRef, getDrawableTarget, getSelectionSourceCache, resolveWandWorkerHost, toolOptions.bucketAntialias, toolOptions.bucketContiguous, toolOptions.bucketCriterion, toolOptions.bucketDiagonal, toolOptions.bucketSampleMerged, toolOptions.bucketThreshold],
   );
+  enqueueBucketFillRef.current = (docPoint) => {
+    const queue = bucketFillQueueRef.current;
+    // A failed fill is reported like any uncaught error and must not block
+    // the clicks queued behind it.
+    const settle = (work: Promise<void>) => {
+      queue.pending += 1;
+      queue.chain = work.catch((error: unknown) => { globalThis.reportError?.(error); }).finally(() => { queue.pending -= 1; });
+    };
+    if (queue.pending > 0) {
+      settle(queue.chain.then(() => (bucketFillMountedRef.current ? latestStartBucketFillRef.current(docPoint) : undefined)));
+      return;
+    }
+    const work = startBucketFill(docPoint);
+    if (work) settle(work);
+  };
   const latestStartBucketFillRef = useRef(startBucketFill);
   latestStartBucketFillRef.current = startBucketFill;
-
-  const runBucketFill = useCallback(
-    function fill(docPoint: LocalPoint) {
-      if (deferSelectionMath(() => fill(docPoint))) return;
-      const queue = bucketFillQueueRef.current;
-      // A failed fill is reported like any uncaught error and must not block
-      // the clicks queued behind it.
-      const settle = (work: Promise<void>) => {
-        queue.pending += 1;
-        queue.chain = work.catch((error: unknown) => { globalThis.reportError?.(error); }).finally(() => { queue.pending -= 1; });
-      };
-      if (queue.pending > 0) {
-        settle(queue.chain.then(() => (bucketFillMountedRef.current ? latestStartBucketFillRef.current(docPoint) : undefined)));
-        return;
-      }
-      const work = startBucketFill(docPoint);
-      if (work) settle(work);
-    },
-    [deferSelectionMath, startBucketFill],
-  );
 
   /**
    * GPU-witnessed selection source readback + worker coordination for Magic Wand.
