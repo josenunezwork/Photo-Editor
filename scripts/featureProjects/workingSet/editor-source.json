@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5d5c841565334ffa8d33569985c7f5494dfabb39",
-  "editorRevision": "5d5c841565334ffa8d33569985c7f5494dfabb39",
+  "qualifiedBase": "52692fd87573dfb7d66c873234aef60868c317be",
+  "editorRevision": "52692fd87573dfb7d66c873234aef60868c317be",
   "files": [
     {
       "path": "index.html",
@@ -5346,8 +5346,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/criticCoverageKernel.ts",
-      "sha256": "87f856f0e53c27d5036d4f8e1ace58198461dd3fa841f175bee8171602fc8d94",
-      "bytes": 83856
+      "sha256": "a63f1c001447c20a25c1f294a88a8ca7b235ea91ef6c5b4a8d40f1d1e237d7ab",
+      "bytes": 85339
     },
     {
       "path": "src/lib/automation/generalImage/criticInspectionFeedback.ts",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "68b254b7f7d9641a4dc3d1b19b6397f36d178250c40fffdb2ba02f33952f56cd",
-      "bytes": 87745
+      "sha256": "aa38d80b42155a76496a9aed4ef834843d94de117b4d9467f0921102a5e74e61",
+      "bytes": 89718
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -6531,8 +6531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
-      "sha256": "cce3166f18536da60828bcb47747da8fb62384e303a2c06cc86df7fb873b2381",
-      "bytes": 79580
+      "sha256": "2bb860cb8be8600bbad36fdfe219fb7cba07040b131f5f06b034c450b28e3c12",
+      "bytes": 81591
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalWitnessKernel.ts",
