@@ -1054,7 +1054,8 @@ function renderAssetOnCylinder(
   ];
   const painted = paintBrandMark(rgbCrop, asset, { kind: 'surface-cylinder', cylinder, wrap }, {
     allowed: alpha,
-    surface: { finish, panel: localSurfacePanelBox(corners, box) },
+    // Same curved-surface finish as mark replace: scene cast, specular lift, legibility floor.
+    surface: { finish, panel: localSurfacePanelBox(corners, box), sceneLight: true },
   });
   return painted ? { data: painted.data, corners } : null;
 }
