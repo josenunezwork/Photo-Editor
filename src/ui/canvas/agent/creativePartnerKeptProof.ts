@@ -8,6 +8,44 @@ import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V
 import { CREATIVE_PARTNER_TILE_BATCH_LIMIT_V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { effectStackIsPointwise } from '@/engine/ops/opSpatialClass';
 
+/** One proof stage's alpha rules, in the order the per-pixel check applies them. */
+export interface CreativePartnerKeptPixelRulesV1 {
+  /** A transparent fill: alpha may only fall inside the mask. */
+  readonly alphaReduction: boolean;
+  /** A solid fill on a cutout: alpha may only rise, to at most `maxAlpha`, inside the mask. */
+  readonly alphaIncrease: boolean;
+  /** A blur or pixelation over a translucent backdrop: alpha may move within [0, maxAlpha] inside the mask. */
+  readonly maskedAlphaChange: boolean;
+  /** 255 for RGBA8 captures, 1 for float captures. */
+  readonly maxAlpha: number;
+  /** Coverage is a floating-point selection, so values above 1 are refused. */
+  readonly selectionCoverage: boolean;
+}
+
+/**
+ * The CPU kept proof's rule for one pixel (`a` before, `b` after, both RGBA at `offset`). Outside the mask every
+ * channel is exact; inside it colour is free and alpha follows the stage's rule. The GPU complement shader in
+ * `creativePartnerGpuProof.ts` applies the same rule; a browser test compares the two texel by texel.
+ */
+export function creativePartnerKeptPixelAcceptedV1(a: Uint8Array | Float32Array, b: Uint8Array | Float32Array, offset: number,
+  selected: number, rules: CreativePartnerKeptPixelRulesV1): boolean {
+  if (!Number.isFinite(selected) || selected < 0 || (rules.selectionCoverage && selected > 1)) return false;
+  for (let channel = 0; channel < 4; channel += 1) {
+    const left = a[offset + channel]!, right = b[offset + channel]!;
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+    if (channel === 3 && rules.alphaReduction && selected > 0) {
+      if (right < 0 || right > left || left > rules.maxAlpha) return false;
+    } else if (channel === 3 && rules.alphaIncrease && selected > 0) {
+      if (left < 0 || right < left || right > rules.maxAlpha) return false;
+    } else if (channel === 3 && rules.maskedAlphaChange && selected > 0) {
+      if (left < 0 || left > rules.maxAlpha || right < 0 || right > rules.maxAlpha) return false;
+    } else if ((channel === 3 || selected === 0) && left !== right) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Proves alpha and the unedited complement on the actual installed regional graph. */
 export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   renderer: Compositor; compiled: CreativeAssignmentCompiledV1; masks: readonly CreativePartnerAcceptedMaskV1[];
@@ -165,6 +203,8 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
           }
           continue;
         }
+        const pixelRules: CreativePartnerKeptPixelRulesV1 = { alphaReduction: stageAllowsAlphaReduction, alphaIncrease: stageAllowsAlphaIncrease,
+          maskedAlphaChange: stageAllowsMaskedAlphaChange, maxAlpha, selectionCoverage: selection !== null };
         const edge = CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, columns = Math.ceil(width / edge);
         const tileAt = (index: number): CreativePartnerTileRectV1 => {
           const x = index % columns * edge, y = Math.floor(index / columns) * edge;
@@ -200,22 +240,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
             if (baseCounts[at] !== pixels || resultCounts[at] !== pixels) return false;
             for (let y = 0; y < tile.height; y += 1) for (let x = 0; x < tile.width; x += 1) {
               const maskOffset = (height - 1 - (tile.glY + y)) * width + tile.x + x;
-              const offset = (y * tile.width + x) * 4;
-              const selected = coverageValues[maskOffset]!;
-              if (!Number.isFinite(selected) || selected < 0 || (selection && selected > 1)) return false;
-              for (let channel = 0; channel < 4; channel += 1) {
-                const left = a[offset + channel]!, right = b[offset + channel]!;
-                if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
-                if (channel === 3 && stageAllowsAlphaReduction && selected > 0) {
-                  if (right < 0 || right > left || left > maxAlpha) return false;
-                } else if (channel === 3 && stageAllowsAlphaIncrease && selected > 0) {
-                  if (left < 0 || right < left || right > maxAlpha) return false;
-                } else if (channel === 3 && stageAllowsMaskedAlphaChange && selected > 0) {
-                  if (left < 0 || left > maxAlpha || right < 0 || right > maxAlpha) return false;
-                } else if ((channel === 3 || selected === 0) && left !== right) {
-                  return false;
-                }
-              }
+              if (!creativePartnerKeptPixelAcceptedV1(a, b, (y * tile.width + x) * 4, coverageValues[maskOffset]!, pixelRules)) return false;
             }
             if (!coverage.accept(tile)) return false;
           }
