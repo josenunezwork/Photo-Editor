@@ -54,7 +54,7 @@ import {
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
 import { deriveProgramChecks, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
-import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
+import { describeConcreteFixForDoubt, repairLayerProgramDraft } from '@/lib/automation/generalImage/layerProgramRepair';
 import { PAID_SURGICAL_TRACE_PREFIX } from '@/lib/automation/generalImage/surgicalRepair';
 import type {
   CandidateRankerFn,
@@ -2052,6 +2052,14 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
         || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
+        return false;
+      }
+      // The first draft carries the local witness repair of each removal layer; a nudge must not drop it.
+      const steerSurgery = await repairLayerProgramDraft(steered, execution, activeSession.atlas,
+        [writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []), resolveSessionPersonMask);
+      if (steerSurgery) execution = steerSurgery.execution;
+      if (ports.disposed() || ports.lifecycle.epoch !== lifecycleEpochAtStart
+        || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured) {
         return false;
       }
       if (isAssetGeometrySteerEdit(edit)) {
