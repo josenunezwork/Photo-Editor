@@ -1529,14 +1529,16 @@ it('samples outside a spatial adjustment ROI in preview and native Keep without 
   const [keptLayer] = publication.layers;
   if (keptLayer?.kind !== 'adjust' || !keptLayer.adjustment.mask) throw new Error('Missing native adjustment mask');
 
+  // The node's radii are native pixels: the preview draws them at working over native size.
+  const workingScale = Math.min(working.width / native.width, working.height / native.height);
   const matrices = [
-    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 27 },
-    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 55 },
+    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 27, scale: workingScale },
+    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 55, scale: 1 },
   ];
   const fullFrameDeltas: number[] = [];
-  for (const { source, result, matte, neighbour } of matrices) {
+  for (const { source, result, matte, neighbour, scale } of matrices) {
     const fullFrame = { x: 0, y: 0, width: source.width, height: source.height };
-    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node);
+    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node, undefined, undefined, scale);
     expect(result.data).not.toEqual(source.data);
     expect(matte[10 * source.width + neighbour]).toBe(0);
     expect(matte[10 * source.width + neighbour + 1]).toBeGreaterThan(0);

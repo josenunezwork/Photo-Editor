@@ -282,6 +282,36 @@ export function guidedPatchFill(
       }
     }
   }
+  // A seam against an excluded or transparent neighbour would pull that colour into the hole.
+  let touchesExcluded = false;
+  for (let i = 0; i < count && !touchesExcluded; i++) {
+    if (!inHole[i]) continue;
+    const x = i % ww, y = Math.floor(i / ww);
+    for (let dy = -1; dy <= 1 && !touchesExcluded; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < ww && ny < wh && excluded[ny * ww + nx]) { touchesExcluded = true; break; }
+      }
+    }
+  }
+  const sourceExclusion = new Uint8Array(count);
+  for (let i = 0; i < count; i++) sourceExclusion[i] = excluded[i] || clamp[i] ? 1 : 0;
+  const small = Math.max(right - left + 1, bottom - top + 1) <= 24 * scale;
+  // On a native grid a working-size patch holds too little context to place the grain (tl3-componentkeep's growth).
+  const patchGrowth = scale === 1 ? 0 : 2 * Math.round(1.5 * (Math.min(scale, 4) - 1));
+  const patchSize = (small ? 5 : 7) + patchGrowth;
+  // A protected part (or transparent edge) that runs along one side of the hole and through the whole window cuts the
+  // surround there: no clean texture continues past that side to anchor the grain's phase, and on measured strap scenes
+  // the synthesized grain then errs more than the smooth guide (tl4-shadingmask: 14.4 vs 10.6 truth MAE). The test reads
+  // only the masks, so it runs before the shading split and the texture search; where the search would also have found
+  // too few source patches, that reason still wins, as it did when the search ran first.
+  const sealed = touchesExcluded && sealedSide(excluded, ww, wh, {
+    left: roi.x + left - wx, top: roi.y + top - wy, right: roi.x + right - wx, bottom: roi.y + bottom - wy,
+  });
+  const declineSealed = () => decline(cleanSourcePatches(inHole, sourceExclusion, ww, wh, patchSize) < settings.minSourcePatches
+    ? NO_SOURCE : 'A protected part runs along a whole side of the hole; grain without a phase anchor there would err more than the guide.');
+  // Ungated, no decline stands between here and the search, so the grain measures are skipped too.
+  if (sealed && options.ungated) return declineSealed();
   // Beside a protected part or a transparent edge, excluded and clamped pixels get no weight in the shading split or the
   // grain measures, so a dark strap or a white rim never bleeds into the fill or reads as a high-pass step inside the
   // hole. A window without an excluded pixel keeps the plain blur.
@@ -298,6 +328,7 @@ export function guidedPatchFill(
     if (surroundGrain < settings.minSurroundGrain) return decline('The surround is plain; the guide needs no grain.');
     if (guideTextureRatio >= settings.maxGuideTextureRatio) return decline('The guide already keeps the surround grain.');
   }
+  if (sealed) return declineSealed();
 
   // Grain image: frame minus its shading, offset to mid-grey, so the search matches texture whatever the lighting.
   const compLow = compRgb.map(lowOf);
@@ -306,16 +337,11 @@ export function guidedPatchFill(
     for (let c = 0; c < 3; c++) detail[i * 4 + c] = Math.round(compRgb[c]![i]! - compLow[c]![i]! + 128);
     detail[i * 4 + 3] = 255;
   }
-  const sourceExclusion = new Uint8Array(count);
-  for (let i = 0; i < count; i++) sourceExclusion[i] = excluded[i] || clamp[i] ? 1 : 0;
-  const small = Math.max(right - left + 1, bottom - top + 1) <= 24 * scale;
-  // On a native grid a working-size patch holds too little context to place the grain (tl3-componentkeep's growth).
-  const patchGrowth = scale === 1 ? 0 : 2 * Math.round(1.5 * (Math.min(scale, 4) - 1));
   const { image, validSources } = inpaintDetailed({ width: ww, height: wh, data: detail }, inHole, {
-    patchSize: (small ? 5 : 7) + patchGrowth, iterations: small ? 5 : 6, seed: options.seed ?? 1, excludeSourceMask: sourceExclusion,
+    patchSize, iterations: small ? 5 : 6, seed: options.seed ?? 1, excludeSourceMask: sourceExclusion,
     ...(contextMasked ? { ignoreExcludedContext: true } : {}),
   });
-  if (validSources < settings.minSourcePatches) return decline('No clean textured source patch is near the hole.');
+  if (validSources < settings.minSourcePatches) return decline(NO_SOURCE);
 
   // Voting averages overlapping patches and so damps the grain; restore the clean surround's grain amplitude.
   const grainOf = (source: ArrayLike<number>, select: (i: number) => boolean) => {
@@ -335,26 +361,6 @@ export function guidedPatchFill(
       draftData[i * 4 + c] = Math.max(0, Math.min(255, Math.round(compLow[c]![i]! + gain * (image.data[i * 4 + c]! - 128))));
     }
     draftData[i * 4 + 3] = 255;
-  }
-  // A seam against an excluded or transparent neighbour would pull that colour into the hole.
-  let touchesExcluded = false;
-  for (let i = 0; i < count && !touchesExcluded; i++) {
-    if (!inHole[i]) continue;
-    const x = i % ww, y = Math.floor(i / ww);
-    for (let dy = -1; dy <= 1 && !touchesExcluded; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (nx >= 0 && ny >= 0 && nx < ww && ny < wh && excluded[ny * ww + nx]) { touchesExcluded = true; break; }
-      }
-    }
-  }
-  // A protected part (or transparent edge) that runs along one side of the hole and through the whole window cuts the
-  // surround there: no clean texture continues past that side to anchor the grain's phase, and on measured strap scenes
-  // the synthesized grain then errs more than the smooth guide (tl4-shadingmask: 14.4 vs 10.6 truth MAE).
-  if (touchesExcluded && sealedSide(excluded, ww, wh, {
-    left: roi.x + left - wx, top: roi.y + top - wy, right: roi.x + right - wx, bottom: roi.y + bottom - wy,
-  })) {
-    return decline('A protected part runs along a whole side of the hole; grain without a phase anchor there would err more than the guide.');
   }
   let fused = draftData;
   let seamBlended = false;
@@ -474,6 +480,40 @@ export function guidedPatchReplay(
     }
   }
   return Object.freeze({ seed, hole: hole.slice(), excluded: Object.freeze({ rect, mask }) });
+}
+
+const NO_SOURCE = 'No clean textured source patch is near the hole.';
+
+/**
+ * How many source patch centres `inpaintDetailed` would accept for this hole, exclusion and patch size (its
+ * `validSources`): a whole patch inside the window with no hole or excluded pixel. Mirrors its odd size of at least 3.
+ */
+export function cleanSourcePatches(
+  hole: Uint8Array, exclusion: Uint8Array, width: number, height: number, patchSize: number,
+): number {
+  const half = (Math.max(3, patchSize | 1) - 1) >> 1;
+  if (width - 1 - half < half || height - 1 - half < half) return 0;
+  const iw = width + 1;
+  const integral = new Int32Array(iw * (height + 1));
+  let known = 0;
+  for (let y = 0; y < height; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!hole[i]) known++;
+      rowSum += hole[i] || exclusion[i] ? 1 : 0;
+      integral[(y + 1) * iw + x + 1] = integral[y * iw + x + 1]! + rowSum;
+    }
+  }
+  if (!known || known === width * height) return 0;
+  let valid = 0;
+  for (let cy = half; cy < height - half; cy++) {
+    for (let cx = half; cx < width - half; cx++) {
+      const x0 = cx - half, y0 = cy - half, x1 = cx + half + 1, y1 = cy + half + 1;
+      if (integral[y1 * iw + x1]! - integral[y0 * iw + x1]! - integral[y1 * iw + x0]! + integral[y0 * iw + x0]! === 0) valid++;
+    }
+  }
+  return valid;
 }
 
 /**

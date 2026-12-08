@@ -1,4 +1,5 @@
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { allDevOperationTestScene, operationTestPhoto } from './operationTestFixtures';
 import { generalImageOperationPlanSchema, generalImageOperationPlanAllowed, GENERAL_IMAGE_MAX_OPERATIONS,
@@ -16,6 +17,31 @@ const remove = { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right
 const plan = (...operations: GeneralImageOperation[]) => ({ kind: 'operation-plan' as const, operations });
 
 describe('measured image operations', () => {
+  it('keeps native Keep of spatial adjustments byte-identical to main when native is larger than working', () => {
+    const maskSize = { width: 40, height: 30 };
+    const mask = Uint8Array.from({ length: maskSize.width * maskSize.height }, (_, i) => (i % maskSize.width) * 6 % 256);
+    const native = { width: 80, height: 60, data: new Uint8Array(80 * 60 * 4) };
+    for (let i = 0; i < native.width * native.height; i++) {
+      const x = i % native.width;
+      native.data.set([x >= 40 ? 220 : 30, (x * 7 + i) % 256, 90, 255], i * 4);
+    }
+    const nodes = [
+      { type: 'gaussian-blur', params: { stdDevX: 8, stdDevY: 30 } },
+      { type: 'unsharp-mask', params: { stdDev: 6, scale: 1.2 } },
+      { type: 'sharpen', params: { stdDev: 2, scale: 1 } },
+      { type: 'clarity', params: { radius: 32, amount: 0.8 } },
+    ] as const;
+    const hash = createHash('sha256');
+    for (const [index, node] of nodes.entries()) {
+      for (const roi of [undefined, { x: 6, y: 4, width: 24, height: 20 }]) {
+        const step = { id: `s${index}`, name: node.type, node, maskSize, mask, ...(roi ? { roi } : {}) };
+        hash.update(applyNativeRetainedAdjustment(native, step, nativeRetainedAdjustmentMask(step, native)).data);
+      }
+    }
+    // Digest recorded on main at 8f6c0e69b1: Keep stays on the node's native-pixel radii.
+    expect(hash.digest('hex')).toBe('32e9d07c4e9f8888308a43a23cf0711586c95586df151a30e09cbb9a9b495e16');
+  });
+
   it('preserves same-grid adjustment bytes and clamps guided growth to both native write scopes', () => {
     const maskSize = { width: 32, height: 24 };
     const mask = Uint8Array.from({ length: maskSize.width * maskSize.height }, (_, i) => i % maskSize.width >= 8 ? 255 : 0);
