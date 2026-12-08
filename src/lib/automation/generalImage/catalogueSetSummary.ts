@@ -1,4 +1,4 @@
-import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { deltaE2000Lab, SRGB8_TO_LINEAR, srgb8ToLab } from '@/lib/marketplace/color';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { Doubt, PartAtlas, PixelRect, Raster, Rgb, Verdict } from './layerProgramTypes';
 import { planMethodEscalation, type MethodEscalationPlan, type MethodException } from './methodEscalation';
@@ -611,4 +611,342 @@ export function planCatalogueOutlierEscalation(
     value: outlier.metricValue,
   }));
   return planMethodEscalation(exceptions, perPhotoCapMicros);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Set metrics measured against the set's own backdrop (not a hardcoded white), with shadow style, four-sided
+// margins, ground line and per-metric MAD outlier flags. Additive: nothing above calls this, so the run summary,
+// outliers and receipts of `summarizeCatalogueSet` / `detectCatalogueOutliers` are unchanged.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type CatalogueShadowStyle = 'none' | 'contact' | 'directional' | 'unknown';
+export type CatalogueSetShadowStyle = CatalogueShadowStyle | 'mixed';
+
+/** One photo's backdrop, framing and shadow, measured on its own pixels (callers pass rasters of about 512 px). */
+export interface CatalogueSetRowMetrics {
+  readonly photoId: string;
+  readonly width: number;
+  readonly height: number;
+  readonly backdropRgb: readonly [number, number, number];
+  readonly backdropLab: readonly [number, number, number];
+  /** Border is a plain sweep (low residual, not dark), so shadows on it can be measured. */
+  readonly backdropPlain: boolean;
+  readonly subjectBox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  /** Fractions of the frame: left and right of width, top and bottom of height. */
+  readonly margins: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } | null;
+  /** Where the product meets the ground: subject bottom edge as a fraction of height. */
+  readonly groundlineY: number | null;
+  readonly shadow: {
+    readonly style: CatalogueShadowStyle;
+    /** Median linear-light darkening of the backdrop inside the shadow (0..1). */
+    readonly opacity: number | null;
+    /** Shadow centroid direction from the subject centre: 0 = straight down, +90 = right, -90 = left, 180 = up. */
+    readonly directionDeg: number | null;
+    /** Shadow pixel count over the subject box area. */
+    readonly coverage: number | null;
+  };
+}
+
+export type CatalogueSetMetric =
+  | 'backdrop-de00'
+  | 'margin-left'
+  | 'margin-top'
+  | 'margin-right'
+  | 'margin-bottom'
+  | 'groundline-y'
+  | 'shadow-style'
+  | 'shadow-opacity'
+  | 'shadow-direction';
+
+export interface CatalogueSetMetricFlag {
+  readonly metric: CatalogueSetMetric;
+  readonly value: number;
+  readonly median: number;
+  readonly limit: number;
+}
+
+export interface CatalogueSetMetrics {
+  readonly schema: 'catalogue-set-metrics-v1';
+  readonly count: number;
+  readonly backdrop: {
+    readonly medianRgb: readonly [number, number, number];
+    readonly hex: string;
+    readonly labMedian: readonly [number, number, number];
+    /** Each row's CIEDE2000 distance to the set-median backdrop. */
+    readonly de00: RobustSpread | null;
+    readonly plainRate: number;
+  };
+  readonly margins: {
+    readonly left: RobustSpread | null;
+    readonly top: RobustSpread | null;
+    readonly right: RobustSpread | null;
+    readonly bottom: RobustSpread | null;
+  };
+  readonly groundlineY: RobustSpread | null;
+  readonly shadow: {
+    readonly style: CatalogueSetShadowStyle;
+    readonly measuredCount: number;
+    readonly presenceRate: number | null;
+    readonly styleCounts: { readonly none: number; readonly contact: number; readonly directional: number };
+    readonly opacity: RobustSpread | null;
+    readonly directionDeg: RobustSpread | null;
+  };
+  readonly rows: readonly {
+    readonly photoId: string;
+    readonly backdropDe00: number;
+    readonly flags: readonly CatalogueSetMetricFlag[];
+  }[];
+  readonly outlierCount: number;
+}
+
+const BACKDROP_MATCH_DELTA = 10;
+const PLAIN_BACKDROP_MAX_RMS = 6;
+const PLAIN_BACKDROP_MIN_L = 55;
+const SHADOW_MIN_RATIO = 0.25;
+const SHADOW_MAX_RATIO = 0.98;
+const SHADOW_MAX_CHANNEL_SPREAD = 0.08;
+/** Modified z-score: 3.5 robust standard deviations (MAD scaled by 1.4826). */
+const OUTLIER_Z = 3.5 * 1.4826;
+/** Share of measurable rows one style needs before the set is called that style instead of mixed. */
+const SHADOW_CONSENSUS_SHARE = 0.75;
+
+const toHex = (rgb: readonly [number, number, number]): string =>
+  `#${rgb.map(c => c.toString(16).padStart(2, '0')).join('')}`;
+
+/**
+ * Measures backdrop, four-sided margins, ground line and shadow on one raster. The subject is `subjectMask` when
+ * given (same size, >= 128 is subject); otherwise every non-backdrop pixel that is not a uniform linear-light
+ * darkening of the backdrop, filled row-wise between its outermost subject pixels. Without a mask a mostly neutral
+ * product cannot be told from its shadow: the whole foreground is then the subject and the shadow is `unknown`.
+ */
+export function measureCatalogueSetRow(input: {
+  readonly photoId: string;
+  readonly raster: Raster;
+  readonly subjectMask?: Uint8Array | null;
+}): CatalogueSetRowMetrics {
+  const { raster, photoId } = input;
+  const { width, height, data } = raster;
+  const border = measureBackgroundBorder(raster, [255, 255, 255]);
+  const bg = border.rgb;
+  const plainness = measureBackgroundBorder(raster, bg);
+  const bgLab = srgb8ToLab(bg[0], bg[1], bg[2]);
+  const backdropLab: readonly [number, number, number] = [ROUND4(bgLab.l), ROUND4(bgLab.a), ROUND4(bgLab.b)];
+  const backdropPlain = plainness.residualRms <= PLAIN_BACKDROP_MAX_RMS && bgLab.l >= PLAIN_BACKDROP_MIN_L;
+  const mask = input.subjectMask && input.subjectMask.length === width * height ? input.subjectMask : null;
+
+  const bgLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
+  const bgLuma = 0.2126 * bgLin[0] + 0.7152 * bgLin[1] + 0.0722 * bgLin[2];
+  // 0 backdrop, 1 subject, 2 shadow candidate
+  const kind = new Uint8Array(width * height);
+  let subjectCount = 0;
+  let shadowCount = 0;
+  for (let i = 0, n = width * height; i < n; i++) {
+    const p = i * 4;
+    if (data[p + 3]! < 16) continue;
+    const r = data[p]!;
+    const g = data[p + 1]!;
+    const b = data[p + 2]!;
+    if (mask) {
+      if (mask[i]! >= 128) { kind[i] = 1; subjectCount++; continue; }
+    }
+    const diff = Math.max(Math.abs(r - bg[0]), Math.abs(g - bg[1]), Math.abs(b - bg[2]));
+    if (diff <= BACKDROP_MATCH_DELTA) continue;
+    let shadowLike = false;
+    if (backdropPlain && bgLin[0] > 0.02 && bgLin[1] > 0.02 && bgLin[2] > 0.02) {
+      const rr = SRGB8_TO_LINEAR[r]! / bgLin[0];
+      const rg = SRGB8_TO_LINEAR[g]! / bgLin[1];
+      const rb = SRGB8_TO_LINEAR[b]! / bgLin[2];
+      const lo = Math.min(rr, rg, rb);
+      const hi = Math.max(rr, rg, rb);
+      shadowLike = lo >= SHADOW_MIN_RATIO && hi <= SHADOW_MAX_RATIO && hi - lo <= SHADOW_MAX_CHANNEL_SPREAD;
+    }
+    if (shadowLike) { kind[i] = 2; shadowCount++; }
+    else if (!mask) { kind[i] = 1; subjectCount++; }
+  }
+
+  let shadowMeasurable = backdropPlain;
+  if (!mask) {
+    if (subjectCount < 0.25 * (subjectCount + shadowCount)) {
+      // Mostly neutral foreground: the colour test cannot separate product from shadow.
+      for (let i = 0; i < kind.length; i++) if (kind[i] === 2) kind[i] = 1;
+      subjectCount += shadowCount;
+      shadowCount = 0;
+      shadowMeasurable = false;
+    } else {
+      // Neutral parts of the product sit between its coloured edges on the same row.
+      for (let y = 0; y < height; y++) {
+        let lo = -1;
+        let hi = -1;
+        for (let x = 0; x < width; x++) {
+          if (kind[y * width + x] === 1) { if (lo < 0) lo = x; hi = x; }
+        }
+        for (let x = lo + 1; lo >= 0 && x < hi; x++) {
+          const i = y * width + x;
+          if (kind[i] === 2) { kind[i] = 1; subjectCount++; shadowCount--; }
+        }
+      }
+    }
+  }
+
+  let minX = width; let minY = height; let maxX = -1; let maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (kind[y * width + x] !== 1) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) {
+    return {
+      photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain,
+      subjectBox: null, margins: null, groundlineY: null,
+      shadow: { style: 'unknown', opacity: null, directionDeg: null, coverage: null },
+    };
+  }
+  const box = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  const margins = {
+    left: ROUND4(minX / width),
+    top: ROUND4(minY / height),
+    right: ROUND4((width - 1 - maxX) / width),
+    bottom: ROUND4((height - 1 - maxY) / height),
+  };
+  const groundlineY = ROUND4((maxY + 1) / height);
+  const unknownShadow = { style: 'unknown' as const, opacity: null, directionDeg: null, coverage: null };
+  if (!shadowMeasurable) {
+    return { photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain, subjectBox: box, margins, groundlineY, shadow: unknownShadow };
+  }
+
+  const boxArea = box.width * box.height;
+  const drops: number[] = [];
+  let sx = 0; let sy = 0; let n = 0; let topY = height;
+  const dropStride = Math.max(1, Math.floor(shadowCount / 32_768));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (kind[i] !== 2) continue;
+      sx += x; sy += y; n++;
+      if (y < topY) topY = y;
+      if (n % dropStride === 0) {
+        const p = i * 4;
+        const luma = 0.2126 * SRGB8_TO_LINEAR[data[p]!]! + 0.7152 * SRGB8_TO_LINEAR[data[p + 1]!]!
+          + 0.0722 * SRGB8_TO_LINEAR[data[p + 2]!]!;
+        drops.push(1 - luma / Math.max(1e-6, bgLuma));
+      }
+    }
+  }
+  const coverage = ROUND4(n / Math.max(1, boxArea));
+  if (n < Math.max(16, 0.01 * boxArea)) {
+    return {
+      photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain, subjectBox: box, margins, groundlineY,
+      shadow: { style: 'none', opacity: null, directionDeg: null, coverage },
+    };
+  }
+  const subjectCx = box.x + box.width / 2;
+  const subjectCy = box.y + box.height / 2;
+  const dx = sx / n - subjectCx;
+  const dy = sy / n - subjectCy;
+  const directionDeg = ROUND4(Math.atan2(dx, dy) * 180 / Math.PI);
+  const contact = Math.abs(dx) <= 0.2 * box.width && topY >= maxY - 0.2 * box.height;
+  return {
+    photoId, width, height, backdropRgb: bg, backdropLab, backdropPlain, subjectBox: box, margins, groundlineY,
+    shadow: { style: contact ? 'contact' : 'directional', opacity: ROUND4(median(drops)), directionDeg, coverage },
+  };
+}
+
+const angleDiff = (a: number, b: number): number => {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+};
+
+function robustLimit(spread: RobustSpread, floor: number): number {
+  return Math.max(floor, OUTLIER_Z * spread.mad);
+}
+
+/**
+ * Summarizes rows against the set-median CIELAB backdrop and flags, per metric, rows whose distance from the set
+ * median exceeds both a physical floor and 3.5 robust standard deviations. Needs 3 rows before anything is flagged.
+ */
+export function summarizeCatalogueSetMetrics(rows: readonly CatalogueSetRowMetrics[]): CatalogueSetMetrics {
+  const medianRgb: readonly [number, number, number] = rows.length
+    ? [0, 1, 2].map(c => Math.round(median(rows.map(r => r.backdropRgb[c]!)))) as unknown as [number, number, number]
+    : [255, 255, 255];
+  const labMedian: readonly [number, number, number] = rows.length
+    ? [0, 1, 2].map(c => ROUND4(median(rows.map(r => r.backdropLab[c]!)))) as unknown as [number, number, number]
+    : [100, 0, 0];
+  const setLab = { l: labMedian[0], a: labMedian[1], b: labMedian[2] };
+  const de00s = rows.map(r => ROUND4(deltaE2000Lab(setLab, { l: r.backdropLab[0], a: r.backdropLab[1], b: r.backdropLab[2] })));
+
+  const side = (key: 'left' | 'top' | 'right' | 'bottom') =>
+    computeRobustSpread(rows.flatMap(r => r.margins ? [r.margins[key]] : []));
+  const margins = { left: side('left'), top: side('top'), right: side('right'), bottom: side('bottom') };
+  const groundlineY = computeRobustSpread(rows.flatMap(r => r.groundlineY === null ? [] : [r.groundlineY]));
+
+  const styleCounts = { none: 0, contact: 0, directional: 0 };
+  for (const r of rows) if (r.shadow.style !== 'unknown') styleCounts[r.shadow.style]++;
+  const measuredCount = styleCounts.none + styleCounts.contact + styleCounts.directional;
+  let style: CatalogueSetShadowStyle = 'unknown';
+  if (measuredCount > 0 && measuredCount >= 0.5 * rows.length) {
+    const top = (['contact', 'none', 'directional'] as const).find(s => styleCounts[s] >= SHADOW_CONSENSUS_SHARE * measuredCount);
+    style = top ?? 'mixed';
+  }
+  const opacity = computeRobustSpread(rows.flatMap(r => r.shadow.opacity === null ? [] : [r.shadow.opacity]));
+  const directionDeg = computeRobustSpread(rows.flatMap(r => r.shadow.directionDeg === null ? [] : [r.shadow.directionDeg]));
+
+  const hasPeers = rows.length >= 3;
+  const de00Spread = computeRobustSpread(de00s);
+  const rowsOut = rows.map((r, index) => {
+    const flags: CatalogueSetMetricFlag[] = [];
+    if (hasPeers) {
+      const check = (metric: CatalogueSetMetric, value: number | null, spread: RobustSpread | null, floor: number,
+        distance: (a: number, b: number) => number = (a, b) => Math.abs(a - b)) => {
+        if (value === null || !spread || spread.count < 3) return;
+        const limit = ROUND4(robustLimit(spread, floor));
+        if (distance(value, spread.median) > limit) flags.push({ metric, value, median: spread.median, limit });
+      };
+      // ΔE00 is already a distance from the set median backdrop.
+      const de = de00s[index]!;
+      const deLimit = ROUND4(Math.max(2, (de00Spread?.median ?? 0) + OUTLIER_Z * (de00Spread?.mad ?? 0)));
+      if (de > deLimit) flags.push({ metric: 'backdrop-de00', value: de, median: 0, limit: deLimit });
+      if (r.margins) {
+        check('margin-left', r.margins.left, margins.left, 0.03);
+        check('margin-top', r.margins.top, margins.top, 0.03);
+        check('margin-right', r.margins.right, margins.right, 0.03);
+        check('margin-bottom', r.margins.bottom, margins.bottom, 0.03);
+      }
+      check('groundline-y', r.groundlineY, groundlineY, 0.03);
+      if ((style === 'contact' || style === 'none' || style === 'directional')
+        && r.shadow.style !== 'unknown' && r.shadow.style !== style) {
+        flags.push({ metric: 'shadow-style', value: 1, median: 0, limit: 0 });
+      }
+      check('shadow-opacity', r.shadow.opacity, opacity, 0.1);
+      check('shadow-direction', r.shadow.directionDeg, directionDeg, 25, angleDiff);
+    }
+    return { photoId: r.photoId, backdropDe00: de00s[index]!, flags };
+  });
+
+  return {
+    schema: 'catalogue-set-metrics-v1',
+    count: rows.length,
+    backdrop: {
+      medianRgb,
+      hex: toHex(medianRgb),
+      labMedian,
+      de00: de00Spread,
+      plainRate: rows.length ? ROUND4(rows.filter(r => r.backdropPlain).length / rows.length) : 0,
+    },
+    margins,
+    groundlineY,
+    shadow: {
+      style,
+      measuredCount,
+      presenceRate: measuredCount ? ROUND4((styleCounts.contact + styleCounts.directional) / measuredCount) : null,
+      styleCounts,
+      opacity,
+      directionDeg,
+    },
+    rows: rowsOut,
+    outlierCount: rowsOut.filter(r => r.flags.length > 0).length,
+  };
 }

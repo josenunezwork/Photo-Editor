@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0ed4e72e077e34a63d7e3df123dcc15e8c278b93",
-  "editorRevision": "0ed4e72e077e34a63d7e3df123dcc15e8c278b93",
+  "qualifiedBase": "0fc7a69a0d63f25370550076c35b2ba510d98712",
+  "editorRevision": "0fc7a69a0d63f25370550076c35b2ba510d98712",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "bbe226023f750eaea6393979621fdc9ca7dc4f15a42355c62d270dcb5b6530e0",
-      "bytes": 300559
+      "sha256": "01ad3a3e83f13d8e52a451ab26e019a6ea2b4958aa8d2b37ea1c0e5882c06de0",
+      "bytes": 300142
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -4931,8 +4931,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
-      "sha256": "4e52887b8c4337405fd97bc9662eed0a43f1157c67b492341f5bbb2ca78af421",
-      "bytes": 22965
+      "sha256": "af6b304c1567570efaca198d0c10501dc31f5d40c2b2f082be4506c296315926",
+      "bytes": 38129
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
@@ -5571,8 +5571,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "401ec0fd6db1b154de53467329a7f1257ed3757c241ba827ab2dbbf901789cb9",
-      "bytes": 138077
+      "sha256": "c67d7d4b7c93d3a72433adc9e70ebb195ad9212e02f5a081d66611de60c20315",
+      "bytes": 139848
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -6036,8 +6036,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationRegistry.ts",
-      "sha256": "afe6810ba974f20a7bcf013895a6e1b8e636f5a57c4fabf858ab23d6d2eeced8",
-      "bytes": 33036
+      "sha256": "62cf930b0338e88cb51a4c517b150989be6027a90ebb09f108e69c27690bc2fc",
+      "bytes": 33860
     },
     {
       "path": "src/lib/automation/generalImage/operationRemoval.ts",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "8060d495e11c1f0ef8e6703ee6973dec79cfa605562dbc8ea96da424acb6629c",
-      "bytes": 31474
+      "sha256": "5931af7e932347dfe3ac6a08e91025cd872bee74d0281ed73a7043f3732b0ca6",
+      "bytes": 32042
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",

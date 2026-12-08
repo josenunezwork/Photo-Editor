@@ -9,9 +9,9 @@ import {
   LAYER_PROGRAM_ADJUST_OPS,
   LAYER_PROGRAM_ADJUST_PARAM_RULES,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
+  layerProgramOfferedOperations,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_OPERATIONS, GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
-import type { OperationKind } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageActionAdmissionOf, generalImageContinuationBase, generalImageContinuationRefusal, isGeneralImageContinuationAction, type GeneralImageContinuationBase, type GeneralImageContinuationAdmission } from '@/lib/automation/generalImage/continuationAdmission';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
@@ -2084,30 +2084,19 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const lp = request.layerProgram;
     const allowedAdjustOps = lp.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
     const adjustParams = Object.fromEntries(allowedAdjustOps.map(op => [op, LAYER_PROGRAM_ADJUST_PARAM_RULES[op]]));
-    const opScene = {
-      native: lp.scene.native,
-      working: lp.scene.working,
-      backdrop: lp.scene.backdrop,
-      subject: lp.scene.subject,
-      tilt: lp.scene.tilt,
-      corners: lp.scene.corners,
-      logoReference: lp.scene.logoReference,
-      toneReference: lp.scene.toneReference,
-      upscale: lp.scene.upscale,
-      ...(lp.scene.markRemoval ? { markRemoval: true as const } : {}),
-      ...(lp.scene.localSkills ? { localSkills: lp.scene.localSkills } : {}),
-      ...(lp.scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
-    };
-    // repair-compression is offered when the scene measured JPEG artefacts or the person's words ask for it, so it
-    // does not crowd the menu of every other request.
+    // repair-compression is offered when the scene measured JPEG artefacts or the person's words ask for it, and
+    // repair-glare only on wording about reflected light, so neither crowds the menu (or the schema) of other requests.
     const compressionWanted = (lp.scene as { readonly compressionArtefacts?: unknown }).compressionArtefacts === true
       || COMPRESSION_WORDING.test([request.goal, ...request.userDirections].join(' '));
-    // repair-glare is offered only on wording about reflected light, for the same reason.
     const glareWanted = GLARE_WORDING.test([request.goal, ...request.userDirections].join(' '));
-    const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS) as OperationKind[])
-      .filter(kind => kind !== 'repair-compression' || compressionWanted)
-      .filter(kind => kind !== 'repair-glare' || glareWanted)
-      .filter(kind => !lp.refusedRungs.includes(`source:op:${kind}`) && GENERAL_IMAGE_LAYER_OPERATIONS[kind].available(opScene))
+    // A program that already runs one of them keeps it on offer, so a repair or diff can re-emit that layer.
+    const programOps = new Set([lp.currentProgram, lp.startingProgram].flatMap(program => program ? [...program.pre, ...program.post] : [])
+      .flatMap(layer => layer.kind === 'patch' && 'op' in layer.source ? [layer.source.op] : []));
+    const offer = {
+      compression: compressionWanted || programOps.has('repair-compression'),
+      glare: glareWanted || programOps.has('repair-glare'),
+    };
+    const operations = Object.fromEntries(layerProgramOfferedOperations(lp, offer)
       .map(kind => [kind, GENERAL_IMAGE_LAYER_OPERATIONS[kind].description]));
     const hasNumberedOverlay = request.shareEvidence
       && request.previews.some(preview => preview.assetId === 'scene-numbered-parts');
@@ -2193,7 +2182,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           goal: request.goal,
           directions: request.userDirections,
           scene: lp.scene,
-          operations,
+          // A point turn only picks a candidate, so it gets no operations menu.
+          ...(lp.mode !== 'point' ? { operations } : {}),
           ...(!compactLayerProgramPrompt ? { adjustParams } : {}),
           refusedRungs: lp.refusedRungs,
           ...(lp.currentProgram ? { currentProgram: lp.currentProgram } : {}),
@@ -2216,9 +2206,9 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
         : [],
       turnMetadata: '',
       turnGuidance: '',
-      schema: generalImageLayerProgramSchema(lp, request.imageServicesAllowed, compactLayerProgramPrompt),
+      schema: generalImageLayerProgramSchema(lp, request.imageServicesAllowed, compactLayerProgramPrompt, offer),
       ...(compactLayerProgramPrompt && (lp.mode === 'plan' || lp.mode === 'diff' || lp.mode === 'repair')
-        ? { declarations: `Adjustment parameter declarations (use only operations allowed by this request’s schema):\n${JSON.stringify({ adjustParams: Object.fromEntries(LAYER_PROGRAM_ADJUST_OPS.map(op => [op, LAYER_PROGRAM_ADJUST_PARAM_RULES[op]])) })}` }
+        ? { declarations: `Adjustment parameter declarations (use only operations allowed by this request’s schema):\n${JSON.stringify({ adjustParams })}` }
         : {}),
     };
   }

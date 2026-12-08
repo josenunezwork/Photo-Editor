@@ -173,6 +173,15 @@ function isRemovalSource(source: Source): boolean {
   return 'generative' in source && source.generative.kind === 'remove';
 }
 
+/**
+ * The donor search and the measured mark removal refuse for what the region is (no verified repeat; an opaque mark
+ * only LaMa may fill). The original mask is the same region less its fitted rim, so a second solve there repeats the
+ * refusal: across 153 saved live timelines, 59 such retries (23 donor, 36 mark removal) all refused again, at 2-7 s each.
+ */
+function refusesForTheRegion(source: Source): boolean {
+  return ('inpaint' in source && source.inpaint === 'donor') || ('op' in source && source.op === 'remove-mark');
+}
+
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
   if ('fill' in source) {
@@ -388,7 +397,7 @@ export async function renderLayerSource(
         try {
           raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !retriesOriginal) throw error;
+          if (!(error instanceof SourceUnavailableError) || !retriesOriginal || refusesForTheRegion(source)) throw error;
           return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
         let fallback = raw;
