@@ -1122,11 +1122,11 @@ API, Runtime.*).
 | **Copy Agent Playbook** | The Markdown playbook |
 
 Three menu items cover the same ground without opening the panel.
-**Edit ▸ Handoff & Status ▸ Copy Automation Recipe Pack** and
-**Edit ▸ Handoff & Status ▸ Download Automation Recipe Pack** produce one bundle —
+**Edit ▸ Share Details ▸ Copy Automation Recipe Pack** and
+**Edit ▸ Share Details ▸ Download Automation Recipe Pack** produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
-**Edit ▸ Handoff & Status ▸ Copy LLM Automation Prompt** is the same artefact as the panel's
+**Edit ▸ Share Details ▸ Copy LLM Automation Prompt** is the same artefact as the panel's
 **Copy LLM Prompt**. In the command palette these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 

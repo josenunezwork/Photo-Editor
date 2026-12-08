@@ -37,7 +37,7 @@ warning (see "Opening flat images").
 - **Width** and **Height** fields;
 - **DPI**, accepting 1–1200;
 - a **Fill** select: **Transparent**, **White**, **Foreground**, **Background**;
-- a **Create** button.
+- a **Create Document** button.
 
 There is no summary line restating those fields.
 
@@ -721,8 +721,8 @@ coordinates and text. They travel with the project, never with the picture.
 ### Clipboard output
 
 **File ▸ Copy to Clipboard** copies the composite as a native-size PNG. **File ▸ Copy to Clipboard
-at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste / Place
-Image** (Cmd/Ctrl+V) brings a clipboard image back in.
+at Scale** offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
+Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 ## Format chooser: which one do I want?
 

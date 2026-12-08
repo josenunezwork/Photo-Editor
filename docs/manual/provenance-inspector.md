@@ -34,7 +34,7 @@ Automation callers cannot open it or read its values.
 
 1. Open or create a document. The command is disabled without one, and the menu explains why:
    **Open or create a document before inspecting pixel provenance**.
-2. Choose **View > Inspect Pixel Provenance…**. There is no keyboard shortcut for this command.
+2. Choose **View > Inspect Pixel Provenance**. There is no keyboard shortcut for this command.
    From the command palette (`Cmd+K` / `Ctrl+K`), search `inspect pixel` — the palette strips the
    menu label's trailing ellipsis, so the entry is titled **Inspect Pixel Provenance** and is
    grouped under **View**.

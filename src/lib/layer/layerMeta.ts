@@ -313,8 +313,7 @@ export function newGroupSetupSummary(name: string, width: number | null, height:
   return [
     requiredName(name),
     'Group layer',
-    'Empty stack container',
-    'Pass-through default',
+    'Empty, blends with layers below',
     roundedSizePart(width, height),
   ].join(' · ');
 }

@@ -232,13 +232,13 @@ describe('newLayerSetupSummary', () => {
 describe('newGroupSetupSummary', () => {
   it('summarizes the group layer that will be created', () => {
     expect(newGroupSetupSummary('Retouch group', 1600, 1000)).toBe(
-      'Retouch group · Group layer · Empty stack container · Pass-through default · 1600 × 1000 px',
+      'Retouch group · Group layer · Empty, blends with layers below · 1600 × 1000 px',
     );
   });
 
   it('shows a required-name state for blank group names', () => {
     expect(newGroupSetupSummary('   ', null, null)).toBe(
-      'Name required · Group layer · Empty stack container · Pass-through default · Document size',
+      'Name required · Group layer · Empty, blends with layers below · Document size',
     );
   });
 });

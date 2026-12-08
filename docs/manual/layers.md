@@ -226,7 +226,7 @@ From the **Layer** menu, with more options:
   choice of Transparent, White, Foreground, or Background. A summary line previews the result, for
   example `Automatic name · Raster layer · 1600 × 1000 px · Transparent pixels`.
 - **Layer ▸ New Group…** opens a dialog with a **Name** field; the name is required. Its summary
-  reads `… · Group layer · Empty stack container · Pass-through default · 1600 × 1000 px`.
+  reads `… · Group layer · Empty, blends with layers below · 1600 × 1000 px`.
 - **Layer ▸ Add Text Layer…**
 - **Layer ▸ New Adjustment Layer ▸ New Curves Adjustment Layer** or **New Levels Adjustment Layer**.
   Those two are the adjustment-layer kinds the menu creates.
@@ -981,7 +981,7 @@ Two related tools help when a stack does not look the way you expect:
 - **History rows carry composite thumbnails.** Hovering a row — or focusing it from the keyboard —
   scrubs that past state onto the canvas without committing anything. Move away and the current
   state returns.
-- **View ▸ Inspect Pixel Provenance…**, then click one image pixel, explains every stage that
+- **View ▸ Inspect Pixel Provenance**, then click one image pixel, explains every stage that
   produced it. The read-only dialog walks the stack layer by layer and lists each checkpoint by
   kind — source, adjustment, layer style, mask, opacity, and blend — with the layer name, the colour
   after that stage, and how far it moved the result. No document change, history entry, or export is
