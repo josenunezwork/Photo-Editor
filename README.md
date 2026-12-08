@@ -91,7 +91,7 @@ See [The Project Hub](./docs/manual/project-hub.md).
 ### Project methods: one edit for a whole catalogue
 
 <a href="./docs/readme/readme-make-consistent.jpg">
-  <img src="./docs/readme/readme-make-consistent.jpg" alt="Make These Consistent reviewing results: before and after pairs on a white background, with Keep and Hold for each photo" width="800" />
+  <img src="./docs/readme/readme-make-consistent.jpg" alt="Make These Consistent reviewing results: before and after pairs on a white background with Keep and Hold for each photo, and the photos that need a check grouped by reason" width="800" />
 </a>
 
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
