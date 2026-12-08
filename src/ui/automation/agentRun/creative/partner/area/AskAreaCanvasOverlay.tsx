@@ -67,6 +67,59 @@ function readAskSignatureRgb(): readonly [number, number, number] {
   return token ? parseCssColorRgb(token) : DEFAULT_ASK_RGB;
 }
 
+/** Mark line width on screen, in CSS pixels, for each tone of the contour. */
+const MARK_LINE_SCREEN_PX = 1.75;
+const MARK_FILL_ALPHA_MAX = 128;
+const MARK_HALO_RGB: readonly [number, number, number] = [18, 18, 24];
+
+/**
+ * Distance, in wash pixels, from every pixel to the area's half-weight edge (0 on the pixels touching it), by a
+ * two-pass chamfer transform. Pixels with no edge in the picture read as a large number.
+ */
+export function markEdgeDistance(weights: Float32Array, width: number, height: number): Float32Array {
+  const far = 1e6;
+  const dist = new Float32Array(width * height).fill(far);
+  const inside = (x: number, y: number) => weights[y * width + x]! > 0.5;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const here = inside(x, y);
+      if ((x > 0 && inside(x - 1, y) !== here) || (x < width - 1 && inside(x + 1, y) !== here)
+        || (y > 0 && inside(x, y - 1) !== here) || (y < height - 1 && inside(x, y + 1) !== here)) {
+        dist[y * width + x] = 0;
+      }
+    }
+  }
+  const D = 1;
+  const DD = 1.4142;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      let d = dist[i]!;
+      if (x > 0) d = Math.min(d, dist[i - 1]! + D);
+      if (y > 0) {
+        d = Math.min(d, dist[i - width]! + D);
+        if (x > 0) d = Math.min(d, dist[i - width - 1]! + DD);
+        if (x < width - 1) d = Math.min(d, dist[i - width + 1]! + DD);
+      }
+      dist[i] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const i = y * width + x;
+      let d = dist[i]!;
+      if (x < width - 1) d = Math.min(d, dist[i + 1]! + D);
+      if (y < height - 1) {
+        d = Math.min(d, dist[i + width]! + D);
+        if (x < width - 1) d = Math.min(d, dist[i + width + 1]! + DD);
+        if (x > 0) d = Math.min(d, dist[i + width - 1]! + DD);
+      }
+      dist[i] = d;
+    }
+  }
+  return dist;
+}
+
 export interface AskAreaKeyboardRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 /** The keyboard box's first place: a centred third of the photo. */
@@ -122,6 +175,7 @@ export function AskAreaCanvasOverlay({
 }: AskAreaCanvasOverlayProps) {
   const openDocument = useEditorStore((s) => s.document);
   const viewport = useEditorStore((s) => s.viewport);
+  const zoom = viewport.zoom;
   const draftPresent = useCanvasDraftPresent();
   const area = useActiveAskArea(openDocument);
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -241,34 +295,42 @@ export function AskAreaCanvasOverlay({
         weights[dstRow + x] = maskData[srcRow + sx]!;
       }
     }
-    // The outline is the area's half-weight edge, `edge` wash pixels wide so it stays visible at canvas scale.
-    const edge = Math.max(1, Math.round(Math.max(washW, washH) / 512));
-    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < washW && y < washH && weights[y * washW + x]! > 0.5;
-    for (let y = 0; y < washH; y += 1) {
-      for (let x = 0; x < washW; x += 1) {
-        const w = weights[y * washW + x]!;
-        let alpha: number;
-        if (!outline) {
-          if (w <= 0.002) continue;
-          alpha = Math.min(132, Math.max(1, Math.round(w * 112)));
-        } else {
-          if (w <= 0.5) continue;
-          let onEdge = false;
-          for (let d = 1; d <= edge && !onEdge; d += 1) {
-            onEdge = !inside(x - d, y) || !inside(x + d, y) || !inside(x, y - d) || !inside(x, y + d);
-          }
-          if (!onEdge) continue;
-          alpha = 200;
-        }
-        const idx = (y * washW + x) * 4;
-        pixels[idx] = askR;
-        pixels[idx + 1] = askG;
-        pixels[idx + 2] = askB;
-        pixels[idx + 3] = alpha;
+    // Two-tone contour: a light core inside the area's half-weight edge and a dark halo just outside it, so the mark
+    // reads on light, dark, warm and saturated photo content alike. Widths are held near MARK_LINE_SCREEN_PX on
+    // screen whatever the zoom, so a zoomed-out photo keeps a visible edge.
+    const washPerScreenPx = scale / Math.max(0.05, zoom);
+    const core = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
+    const halo = Math.max(1, Math.round(MARK_LINE_SCREEN_PX * washPerScreenPx));
+    const dist = markEdgeDistance(weights, washW, washH);
+    for (let i = 0; i < weights.length; i += 1) {
+      const w = weights[i]!;
+      const isIn = w > 0.5;
+      const d = dist[i]!;
+      let r: number;
+      let g: number;
+      let b: number;
+      let alpha: number;
+      if (isIn && d <= core) {
+        r = 255; g = 255; b = 255; alpha = 240;
+      } else if (!isIn && d <= halo) {
+        r = MARK_HALO_RGB[0]; g = MARK_HALO_RGB[1]; b = MARK_HALO_RGB[2]; alpha = 215;
+      } else if (outline || w <= 0.002) {
+        continue;
+      } else {
+        // The fill is the accent lightened toward white: it lifts dark and warm content and still tints white objects.
+        r = Math.round(askR * 0.55 + 255 * 0.45);
+        g = Math.round(askG * 0.55 + 255 * 0.45);
+        b = Math.round(askB * 0.55 + 255 * 0.45);
+        alpha = Math.min(MARK_FILL_ALPHA_MAX, Math.max(1, Math.round(w * MARK_FILL_ALPHA_MAX)));
       }
+      const idx = i * 4;
+      pixels[idx] = r;
+      pixels[idx + 1] = g;
+      pixels[idx + 2] = b;
+      pixels[idx + 3] = alpha;
     }
     context.putImageData(image, 0, 0);
-  }, [displayedMask, openDocument, outline, visible]);
+  }, [displayedMask, openDocument, outline, visible, zoom]);
 
   if (!visible || !host || !openDocument) return null;
 
@@ -547,7 +609,9 @@ export function AskAreaCanvasOverlay({
           <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"
             viewBox={`0 0 ${openDocument.width} ${openDocument.height}`} data-ask-area-keyboard-rect="true">
             <rect x={keyboardRect.x} y={keyboardRect.y} width={keyboardRect.width} height={keyboardRect.height}
-              fill="var(--ask)" fillOpacity="0.18" stroke="var(--ask)" strokeWidth="2" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+              fill="#ffffff" fillOpacity="0.16" stroke="rgb(18 18 24 / 0.85)" strokeWidth="4" vectorEffect="non-scaling-stroke" />
+            <rect x={keyboardRect.x} y={keyboardRect.y} width={keyboardRect.width} height={keyboardRect.height}
+              fill="none" stroke="#ffffff" strokeWidth="2" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
           </svg>
         ) : null}
         {interactive ? (
@@ -566,8 +630,17 @@ export function AskAreaCanvasOverlay({
               cy={cursorDoc.y}
               r={brushRadiusDocPx}
               fill="none"
-              stroke="var(--ask)"
-              strokeWidth="1.5"
+              stroke="rgb(18 18 24 / 0.85)"
+              strokeWidth="4"
+              vectorEffect="non-scaling-stroke"
+            />
+            <circle
+              cx={cursorDoc.x}
+              cy={cursorDoc.y}
+              r={brushRadiusDocPx}
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="2"
               strokeDasharray={erasing ? '4 3' : undefined}
               data-ask-area-brush-erasing={erasing ? 'true' : undefined}
               vectorEffect="non-scaling-stroke"

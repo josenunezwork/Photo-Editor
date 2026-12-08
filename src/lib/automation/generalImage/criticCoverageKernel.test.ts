@@ -26,7 +26,7 @@ function paint(raster: Raster, x: number, y: number, side: number, grey: number)
 }
 
 describe('coverReviewChanges when the change needs more tiles than the ranked crops leave room for', () => {
-  it('keeps the top-priority crop and the control crop, and still covers every changed pixel', () => {
+  it('keeps the top-priority crop and the control crop, and every coverage crop stays native 1:1 (at most 512 px a side)', () => {
     const width = 2048, height = 2048;
     const before: Raster = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
     const after: Raster = { ...before, data: before.data.slice() };
@@ -44,19 +44,26 @@ describe('coverReviewChanges when the change needs more tiles than the ranked cr
     expect(crops.length).toBeLessThanOrEqual(limit);
     expect(crops.map(crop => crop.id)).toContain(top.id);
     expect(crops.map(crop => crop.id)).toContain(control.id);
-    const covering = crops.filter(crop => crop.reason !== 'control');
+    const coverage = crops.filter(crop => crop.id.startsWith('coverage-'));
+    expect(coverage).toHaveLength(4);
     const inside = (crop: CropPair, x: number, y: number) => x >= crop.roi.x && y >= crop.roi.y
       && x < crop.roi.x + crop.roi.width && y < crop.roi.y + crop.roi.height;
-    let changed = 0;
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const o = (y * width + x) * 4;
-        if (before.data[o] === after.data[o]) continue;
-        changed += 1;
-        if (!covering.some(crop => inside(crop, x, y))) throw new Error(`changed pixel ${x},${y} is not covered`);
+    for (const crop of coverage) {
+      // A review pair of two panels fits the 1024 px preview without downscaling only at <= 512 px a side.
+      expect(crop.roi.width).toBeLessThanOrEqual(512);
+      expect(crop.roi.height).toBeLessThanOrEqual(512);
+      expect(crop.before.width).toBe(crop.roi.width);
+      expect(crop.after.height).toBe(crop.roi.height);
+      let changedInside = 0;
+      for (let y = crop.roi.y; y < crop.roi.y + crop.roi.height; y++) {
+        for (let x = crop.roi.x; x < crop.roi.x + crop.roi.width; x++) if (before.data[(y * width + x) * 4] !== after.data[(y * width + x) * 4]) changedInside++;
       }
+      expect(changedInside).toBeGreaterThan(0);
     }
-    expect(changed).toBe(120 * 120 + 16 * 36);
+    // Capped tiles keep their densest window, so the strong block and the first specks are still shown 1:1.
+    const covered = (x: number, y: number) => crops.filter(crop => crop.reason !== 'control').some(crop => inside(crop, x, y));
+    expect(covered(400, 400)).toBe(true);
+    expect(covered(40, 40)).toBe(true);
   });
 
   it('gives every slot to coverage when only one is available', () => {

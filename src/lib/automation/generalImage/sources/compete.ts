@@ -44,6 +44,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
+import { componentLocalFill, planComponentClusters } from './componentLocalFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
@@ -841,6 +842,75 @@ async function recoverSmoothSurface(
   return candidate;
 }
 
+/**
+ * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more speck-sized
+ * components gets this candidate; every other mask competes exactly as before.
+ */
+async function competeComponentLocalFill(
+  input: RunLayerCompetitionInput, crop: RgbCrop,
+): Promise<RenderedLayerCandidate | undefined> {
+  const { layer, baseRaster, signal } = input;
+  const { width, height } = baseRaster;
+  const roi = input.matte.roi;
+  if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height)) return;
+  const source = { fill: 'match-ring' } as const;
+  const removal = input.localRemovalScope?.(source);
+  const limit = removal ? removal.limit : input.writeLimit?.(source);
+  const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
+  const sameRoi = matte.roi.x === roi.x && matte.roi.y === roi.y && matte.roi.width === roi.width && matte.roi.height === roi.height;
+  if (!sameRoi || (limit && limit.length !== matte.alpha.length) || !matte.alpha.some(Boolean)) return;
+  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
+  // No source patch may copy the mark itself, a protected part or a person.
+  const protect = layer.protect;
+  if (protect && !input.stage) return;
+  const protectedMatte = protect && input.stage ? resolveMatte(protect, undefined, input.stage.atlas, input.stage.grid) : null;
+  if (protectedMatte && !protectedMatte.reliable) return;
+  const excludedFrame = new Uint8Array(width * height);
+  const raw = input.structuralExclusion ?? input.matte.alpha;
+  for (let i = 0; i < roi.width * roi.height; i++) {
+    if (raw[i] || input.matte.alpha[i]) excludedFrame[(roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width] = 1;
+  }
+  if (protectedMatte) {
+    const box = protectedMatte.roi;
+    for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y++) {
+      for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x++) {
+        if (sampleResolvedMatteBuffer(protectedMatte.alpha, box, x, y, width, height) > 0) excludedFrame[y * width + x] = 1;
+      }
+    }
+  }
+  const person = input.personMask;
+  if (person) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (sampleResolvedMatteBuffer(person, roi, x, y, width, height) > 0) excludedFrame[y * width + x] = 1;
+      }
+    }
+  }
+  const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame });
+  if (!fill || signal?.aborted) return;
+  const composited = await renderLayerSource(source, crop, matte, undefined, () => fill.crop, baseRaster, 'none');
+  if (signal?.aborted) return;
+  const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
+  const constrained = limit ? constrainMatteWrites(baseRaster, composited.raster, roi, alpha) : composited.raster;
+  const raster = layer.blend ? applyLayerBlend(baseRaster, constrained, roi, alpha, layer.blend, limit) : constrained;
+  const score = scoreLayerCandidate({
+    kind: 'removal', before: baseRaster, after: raster, matte,
+    groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
+    personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
+  });
+  if (!score.passedHardChecks) return;
+  return Object.freeze({
+    proposal: Object.freeze({
+      id: `${layer.id}:component-local`,
+      label: CANDIDATE_LABELS[Math.min(input.proposals.length, CANDIDATE_LABELS.length - 1)]!,
+      source, detail: 'none', sourceKind: describeSourceKind(source),
+      rationale: `Heal ${fill.components} scattered specks in ${fill.clusters} clusters, each from its own clean surround.`,
+    }),
+    raster, crop: composited.patch, alpha, nativeReplay: composited.nativeReplay, score,
+    writeScope: { matte, limit },
+  });
+}
+
 interface PhysicalCandidate {
   readonly candidate: RenderedLayerCandidate;
   readonly penalty: number;
@@ -1160,6 +1230,13 @@ export async function runLayerCompetition(
       });
     }
     rendered.push(candidate);
+  }
+
+  // A donor phase refusal limits every fill to verified flat surfaces, so no synthesis competes there.
+  if (kind === 'removal' && !fastPathTaken && !phaseConflict) {
+    const local = await competeComponentLocalFill(input, rgbCrop);
+    if (input.signal?.aborted) return null;
+    if (local) rendered.push(local);
   }
 
   const passing = rendered.filter(c => c.score.passedHardChecks);

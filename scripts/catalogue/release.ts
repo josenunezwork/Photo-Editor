@@ -1,6 +1,7 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { canonical, hash } from './identity';
@@ -163,7 +164,32 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows };
 }
 
-async function inventory(input: string) {
+/** Square edges the fallback Look picks from, largest first. */
+const RELEASE_FALLBACK_EDGES = [2000, 1600, 1200, 1000] as const;
+/** The Method stage's default enlargement ceiling (`HAND_BUILT_MAX_ENLARGEMENT_DEFAULT`). */
+const RELEASE_FALLBACK_ENLARGEMENT = 1.25;
+
+/**
+ * The square edge of the fallback Look when no `--look` is given, from each original's shorter edge (null when its
+ * header could not be read). 2000 stays whenever the median original reaches it within the Method stage's 1.25x
+ * ceiling, and whenever a size is unknown. Otherwise the frame is the largest standard square the median original fills
+ * without enlargement, so the photos Prepare holds are not all refused by Method as source-enlargement-required.
+ */
+export function releaseFallbackEdge(shorterEdges: readonly (number | null)[]): number {
+  if (!shorterEdges.length || shorterEdges.some(edge => edge === null)) return RELEASE_FALLBACK_EDGES[0];
+  const sorted = (shorterEdges as readonly number[]).slice().sort((a, b) => a - b);
+  const median = sorted[(sorted.length - 1) >> 1]!;
+  if (median * RELEASE_FALLBACK_ENLARGEMENT >= RELEASE_FALLBACK_EDGES[0]) return RELEASE_FALLBACK_EDGES[0];
+  return RELEASE_FALLBACK_EDGES.find(edge => edge <= median) ?? RELEASE_FALLBACK_EDGES[RELEASE_FALLBACK_EDGES.length - 1];
+}
+
+/** An original's shorter edge from its header, or null when the header does not say. */
+export function releaseShorterEdge(bytes: Uint8Array): number | null {
+  const size = parseImageMetadataDimensionsFromPrefix(bytes, bytes.byteLength);
+  return size ? Math.min(size.width, size.height) : null;
+}
+
+async function inventory(input: string, edges?: (number | null)[]) {
   // Fixture banks require explicit filenames; a folder CLI must never discover a research bank.
   if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const entries = await readdir(input, { withFileTypes: true });
@@ -172,7 +198,9 @@ async function inventory(input: string) {
     refuseHeldOutPath(entry.name);
     if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
-    sources.push({ source: entry.name, sha256: hash(await batchRead(join(input, entry.name), 128 * 1024 ** 2)) });
+    const bytes = await batchRead(join(input, entry.name), 128 * 1024 ** 2);
+    sources.push({ source: entry.name, sha256: hash(bytes) });
+    edges?.push(releaseShorterEdge(bytes));
   }
   if (!sources.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
   return sources;
@@ -184,9 +212,11 @@ async function resolveRelease(options: ReleaseOptions) {
   const input = await batchInput(requestedInput);
   const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
   if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
-  const sources = await inventory(input);
+  const edges: (number | null)[] = [];
+  const sources = await inventory(input, edges);
+  const edge = releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
-    : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: 2000, height: 2000 },
+    : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
       background: '#ffffff', margin: 0.075, shadow: 'keep', logos: { policy: 'remove' } })).definition;
   const invocation = await resolveLocalMethodInvocation(raw);
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
@@ -255,7 +285,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, catalogueRelease: true, resume: true, jobs: workers.jobs });
+        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs });
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     let report: ReturnType<typeof combineReleaseReport>;
