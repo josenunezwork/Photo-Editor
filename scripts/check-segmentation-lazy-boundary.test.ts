@@ -161,6 +161,29 @@ describe('segmentation built artifact evaluator', () => {
     ]);
   });
 
+  it('admits Ask’s object selector in the worker chunk only as a complete set', () => {
+    const prompt = [
+      '../../src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts',
+      '../../src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts',
+      '../../src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts',
+      '../../src/lib/segmentation/promptObjectModel.ts',
+      '../../src/lib/segmentation/sam2PromptEncode.ts',
+      '../../src/lib/segmentation/sam2MaskSelection.ts',
+    ];
+    const write = (sources: string[]) => {
+      const dist = artifact();
+      writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js.map'), JSON.stringify({ sources: [...WORKER_SOURCES, ...WORKER_ONLY_SOURCES, ...sources] }));
+      return dist;
+    };
+    expect(evaluateSegmentationLazyArtifact(write(prompt))).toEqual([]);
+    expect(evaluateSegmentationLazyArtifact(write(prompt.slice(1)))).toEqual([
+      'Segmentation lazy boundary: segmentation-worker-math-test.js is missing src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts',
+    ]);
+    expect(evaluateSegmentationLazyArtifact(write([...prompt, '../../src/ui/canvas/segmentation-lazy/promptSegmentationExtra.ts']))).toEqual([
+      'Segmentation lazy boundary: segmentation-worker-math-test.js contains unreviewed source ../../src/ui/canvas/segmentation-lazy/promptSegmentationExtra.ts',
+    ]);
+  });
+
   it('refuses UI initialization and UI sources in the worker chunk', () => {
     const dist = artifact();
     writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js'), 'import{ui}from"./local-segmentation-test.js";export{ui};');

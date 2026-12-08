@@ -1,0 +1,147 @@
+import workerUrl from './promptSegmentation.worker?worker&url';
+import { createLiteRtWorker } from './createLiteRtWorker';
+import type {
+  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
+} from './promptSegmentationProtocol';
+
+export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
+
+type WorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & { onmessage: ((event: MessageEvent<PromptSegmentationReply>) => void) | null; onerror: ((event: ErrorEvent) => void) | null; onmessageerror: ((event: MessageEvent) => void) | null };
+type Reply = PromptSegmentationReply;
+type Terminal = Exclude<Reply, { kind: 'progress' }>;
+
+interface Call { readonly onProgress?: (progress: PromptDownloadProgress) => void; readonly settle: (reply: Terminal) => void }
+
+/**
+ * Page side of Ask's on-device object selector. The worker starts on the first call, never at import, and the model
+ * download starts only from `prepare`, `encode` or `select`. Every call resolves to a typed outcome and never throws:
+ * `ok: false` means "use the classical pick". Aborting a call cancels that request only; the worker keeps its models.
+ */
+export class PromptSegmentationClient {
+  private worker: WorkerLike | null = null;
+  private nextId = 0;
+  private readonly calls = new Map<number, Call>();
+  constructor(private readonly createWorker: () => WorkerLike, private readonly wasmUrl: () => string) {}
+
+  private started(): WorkerLike {
+    if (this.worker) return this.worker;
+    const worker = this.createWorker();
+    const failed = () => {
+      if (this.worker !== worker) return;
+      this.worker = null;
+      worker.terminate();
+      const calls = [...this.calls.entries()]; this.calls.clear();
+      for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason: 'failed' });
+    };
+    worker.onmessage = ({ data }) => {
+      const call = this.calls.get(data.id);
+      if (!call) return;
+      if (data.kind === 'progress') { call.onProgress?.(data.progress); return; }
+      this.calls.delete(data.id);
+      call.settle(data);
+    };
+    worker.onerror = failed;
+    worker.onmessageerror = failed;
+    return this.worker = worker;
+  }
+
+  private request(build: (id: number) => PromptSegmentationRequest, options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; transfer?: Transferable[] } = {}): Promise<Terminal> {
+    const id = ++this.nextId;
+    if (options.signal?.aborted) return Promise.resolve({ id, kind: 'unavailable', reason: 'cancelled' });
+    let worker: WorkerLike;
+    try { worker = this.started(); } catch { return Promise.resolve({ id, kind: 'unavailable', reason: 'failed' }); }
+    return new Promise<Terminal>(resolve => {
+      const onAbort = () => {
+        if (!this.calls.delete(id)) return;
+        worker.postMessage({ kind: 'cancel', id } satisfies PromptSegmentationRequest);
+        resolve({ id, kind: 'unavailable', reason: 'cancelled' });
+      };
+      this.calls.set(id, {
+        ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+        settle: reply => { options.signal?.removeEventListener('abort', onAbort); resolve(reply); },
+      });
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+      try { worker.postMessage(build(id), options.transfer ?? []); }
+      catch { this.calls.delete(id); options.signal?.removeEventListener('abort', onAbort); resolve({ id, kind: 'unavailable', reason: 'failed' }); }
+    });
+  }
+
+  /** True when the model files are already on this device (no download, no network). */
+  async isCached(): Promise<boolean> {
+    const reply = await this.request(id => ({ kind: 'check-cached', id }));
+    return reply.kind === 'cached' && reply.cached;
+  }
+
+  /** Downloads (first use only) and compiles the models. */
+  async prepare(options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void } = {}): Promise<PromptOutcome<void>> {
+    const reply = await this.request(id => ({ kind: 'prepare', id, wasmUrl: this.wasmUrl() }), options);
+    return reply.kind === 'ready' ? { ok: true, value: undefined } : failure(reply);
+  }
+
+  /**
+   * Encodes the photo the person is marking (~135 ms warm on a laptop GPU) and keeps it resident under `sampleKey`
+   * (one photo at a time). `transfer` hands the frame's buffer to the worker instead of copying it.
+   */
+  async encode(options: { sampleKey: string; frame: PromptFrame; transfer?: boolean; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<{ encodeMs: number; reused: boolean }>> {
+    const { sampleKey, frame } = options;
+    const reply = await this.request(id => ({ kind: 'encode', id, wasmUrl: this.wasmUrl(), sampleKey, frame }), {
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      ...(options.transfer ? { transfer: [frame.rgba.buffer as ArrayBuffer] } : {}),
+    });
+    return reply.kind === 'encoded' ? { ok: true, value: { encodeMs: reply.encodeMs, reused: reply.reused } } : failure(reply);
+  }
+
+  /**
+   * One merged mask for the marked points on the resident photo. Points and `output` share one pixel space that
+   * covers the whole encoded photo (the document's, usually). `click` uses the first point; `stroke` takes the
+   * stroke's path and decodes sampled points along it (~6 ms each).
+   */
+  async decode(options: { sampleKey: string; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal }): Promise<PromptOutcome<PromptMask>> {
+    const { sampleKey, points, mode, output } = options;
+    const reply = await this.request(id => ({ kind: 'decode', id, sampleKey, points, mode, output: { width: output.width, height: output.height } }), options);
+    return reply.kind === 'mask' ? { ok: true, value: reply.mask } : failure(reply);
+  }
+
+  /**
+   * Point or Brush mark in one call: decodes, and when the photo is not resident encodes `frame()` first. `frame` is
+   * called at most once, only when needed.
+   */
+  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<PromptMask>> {
+    const first = await this.decode(options);
+    if (first.ok || first.reason !== 'not-encoded') return first;
+    let frame: PromptFrame;
+    try { frame = await options.frame(); } catch { return { ok: false, reason: 'failed' }; }
+    const encoded = await this.encode({ ...options, frame, transfer: false });
+    if (!encoded.ok) return encoded;
+    return this.decode(options);
+  }
+
+  /** Frees the resident photo's embeddings (the person closed or replaced the photo). */
+  async release(): Promise<void> {
+    if (!this.worker) return;
+    await this.request(id => ({ kind: 'release', id }));
+  }
+
+  /** Stops the worker and its models. For page teardown and tests; a cancelled click must not call this. */
+  dispose(): void {
+    const worker = this.worker; this.worker = null;
+    worker?.terminate();
+    const calls = [...this.calls.entries()]; this.calls.clear();
+    for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason: 'cancelled' });
+  }
+}
+
+function failure(reply: Terminal): { ok: false; reason: PromptUnavailableReason } {
+  return { ok: false, reason: reply.kind === 'unavailable' ? reply.reason : 'failed' };
+}
+
+let shared: PromptSegmentationClient | null = null;
+
+/** The page's one object selector client. Creating it starts nothing; its first call starts the worker. */
+export function promptSegmentationClient(): PromptSegmentationClient {
+  return shared ??= new PromptSegmentationClient(
+    () => createLiteRtWorker(workerUrl) as unknown as WorkerLike,
+    () => new URL('litert-wasm/', document.baseURI).href,
+  );
+}

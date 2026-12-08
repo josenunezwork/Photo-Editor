@@ -529,6 +529,7 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-upscale',
   'segmentation-worker-math',
   'objectSegmentation.worker',
+  'promptSegmentation.worker',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */

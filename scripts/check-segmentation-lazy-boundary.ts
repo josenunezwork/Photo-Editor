@@ -75,6 +75,16 @@ const WORKER_SEGMENTATION_SOURCES: readonly string[] = [
   'src/lib/segmentation/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
 ];
+// Ask's promptable object selector. Reviewed for the worker chunk now; they ship only once the Ask mark path imports
+// the client, and then all of them must ship together (one present means the selector is wired).
+const PROMPT_SEGMENTATION_WORKER_SOURCES: readonly string[] = [
+  'src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts',
+  'src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts',
+  'src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts',
+  'src/lib/segmentation/promptObjectModel.ts',
+  'src/lib/segmentation/sam2PromptEncode.ts',
+  'src/lib/segmentation/sam2MaskSelection.ts',
+];
 const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
   'src/lib/library/photoMeasurementWorker.ts',
@@ -203,7 +213,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   if (workerMathReachesUi(distPath, `segmentation-lazy/${worker}`)) {
     errors.push('Segmentation lazy boundary: worker math statically imports UI initialization');
   }
-  for (const file of files.filter(file => /^(?:projectPhotoPrepObject|objectSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
+  for (const file of files.filter(file => /^(?:projectPhotoPrepObject|objectSegmentation|promptSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
     const entry = `segmentation-lazy/${file}`;
     if (workerMathReachesUi(distPath, entry)) errors.push(`Worker module boundary: ${entry} statically imports UI initialization`);
   }
@@ -211,7 +221,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   for (const directory of ['agent-lazy', 'marketplace-batch-lazy', 'worker-lazy']) {
     const path = resolve(distPath, directory);
     if (!existsSync(path)) continue;
-    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|objectSegmentation\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
+    for (const file of readdirSync(path).filter(file => /^(?:askPreparation\.worker|pixelPreparation\.worker|subjectCutout\.worker|objectSegmentation\.worker|promptSegmentation\.worker|agent-set-pixels|set-photo-math)-[^/]+\.js$/u.test(file))) {
       if (workerMathReachesUi(distPath, `${directory}/${file}`)) {
         errors.push(`Worker module boundary: ${directory}/${file} statically imports UI initialization`);
       }
@@ -222,7 +232,8 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
     return ['Segmentation lazy boundary: missing local-segmentation, segmentation-worker-math or litert-runtime sourcemap'];
   }
   const expectedLocalSources = reviewedSources.filter(source => !WORKER_SEGMENTATION_SOURCES.includes(source));
-  const expectedWorkerSources = [...WORKER_SEGMENTATION_SOURCES, ...WORKER_ONLY_SEGMENTATION_SOURCES];
+  const promptSelectorWired = workerSources.some(source => PROMPT_SEGMENTATION_WORKER_SOURCES.some(prompt => source.endsWith(prompt)));
+  const expectedWorkerSources = [...WORKER_SEGMENTATION_SOURCES, ...WORKER_ONLY_SEGMENTATION_SOURCES, ...(promptSelectorWired ? PROMPT_SEGMENTATION_WORKER_SOURCES : [])];
   for (const [file, sources, expected] of [
     [local, localSources, expectedLocalSources],
     [worker, workerSources, expectedWorkerSources],
