@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4c6860db28308b49440da6fac50c7a8ec11dce51",
-  "editorRevision": "4c6860db28308b49440da6fac50c7a8ec11dce51",
+  "qualifiedBase": "594835288f3dff161fe6f5a5d0f13ef0c7229bc3",
+  "editorRevision": "594835288f3dff161fe6f5a5d0f13ef0c7229bc3",
   "files": [
     {
       "path": "index.html",
@@ -1501,7 +1501,7 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "b8638b4afd821144e4b5ec69f84fea51ea0ca990f110b278ca1ae489bbe381f2",
+      "sha256": "0ca95fc143a264b5933c9687d56b92bca2db4ab9722df54168a9b26f7d9ab020",
       "bytes": 100323
     },
     {
@@ -1651,7 +1651,7 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "58f84bccc49793f1d2258fb0ed8a3a7ab63b9ed3b7ede4759813890ec547c2df",
+      "sha256": "e0d186153406c3c8a129b5b18d8b46787d4536021ed7a1698d32546a615d640f",
       "bytes": 299592
     },
     {
@@ -10981,7 +10981,7 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "c3df6ff258c9a91c3cddfd1fe277258da6e684253784037d2cb046828ea8b427",
+      "sha256": "f88aad73e31538b1641c9b0a47a3f6516f0db132238da5c296e820ba828b269b",
       "bytes": 123583
     },
     {
@@ -11106,7 +11106,7 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
-      "sha256": "8a78d5c2d16f78c0f26d5a91216fc35a01cbe0ecf4d970be6226352e5702a176",
+      "sha256": "eb16b5e7b6150e9636a454a1bd664b429e28183937149974d5add8de77fe302f",
       "bytes": 1440
     },
     {
@@ -11721,7 +11721,7 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
-      "sha256": "227dad24258c4e60e46a3aa4df4fd5abae63d1c042976923f8f114e058e9882d",
+      "sha256": "141466bdc13415243c58b71784cf84808823440459c9374f2ac230d577c60f7d",
       "bytes": 5872
     },
     {
