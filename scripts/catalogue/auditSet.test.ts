@@ -147,4 +147,23 @@ describe('audit-set', () => {
     expect(folderCanvasEdge([])).toBe(2000);
     expect(folderCanvasEdge([1000, 1000])).toBe(1000);
   });
+  it('the worked example in the manual is the table the tool prints for synthetic sizes', async () => {
+    const files: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 12; i++) files[`img-0${String(i + 1).padStart(2, '0')}.png`] = photo(1600, WARM, FG[i % FG.length]!);
+    files['img-017.png'] = photo(1600, [40, 70, 120], FG[0]!);
+    files['img-093.png'] = photo(600, WARM, FG[1]!);
+    files['img-101.png'] = photo(1100, WARM, FG[2]!);
+    // 1300 x 1.25 = 1625 reaches a 1600 px canvas, so the audit never lists such a source.
+    files['img-102.png'] = photo(1300, WARM, FG[3]!);
+    const { input } = await folder(files);
+    const audit = await auditCatalogueSet({ input });
+    expect(audit.target?.target.height).toBe(1600);
+    expect(audit.drift.map(row => row.source)).not.toContain('img-102.png');
+    const printed = formatAuditTable(audit).split('\n');
+    const printedTable = printed.slice(printed.indexOf('Photo | Why | $0 unlock'));
+    const manual = await readFile('docs/manual/catalogue.md', 'utf8');
+    const block = /```text\nSet audit:[^\n]*\n(?:[^`]*?)(Photo \| Why \| \$0 unlock\n[^`]*?)```/u.exec(manual);
+    expect(block, 'the worked example block is missing from the manual').not.toBeNull();
+    expect(block![1]!.trimEnd().split('\n')).toEqual(printedTable);
+  });
 });
