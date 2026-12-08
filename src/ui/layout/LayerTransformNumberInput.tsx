@@ -39,6 +39,7 @@ export function LayerTransformNumberInput({ value, onCommit, onFocus, ...props }
   return (
     <div className="min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0">
       <NumberInput
+        scrub
         {...props}
         className="!px-1"
         data-draft-active={draft === null ? undefined : 'true'}

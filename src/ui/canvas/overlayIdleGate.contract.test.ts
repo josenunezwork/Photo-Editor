@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { overlayRepaintIsRedundant, type OverlayLiveSignature } from './CanvasView';
+import { ANTS_COMMITTED_STEP_MS, antsDashStep, overlayRepaintIsRedundant, type OverlayLiveSignature } from './CanvasView';
 
 const CANVAS_VIEW = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
 
@@ -55,6 +55,8 @@ function signature(overrides: Partial<OverlayLiveSignature> = {}): OverlayLiveSi
     quickMaskRevision: -1,
     selectionCarry: null,
     pressBlocked: false,
+    antsCommittedStep: 0,
+    antsPreviewStep: 0,
     ...overrides,
   };
 }
@@ -63,34 +65,49 @@ describe('overlay idle repaint fence — behaviour', () => {
   it('always paints the first frame of an effect instance, however quiet the inputs', () => {
     // The canvas still holds the PREVIOUS instance's pixels after a teardown, so
     // a restart whose new inputs draw nothing must still clear them.
-    expect(overlayRepaintIsRedundant(null, signature(), false)).toBe(false);
-    expect(overlayRepaintIsRedundant(null, signature(), true)).toBe(false);
-    expect(overlayRepaintIsRedundant(null, signature({ reducedMotion: true }), true)).toBe(false);
+    expect(overlayRepaintIsRedundant(null, signature())).toBe(false);
+    expect(overlayRepaintIsRedundant(null, signature({ reducedMotion: true }))).toBe(false);
   });
 
   it('skips a frame whose live inputs are identical to the painted one', () => {
     const painted = signature();
-    expect(overlayRepaintIsRedundant(painted, signature(), false)).toBe(true);
-    expect(overlayRepaintIsRedundant(painted, { ...painted }, false)).toBe(true);
+    expect(overlayRepaintIsRedundant(painted, signature())).toBe(true);
+    expect(overlayRepaintIsRedundant(painted, { ...painted })).toBe(true);
   });
 
-  it('never skips while marching ants are on screen and motion is allowed', () => {
-    const painted = signature();
-    expect(overlayRepaintIsRedundant(painted, signature(), true)).toBe(false);
+  it('repaints live ants only when their dash steps, not on every display frame', () => {
+    // One second of a 120 Hz display with a committed selection on screen.
+    let painted: OverlayLiveSignature | null = null;
+    let paints = 0;
+    for (let frame = 0; frame < 120; frame += 1) {
+      const live = signature({ antsCommittedStep: antsDashStep(1000 + frame * (1000 / 120), ANTS_COMMITTED_STEP_MS, false) });
+      if (!overlayRepaintIsRedundant(painted, live)) { paints += 1; painted = live; }
+    }
+    // 12.5 steps a second, plus the instance's first frame.
+    expect(paints).toBeGreaterThanOrEqual(12);
+    expect(paints).toBeLessThanOrEqual(14);
   });
 
-  it('skips again under reduced motion, where antsPhase is pinned to 0', () => {
+  it('steps the dash offset in whole pixels and pins it under reduced motion', () => {
+    expect(antsDashStep(0, 80, false)).toBe(0);
+    expect(antsDashStep(79.9, 80, false)).toBe(0);
+    expect(antsDashStep(80, 80, false)).toBe(1);
+    expect(Number.isInteger(antsDashStep(123_456.7, 120, false))).toBe(true);
+    expect(antsDashStep(123_456.7, 80, true)).toBe(0);
+  });
+
+  it('skips under reduced motion, where both steps are pinned to 0', () => {
     const painted = signature({ reducedMotion: true });
-    expect(overlayRepaintIsRedundant(painted, signature({ reducedMotion: true }), true)).toBe(true);
+    expect(overlayRepaintIsRedundant(painted, signature({ reducedMotion: true }))).toBe(true);
   });
 
   it('repaints once in BOTH directions when the motion preference flips under live ants', () => {
-    const animating = signature({ reducedMotion: false });
+    const animating = signature({ reducedMotion: false, antsCommittedStep: 41 });
     const pinned = signature({ reducedMotion: true });
-    expect(overlayRepaintIsRedundant(animating, pinned, true)).toBe(false);
-    expect(overlayRepaintIsRedundant(pinned, animating, true)).toBe(false);
+    expect(overlayRepaintIsRedundant(animating, pinned)).toBe(false);
+    expect(overlayRepaintIsRedundant(pinned, animating)).toBe(false);
     // …and settles immediately afterwards rather than repainting forever.
-    expect(overlayRepaintIsRedundant(pinned, signature({ reducedMotion: true }), true)).toBe(true);
+    expect(overlayRepaintIsRedundant(pinned, signature({ reducedMotion: true }))).toBe(true);
   });
 
   it('repaints when any one live member moves, with every other member held equal', () => {
@@ -109,10 +126,12 @@ describe('overlay idle repaint fence — behaviour', () => {
       { quickMaskRevision: 7 },
       { selectionCarry: { x: 3, y: 0 } },
       { pressBlocked: true },
+      { antsCommittedStep: 1 },
+      { antsPreviewStep: 1 },
     ];
     for (const override of moved) {
       expect(
-        overlayRepaintIsRedundant(painted, signature(override), false),
+        overlayRepaintIsRedundant(painted, signature(override)),
         'a change to ' + Object.keys(override).join('+') + ' must repaint',
       ).toBe(false);
     }
@@ -124,8 +143,8 @@ describe('overlay idle repaint fence — behaviour', () => {
     // writer mutates a point in place, which is the unrecoverable direction.
     const point = { x: 10, y: 20 };
     const painted = signature({ cursor: point });
-    expect(overlayRepaintIsRedundant(painted, signature({ cursor: point }), false)).toBe(true);
-    expect(overlayRepaintIsRedundant(painted, signature({ cursor: { x: 10, y: 20 } }), false)).toBe(false);
+    expect(overlayRepaintIsRedundant(painted, signature({ cursor: point }))).toBe(true);
+    expect(overlayRepaintIsRedundant(painted, signature({ cursor: { x: 10, y: 20 } }))).toBe(false);
   });
 
   it('repaints when one quick-mask session is replaced by another at the same revision', () => {
@@ -138,8 +157,8 @@ describe('overlay idle repaint fence — behaviour', () => {
     const first = { revision: 1 };
     const second = { revision: 1 };
     const painted = signature({ quickMaskSession: first, quickMaskRevision: 1 });
-    expect(overlayRepaintIsRedundant(painted, signature({ quickMaskSession: second, quickMaskRevision: 1 }), false)).toBe(false);
-    expect(overlayRepaintIsRedundant(painted, signature({ quickMaskSession: first, quickMaskRevision: 1 }), false)).toBe(true);
+    expect(overlayRepaintIsRedundant(painted, signature({ quickMaskSession: second, quickMaskRevision: 1 }))).toBe(false);
+    expect(overlayRepaintIsRedundant(painted, signature({ quickMaskSession: first, quickMaskRevision: 1 }))).toBe(true);
   });
 
   it('repaints a live quick-mask stroke, whose session object is mutated in place', () => {
@@ -147,7 +166,7 @@ describe('overlay idle repaint fence — behaviour', () => {
     const painted = signature({ quickMaskSession: session, quickMaskRevision: session.revision });
     session.revision += 1;
     const live = signature({ quickMaskSession: session, quickMaskRevision: session.revision });
-    expect(overlayRepaintIsRedundant(painted, live, false)).toBe(false);
+    expect(overlayRepaintIsRedundant(painted, live)).toBe(false);
   });
 });
 
@@ -156,7 +175,7 @@ describe('overlay idle repaint fence — wiring', () => {
     const effect = overlayEffectSource();
     const drawStart = effect.indexOf('const draw = () => {');
     expect(drawStart).toBeGreaterThan(-1);
-    const gate = effect.indexOf('overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)', drawStart);
+    const gate = effect.indexOf('overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature)', drawStart);
     const clear = effect.indexOf('context.clearRect(0, 0, canvasSize.width, canvasSize.height)', drawStart);
     const transform = effect.indexOf('context.setTransform(canvasSize.dpr', drawStart);
     expect(gate, 'the fence is gone from draw()').toBeGreaterThan(-1);
@@ -181,14 +200,17 @@ describe('overlay idle repaint fence — wiring', () => {
     expect(declaration).toBeLessThan(drawStart);
   });
 
-  it('ORs all three ants boundaries, so a preview-only selection keeps animating', () => {
+  it('steps all three ants boundaries, so a preview-only selection keeps animating', () => {
     const effect = overlayEffectSource();
-    const start = effect.indexOf('const antsPresent =');
+    const start = effect.indexOf('const previewAntsPresent =');
     expect(start).toBeGreaterThan(-1);
     const declaration = effect.slice(start, effect.indexOf(';', start));
-    expect(declaration).toContain('committedSelectionBoundary !== null');
     expect(declaration).toContain('wandPreviewBoundary !== null');
     expect(declaration).toContain('overlayPreviewBoundary !== null');
+    expect(effect).toContain('const committedAntsPresent = committedSelectionBoundary !== null;');
+    // The ants draw with the step the fence compared, never a fresher clock read.
+    expect(effect).not.toMatch(/drawMarchingAnts\([^)]*performance\.now/u);
+    expect(effect.match(/drawMarchingAnts\(context, \w+, liveSignature\.ants(Committed|Preview)Step/gu)).toHaveLength(4);
   });
 
   it('carries the quick-mask revision, not just the session identity', () => {

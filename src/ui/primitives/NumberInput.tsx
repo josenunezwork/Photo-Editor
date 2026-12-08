@@ -1,7 +1,8 @@
-import { forwardRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { forwardRef, useCallback, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
 
+import { useLabelScrub } from './labelScrub';
 import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInputMeta';
 import { Tooltip } from './Tooltip';
 
@@ -23,6 +24,11 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
    */
   inputRef?: Ref<HTMLInputElement>;
   label: string;
+  /**
+   * Dragging the visible label scrubs the value (`useLabelScrub`). Only for a
+   * field that commits once when it loses focus; `DraftNumberInput` opts in.
+   */
+  scrub?: boolean;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
@@ -32,11 +38,19 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   inputRef,
   label,
   className,
+  scrub = false,
   tooltip,
   tooltipSide = 'bottom',
   ...props
 }, ref) {
   const disabled = Boolean(props.disabled);
+  const fieldRef = useRef<HTMLInputElement | null>(null);
+  const setFieldRef = useCallback((node: HTMLInputElement | null) => {
+    fieldRef.current = node;
+    if (typeof inputRef === 'function') inputRef(node);
+    else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
+  }, [inputRef]);
+  const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   const inputClassName = clsx(
     'control-field focus-ring numeric h-7 min-w-0 w-full rounded border border-control bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
     disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
@@ -50,7 +64,15 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   // hard 32px: "R" stops spending 39% of an 82px Color cell, and "Width %"
   // stops wrapping onto a second line in the Inspector. The floor keeps
   // single-character labels in a column across a mixed X / Y / Deg row.
-  const labelSpan = label ? <span className="min-w-[24px] shrink-0 whitespace-nowrap text-secondary">{label}</span> : null;
+  const labelSpan = label ? (
+    <span
+      className={clsx('min-w-[24px] shrink-0 whitespace-nowrap text-secondary', labelScrub && 'cursor-ew-resize touch-none select-none')}
+      data-scrub-label={labelScrub ? '' : undefined}
+      {...labelScrub}
+    >
+      {label}
+    </span>
+  ) : null;
 
   if (disabled && disabledTooltipContent) {
     const displayValue = numberInputDisplayValue(props.value, props.placeholder);
@@ -85,7 +107,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       {labelSpan}
       <input
         className={inputClassName}
-        ref={inputRef}
+        ref={setFieldRef}
         type="number"
         {...props}
       />

@@ -909,6 +909,47 @@ describe('the canvas cursor agrees with the press before it happens', () => {
     unmount();
   });
 
+  // The tools that stroke only layer pixels, on a layer with a mask: the cursor
+  // refuses the mask exactly when the real press backs nothing up.
+  const maskTools = ['dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'] as const;
+  const backups = (bridge: LayerResourceBridge) => [bridge.copyLayer, bridge.copyMask, bridge.stageLayerBackup, bridge.beginLazyLayerBackup, bridge.beginLazyMaskBackup]
+    .reduce((count, fn) => count + (fn ? vi.mocked(fn).mock.calls.length : 0), 0);
+  const maskedDocument = () => { const b = blank(); return updateLayer(b, b.activeLayerId!, (layer) => ({ ...layer, hasMask: true })); };
+  it.each(maskTools.flatMap((tool) => [[tool, 'mask'], [tool, 'layer']] as const))('%s pressed on the %s of a masked layer', (activeTool, kind) => {
+    const made = maskedDocument();
+    act(() => {
+      useEditorStore.getState().setDocument(made);
+      useEditorStore.getState().setActiveEditTarget({ layerId: made.activeLayerId!, kind });
+    });
+    const bridge = useEditorStore.getState().resourceBridge!;
+    // A compositor whose layer read refuses: a layer press backs up, then stops.
+    const compositor = { readLayerPixelsSrgb: () => null } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool, showToast: vi.fn(), compositor } });
+    expect(result.current.pressBlock?.kind ?? null).toBe(kind === 'mask' ? 'mask' : null);
+    expect(result.current.cursorClass).toBe(kind === 'mask' ? 'cursor-not-allowed' : 'cursor-crosshair');
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    expect(backups(bridge) > 0, 'the press started a stroke').toBe(kind === 'layer');
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    unmount();
+  });
+
+  it('Healing on a mask is refused by the press, as the cursor says', () => {
+    const made = maskedDocument();
+    act(() => {
+      useEditorStore.getState().setDocument(made);
+      useEditorStore.getState().setActiveEditTarget({ layerId: made.activeLayerId!, kind: 'mask' });
+      useEditorStore.getState().updateToolOptions({ healAutomatic: true });
+    });
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'heal' as const, showToast, compositor: {} as unknown as Compositor } });
+    expect(result.current.pressBlock?.kind).toBe('mask');
+    act(() => result.current.onPointerDown(pointerDown(12, 12)));
+    expect(showToast).toHaveBeenCalledWith('Healing needs an unlocked, untransformed raster layer.', 'info');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount();
+  });
+
   it('shows the Clone source target while Alt is held, and the plain crosshair after', () => {
     act(() => useEditorStore.getState().setDocument(blank()));
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone' as const, showToast: vi.fn() } });
@@ -920,5 +961,79 @@ describe('the canvas cursor agrees with the press before it happens', () => {
     act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: true }));
     expect(result.current.cursorClass).toBe('cursor-clone-source');
     unmount();
+  });
+});
+
+describe('the Color Picker hover swatch', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, pickerSampleMerged: true, pickerSampleSize: 1 },
+    });
+  });
+  afterEach(() => { useEditorStore.getState().setResourceBridge(null); vi.restoreAllMocks(); });
+
+  function hover(x: number, y: number, buttons = 0): PointerEvent<HTMLElement> {
+    return { ...pointerDown(x, y), type: 'pointermove', buttons } as PointerEvent<HTMLElement>;
+  }
+
+  it('shows the colour a click would pick, read when the pointer settles, and never during a press', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const runFrames = () => { const due = frames.splice(0); for (const callback of due) callback(performance.now()); };
+    const settle = () => { vi.runOnlyPendingTimers(); runFrames(); };
+    let clock = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const captureCompositeRectSample = vi.fn((_document: unknown, rect: { width: number; height: number }) => ({
+      data: new Uint8Array(rect.width * rect.height * 4).fill(0).map((_, index) => [0x33, 0x66, 0x99, 0xff][index % 4]!),
+      width: rect.width,
+      height: rect.height,
+    }));
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'loupe')));
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'picker' as const, showToast: vi.fn(), compositor: { captureCompositeRectSample } as unknown as Compositor },
+    });
+    const loupe = globalThis.document.createElement('div');
+    loupe.hidden = true;
+    loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-hex></span>';
+    result.current.pickerLoupeRef.current = loupe;
+
+    // The first move reads on the next frame; a second move in the same frame adds nothing.
+    act(() => { result.current.onPointerMove(hover(10, 10)); result.current.onPointerMove(hover(11, 10)); });
+    expect(captureCompositeRectSample).not.toHaveBeenCalled();
+    runFrames();
+    expect(captureCompositeRectSample).toHaveBeenCalledTimes(1);
+    expect(loupe.hidden).toBe(false);
+    expect(loupe.dataset.pickerLoupe).toBe('#336699');
+    expect(loupe.querySelector('[data-picker-loupe-hex]')?.textContent).toBe('#336699');
+
+    // Moving on soon after: the swatch follows the pointer, and reads again only once it settles.
+    clock += 10;
+    act(() => result.current.onPointerMove(hover(20, 20)));
+    runFrames();
+    expect(captureCompositeRectSample).toHaveBeenCalledTimes(1);
+    settle();
+    expect(captureCompositeRectSample).toHaveBeenCalledTimes(2);
+    // Over the same document pixel it does not read again.
+    clock += 300;
+    act(() => result.current.onPointerMove(hover(20.4, 20.2)));
+    settle();
+    expect(captureCompositeRectSample).toHaveBeenCalledTimes(2);
+
+    // A press hides it, and off the photo it hides instead of showing a stale colour.
+    act(() => result.current.onPointerMove(hover(20, 20, 1)));
+    expect(loupe.hidden).toBe(true);
+    clock += 100;
+    act(() => result.current.onPointerMove(hover(200, 200)));
+    settle();
+    expect(captureCompositeRectSample).toHaveBeenCalledTimes(2);
+    expect(loupe.hidden).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount();
+    vi.useRealTimers();
   });
 });
