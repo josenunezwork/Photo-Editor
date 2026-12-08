@@ -103,14 +103,11 @@ const MAX_FINGERPRINT_DEPTH = 128;
 interface FingerprintView { readonly view: ArrayBufferView; readonly dataView: boolean; }
 interface FingerprintBudget { nodes: number; bytes: number; maximumBytes: number; readonly views: FingerprintView[]; }
 
-// Intrinsic accessors: an own `buffer`/`byteOffset`/`byteLength` property on a view can never redirect the hash.
-const accessor = (target: object, key: string) => Object.getOwnPropertyDescriptor(target, key)!.get! as (this: unknown) => unknown;
+// Read through the built-in accessors: an own `buffer`/`byteOffset`/`byteLength` property on a view cannot redirect the hash.
 const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
-const typedArrayAccessors = [accessor(typedArrayPrototype, 'buffer'), accessor(typedArrayPrototype, 'byteOffset'), accessor(typedArrayPrototype, 'byteLength')] as const;
-const dataViewAccessors = [accessor(DataView.prototype, 'buffer'), accessor(DataView.prototype, 'byteOffset'), accessor(DataView.prototype, 'byteLength')] as const;
 function viewBytes(entry: FingerprintView): Uint8Array {
-  const [buffer, byteOffset, byteLength] = entry.dataView ? dataViewAccessors : typedArrayAccessors;
-  return new Uint8Array(buffer.call(entry.view) as ArrayBuffer, byteOffset.call(entry.view) as number, byteLength.call(entry.view) as number);
+  const field = (key: string) => Reflect.get(entry.dataView ? DataView.prototype : typedArrayPrototype, key, entry.view) as number;
+  return new Uint8Array(field('buffer') as unknown as ArrayBuffer, field('byteOffset'), field('byteLength'));
 }
 
 function binaryViewFingerprint(value: object, budget: FingerprintBudget): string | null | undefined {
