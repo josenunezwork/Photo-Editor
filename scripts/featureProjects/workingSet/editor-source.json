@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f0d32c7f4079068db45eae65625b4f99ce93fffe",
-  "editorRevision": "f0d32c7f4079068db45eae65625b4f99ce93fffe",
+  "qualifiedBase": "6d4f693a4f983c44a03db6ed23fe55c89ba19b0a",
+  "editorRevision": "6d4f693a4f983c44a03db6ed23fe55c89ba19b0a",
   "files": [
     {
       "path": "index.html",
@@ -16780,6 +16780,11 @@
       "bytes": 840
     },
     {
+      "path": "src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts",
+      "sha256": "10e7a86ea5b4da77c546ac9db17e34b46f6bb1b312031ac41bcdb6a4fe8f381a",
+      "bytes": 48817
+    },
+    {
       "path": "src/ui/projects/catalogue-flow/useProjectRunTileState.ts",
       "sha256": "ece26a84e9f1ff9a6ef29cc22cf5786f757155eeac9d7ca457ba96249dfe1a80",
       "bytes": 2023
@@ -17151,8 +17156,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "5e090093f36fa493e57ba808d3bb0b57220a1abe87a6cd06afe520b9f288ea77",
-      "bytes": 164599
+      "sha256": "dbff94a6a289d5477472336f25ba5ee533f3f5d588b219ebcd36fee7d983a822",
+      "bytes": 124438
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
