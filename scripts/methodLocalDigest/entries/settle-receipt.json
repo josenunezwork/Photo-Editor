@@ -1,15 +1,15 @@
 {
-  "base": "6078666cddef60fa1e76160c900fe253a53e3898cdf2bb868ec9301adcf76f0c",
-  "accepted": "d5b87c21acfeebc589e8923383118bef71028033a9d8a52605c6c4096a3524fe",
+  "base": "d5b87c21acfeebc589e8923383118bef71028033a9d8a52605c6c4096a3524fe",
+  "accepted": "860c367a2da4a65dc779a0eb3a4837ae8e7e7d001e5476f74a3c77b834dc537b",
   "declarations": [
     {
-      "lane": "mtcedge",
+      "lane": "a-tiles",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+        "src/lib/automation/project/jobs/projectMethodTypes.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Saved Looks with shadow keep render differently. On sweeps darker than off-white, studioSweepCutout peels floor shade a coloured product's mask swallowed (it rendered as a torn, backdrop-coloured band), so the product box can shrink and need more enlargement than the Look allows. The look runner (filterStudioShadowStrokes) keeps shade tinted by a tinted floor or by product bounce light with a soft weight instead of a hard neutral cut, and carries it under the matte's soft edge (no light torn line where product meets shadow, also on white sweeps). The rim pass gives a sharpening halo brighter than a visibly darker backdrop no coverage. Ask and other callers stay bit-identical (subjectBackgroundFill merge-base guard passes)."
+      "kind": "equivalent",
+      "reason": "Adds an in-memory record of which photos the parallel run is making (published to grid tiles, removed when the run ends). It reads no pixels, changes no worker request, candidate, commit order or stored record, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
