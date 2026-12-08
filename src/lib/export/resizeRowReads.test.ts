@@ -8,13 +8,12 @@ function countedSource(width: number, height: number) {
   for (let i = 0; i < data.length; i++) data[i] = (i * 31) & 255;
   const counts = { reads: 0 };
   const proxy = new Proxy(data, {
-    get(target, key, receiver) {
+    get(target, key) {
       if (typeof key === 'string' && key.length > 0 && key.charCodeAt(0) >= 48 && key.charCodeAt(0) <= 57) counts.reads++;
       const value = Reflect.get(target, key, target) as unknown;
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
-  void 0;
   return { source: { width, height, data: proxy as Uint8Array }, plain: { width, height, data }, counts };
 }
 
