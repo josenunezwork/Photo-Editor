@@ -4,6 +4,9 @@ export const ASK_AREA_COPY = Object.freeze({
   removeAreaTooltip: 'Remove the marked area',
   pointTool: 'Point at Object',
   pointToolShort: 'Point',
+  /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
+  pointToolLabel: 'Mark an object in Ask: Point',
+  brushToolLabel: 'Mark an area in Ask: Brush',
   pointToolTooltip: 'Click an object on the photo to mark it',
   brushTool: 'Brush Area',
   brushToolShort: 'Brush',

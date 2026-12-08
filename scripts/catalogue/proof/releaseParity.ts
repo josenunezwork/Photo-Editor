@@ -5,7 +5,7 @@ import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '../../../tests/ru
 import { batchInput, batchRead, refuseHeldOutPath } from '../batchJournal';
 import { canonical, hash } from '../identity';
 import type { MethodRunRow } from '../methodRun';
-import { combineReleaseReport } from '../release';
+import { combineReleaseReport, releaseFallbackEdge, releaseLongEdge } from '../release';
 import type { ImageRow } from '../report';
 
 // This proof reads registered development filenames only; the folder commands see staging copies.
@@ -52,6 +52,7 @@ const names = [
 await mkdir(root);
 const input = join(root, 'input'); await mkdir(input);
 const sourceRecords: { source: string; original: string; sha256: string }[] = [];
+const longEdges: (number | null)[] = [];
 try {
   for (const group of names) for (const name of group.names) {
     let original = refuseHeldOutPath(join(smb, group.folder, name));
@@ -60,6 +61,7 @@ try {
     const source = group.folder + '--' + name;
     await copyFile(await batchInput(original), join(input, source));
     sourceRecords.push({ source, original: relative(smb, original), sha256: hash(bytes) });
+    longEdges.push(releaseLongEdge(bytes));
   }
   if (sourceRecords.length !== 142) throw new Error('Expected exactly 142 development originals.');
 
@@ -74,11 +76,13 @@ try {
   const manualStart = performance.now();
   const work = join(root, 'manual'); await mkdir(work);
   const files = sourceRecords.map(record => record.source).sort();
+  // The documented hand route sizes its Look the way the command's default does.
+  const edge = releaseFallbackEdge(longEdges);
   await writeFile(join(work, 'listings.json'), JSON.stringify({
     listings: files.map((path, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path }] })),
   }, null, 2));
   await writeFile(join(work, 'spec.json'), JSON.stringify({
-    version: 1, background: '#ffffff', shadow: 'keep', sizes: [{ name: 'square', width: 2000, height: 2000 }],
+    version: 1, background: '#ffffff', shadow: 'keep', sizes: [{ name: 'square', width: edge, height: edge }],
     format: 'jpeg', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null, filename: '{listingId}-{n}.{ext}',
     blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'], stages: { separation: 'editor', tone: 'match' },
   }, null, 2));
@@ -91,12 +95,13 @@ try {
   const held = [...new Set(manifest.rows.filter(row => row.status === 'held' && row.approvedForRelease === false)
     .map(sourcePath).filter(path => !approved.has(path)))];
   await writeFile(join(work, 'prepare-held-sources.json'), JSON.stringify(held, null, 2) + '\n');
+  await writeFile(join(work, 'witness-sources.json'), JSON.stringify(files, null, 2) + '\n');
   const look = join(work, 'remove-logo.look.json');
-  await step('scripts/method.ts', ['create', '--file', look, '--name', 'Catalogue fallback', '--size', '2000x2000',
+  await step('scripts/method.ts', ['create', '--file', look, '--name', 'Catalogue fallback', '--size', `${edge}x${edge}`,
     '--background', '#ffffff', '--margin', '0.075', '--shadow', 'keep', '--remove-logo'], [0]);
   // The command runs Method with one worker; the hand route names the same worker count.
   if (held.length) await step('scripts/method.ts', ['run', '--method', look, '--in', input, '--out', join(work, 'method'),
-    '--sources', '@' + join(work, 'prepare-held-sources.json'), '--catalogue-release', '--json', '--jobs', '1'], [0, 2]);
+    '--sources', '@' + join(work, 'prepare-held-sources.json'), '--witness-sources', '@' + join(work, 'witness-sources.json'), '--catalogue-release', '--json', '--jobs', '1'], [0, 2]);
   const manualMs = performance.now() - manualStart;
   const handMethod = held.length ? await json<MethodReceipt>(join(work, 'method/receipt.json')) : null;
   const commandManifest = await json<PrepareManifest>(join(out, 'prepared/manifest.json'));

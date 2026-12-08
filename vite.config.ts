@@ -429,6 +429,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
+  // Ask Point picks run in the subject-cutout worker; prefix rules would place these in marketplace-batch / agent-run (UI).
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/areaMaskFeather.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
@@ -1721,7 +1726,12 @@ const LIBHEIF_BUNDLE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHE
  * imports this one precached file at run time instead of inlining its own ~650 kB copy (worker builds
  * are IIFE, which inlines every `import()`).
  */
-export const LIBHEIF_PAGE_CHUNK_FILE = `assets/libheif-bundle-${createHash('sha256').update(readFileSync(LIBHEIF_BUNDLE_SOURCE)).digest('hex').slice(0, 8)}.js`;
+let libheifPageChunkFile: string | null = null;
+/** Read on first use, not at config load: tools that only load this config (vite-node eval scripts, vitest) must not need the decoder package installed. */
+export function libheifPageChunkFileName(): string {
+  libheifPageChunkFile ??= `assets/libheif-bundle-${createHash('sha256').update(readFileSync(LIBHEIF_BUNDLE_SOURCE)).digest('hex').slice(0, 8)}.js`;
+  return libheifPageChunkFile;
+}
 
 /** Worker-build rewrite of `foreignImageDecode.ts`'s decoder import to the page file; any other libheif import in a worker fails the build. */
 export function libheifFromPageChunk(): Plugin {
@@ -1734,7 +1744,7 @@ export function libheifFromPageChunk(): Plugin {
       if (!id.endsWith('/src/lib/image/foreignImageDecode.ts')) return null;
       if (!source.includes(literal)) this.error(`foreignImageDecode.ts no longer contains ${literal}; update the worker-build rewrite with it.`);
       // Every worker-build output root is one directory below the app root (`workerOutputFileName`, `workerEntryFileName`).
-      const pageFile = `import(/* @vite-ignore */ new URL('../${LIBHEIF_PAGE_CHUNK_FILE}', self.location.href).href)`;
+      const pageFile = `import(/* @vite-ignore */ new URL('../${libheifPageChunkFileName()}', self.location.href).href)`;
       return { code: source.replace(literal, pageFile), map: null };
     },
     resolveId(source, importer) {
@@ -1751,7 +1761,7 @@ export function sharedChunkFileName(chunk: {
 }): string {
   if (chunk.facadeModuleId?.endsWith(`/node_modules/${LIBHEIF_BUNDLE_SPECIFIER}`)) {
     if (chunk.moduleIds.length !== 1) throw new Error(`The HEIC decoder chunk must hold only ${LIBHEIF_BUNDLE_SPECIFIER}; it holds ${chunk.moduleIds.join(', ')}.`);
-    return LIBHEIF_PAGE_CHUNK_FILE;
+    return libheifPageChunkFileName();
   }
   const original = emittedChunkFileName(chunk.name);
   if (chunk.facadeModuleId !== null) return original;

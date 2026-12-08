@@ -13,6 +13,7 @@ import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProvi
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
+import { LamaNativeRunner, lamaNativeConfiguration } from './generalImageWorker/lamaNativeRunner';
 import { waitForSam31Startup } from './generalImageWorker/sam31StartupWait';
 import { removedWorkerFlagMessage } from './generalImageWorker/removedWorkerFlags';
 
@@ -61,6 +62,8 @@ const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
 }, workerId);
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid) }) : undefined;
+const lamaConfiguration = lamaNativeConfiguration(stringArgument);
+const lamaNative = lamaConfiguration ? new LamaNativeRunner(lamaConfiguration) : undefined;
 const stateDirectory = port === 48732
   ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')
   : join(process.cwd(), '.artifacts', 'image-engine', String(port));
@@ -107,7 +110,7 @@ const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
 const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
   ? backendConfiguration.plannerTurnTimeoutSec * 1000
   : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
+const service = createGeneralImageWorkerService({ backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),

@@ -65,6 +65,10 @@ const LOCAL_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => !WORK
 const WORKER_ONLY_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
   '../../src/lib/library/photoMeasurementWorker.ts',
+  '../../src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts',
+  '../../src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts',
+  '../../src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
+  '../../src/lib/selection/areaMaskFeather.ts',
 ];
 
 function artifact(): string {

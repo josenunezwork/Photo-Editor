@@ -1,15 +1,14 @@
 {
-  "base": "e627b249127850fed9a5a1b0840db1511b1acef5dc2adce808642d71c1dc3c8d",
-  "accepted": "1c3a129418e492851769e7e7bd4dd433be45f9096cf3fca20daa486b55b0e2ce",
+  "base": "3a2da083648516fb71ae2c84ae3c4fd830b7f7409f7dc36b98d1f287d6a491a5",
+  "accepted": "c09d32ca4af3ace6998800717bda1cf6e62f352999f9eee092389414ddae1fee",
   "declarations": [
     {
-      "lane": "arealayer",
+      "lane": "markobj",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-        "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
+        "src/lib/marketplace/busySceneCutout.ts"
       ],
       "kind": "equivalent",
-      "reason": "Both files only gain a new operation kind, layer-from-area: one appended field-range row (after every existing kind, so the canonical rank and order of every existing kind is unchanged) and one entry in the non-adjustment list. No existing kind's range, mapping or order changed, and no saved Look can hold a layer-from-area operation because none could be produced before this change, so every saved Look validates and maps to the same nodes."
+      "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): a smaller candidate replaces the winner when they meet across a strong seam. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []

@@ -162,6 +162,17 @@ export const GENERAL_IMAGE_OPERATIONS = {
 export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
 export const GENERAL_IMAGE_LAYER_OPERATIONS = {
   ...GENERAL_IMAGE_OPERATIONS,
+  // A LayerProgram composes layers, so the v2 one-operation rule does not apply.
+  'remove-mark': {
+    ...GENERAL_IMAGE_OPERATIONS['remove-mark'],
+    description: 'Remove printed or overlaid marks such as a price sticker, caption or overlay text. Ground where on the mark and supply a tight box enclosing the whole mark (with any faint outline or shadow), normalized on each axis from 0 to 10000. Use one layer per separate mark.',
+  },
+  // The layer source reads only exposureMilliEv; the where matte bounds the change.
+  'masked-tone': {
+    ...GENERAL_IMAGE_OPERATIONS['masked-tone'],
+    parameters: GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'],
+    description: 'Apply editable exposure inside the where matte only. Set exposureMilliEv to the signed change (1000 = one stop brighter, negative darkens).',
+  },
   'match-reference-look': {
     parameters: {},
     measurements: ['tone-direction', 'alpha-preserved'],

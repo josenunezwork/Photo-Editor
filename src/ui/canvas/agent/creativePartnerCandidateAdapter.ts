@@ -523,7 +523,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return retained && retained.acceptanceId === mask?.acceptanceId && retained.referenceKey === JSON.stringify(graph.protection)
           ? priorLayerId! : createId('cp-protection');
       })() : null,
-      adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
+      // Only whole-photo work gets the layered source's global adjustment layer; an area Keep adds no empty one.
+      adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') && globals.length > 0 ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
       globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
       ...(orderedAdjustments ? { orderedAdjustments } : {}),
       regionAdjustments: (ordered ? [] : regions).map(region => {

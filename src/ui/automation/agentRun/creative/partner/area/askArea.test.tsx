@@ -7,6 +7,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
+import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
@@ -236,8 +237,8 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
     const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
     expect(firstPainted.data[paintedInsideIdx]).toBe(255);
-    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(122);
-    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(80);
+    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(182);
+    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(159);
     expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
 
     // Removing the chip detaches the selection from Ask without writing History
@@ -247,7 +248,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
     // Point at Object gesture marks the hat on one click without writing History
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointTool }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointToolLabel }));
     const pointSurface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="point"]')!;
     expect(pointSurface).not.toBeNull();
     fireEvent(pointSurface, new MouseEvent('pointerdown', { button: 0, clientX: 80, clientY: 32, bubbles: true }));
@@ -255,6 +256,64 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('eases the mark from the brush stroke to the outline of the object it resolved to', async () => {
+    const w = 40;
+    const h = 30;
+    const doc = createBlankDocument(w, h, 'Product');
+    const stroke = new Float32Array(w * h);
+    for (let y = 12; y < 16; y += 1) for (let x = 14; x < 24; x += 1) stroke[y * w + x] = 1;
+    const object = new Float32Array(w * h);
+    for (let y = 8; y < 22; y += 1) for (let x = 10; x < 30; x += 1) object[y * w + x] = 1;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => useEditorStore.getState().setDocument(doc));
+    noteAskAreaBrushStroke(stroke, w, h, async () => object);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: w, height: h }, stroke));
+    render(<AskAreaCanvasOverlay active />);
+    const objectEdge = await waitFor(() => {
+      const element = workspace.querySelector<HTMLCanvasElement>('[data-ask-area-object]');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    await waitFor(() => expect(objectEdge.style.opacity).toBe('1'));
+    const strokeEdge = () => workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity;
+    // Before a request: the object's outline, with the stroke itself quieter inside it.
+    expect(strokeEdge()).toBe('0.4');
+    expect(objectEdge.className).toContain('motion-reduce:transition-none');
+    // An exact-area request (blur this, remove dust here) used the stroke: the outline goes back to the stroke.
+    act(() => noteAskAreaBrushUse(stroke, 'stroke'));
+    expect(strokeEdge()).toBe('1');
+    expect(objectEdge.style.opacity).toBe('0');
+    // An object-level request (recolour, background, lift) used the object: only the object's outline remains.
+    act(() => noteAskAreaBrushUse(stroke, 'object'));
+    expect(strokeEdge()).toBe('0');
+    expect(objectEdge.style.opacity).toBe('1');
+  });
+
+  it('keeps the brush stroke as the mark when the object does not hold it', async () => {
+    const w = 40;
+    const h = 30;
+    const doc = createBlankDocument(w, h, 'Product');
+    const stroke = new Float32Array(w * h);
+    for (let y = 12; y < 16; y += 1) for (let x = 2; x < 38; x += 1) stroke[y * w + x] = 1;
+    const object = new Float32Array(w * h);
+    for (let y = 8; y < 22; y += 1) for (let x = 16; x < 22; x += 1) object[y * w + x] = 1;
+    const resolve = vi.fn(async () => object);
+    act(() => useEditorStore.getState().setDocument(doc));
+    noteAskAreaBrushStroke(stroke, w, h, resolve);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: w, height: h }, stroke));
+    render(<AskAreaCanvasOverlay active />);
+    await waitFor(() => expect(resolve).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(workspace.querySelector('[data-ask-area-object]')).toBeNull();
+    expect(workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity).toBe('1');
   });
 
   it('keeps a marked area visible as a quiet outline while a draft shows, and the wash returns after', () => {
@@ -381,7 +440,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     unsubscribe();
   });
 
-  it.each([ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
+  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])('Escape from %s cancels manual marking and returns focus to the canvas', (name) => {
     workspace.tabIndex = -1;
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
     const composerRef = createRef<HTMLTextAreaElement>();

@@ -9,6 +9,15 @@ import { SourceUnavailableError } from './sources/types';
 const PRODUCT = { part: 'product' };
 const LIGHT_FLOOR = 175;
 const BACKDROP_TOLERANCE = 18;
+/**
+ * Darkest plain sweep that still takes a shadow, as linear relative luminance (about sRGB grey 108).
+ * At the default strength the deepest contact darkening is about 36% in linear light; below this floor
+ * that is under about 20 sRGB levels, too little to read, and a dark floor no longer separates from a
+ * dark product's base.
+ */
+const MIN_SWEEP_LUMINANCE = 0.15;
+/** Most floor samples a mid-tone sweep may have off its median colour: grout, seams, grain and stone veins exceed it. */
+const MAX_SWEEP_OUTLIERS = 0.03;
 const AMBIENT_FLOOR = 0.04;
 const SQRT2 = Math.SQRT2;
 const LUMA_R = 0.2126;
@@ -165,12 +174,19 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
   if (count < 8) return null;
   const channels = samples.map(channel => {
     const sorted = channel.slice().sort((a, b) => a - b);
-    const low = sorted[Math.floor(count * 0.25)]!;
-    const high = sorted[Math.floor(count * 0.75)]!;
-    return low >= LIGHT_FLOOR && high - low <= BACKDROP_TOLERANCE ? high : null;
+    return {
+      low: sorted[Math.floor(count * 0.25)]!,
+      median: sorted[Math.floor(count * 0.5)]!,
+      high: sorted[Math.floor(count * 0.75)]!,
+    };
   });
-  const [red, green, blue] = channels;
-  if (red == null || green == null || blue == null) return null;
+  // A plain sweep has a narrow spread in every channel, whatever its colour.
+  if (channels.some(({ low, high }) => high - low > BACKDROP_TOLERANCE)) return null;
+  // Light sweeps keep the original admission unchanged. Darker or tinted sweeps must also be bright enough
+  // for a shadow to read and free of texture the sparse quartiles can miss.
+  if (channels.some(({ low }) => low < LIGHT_FLOOR)
+    && !plainMidToneSweep(image, base, [channels[0]!.median, channels[1]!.median, channels[2]!.median])) return null;
+  const [red, green, blue] = channels.map(({ high }) => high) as [number, number, number];
 
   // Sample ambient shadow chromaticity C_sh when existing floor shading provides lit vs shaded contrast.
   let ambientTint: readonly [number, number, number] = [1, 1, 1];
@@ -194,6 +210,30 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
     }
   }
   return { backdrop: [red, green, blue], ambientTint };
+}
+
+/** Admits a darker or tinted sweep only when it is bright enough to show a shadow and densely plain. */
+function plainMidToneSweep(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>, median: Rgb): boolean {
+  const luminance = LUMA_R * SRGB8_TO_LINEAR[median[0]]! + LUMA_G * SRGB8_TO_LINEAR[median[1]]!
+    + LUMA_B * SRGB8_TO_LINEAR[median[2]]!;
+  if (luminance < MIN_SWEEP_LUMINANCE) return false;
+  const stride = Math.max(1, Math.floor((base.last - base.first) / 160));
+  let total = 0;
+  let outliers = 0;
+  for (let x = base.first; x <= base.last; x += stride) {
+    if (base.raw[x]! < 0) continue;
+    for (let step = 2; step <= 10; step++) {
+      const y = base.raw[x]! + Math.max(3, Math.round(base.scale * step * 0.02));
+      if (y >= image.height) continue;
+      const p = (y * image.width + base.x + x) * 4;
+      if (image.data[p + 3] !== 255) continue;
+      total++;
+      const delta = Math.max(Math.abs(image.data[p]! - median[0]), Math.abs(image.data[p + 1]! - median[1]),
+        Math.abs(image.data[p + 2]! - median[2]));
+      if (delta > BACKDROP_TOLERANCE) outliers++;
+    }
+  }
+  return total >= 16 && outliers <= total * MAX_SWEEP_OUTLIERS;
 }
 
 /** Darkens measured floor pixels around the product's lower silhouette using a two-component linear-light shadow model. */

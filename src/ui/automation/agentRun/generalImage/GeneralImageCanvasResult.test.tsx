@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -579,6 +580,7 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
   expect(enhancedBtn.getAttribute('aria-pressed')).toBe('true');
   expect(meta.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
   expect(meta.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe(COPY.zeroOutsideBadge);
+  expect(meta.querySelector('[data-general-image-zero-outside-badge="true"]')?.getAttribute('title')).toBe(PIXEL_LOCK_COPY.zeroOutsideSentence);
 
   // Keyboard ArrowLeft switches between Enhanced and Local cleanly.
   fireEvent.keyDown(toggleGroup, { key: 'ArrowLeft' });
@@ -611,6 +613,9 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
 
   // Adversarial check: unverified draft must NOT render the zero-outside badge.
+  // A pointer run's verified line names the engine's own edit, not the person's mark.
+  view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedTitle="Removed the cable. 0 pixels changed outside that edit." />);
+  expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')?.getAttribute('title')).toBe('Removed the cable. 0 pixels changed outside that edit.');
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')).toBeNull();
 });

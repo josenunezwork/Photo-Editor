@@ -24,7 +24,8 @@ import {
 } from '@/lib/automation/generalImage/sceneSamProtocol';
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
-import { createWorkerSceneModelTools } from './sceneModelWorkerAdapter';
+import type { NativeLamaInpainter } from './lamaNativeRunner';
+import { createWorkerSceneModelTools, SceneSamMemo } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
@@ -177,6 +178,8 @@ export interface GeneralImageComputeRunner {
   drain?(): Promise<void>;
 }
 export interface Sam31WorkerRunner { segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+/** Big LaMa on MPS for inpaint:lama tiles (lamaNativeRunner.ts); warmed and closed with the other native children. */
+export interface LamaNativeWorkerRunner extends NativeLamaInpainter { warmup(signal: AbortSignal): Promise<void>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
   readonly experimentalLocalSkills?: boolean;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
@@ -184,7 +187,7 @@ export interface GeneralImageWorkerServiceOptions {
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -810,6 +813,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const capacity=new GeneralImageChildCapacity();
   const collection=options.collectionJournal ? new GeneralImageCollectionBroker(options.collectionJournal,capacity) : null;
   const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
+  if(options.lamaNative){const lama=options.lamaNative;nativeRunners.push({warmup:signal=>lama.warmup(signal),close:()=>lama.close()});}
   const nativeReadiness=new NativeReadiness({runners:nativeRunners,withNativePermit:async(operation,signal)=>{const release=await scheduler.acquireNative(signal);try{return await operation();}finally{release();}}});
   const finiteChild=(taskId:string)=>finiteChildContext(taskId,collection);
   const idleRetirements=new Set<string>();
@@ -850,6 +854,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
+  // Repeated identical scene SAM questions on the same photo reuse the completed answer (bounded LRU).
+  const sceneSamMemo = new SceneSamMemo();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1752,7 +1758,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           segment: async (query, signal) => query.mode === 'text'
             ? (await segmentTextBatch([query], signal))[0]!
             : sam.segment(query, signal),
-        });
+        }, sceneSamMemo);
         let result: GeneralImageSceneSamResult;
         if (parsed.kind === 'count-glass-panes') {
           const detected = await tools.countGlassPanes?.(controller.signal) ?? null;
@@ -1773,7 +1779,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         } else {
           const rawMasks = parsed.kind === 'segment-text'
             ? await tools.segmentText?.(parsed.text, controller.signal) ?? null
-            : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
+            : parsed.kind === 'segment-points'
+              ? await tools.segmentPoints?.(parsed.prompt, parsed.label, controller.signal) ?? null
+              : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
           result = Object.freeze({
             kind: 'masks' as const,
             ...(rawMasks === null ? { unavailable: true as const } : {}),
@@ -1812,7 +1820,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               if (outcome.kind === 'refused' && outcome.diagnostic.exceptionClass === 'MemoryError') throw new Error(IMAGE_SANDBOX_MEMORY_MESSAGE);
               return outcome;
             },
-          }, controller.signal);
+          }, controller.signal, options.lamaNative ? { nativeLama: options.lamaNative } : {});
         const result = rawRunner.withLayerSourceSession
           ? await runSandbox(controller.signal, () => pool.run('docker', controller.signal,
             () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, runSource))))

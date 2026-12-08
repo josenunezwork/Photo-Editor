@@ -16,6 +16,7 @@ import {
   buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals,
 } from '@/lib/automation/generalImage/sources/removalDraftSignals';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import type { PhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
 import { developmentSplit } from './developmentSplit';
 import { developmentPath } from './removalPhysicsBank';
 import { isEntryModule } from '../lib/isEntryModule';
@@ -58,6 +59,8 @@ export interface DraftChoiceViewCandidate {
   readonly route: string;
   readonly hardChecks: boolean;
   readonly raster: Raster;
+  /** The physical ranking's measurements of this draft, when the dump recorded them. */
+  readonly physical?: PhysicalDraftFeatures;
 }
 
 /** What a selector may read. It carries no truth value. */
@@ -65,6 +68,7 @@ export interface DraftChoiceView {
   readonly before: Raster;
   readonly matte: ResolvedMatte;
   readonly candidates: readonly DraftChoiceViewCandidate[];
+  readonly physical?: DraftChoicePhysicalContext;
 }
 
 export interface DraftChoiceCase {
@@ -81,6 +85,18 @@ export type DraftChooser = (item: DraftChoiceCase) => string | null;
 export interface DraftChoiceDumpCandidate extends DraftChoiceTruthCandidate {
   readonly digest: string;
   readonly raster: Raster;
+  readonly physical?: PhysicalDraftFeatures;
+}
+
+/** Case-level context of the physical ranking (an infinite penalty is stored in JSON as null): what every draft's features were measured against. */
+export interface DraftChoicePhysicalContext {
+  readonly noiseFloor: number;
+  readonly witnesses: number;
+  readonly ringContamination: number | null;
+  /** The draft the physical ranking put first, or null when none was ranked. */
+  readonly leader: string | null;
+  /** True when compete.ts took the corner fast path and never ran the physical ranking. */
+  readonly fastPathTaken: boolean;
 }
 
 export interface DraftChoiceDumpCase extends Omit<DraftChoiceTruthCase, 'candidates'> {
@@ -88,6 +104,7 @@ export interface DraftChoiceDumpCase extends Omit<DraftChoiceTruthCase, 'candida
   readonly matte: ResolvedMatte;
   readonly frames: number;
   readonly candidates: readonly DraftChoiceDumpCandidate[];
+  readonly physical?: DraftChoicePhysicalContext;
 }
 
 export interface DraftChoiceManifest {
@@ -101,6 +118,7 @@ export interface DraftChoiceManifest {
 
 type StoredCandidate = DraftChoiceTruthCandidate & {
   readonly digest: string; readonly rasterSha256: string; readonly box: PixelRect | null;
+  readonly physical?: PhysicalDraftFeatures;
 };
 type StoredCase = Omit<DraftChoiceTruthCase, 'candidates'> & {
   readonly version: number; readonly frames: number; readonly width: number; readonly height: number;
@@ -108,6 +126,7 @@ type StoredCase = Omit<DraftChoiceTruthCase, 'candidates'> & {
   readonly matte: { readonly roi: PixelRect; readonly reliable: boolean; readonly edge?: 'open' | 'bounded';
     readonly admitsEdgeWrites?: true };
   readonly candidates: readonly StoredCandidate[];
+  readonly physical?: DraftChoicePhysicalContext;
 };
 
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -182,6 +201,7 @@ export async function writeDraftChoiceCase(directory: string, item: DraftChoiceD
     matte: { roi: matte.roi, reliable: matte.reliable, ...(matte.edge ? { edge: matte.edge } : {}),
       ...(matte.admitsEdgeWrites ? { admitsEdgeWrites: true as const } : {}) },
     candidates,
+    ...(item.physical ? { physical: item.physical } : {}),
   };
   // Written last: a case folder without case.json is an interrupted write.
   await writeAtomic(join(folder, 'case.json'), JSON.stringify(stored, null, 2) + '\n');
@@ -233,6 +253,7 @@ async function loadCase(directory: string, id: string): Promise<DraftChoiceCase>
     candidates.push(Object.freeze({
       id: candidate.id, route: candidate.id.slice(candidate.id.lastIndexOf(':') + 1),
       hardChecks: candidate.hardChecks, raster: { width, height, data },
+      ...(candidate.physical ? { physical: candidate.physical } : {}),
     }));
   }
   return {
@@ -240,7 +261,8 @@ async function loadCase(directory: string, id: string): Promise<DraftChoiceCase>
       id, group: stored.group, sourceSha256: stored.sourceSha256, mainChoice: stored.mainChoice, noDraft: stored.noDraft,
       candidates: stored.candidates.map(({ id: candidateId, hardChecks, truth }) => ({ id: candidateId, hardChecks, truth })),
     },
-    view: stored.frames <= 1 ? Object.freeze({ before, matte, candidates }) : null,
+    view: stored.frames <= 1
+      ? Object.freeze({ before, matte, candidates, ...(stored.physical ? { physical: stored.physical } : {}) }) : null,
     frames: stored.frames,
   };
 }

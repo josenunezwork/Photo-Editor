@@ -1,0 +1,261 @@
+import { constants } from 'node:fs';
+import { open, readdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import {
+  measureCatalogueSetRow,
+  summarizeCatalogueSetMetrics,
+  type CatalogueSetMetric,
+  type CatalogueSetMetrics,
+  type CatalogueSetRowMetrics,
+} from '@/lib/automation/generalImage/catalogueSetSummary';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
+import { decodeSource } from '../marketplaceBatch/decode';
+import { batchInput, batchRead, refuseHeldOutPath } from './batchJournal';
+import { deriveSetTarget, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
+import { atomic, directory, message, outputPath } from './storage';
+
+/** Rows measured by default; each is one full decode, so a 300-photo folder costs 48 decodes, not 300. */
+export const AUDIT_SET_DEFAULT_LIMIT = 48;
+/** Rasters handed to the measurer: its thresholds are tuned for about 512 px. */
+const MEASURE_LONG_EDGE = 512;
+const HEADER_PREFIX_BYTES = 256 * 1024;
+const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
+
+export interface AuditSetOptions {
+  readonly input: string;
+  /** Receipt folder; nothing is written when absent. */
+  readonly out?: string;
+  readonly limit?: number;
+}
+
+export interface AuditDriftRow {
+  readonly source: string;
+  readonly reasons: readonly string[];
+  /** Counterfactuals: what a local, $0 change would do for this row. */
+  readonly unlocks: readonly string[];
+}
+
+export interface CatalogueSetAudit {
+  readonly schema: 'catalogue-set-audit-v1';
+  readonly localOnly: true;
+  readonly providerRequests: 0;
+  readonly providerSpend: 0;
+  readonly count: number;
+  readonly measured: number;
+  readonly sampleIds: readonly string[];
+  /** Null when fewer than 3 photos could be measured. */
+  readonly target: CatalogueSetTarget | null;
+  readonly setSummary: CatalogueSetMetrics;
+  readonly drift: readonly AuditDriftRow[];
+  readonly unreadable: readonly { readonly source: string; readonly reason: string }[];
+  readonly notes: readonly string[];
+}
+
+const METRIC_TEXT: Record<CatalogueSetMetric, { reason: string; unlock: string }> = {
+  'backdrop-de00': { reason: 'backdrop differs from the set backdrop', unlock: 'Recolour the backdrop to the set backdrop (local backdrop match).' },
+  'margin-left': { reason: 'left margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },
+  'margin-top': { reason: 'top margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },
+  'margin-right': { reason: 'right margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },
+  'margin-bottom': { reason: 'bottom margin differs from the set', unlock: 'Re-frame the subject at the set margin (frame-subject).' },
+  'groundline-y': { reason: 'ground line sits off the set line', unlock: 'Re-frame with the set baseline fraction (frame-subject).' },
+  'shadow-style': { reason: 'shadow style differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
+  'shadow-opacity': { reason: 'shadow strength differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
+  'shadow-direction': { reason: 'shadow direction differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
+  'shadow-softness': { reason: 'shadow edge softness differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
+};
+
+/** Evenly spaced picks, first and last included, in input order. */
+export function evenlySpaced<T>(items: readonly T[], count: number): T[] {
+  if (items.length <= count) return [...items];
+  if (count <= 1) return items.slice(0, count);
+  const picked = new Set<number>();
+  for (let i = 0; i < count; i++) picked.add(Math.round(i * (items.length - 1) / (count - 1)));
+  return [...picked].map(i => items[i]!);
+}
+
+/** Box-average down to `MEASURE_LONG_EDGE` on the long side; smaller rasters pass through. */
+export function downscaleForSetMeasure(width: number, height: number, rgba: Uint8Array): Raster {
+  const factor = Math.floor(Math.max(width, height) / MEASURE_LONG_EDGE);
+  if (factor < 2) return { width, height, data: rgba };
+  const w = Math.max(1, Math.floor(width / factor));
+  const h = Math.max(1, Math.floor(height / factor));
+  const data = new Uint8Array(w * h * 4);
+  const area = factor * factor;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sum = [0, 0, 0, 0];
+      for (let dy = 0; dy < factor; dy++) {
+        let p = ((y * factor + dy) * width + x * factor) * 4;
+        for (let dx = 0; dx < factor; dx++, p += 4) for (let c = 0; c < 4; c++) sum[c]! += rgba[p + c]!;
+      }
+      const q = (y * w + x) * 4;
+      for (let c = 0; c < 4; c++) data[q + c] = Math.round(sum[c]! / area);
+    }
+  }
+  return { width: w, height: h, data };
+}
+
+async function readPrefix(path: string): Promise<{ bytes: Uint8Array; size: number }> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('Source images must be regular files.');
+    const buffer = Buffer.alloc(Math.min(info.size, HEADER_PREFIX_BYTES));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    return { bytes: buffer.subarray(0, bytesRead), size: info.size };
+  } finally { await handle.close(); }
+}
+
+/** Long edge of an original from its header prefix, or null when the header does not say. */
+export function headerLongEdge(bytes: Uint8Array, totalBytes = bytes.byteLength): number | null {
+  const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes);
+  return size ? Math.max(size.width, size.height) : null;
+}
+
+/** Folder-level image names, sorted. Fixture banks and held-out paths are refused. */
+async function folderImages(requested: string): Promise<{ input: string; names: string[] }> {
+  if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
+  const input = await batchInput(requested);
+  if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
+  const names: string[] = [];
+  for (const entry of (await readdir(input, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    refuseHeldOutPath(entry.name);
+    if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
+    if (!entry.isFile()) throw new Error('Source images must be regular files.');
+    names.push(entry.name);
+  }
+  if (!names.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
+  return { input, names };
+}
+
+/**
+ * The one canvas derivation for a folder whose photos are not decoded: `deriveSetTarget`'s cohort rule (25th
+ * percentile of the qualifying long edges, snapped down to a standard size) over header-only long edges. The canvas
+ * size depends on `folderLongEdges` alone, so neutral sample rows give the same edge a decoded sample would. An empty
+ * list or an unreadable header keeps today's 2000 px default.
+ */
+export function folderCanvasEdge(longEdges: readonly (number | null)[]): number {
+  if (!longEdges.length || longEdges.some(edge => edge === null)) return 2000;
+  const white: Raster = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
+  const samples = [0, 1, 2].map(i => measureCatalogueSetRow({ photoId: `neutral-${i}`, raster: white }));
+  return deriveSetTarget(samples, { folderLongEdges: longEdges as readonly number[] }).target.height;
+}
+
+/** Measures a folder, derives its target from samples, and lists the rows that drift from the set, with reasons. */
+export async function auditCatalogueSet(options: AuditSetOptions): Promise<CatalogueSetAudit> {
+  const limit = options.limit ?? AUDIT_SET_DEFAULT_LIMIT;
+  if (!Number.isSafeInteger(limit) || limit < SET_TARGET_MIN_SAMPLES || limit > 500) {
+    throw new Error(`--limit must be an integer from ${SET_TARGET_MIN_SAMPLES} to 500.`);
+  }
+  const { input, names } = await folderImages(refuseHeldOutPath(resolve(options.input)));
+
+  const headerEdges = new Map<string, number | null>();
+  for (const name of names) {
+    const { bytes, size } = await readPrefix(join(input, name));
+    headerEdges.set(name, headerLongEdge(bytes, size));
+  }
+
+  const rows: CatalogueSetRowMetrics[] = [];
+  const unreadable: { source: string; reason: string }[] = [];
+  for (const name of evenlySpaced(names, limit)) {
+    try {
+      const decoded = decodeSource(await batchRead(join(input, name), MAX_SOURCE_BYTES));
+      if (!decoded.ok) { unreadable.push({ source: name, reason: decoded.reason }); continue; }
+      const { width, height, rgba } = decoded.source;
+      const row = measureCatalogueSetRow({ photoId: name, raster: downscaleForSetMeasure(width, height, rgba) });
+      rows.push({ ...row, width, height });
+    } catch (error) { unreadable.push({ source: name, reason: message(error) }); }
+  }
+
+  const notes: string[] = [];
+  const sampleRows = evenlySpaced(rows, SET_TARGET_MAX_SAMPLES);
+  const known = [...headerEdges.values()].filter((edge): edge is number => edge !== null);
+  let target = null as CatalogueSetTarget | null;
+  if (sampleRows.length >= SET_TARGET_MIN_SAMPLES) {
+    target = deriveSetTarget(sampleRows, known.length === headerEdges.size ? { folderLongEdges: known } : {});
+  } else notes.push(`Only ${sampleRows.length} photo(s) could be measured; ${SET_TARGET_MIN_SAMPLES} are needed to derive a target.`);
+  if (names.length > rows.length + unreadable.length) {
+    notes.push(`Measured ${rows.length} of ${names.length} photos (--limit ${limit}); size drift covers every photo.`);
+  }
+
+  const setSummary = summarizeCatalogueSetMetrics(rows);
+  const drift: AuditDriftRow[] = [];
+  const driftReasons = new Map<string, { reasons: string[]; unlocks: string[] }>();
+  const entry = (source: string) => {
+    let value = driftReasons.get(source);
+    if (!value) driftReasons.set(source, value = { reasons: [], unlocks: [] });
+    return value;
+  };
+  for (const row of setSummary.rows) {
+    for (const flag of row.flags) {
+      const text = METRIC_TEXT[flag.metric];
+      const e = entry(row.photoId);
+      e.reasons.push(`${text.reason} (${flag.metric}: ${flag.value} vs ${flag.median}, limit ${flag.limit})`);
+      if (!e.unlocks.includes(text.unlock)) e.unlocks.push(text.unlock);
+    }
+  }
+  if (target) {
+    const canvas = Math.max(target.target.width, target.target.height);
+    for (const name of names) {
+      const edge = headerEdges.get(name);
+      if (edge === null || edge === undefined || edge * target.target.maxEnlargement >= canvas) continue;
+      const e = entry(name);
+      e.reasons.push(`source long edge ${edge} px needs more than ${target.target.maxEnlargement}x to fill ${canvas} px`);
+      e.unlocks.push(`Keep the native size (whenTooSmall: keep-size) or fit a ${[1000, 1200, 1600, 2000].reverse().find(s => s <= edge) ?? 1000} px canvas.`);
+    }
+  }
+  for (const name of names) {
+    const e = driftReasons.get(name);
+    if (e) drift.push({ source: name, reasons: e.reasons, unlocks: e.unlocks });
+  }
+
+  const audit: CatalogueSetAudit = {
+    schema: 'catalogue-set-audit-v1', localOnly: true, providerRequests: 0, providerSpend: 0,
+    count: names.length, measured: rows.length, sampleIds: sampleRows.map(row => row.photoId),
+    target, setSummary, drift, unreadable, notes,
+  };
+  if (options.out) {
+    const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
+    if (out === input || out.startsWith(input + '/')) throw new Error('Input and output must be separate.');
+    await directory(out);
+    await atomic(out, 'set-audit.json', audit);
+  }
+  return audit;
+}
+
+/** A short plain table of the audit, for a person; the JSON is the receipt. */
+export function formatAuditTable(audit: CatalogueSetAudit): string {
+  const lines: string[] = [];
+  const t = audit.target?.target;
+  lines.push(`Set audit: ${audit.count} photos, ${audit.measured} measured, ${audit.drift.length} drifting.`);
+  if (t) lines.push(`Target: ${t.width}x${t.height}, margin ${t.margin}, background ${t.background}, shadow ${t.shadow}, small sources ${t.whenTooSmall}.`);
+  lines.push(`Set: backdrop ${audit.setSummary.backdrop.hex}, shadow ${audit.setSummary.shadow.style}.`);
+  if (audit.drift.length) {
+    lines.push('', 'Photo | Why | $0 unlock');
+    for (const row of audit.drift) lines.push(`${row.source} | ${row.reasons.map(r => r.replace(/ \(.*\)$/u, '')).join('; ')} | ${row.unlocks.join(' ')}`);
+  }
+  for (const item of audit.unreadable) lines.push(`Unreadable: ${item.source} (${item.reason})`);
+  for (const note of audit.notes) lines.push(note);
+  return lines.join('\n');
+}
+
+export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]';
+
+export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const key = args[i]!;
+    if (key === '--') continue;
+    if (key !== '--in' && key !== '--out' && key !== '--limit') throw new Error(`Unknown option ${key}. Usage: ${AUDIT_SET_USAGE}`);
+    const value = args[++i];
+    if (value === undefined || value.startsWith('--')) throw new Error(`${key} needs a value.`);
+    if (values.has(key)) throw new Error(`${key} given twice.`);
+    values.set(key, value);
+  }
+  const input = values.get('--in');
+  if (!input) throw new Error(`--in is required. Usage: ${AUDIT_SET_USAGE}`);
+  const limit = values.get('--limit');
+  return { input, ...(values.has('--out') ? { out: values.get('--out')! } : {}),
+    ...(limit !== undefined ? { limit: /^\d+$/u.test(limit) ? Number(limit) : Number.NaN } : {}) };
+}

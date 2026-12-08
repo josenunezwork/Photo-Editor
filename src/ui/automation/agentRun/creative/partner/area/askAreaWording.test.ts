@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readAskAreaWordingV1 } from './askAreaWording';
+import { ASK_AREA_COPY } from './askAreaCopy';
+import { markEdgeDistance } from './AskAreaCanvasOverlay';
 
 const source = { documentId: 'd', revision: 0, replacementEpoch: 0, historyEpoch: 0, resourceGeneration: 1, rendererGeneration: 1,
   width: 1200, height: 900, sourceDigest: '0'.repeat(64), sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' } as const;
@@ -72,5 +74,78 @@ describe('readAskAreaWordingV1', () => {
     expect(readAskAreaWordingV1('make this part darker and sharpen this area')).toBe('make this darker and sharpen this');
     expect(readAskAreaWordingV1('here')).toBe('here');
     expect(readAskAreaWordingV1('this area')).toBe('this');
+  });
+});
+
+describe('Ask marking button names', () => {
+  it('never answer to the paint tools\' own accessible names', () => {
+    for (const name of [ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel]) {
+      expect(name).not.toBe('Brush');
+      expect(name).not.toBe('Point');
+      expect(name).toMatch(/Ask/);
+    }
+    expect(ASK_AREA_COPY.brushToolShort).toBe('Brush');
+  });
+});
+
+describe('markEdgeDistance', () => {
+  it('is 0 on both sides of the edge and grows away from it', () => {
+    const w = 9;
+    const weights = new Float32Array(w * w);
+    for (let y = 3; y < 6; y += 1) for (let x = 3; x < 6; x += 1) weights[y * w + x] = 1;
+    const d = markEdgeDistance(weights, w, w);
+    expect(d[3 * w + 3]).toBe(0);
+    expect(d[2 * w + 3]).toBe(0);
+    expect(d[4 * w + 4]).toBe(1);
+    expect(d[0]).toBeGreaterThan(2);
+  });
+});
+
+describe('markEdgeDistance against the plain two-pass chamfer', () => {
+  it('matches value for value on irregular marks', () => {
+    const reference = (weights: Float32Array, width: number, height: number) => {
+      const dist = new Float32Array(width * height).fill(1e6);
+      const inside = (x: number, y: number) => weights[y * width + x]! > 0.5;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const here = inside(x, y);
+          if ((x > 0 && inside(x - 1, y) !== here) || (x < width - 1 && inside(x + 1, y) !== here)
+            || (y > 0 && inside(x, y - 1) !== here) || (y < height - 1 && inside(x, y + 1) !== here)) dist[y * width + x] = 0;
+        }
+      }
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = y * width + x;
+          let d = dist[i]!;
+          if (x > 0) d = Math.min(d, dist[i - 1]! + 1);
+          if (y > 0) {
+            d = Math.min(d, dist[i - width]! + 1);
+            if (x > 0) d = Math.min(d, dist[i - width - 1]! + 1.4142);
+            if (x < width - 1) d = Math.min(d, dist[i - width + 1]! + 1.4142);
+          }
+          dist[i] = d;
+        }
+      }
+      for (let y = height - 1; y >= 0; y -= 1) {
+        for (let x = width - 1; x >= 0; x -= 1) {
+          const i = y * width + x;
+          let d = dist[i]!;
+          if (x < width - 1) d = Math.min(d, dist[i + 1]! + 1);
+          if (y < height - 1) {
+            d = Math.min(d, dist[i + width]! + 1);
+            if (x < width - 1) d = Math.min(d, dist[i + width + 1]! + 1.4142);
+            if (x > 0) d = Math.min(d, dist[i + width - 1]! + 1.4142);
+          }
+          dist[i] = d;
+        }
+      }
+      return dist;
+    };
+    let seed = 7;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (const [w, h] of [[37, 23], [64, 64], [5, 90]] as const) {
+      const weights = Float32Array.from({ length: w * h }, () => random());
+      expect(Array.from(markEdgeDistance(weights, w, h))).toEqual(Array.from(reference(weights, w, h)));
+    }
   });
 });

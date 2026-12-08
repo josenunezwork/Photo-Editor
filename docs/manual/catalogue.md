@@ -34,8 +34,14 @@ plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to 
 on the command line prints usage and exits 0.
 
 Use a flat folder of PNG/JPEG originals and an existing private output parent outside that
-folder. The default matches the quickstart below: 2000 × 2000, white, 7.5% margin, keep shadow,
-JPEG quality 95 for Prepare. Method writes PNGs and editable projects. A supplied Look's size,
+folder. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
+quality 95 for Prepare, and its square size comes from the folder: the largest of 1000, 1200,
+1600 or 2000 px that is no longer than the 25th-percentile long edge of the originals (read from
+headers; originals under 800 px count only when none reach it). A folder of 1000 px originals
+gets a 1000 px frame, so Method is not asked to enlarge every photo. The fixed 2000 px size
+applies only when that edge is 2000 or more, or when any original's size cannot be read from its
+header. `audit-set` (below) prints the same size. The quickstart below is a separate, hand-written
+2000 px example. Method writes PNGs and editable projects. A supplied Look's size,
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
 The Look must use `logos: remove`. Neither stage calls a provider.
 
@@ -159,9 +165,43 @@ corner and inset, with unchanged ink. A verified logo that fails those checks is
 `logo-kept-not-native`. A passing retry with no verified mark uses the ordinary keep result.
 Explicit keep Looks retain their existing behaviour. The JSON list is limited to 1 MB and
 contains paths relative to `--in`. Use regular original files. For larger sets, use disjoint
-source lists and separate Method output directories. See the [Saved Look CLI guide](saved-look-cli.md)
+source lists and separate Method output directories. When running `method run` by hand with
+`--sources` on a subset, add `--witness-sources` (same forms as `--sources`; it must include every
+`--sources` path) so shared corner marks and captions are still learned from the wider set. The release
+command does this itself, using every original in the folder, and does not accept the flag. See the [Saved Look CLI guide](saved-look-cli.md)
 for model availability and how to reuse an existing brand-mark file when a subset is too small
 to learn shared marks.
+
+## Audit a folder before a run
+
+`audit-set` reads a flat folder of PNG/JPEG originals, derives the Look target a run would use,
+and lists the photos that drift from the set. It is local, makes no provider request and writes
+nothing unless `--out` is given.
+
+```sh
+npm run catalogue:prepare -- audit-set --in /absolute/path/to/product-photos --out /private/work/audit
+```
+
+`--limit N` (3 to 500, default 48) caps how many photos are decoded and measured, spread evenly across
+the folder; every header is still read for size drift. The table goes to stderr, the JSON to stdout, and
+`--out` also saves it as `set-audit.json`. A made-up table looks like this:
+
+```text
+Set audit: 120 photos, 48 measured, 2 drifting.
+Target: 1600x1600, margin 0.08, background #f4f2ee, shadow contact, small sources keep-size.
+Set: backdrop #f4f2ee, shadow contact.
+
+Photo | Why | $0 unlock
+img-017.jpg | backdrop differs from the set backdrop | Recolour the backdrop to the set backdrop (local backdrop match).
+img-093.jpg | source long edge 600 px needs more than 1.25x to fill 1600 px | Keep the native size (whenTooSmall: keep-size) or fit a 1000 px canvas.
+```
+
+Read the table by row. Photo is the file name; Why lists what differs from the set median (backdrop
+colour, each margin, ground line, shadow style, strength or direction) or that the source is too small
+for the target canvas; $0 unlock is the local change that would fix it (re-frame, recolour the backdrop,
+match the shadow, keep native size or use a smaller canvas). Photos that match the set do not appear.
+The JSON `drift` rows carry the measured value, set median and limit for each reason. `Target` needs at
+least three measured photos; fewer print a note instead. Unreadable files are listed as `Unreadable:`.
 
 ## Report the release and the remaining holds
 

@@ -1,0 +1,131 @@
+/**
+ * A rough Ask mark (Brush or Point) beside “remove this” points at a thing; it does not outline it. Sent to the image
+ * engine as the edit area, the mark became both the removal target and the write fence, so only the pixels under the
+ * stroke were filled and the rest of the object stayed. For an object removal this reads the mark as a pointer
+ * instead: the photo goes to the engine whole, and the request says where the mark lies so the engine names and
+ * outlines the whole object itself. A small, compact dab, an area word (“this area”) or a blemish word (“this
+ * scratch”) keeps the mark as the area, so a tight mark over dust still removes just that.
+ */
+import { readAskAreaWordingV1 } from './askAreaWording';
+
+/** A point on the photo in percent of its width and height. */
+export interface AskAreaPointerPointV1 {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface AskAreaPointerV1 {
+  /** The mark's course from one end to the other, at most five points. */
+  readonly path: readonly AskAreaPointerPointV1[];
+}
+
+const REMOVAL = /^(?:please\s+)?(?:remove|erase|delete|get rid of|take out|take away|take off|clear away|wipe out)\s+(?<object>.+)$/u;
+const DETERMINER = /^(?:this|that|these|those|it|them|the)$/u;
+/** Words that make the mark itself the thing: an area, or something flat and small that the mark covers. */
+const AREA_WORD = /^(?:areas?|parts?|regions?|sections?|selections?|patch(?:es)?|bits?|places?|marks?|marked|brushed|selected|highlighted|dust|specks?|spots?|scratch(?:es)?|smudges?|stains?|blemish(?:es)?|crumbs?|hairs?|lint|dirt|fingerprints?|text|writing|words|lettering|captions?|logos?|watermarks?|labels?|stickers?|stamps?|notes?)$/u;
+const CLAUSE_BREAK = /[,;:!?]|\b(?:and|then|but|also|with|except|keep|leave|make|add|replace)\b/u;
+/** A mark covering at most this share of the photo, roughly as wide as tall, reads as a dab over one small thing. */
+const DAB_MAX_SHARE = 0.004;
+const DAB_MIN_ASPECT = 0.4;
+const CORE = 0.5;
+const PATH_POINTS = 5;
+/** Marks the sentence this module adds, so a retried goal is not described twice. */
+const POINTER_NOTE = /\s*\(Where: the person drew a rough mark[^)]*\)\s*$/u;
+
+/** The request without a pointer note added earlier. */
+export function stripAskPointerNoteV1(goal: string): string {
+  return goal.replace(POINTER_NOTE, '').trim();
+}
+
+/** True when the words ask to remove one thing the mark can point at (not an area, a blemish or a second edit). */
+export function isAskPointableRemovalV1(goal: string): boolean {
+  const raw = stripAskPointerNoteV1(goal).toLowerCase().replace(/[.\s]+$/u, '').trim();
+  // “The marked area” and “this part” name the mark itself, so they are read before the pointing words go.
+  if (REMOVAL.exec(raw)?.groups?.object.split(/\s+/u).some(part => AREA_WORD.test(part))) return false;
+  const object = REMOVAL.exec(readAskAreaWordingV1(raw).toLowerCase())?.groups?.object;
+  if (!object || CLAUSE_BREAK.test(object)) return false;
+  const parts = object.split(/\s+/u).filter(Boolean);
+  return parts.length > 0 && parts.length <= 5 && !parts.some(part => AREA_WORD.test(part));
+}
+
+function namesThing(goal: string): boolean {
+  const words = stripAskPointerNoteV1(goal).toLowerCase().replace(/[.\s]+$/u, '').trim();
+  const object = REMOVAL.exec(readAskAreaWordingV1(words))?.groups?.object ?? '';
+  return object.split(/\s+/u).some(part => part.length > 0 && !DETERMINER.test(part));
+}
+
+/**
+ * The pointer for a marked object removal, or null when the mark should stay the edit area.
+ * `mask` is the full-size feathered Ask mark (0..1).
+ */
+export function readAskPointedRemovalV1(
+  goal: string,
+  area: Readonly<{ source: 'ask' | 'selection' | null; featheredMask: Float32Array | null }>,
+  width: number,
+  height: number,
+): AskAreaPointerV1 | null {
+  const mask = area.featheredMask;
+  if (area.source !== 'ask' || !mask || width <= 0 || height <= 0 || mask.length !== width * height) return null;
+  if (!isAskPointableRemovalV1(goal)) return null;
+  // Sample on a grid of at most about a million cells so a 48 MP photo stays quick.
+  const step = Math.max(1, Math.round(Math.sqrt((width * height) / 1_000_000)));
+  let left = width, top = height, right = -1, bottom = -1, cells = 0;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      if (mask[y * width + x]! < CORE) continue;
+      cells += 1;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (cells === 0) return null;
+  const boxWidth = right - left + step, boxHeight = bottom - top + step;
+  const share = (cells * step * step) / (width * height);
+  const aspect = Math.min(boxWidth, boxHeight) / Math.max(boxWidth, boxHeight);
+  // “Remove this” on a small round dab is a tight mark over one small thing; a named thing is always pointed at.
+  if (!namesThing(goal) && share <= DAB_MAX_SHARE && aspect >= DAB_MIN_ASPECT) return null;
+
+  const alongX = boxWidth >= boxHeight;
+  const start = alongX ? left : top, span = alongX ? boxWidth : boxHeight;
+  const sums = Array.from({ length: PATH_POINTS }, () => ({ x: 0, y: 0, n: 0 }));
+  for (let y = top; y <= bottom; y += step) {
+    for (let x = left; x <= right; x += step) {
+      if (mask[y * width + x]! < CORE) continue;
+      const at = ((alongX ? x : y) - start) / span;
+      const bin = sums[Math.min(PATH_POINTS - 1, Math.max(0, Math.floor(at * PATH_POINTS)))]!;
+      bin.x += x; bin.y += y; bin.n += 1;
+    }
+  }
+  const path = sums.filter(bin => bin.n > 0).map(bin => Object.freeze({
+    x: Math.round((bin.x / bin.n + 0.5) * 100 / width),
+    y: Math.round((bin.y / bin.n + 0.5) * 100 / height),
+  }));
+  const unique = path.filter((point, index) => index === 0 || point.x !== path[index - 1]!.x || point.y !== path[index - 1]!.y);
+  return Object.freeze({ path: Object.freeze(unique) });
+}
+
+/** The request as the engine reads it: the person's words, then where the mark lies and that it only points. */
+export function describeAskPointedRemovalV1(goal: string, pointer: AskAreaPointerV1): string {
+  const words = stripAskPointerNoteV1(goal).replace(/[.\s]+$/u, '');
+  const course = pointer.path.map(point => `${String(point.x)}% across ${String(point.y)}% down`).join(', then ');
+  const where = pointer.path.length > 1 ? `it runs through ${course}` : `it is at ${course}`;
+  return `${words}. (Where: the person drew a rough mark on the photo to point at the thing to remove; ${where}. `
+    + 'The mark only points and is not an outline: name the one object it lies on, find all of that object, and remove '
+    + 'the whole object with its shadow, including the parts outside the mark. Do not bound the edit to the mark.)';
+}
+
+const REMOVAL_INTENT = /^(?:find and )?(?:remove|erase|delete|take out|get rid of)\s+(?<thing>.+?)[.\s]*$/iu;
+
+/**
+ * The result line for a pointer run. The engine outlined the object itself, so “only the marked area was changed”
+ * would be false; the verified claim is that nothing changed outside the engine's own edit. Names what was removed
+ * when the engine's plan says so in one removal statement.
+ */
+export function askPointerScopeSentenceV1(intents: readonly string[]): string {
+  const things = intents.map(say => REMOVAL_INTENT.exec(say.trim())?.groups?.thing?.trim()).filter((thing): thing is string => Boolean(thing));
+  return things.length === 1
+    ? `Removed ${things[0]!}. 0 pixels changed outside that edit.`
+    : 'Removed what your mark pointed at. 0 pixels changed outside that edit.';
+}

@@ -15,6 +15,8 @@ import {
   DRAFT_CHOICE_DUMP_MEMORY, hasDraftChoiceCase, privateDumpDirectory, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceDumpCandidate, type DraftChoiceDumpCase,
 } from './draftChoiceEval';
+import { measurePhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
   ASK_TIER_DOCKER_MEMORY, groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
@@ -158,6 +160,27 @@ function createWorker(image: string, context: string, driver: string, memory: st
   };
 }
 
+/** Drafts compete.ts adds after its physical ranking; they never enter the ranked pool. */
+const STRUCTURAL_DRAFT = /:(?:continue-seam|extrude-rail|smooth-surface)$/;
+
+export function physicalFeatures(
+  working: Raster, matte: Parameters<typeof measurePhysicalDraftFeatures>[1],
+  result: { readonly fastPathTaken: boolean; readonly candidates: readonly { readonly proposal: { readonly id: string };
+    readonly raster: Raster; readonly score: Parameters<typeof measurePhysicalDraftFeatures>[2][number]['score'] }[] },
+) {
+  const noiseFloor = computePhotoPhysicsProfile(working).sigmaFlat ?? 0;
+  const set = measurePhysicalDraftFeatures(working, matte, result.candidates.map(candidate => ({
+    raster: candidate.raster, score: candidate.score, ranked: !STRUCTURAL_DRAFT.test(candidate.proposal.id),
+  })), noiseFloor);
+  return {
+    drafts: set.drafts,
+    context: {
+      noiseFloor, witnesses: set.witnesses, ringContamination: set.ringContamination, fastPathTaken: result.fastPathTaken,
+      leader: set.leader === null ? null : result.candidates[set.leader]!.proposal.id,
+    },
+  };
+}
+
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
   crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string) {
   const path = await developmentPath(join(directory, item.id));
@@ -174,7 +197,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
   const panels = new Map<string, Uint8Array>();
   // Main-arm drafts kept for the draft-choice dump: the pool the route oracle chooses from.
   const dumped: { frames: number; before?: DraftChoiceDumpCase['before']; matte?: DraftChoiceDumpCase['matte'];
-    candidates: DraftChoiceDumpCandidate[] } = { frames: 0, candidates: [] };
+    candidates: DraftChoiceDumpCandidate[]; physical?: DraftChoiceDumpCase['physical'] } = { frames: 0, candidates: [] };
   const marked: Candidate = {
     ...scoreTruth(clean, native, native, ink, shadow, roi), id: 'no-draft', hardChecks: false,
     digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
@@ -194,7 +217,11 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
         competition(result, matte, scope) {
           const keep = Boolean(dump) && mask === 'main' && !withParameters && !before;
           if (keep && !dumped.frames++) Object.assign(dumped, { before: working, matte });
-          for (const candidate of result.candidates) {
+          // The physical ranking's per-draft features, recomputed on the same inputs (rehearsal ranks no finalists).
+          const physical = keep && dumped.frames === 1 && result.kind === 'removal'
+            ? physicalFeatures(working, matte, result) : null;
+          if (physical) dumped.physical = physical.context;
+          for (const [index, candidate] of result.candidates.entries()) {
             const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
             const output = nativeReplay?.result ?? candidate.raster;
             const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
@@ -214,7 +241,8 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
             scores.push(scored);
             if (keep) {
               dumped.candidates.push({ id, hardChecks: scored.hardChecks, digest: scored.digest, raster: candidate.raster,
-                truth: { ink: scored.ink, shadow: scored.shadow, loss: scored.loss, outsideChanged: scored.outsideChanged } });
+                truth: { ink: scored.ink, shadow: scored.shadow, loss: scored.loss, outsideChanged: scored.outsideChanged },
+                ...(physical ? { physical: physical.drafts[index] } : {}) });
             }
             if (candidate === result.winner) winner = scored;
           }
@@ -291,6 +319,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
         before: dumped.before ?? working,
         matte: dumped.matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
         candidates: dumped.candidates,
+        ...(dumped.physical ? { physical: dumped.physical } : {}),
       });
     }
     return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,

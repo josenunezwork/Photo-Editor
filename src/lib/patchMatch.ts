@@ -40,6 +40,17 @@ export interface InpaintOptions {
   iterations?: number;
   /** PRNG seed for deterministic output. Default 1. */
   seed?: number;
+  /**
+   * One byte per pixel; any non-zero value keeps that pixel out of every source patch (another mark, a protected
+   * object). Excluded pixels that are not holes still count as known context for the patch distance (unless
+   * `ignoreExcludedContext`). Omitted, the result is byte-identical to the unconstrained search.
+   */
+  excludeSourceMask?: Uint8Array;
+  /**
+   * With `excludeSourceMask`, also leave excluded non-hole pixels out of the patch distance (normalised by the pixels
+   * used), so a hole beside a protected object is matched on the surround alone. Default off: byte-identical search.
+   */
+  ignoreExcludedContext?: boolean;
 }
 
 /**
@@ -70,6 +81,18 @@ function clampInt(value: number, min: number, max: number): number {
  * Returns a new image; the source image is not mutated.
  */
 export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintOptions = {}): InpaintImage {
+  return inpaintDetailed(image, mask, options).image;
+}
+
+export interface InpaintResult {
+  readonly image: InpaintImage;
+  /** Clean source patch centers the search could use; 0 means the hole was flat-filled or left as it was. */
+  readonly validSources: number;
+}
+
+/** `inpaint`, also reporting how many clean source patches were available. */
+export function inpaintDetailed(image: InpaintImage, mask: Uint8Array, options: InpaintOptions = {}): InpaintResult {
+  const result = (out: InpaintImage, validSources = 0): InpaintResult => ({ image: out, validSources });
   const { width, height, data } = image;
   const out: InpaintImage = { width, height, data: new Uint8ClampedArray(data) };
 
@@ -106,7 +129,7 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
   }
 
   if (holeCount === 0 || knownCount === 0) {
-    return out; // nothing to fill, or nothing to fill from
+    return result(out); // nothing to fill, or nothing to fill from
   }
   meanR /= knownCount;
   meanG /= knownCount;
@@ -114,12 +137,17 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
 
   // Valid source patch centers: fully in-bounds and hole-free, found via an
   // integral image of the hole mask so the window test is O(1).
+  const exclude = options.excludeSourceMask;
+  if (exclude && exclude.length !== count) {
+    throw new RangeError('PatchMatch source exclusion must have one byte per pixel.');
+  }
   const integ = new Float64Array((width + 1) * (height + 1));
   const iw = width + 1;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
       integ[(y + 1) * iw + (x + 1)] =
-        (isHole[y * width + x] ? 1 : 0) +
+        (isHole[i] || (exclude && exclude[i]) ? 1 : 0) +
         integ[y * iw + (x + 1)] +
         integ[(y + 1) * iw + x] -
         integ[y * iw + x];
@@ -139,7 +167,7 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
 
   // If the image is too small to host a full patch, just flat-fill the hole.
   if (maxCenterX < minCenter || maxCenterY < minCenter) {
-    return flatFill(out, isHole, meanR, meanG, meanB);
+    return result(flatFill(out, isHole, meanR, meanG, meanB));
   }
 
   const validSources: number[] = [];
@@ -155,7 +183,7 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
   }
 
   if (validSources.length === 0) {
-    return flatFill(out, isHole, meanR, meanG, meanB); // hole dominates — no clean source
+    return result(flatFill(out, isHole, meanR, meanG, meanB)); // hole dominates — no clean source
   }
 
   // Hole pixels and a per-hole nearest-neighbour field (source center index).
@@ -176,7 +204,47 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
   }
 
   const area = patchSize * patchSize; // every offset contributes (target is clamped, never skipped)
-  const patchDistance = (tx: number, ty: number, scx: number, scy: number, cutoff: number): number => {
+  // Opt-in context mask: excluded non-hole target pixels are skipped. Sources are fully clean, so only the target side
+  // can hold one, and the pixels used depend on the target alone.
+  const skipContext = options.ignoreExcludedContext && exclude ? exclude : null;
+  const usedArea = skipContext ? new Float64Array(count) : null;
+  if (skipContext && usedArea) {
+    for (let i = 0; i < count; i += 1) {
+      if (!isHole[i]) continue;
+      const px = i % width;
+      const py = (i / width) | 0;
+      let used = 0;
+      for (let dy = -half; dy <= half; dy += 1) {
+        const tyy = clampInt(py + dy, 0, height - 1);
+        for (let dx = -half; dx <= half; dx += 1) {
+          const ti = tyy * width + clampInt(px + dx, 0, width - 1);
+          if (isHole[ti] || !skipContext[ti]) used += 1;
+        }
+      }
+      usedArea[i] = used; // >= 1: the hole pixel itself always counts
+    }
+  }
+  const maskedPatchDistance = (tx: number, ty: number, scx: number, scy: number, cutoff: number): number => {
+    const used = usedArea![ty * width + tx]!;
+    const rawCutoff = cutoff * used;
+    let sum = 0;
+    for (let dy = -half; dy <= half; dy += 1) {
+      const tyy = clampInt(ty + dy, 0, height - 1);
+      const syy = scy + dy;
+      for (let dx = -half; dx <= half; dx += 1) {
+        const ti = tyy * width + clampInt(tx + dx, 0, width - 1);
+        if (!isHole[ti] && skipContext![ti]) continue;
+        const si = syy * width + scx + dx;
+        const dr = workR[ti] - data[si * 4];
+        const dg = workG[ti] - data[si * 4 + 1];
+        const db = workB[ti] - data[si * 4 + 2];
+        sum += dr * dr + dg * dg + db * db;
+      }
+      if (sum >= rawCutoff) return Number.POSITIVE_INFINITY;
+    }
+    return sum / used;
+  };
+  const unmaskedPatchDistance = (tx: number, ty: number, scx: number, scy: number, cutoff: number): number => {
     // `cutoff` is the incumbent's normalized distance, so `cutoff * area` is its
     // RAW total. Bail only once the (monotonically increasing) running raw sum
     // exceeds that total — the standard safe early-out. Using the partial pixel
@@ -203,6 +271,7 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
     }
     return sum / area;
   };
+  const patchDistance = skipContext ? maskedPatchDistance : unmaskedPatchDistance;
 
   const maxRadius = Math.max(width, height);
 
@@ -306,7 +375,7 @@ export function inpaint(image: InpaintImage, mask: Uint8Array, options: InpaintO
     out.data[p * 4 + 1] = Math.round(workG[p]);
     out.data[p * 4 + 2] = Math.round(workB[p]);
   }
-  return out;
+  return result(out, validSources.length);
 }
 
 function flatFill(out: InpaintImage, isHole: Uint8Array, r: number, g: number, b: number): InpaintImage {

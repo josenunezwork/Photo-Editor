@@ -1,4 +1,5 @@
 import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
+import { deterministicWorkerRefusal } from '@/lib/automation/generalImage/layerProgramRunner';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -82,6 +83,9 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
     readonly pending: Map<string, Promise<GeneralImageLayerSourceResult>>;
     readonly completed: Map<string, Extract<GeneralImageLayerSourceResult, { kind: 'pixels' }>>;
     retained: number;
+    /** Refusals seen per request key; a second one proves the refusal is deterministic. */
+    readonly refusals: Map<string, number>;
+    readonly confirmed: Map<string, Extract<GeneralImageLayerSourceResult, { kind: 'refused' }>>;
   }>();
   return async (request, signal) => {
     signal.throwIfAborted();
@@ -90,7 +94,7 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
     signal.throwIfAborted();
     let calls = bySignal.get(signal);
     if (!calls) {
-      calls = { pending: new Map(), completed: new Map(), retained: 0 };
+      calls = { pending: new Map(), completed: new Map(), retained: 0, refusals: new Map(), confirmed: new Map() };
       bySignal.set(signal, calls);
       signal.addEventListener('abort', () => bySignal.delete(signal), { once: true });
     }
@@ -103,6 +107,8 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
         active.completed.set(key, completed);
         return completed;
       }
+      const confirmed = active.confirmed.get(key);
+      if (confirmed) return confirmed;
       const existing = active.pending.get(key);
       if (existing) {
         const result = await existing;
@@ -132,6 +138,13 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
           }
           return saved;
         }
+        if (result.kind === 'refused') {
+          // One refusal may be transient (the in-flight retry above); the same refusal twice is answered from memory.
+          // A refusal from the closed deterministic table is a property of the request, so it is trusted at once.
+          const seen = (active.refusals.get(key) ?? 0) + 1;
+          active.refusals.set(key, seen);
+          if (seen >= 2 || deterministicWorkerRefusal(result.sourceKind, result.reason)) active.confirmed.set(key, result);
+        } else active.refusals.delete(key);
         return result;
       } finally {
         active.pending.delete(key);
@@ -551,8 +564,10 @@ function workerSourcesForStage(
         const request = buildRequest(encodedCrop, alpha);
         const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
         const first = await runLayerSource!(request, signal);
-        // A wider backdrop can support the fit when the initial crop is too tightly framed.
+        // A wider backdrop can support the fit when the initial crop is too tightly framed. A refusal for what the
+        // region is repeats on any backdrop, so only context starvation and unlisted refusals widen.
         if (first.kind === 'refused' && stage?.grid !== 'native-roi'
+          && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
           && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
           && (padded.width < photo.width || padded.height < photo.height)) {
           const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));

@@ -3,6 +3,7 @@ import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
+import { folderCanvasEdge, headerLongEdge } from './auditSet';
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
@@ -163,7 +164,22 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows };
 }
 
-async function inventory(input: string) {
+/**
+ * The square edge of the fallback Look when no `--look` is given, from each original's long edge (null when its header
+ * could not be read). It is `deriveSetTarget`'s canvas rule, the same one the set audit uses (`folderCanvasEdge`):
+ * the largest standard size no longer than the 25th-percentile qualifying source, so a folder of 1000 px originals
+ * gets 1000 and not a 2000 px frame every photo would have to be enlarged into. An unknown size keeps 2000.
+ */
+export function releaseFallbackEdge(longEdges: readonly (number | null)[]): number {
+  return folderCanvasEdge(longEdges);
+}
+
+/** An original's long edge from its header, or null when the header does not say. */
+export function releaseLongEdge(bytes: Uint8Array): number | null {
+  return headerLongEdge(bytes);
+}
+
+async function inventory(input: string, edges?: (number | null)[]) {
   // Fixture banks require explicit filenames; a folder CLI must never discover a research bank.
   if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const entries = await readdir(input, { withFileTypes: true });
@@ -172,7 +188,9 @@ async function inventory(input: string) {
     refuseHeldOutPath(entry.name);
     if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
-    sources.push({ source: entry.name, sha256: hash(await batchRead(join(input, entry.name), 128 * 1024 ** 2)) });
+    const bytes = await batchRead(join(input, entry.name), 128 * 1024 ** 2);
+    sources.push({ source: entry.name, sha256: hash(bytes) });
+    edges?.push(releaseLongEdge(bytes));
   }
   if (!sources.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
   return sources;
@@ -184,9 +202,11 @@ async function resolveRelease(options: ReleaseOptions) {
   const input = await batchInput(requestedInput);
   const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
   if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
-  const sources = await inventory(input);
+  const edges: (number | null)[] = [];
+  const sources = await inventory(input, edges);
+  const edge = releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
-    : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: 2000, height: 2000 },
+    : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
       background: '#ffffff', margin: 0.075, shadow: 'keep', logos: { policy: 'remove' } })).definition;
   const invocation = await resolveLocalMethodInvocation(raw);
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
@@ -255,7 +275,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, catalogueRelease: true, resume: true, jobs: workers.jobs });
+        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs });
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     let report: ReturnType<typeof combineReleaseReport>;

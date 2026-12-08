@@ -5,6 +5,7 @@ import {
   type StructuralLineProtectionConstraint,
 } from './structuralLineProtection';
 import { paidMarkSourceScope, paidRemovalZone } from './paidMarkFootprint';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from './layerSourceProtocol';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
@@ -111,6 +112,33 @@ export class LayerSourceRefusedError extends SourceUnavailableError {
     this.name = 'LayerSourceRefusedError';
     this.layerId = layerId;
   }
+}
+
+/**
+ * The closed table of worker refusals that are a property of the request, not of the moment, collected at the worker's
+ * refusal sites (`measuredMarkRemoval.py` finish(), `donorInpaint.py` _edit_donor, `layerSourceExecutor.ts`).
+ * `region`: the solver declines what the region is, so a re-sent crop of the same layer at another grid or with a wider
+ * backdrop refuses again. `context`: the crop held too little backdrop, so a wider crop may still succeed.
+ * A reason not listed here (sandbox codes, timeouts, transport) is treated as transient.
+ */
+const DETERMINISTIC_WORKER_REFUSALS: Readonly<Record<string, Readonly<Record<string, 'region' | 'context'>>>> = {
+  'op:remove-mark': {
+    'The available methods could not establish a supported removal.': 'region',
+    'Patch synthesis is not offered when LaMa can inpaint the region.': 'region',
+    'The mark overlaps a repeating vent or louver pattern that local inpainting would smear.': 'region',
+    'There is too little opaque context around the mark.': 'context',
+    'The mark boundary crosses a different surface.': 'context',
+  },
+  'inpaint:donor': {
+    [GENERAL_IMAGE_DONOR_PHASE_REFUSAL]: 'region',
+    'No verified same-photo donor patch was available for the masked region.': 'region',
+  },
+};
+
+/** How a worker refusal behaves on a re-sent request: `region`, `context` (see the table above), or null for transient. */
+export function deterministicWorkerRefusal(sourceKind: string, reason: string): 'region' | 'context' | null {
+  const reasons = Object.hasOwn(DETERMINISTIC_WORKER_REFUSALS, sourceKind) ? DETERMINISTIC_WORKER_REFUSALS[sourceKind]! : null;
+  return reasons && Object.hasOwn(reasons, reason) ? reasons[reason]! : null;
 }
 
 export function isLocalPersonRemovalSource(source: Source): boolean {
@@ -1339,7 +1367,9 @@ export async function renderNativeLayerRoi(
     }, (source, crop, alpha, band, stage) => runSource(source, crop, alpha, band, stage, signal), nativeCrop, patchBlendDetail(layer));
   } catch (error) {
     signal?.throwIfAborted();
-    if (error instanceof SourceUnavailableError) return null;
+    // A region refusal repeats on the working grid (another crop, another worker job), so the layer refuses here.
+    if (error instanceof SourceUnavailableError
+      && deterministicWorkerRefusal(error.sourceKind, error.message) !== 'region') return null;
     throw error;
   }
   signal?.throwIfAborted();

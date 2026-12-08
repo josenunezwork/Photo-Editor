@@ -5,7 +5,10 @@ import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
-import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
+import {
+  coverReviewChangesWithRemainder, GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
+  type ReviewCropPair, type UncoveredChange,
+} from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
@@ -53,11 +56,12 @@ import {
   synthesizeVerdict,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { deriveProgramChecks, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
+import { deriveProgramChecks, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt, repairLayerProgramDraft } from '@/lib/automation/generalImage/layerProgramRepair';
 import { PAID_SURGICAL_TRACE_PREFIX } from '@/lib/automation/generalImage/surgicalRepair';
 import type {
   CandidateRankerFn,
+  CropPair,
   DeltaReviewRequest,
   FindingResolution,
   LayerProgram,
@@ -550,6 +554,30 @@ function pairedReviewPreview(before: Raster, after: Raster, id: string, maxEdge:
   return stripReviewPreview([before, after], id, maxEdge);
 }
 
+/** The amplified difference panel of a review crop, when the ranker attached one on the same grid. */
+function cropDifference(pair: CropPair): Raster | null {
+  const difference = (pair as ReviewCropPair).difference;
+  return difference && difference.width === pair.after.width && difference.height === pair.after.height ? difference : null;
+}
+
+/** BEFORE | AFTER for a review crop, or BEFORE | AFTER | 4x DIFF when the crop carries its amplified difference. */
+export function reviewCropPreview(pair: CropPair, maxEdge: number): GeneralImagePreview {
+  const difference = cropDifference(pair);
+  return difference
+    ? stripReviewPreview([pair.before, pair.after, difference], pair.id, maxEdge)
+    : pairedReviewPreview(pair.before, pair.after, pair.id, maxEdge);
+}
+
+/** The crop-line addendum naming three-panel crops; empty (so the review text is unchanged) when no crop has one. */
+export function differenceCropSentence(pairs: readonly CropPair[]): string {
+  const ids = pairs.filter(pair => cropDifference(pair)).map(pair => pair.id);
+  if (ids.length === 0) return '';
+  return ` ${ids.join(', ')} ${ids.length === 1 ? 'adds' : 'add'} a third panel on the right: the absolute difference amplified ${GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN}x, to locate faint changes; judge the unamplified panels.`;
+}
+
+/** The review overview plus the changed regions no attached crop shows at 1:1 (`coverReviewChangesWithRemainder`). */
+export type ReviewOverviewWithUncovered = ReviewOverview & Readonly<{ uncovered?: readonly UncoveredChange[] }>;
+
 function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): Raster {
   const data = new Uint8Array(width * height * 4);
   for (let row = 0; row < height; row += 1) {
@@ -557,6 +585,115 @@ function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): R
     data.set(raster.data.subarray(start, start + width * 4), row * width * 4);
   }
   return { width, height, data };
+}
+
+/** Preview id of the repair finding strip; the planner sees it in the preview metadata and in the doubt note. */
+export const REPAIR_FINDING_STRIP_ID = 'repair-finding-before-after-diff4x';
+/** Three panels side by side fit the planner's preview edge, so a finding box up to this many pixels is shown 1:1. */
+export const REPAIR_FINDING_PANEL_EDGE = Math.floor(GENERAL_IMAGE_OPERATION_PREVIEW_EDGE / 3);
+const REPAIR_FINDING_PAD = 24;
+/** A larger box is a whole-photo finding: the full-frame source and draft previews already show it. */
+const REPAIR_FINDING_MAX_FRAME_SHARE = 0.25;
+/** The wire limit of a doubt note (layerProgramContract LIMIT.maxReasonChars). */
+const REPAIR_FINDING_NOTE_CHARS = 400;
+const REPAIR_FINDING_OUTLINE = [255, 0, 255, 255] as const;
+/** Characters of the critic's own note always kept; past this, witness lines win and the critic note is shortened. */
+const REPAIR_FINDING_MIN_DOUBT_CHARS = 60;
+
+/**
+ * Evidence for a repair turn whose finding has a box: one BEFORE | AFTER | 4x DIFF strip of the padded box on the draft
+ * grid, with the outline of the pixels this draft changed drawn on BEFORE (outside-matte pixels stay exact, so this is
+ * where the matte wrote), and a short note naming the strip plus the review measurements already computed for the
+ * finding's layer. With `matteAlpha` (the target layer's resolved matte on the draft grid, nonzero = inside) the outline
+ * is that matte's edge instead. The note never exceeds the wire limit: the strip line and the witness lines that fit are
+ * kept, and a long critic note is shortened to make room. The strip is at most 768x256 px, one 768 px image tile (about 258 vision tokens on Gemini); a box up
+ * to REPAIR_FINDING_PANEL_EDGE px is shown at 1:1, a larger one is area-averaged to fit. Null without a box, on a
+ * different grid, or for a box over a quarter of the frame, so those repair turns stay as they were.
+ */
+export function buildRepairFindingEvidence(input: Readonly<{
+  doubt: Readonly<{ layerId: string; box: Readonly<{ left: number; top: number; right: number; bottom: number }> | null; note: string }>;
+  before: Raster;
+  after: Raster;
+  measurements?: readonly string[];
+  matteAlpha?: Uint8Array;
+}>): { preview: GeneralImagePreview; rect: PixelRect; note: string } | null {
+  const { doubt, before, after } = input;
+  if (!doubt.box || before.width !== after.width || before.height !== after.height) return null;
+  const { width, height } = after;
+  const box = normRectToPixelRect(doubt.box, width, height);
+  const x0 = Math.max(0, box.x - REPAIR_FINDING_PAD), y0 = Math.max(0, box.y - REPAIR_FINDING_PAD);
+  const x1 = Math.min(width, box.x + box.width + REPAIR_FINDING_PAD), y1 = Math.min(height, box.y + box.height + REPAIR_FINDING_PAD);
+  const rect: PixelRect = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  if (rect.width < 1 || rect.height < 1 || rect.width * rect.height > REPAIR_FINDING_MAX_FRAME_SHARE * width * height) return null;
+  const beforeCrop = cropReviewRaster(before, rect);
+  const afterCrop = cropReviewRaster(after, rect);
+  const pixelCount = rect.width * rect.height;
+  const changed = new Uint8Array(pixelCount);
+  const diff = new Uint8Array(pixelCount * 4);
+  const a = beforeCrop.data, b = afterCrop.data;
+  for (let i = 0; i < pixelCount; i += 1) {
+    const at = i * 4;
+    const sharedOpacity = Math.min(a[at + 3]!, b[at + 3]!) / 255;
+    const alphaDifference = Math.abs(a[at + 3]! - b[at + 3]!);
+    let any = alphaDifference > 0;
+    for (let c = 0; c < 3; c += 1) {
+      const delta = Math.abs(a[at + c]! - b[at + c]!);
+      if (delta > 0) any = true;
+      diff[at + c] = Math.min(255, Math.round(4 * Math.max(alphaDifference, sharedOpacity * delta)));
+    }
+    diff[at + 3] = 255;
+    changed[i] = any ? 1 : 0;
+  }
+  const matteAlpha = input.matteAlpha?.length === width * height ? input.matteAlpha : null;
+  let inside = changed;
+  if (matteAlpha) {
+    inside = new Uint8Array(pixelCount);
+    for (let y = 0; y < rect.height; y += 1) for (let x = 0; x < rect.width; x += 1) {
+      inside[y * rect.width + x] = matteAlpha[(rect.y + y) * width + rect.x + x]! > 0 ? 1 : 0;
+    }
+  }
+  const outlined = a.slice();
+  let outlinePixels = 0;
+  for (let y = 0; y < rect.height; y += 1) for (let x = 0; x < rect.width; x += 1) {
+    const i = y * rect.width + x;
+    if (!inside[i]) continue;
+    const edge = (x > 0 && !inside[i - 1]) || (x + 1 < rect.width && !inside[i + 1])
+      || (y > 0 && !inside[i - rect.width]) || (y + 1 < rect.height && !inside[i + rect.width]);
+    if (!edge) continue;
+    outlined.set(REPAIR_FINDING_OUTLINE, i * 4);
+    outlinePixels += 1;
+  }
+  const preview = stripReviewPreview(
+    [{ ...beforeCrop, data: outlined }, afterCrop, { width: rect.width, height: rect.height, data: diff }],
+    REPAIR_FINDING_STRIP_ID,
+    GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+  );
+  const scale = preview.height / rect.height;
+  const stripLine = `Strip ${REPAIR_FINDING_STRIP_ID}: BEFORE | AFTER | 4x DIFF of draft px x${rect.x} y${rect.y} ${rect.width}x${rect.height}`
+    + `${scale >= 1 ? ' at 1:1' : ` at ${scale.toFixed(2)}x`}; magenta on BEFORE outlines ${matteAlpha ? 'the edit matte' : 'pixels this draft changed'}${outlinePixels ? '' : ' (none here)'}.`;
+  const witness = (input.measurements ?? [])
+    .filter(line => line.startsWith(`[${doubt.layerId}] `) || line.startsWith('Outside the edit matte'));
+  return { preview, rect, note: repairFindingNote(doubt.note, stripLine, witness) };
+}
+
+/**
+ * `critic note + strip line + witness lines` within REPAIR_FINDING_NOTE_CHARS. Witness lines are taken in order while
+ * they fit beside the strip line and the first REPAIR_FINDING_MIN_DOUBT_CHARS of the critic note (for a note that
+ * short, exactly the lines that fit beside the whole note); a critic note too long for what remains is cut at a word
+ * boundary and ends in "...". The strip line and the chosen witness lines are never cut.
+ */
+export function repairFindingNote(doubtNote: string, stripLine: string, witness: readonly string[]): string {
+  const budget = REPAIR_FINDING_NOTE_CHARS - 1 - Math.min(doubtNote.length, REPAIR_FINDING_MIN_DOUBT_CHARS);
+  let tail = stripLine;
+  for (const line of witness) {
+    if (tail.length + 1 + line.length > budget) break;
+    tail = `${tail} ${line}`;
+  }
+  const room = REPAIR_FINDING_NOTE_CHARS - 1 - tail.length;
+  if (doubtNote.length <= room) return `${doubtNote} ${tail}`;
+  const cut = doubtNote.slice(0, room - 3);
+  const space = cut.lastIndexOf(' ');
+  return `${(space >= (room - 3) / 2 ? cut.slice(0, space) : cut).trimEnd()}... ${tail}`;
 }
 
 /**
@@ -1535,9 +1672,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         }
       }
       const availableSlots = GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 2 - groundingPreviews.length - Number(Boolean(reference));
-      const attachedCrops = paired
-        ? coverReviewChanges(overview.before, overview.after, crops, availableSlots, intent[0]?.layerId ?? REFRAME_LAYER_ID)
-        : crops.slice(0, Math.floor(availableSlots / 2));
+      const coverage = paired
+        ? coverReviewChangesWithRemainder(overview.before, overview.after, crops, availableSlots, intent[0]?.layerId ?? REFRAME_LAYER_ID)
+        : { crops: crops.slice(0, Math.floor(availableSlots / 2)), uncovered: [] };
+      const attachedCrops = coverage.crops;
+      // Changed regions no attached crop shows at 1:1 ride on the overview for the review text; absent when none.
+      const reviewOverview: ReviewOverviewWithUncovered = coverage.uncovered.length > 0
+        ? { ...overview, uncovered: coverage.uncovered }
+        : overview;
       const allowedLayerIds = [...new Set([
         ...intent.map(item => item.layerId),
         ...attachedCrops.map(crop => crop.layerId),
@@ -1546,7 +1688,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       let groundingPicks: Verdict['groundingPicks'];
       let caughtAdmissionError: ModelAdmissionError | null = null;
       const result = await reviewDraft(
-        overview,
+        reviewOverview,
         attachedCrops,
         intent,
         async payload => {
@@ -1561,11 +1703,11 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (paired) {
               const overviewBytes = reviewPreviews.reduce((bytes, preview) => bytes + preview.dataUrl.length, 0);
               let cropEdge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
-              let previews = pairs.map(pair => pairedReviewPreview(pair.before, pair.after, pair.id, cropEdge));
+              let previews = pairs.map(pair => reviewCropPreview(pair, cropEdge));
               // Preserve every region when high-entropy crops would exceed the transport envelope.
               while (cropEdge > 128 && overviewBytes + previews.reduce((bytes, preview) => bytes + preview.dataUrl.length, 0) > 11 * 1024 * 1024) {
                 cropEdge = Math.floor(cropEdge * 0.75);
-                previews = pairs.map(pair => pairedReviewPreview(pair.before, pair.after, pair.id, cropEdge));
+                previews = pairs.map(pair => reviewCropPreview(pair, cropEdge));
               }
               reviewPreviews.push(...previews);
             } else {
@@ -1579,7 +1721,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           }
           try {
             const evidenceInstructions = paired
-              ? `${payload.instructions}\nEach named crop shows the original on the left and the draft on the right. Locate findings on overview-after and report boxes only in that full draft’s 0..10000 grid. Use the listed full-photo crop box to place a crop defect, or return null if you cannot locate it.`
+              ? `${payload.instructions}\nEach named crop shows the original on the left and the draft on the right.${differenceCropSentence(attachedCrops.slice(0, payload.crops.length))} Locate findings on overview-after and report boxes only in that full draft’s 0..10000 grid. Use the listed full-photo crop box to place a crop defect, or return null if you cannot locate it.`
               : payload.instructions;
             const reply = await proposeReview({
               instructions: targetInstructions.length > 0
@@ -1611,7 +1753,13 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (caughtAdmissionError) throw caughtAdmissionError;
       return groundingPicks ? { ...result, groundingPicks } : result;
     };
-    const reviewFn: ReviewDraftFn = options.layerProgramHooks?.review ?? defaultReviewFn;
+    const innerReviewFn: ReviewDraftFn = options.layerProgramHooks?.review ?? defaultReviewFn;
+    // The measurements each reviewed draft carried, so a repair turn on that draft can quote them without recomputing.
+    const reviewedMeasurements = new WeakMap<Raster, readonly string[]>();
+    const reviewFn: ReviewDraftFn = (overview, ...rest) => {
+      if (overview.measurements?.length) reviewedMeasurements.set(overview.after, overview.measurements);
+      return innerReviewFn(overview, ...rest);
+    };
 
     const userMaskBytes = userMask ? decodeGeneralImagePixels(userMask) : null;
     const userPermissionMask =
@@ -2402,6 +2550,13 @@ export function createGeneralImageProgramTask<RequestToken>(
                   { sceneModel: activeSession.sceneModel },
                 )
               : null;
+          // A repair turn on a boxed finding also sees that box at 1:1 (only on the source grid, so before and after align).
+          const repairDoubt = lpContext.mode === 'repair' ? lpContext.repair?.doubt : undefined;
+          const findingEvidence = captured.sharePreviews && repairDoubt && draftRaster && lpContext.currentProgram?.reframe === null
+            ? buildRepairFindingEvidence({
+                doubt: repairDoubt, before: workingRaster, after: draftRaster, measurements: reviewedMeasurements.get(draftRaster),
+              })
+            : null;
           const previews = captured.sharePreviews
             ? [
                 renderGeneralImagePreviewFromBytes(
@@ -2425,11 +2580,14 @@ export function createGeneralImageProgramTask<RequestToken>(
                       ),
                     ]
                   : []),
+                ...(findingEvidence ? [findingEvidence.preview] : []),
               ]
             : [];
           const lpRequest: GeneralImageModelRequest = {
             version: GENERAL_IMAGE_PROTOCOL,
-            layerProgram: lpContext,
+            layerProgram: findingEvidence && lpContext.repair && repairDoubt
+              ? { ...lpContext, repair: { ...lpContext.repair, doubt: { ...repairDoubt, note: findingEvidence.note } } }
+              : lpContext,
             taskId: ports.view().taskId!,
             assignmentId: ports.view().assignmentId!,
             assignmentAllowanceMicros: ports.spend.state.assignmentAllowance,

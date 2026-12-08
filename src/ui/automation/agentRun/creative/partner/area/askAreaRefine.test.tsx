@@ -75,7 +75,7 @@ describe('refining the marked area in place', () => {
     render(<><AskAreaComposerBar includeTools /><AskAreaCanvasOverlay active /></>);
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('selection');
 
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushTool }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel }));
     expect(screen.getByText(ASK_AREA_COPY.brushRefineHint)).toBeTruthy();
     drag(workspace.querySelector<HTMLElement>('[data-ask-area-surface="brush"]')!, [110, 80], [130, 90]);
 
@@ -92,7 +92,7 @@ describe('refining the marked area in place', () => {
     const binding = { documentId: doc.id, revision: doc.revision, width: W, height: H };
     act(() => setAskMarkedArea(binding, rasterizeRoughBrushStroke([{ x: 40, y: 60 }, { x: 120, y: 60 }], 20, W, H)));
     render(<><AskAreaComposerBar includeTools /><AskAreaCanvasOverlay active /></>);
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushTool }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel }));
     const surface = workspace.querySelector<HTMLElement>('[data-ask-area-surface="brush"]')!;
 
     expect(weightAt(118, 60)).toBe(1);
