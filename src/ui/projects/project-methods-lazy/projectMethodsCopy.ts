@@ -24,10 +24,8 @@ const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', curre
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
 
 export const PROJECT_METHODS_COPY = Object.freeze({
-  title: 'Make These Consistent',
+  title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
-  launch: 'Make These Consistent',
-  launchHint: 'Bring the selected photos to one consistent look with a saved look.',
   savedTitle: 'Saved Looks',
   noSaved: 'No saved looks yet.',
   staleLook: STALE_PROJECT_LOOK_MESSAGE,

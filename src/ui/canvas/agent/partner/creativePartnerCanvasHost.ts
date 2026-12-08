@@ -24,6 +24,7 @@ import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { askAreaHideCoverMask, isAskAreaPointPick } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -37,7 +38,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentShopOperationV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -75,6 +76,7 @@ import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { createSelectionFromMask, type PointShape, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { historyIconForCommand } from '@/state/history';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1,
   type CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
@@ -1140,9 +1142,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           // Darkening and replacement can share working coverage but require different full-size mattes.
           if (replacementBg && region && !inferredBackdropAcceptanceIds.has(region.acceptanceId)) region = undefined;
           if (!region) {
-            const resolved = customAlpha
+            let resolved = customAlpha
               ? { alpha8: customAlpha, precomputed }
               : await preparation.resolvePrepared(target.target, signal);
+            // "The background behind it" points at the person's editor selection: when the photo cannot say where the
+            // subject is (a layered photo after a Keep, an unsure match), the background is what lies outside it. Other
+            // wording never makes an ordinary marquee a confirmed subject.
+            const selected = !resolved && !signal.aborted && activeAskArea?.source === 'selection' && target.target === 'background'
+              && /\b(?:background|backdrop) (?:behind|around) (?:it|this|that|them)\b/iu.test(request.text)
+              ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+            const selectionAlpha = selected && regionComplementMaskV1(selected);
+            if (selectionAlpha) resolved = { alpha8: selectionAlpha, precomputed: undefined };
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
               if (
@@ -1160,8 +1170,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               alpha8: resolved.alpha8,
               forKeep: letteringSafeBackground
                 ? async keepSignal => excludeLettering(await preparation.forKeep('background', keepSignal))
-                : replacementBg?.forKeep ?? (customAlpha
-                  ? async () => customAlpha
+                : replacementBg?.forKeep ?? (customAlpha ?? selectionAlpha
+                  ? async () => (customAlpha ?? selectionAlpha)!
                   : keepSignal => preparation.forKeep(target.target, keepSignal)),
               ...(resolved.precomputed ? { precomputed: resolved.precomputed } : {}),
             }, signal);
@@ -1199,7 +1209,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const selection = activeAskArea?.source === 'selection' && !wholeFrame.includingBackground
           && !editWords.every(namesCreativeAssignmentWholePhotoV1)
           ? liveDoc?.selection ?? null : null;
-        const markedMask = hasMarkedAskArea ? activeAskArea.featheredMask : selection?.data;
+        // A Point mark on something to hide covers its whole extent, not just the colour it followed.
+        const pointMask = hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)
+          && editWords.some(readsCreativeAssignmentAreaHideV1)
+          ? askAreaHideCoverMask(activeAskArea.featheredMask!, request.attempt.source.width, request.attempt.source.height) : null;
+        const markedMask = hasMarkedAskArea ? pointMask ?? activeAskArea.featheredMask : selection?.data;
         if (selection && request.scope.kind === 'whole-photo' && !adoptMarked) return refused('needs-target');
         if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (
@@ -1342,9 +1356,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
             requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,
             subjectBounds,
-            // “Crop to this” crops to the mark's bounding box; only those words read it, so other requests skip the scan.
+            // “Crop to this” crops to the mark's bounding box and “pixelate this” sizes its blocks to it; only those words
+            // read it, so other requests skip the scan.
             ...(request.attempt.origin === 'local' && markedAreaRegion && markedMask
-              && editWords.some(words => readCropToAreaIntentV1(words, true))
+              && editWords.some(words => readCropToAreaIntentV1(words, true) || readsCreativeAssignmentAreaPixelateV1(words))
               ? { markedAreaBounds: askMarkedAreaBoundsV1(markedMask, request.attempt.source.width, request.attempt.source.height) } : {}),
             straightenProposal, stepOffset });
         if (interpreted.code === 'interpreted') {
@@ -2170,6 +2185,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         reviewedWork--;
         if (admitting === 0 && !native && preparationEnabled && !disposed && !recovering) schedulePreparation();
       }
+    },
+    selectionOnlyChange() {
+      const live = read();
+      if (disposed || recovering || publishing || !bound || !live || live.document === bound.document
+        || live.bridge !== bound.bridge || live.renderer !== bound.renderer || live.documentEpoch !== bound.documentEpoch
+        || live.contextGeneration !== bound.contextGeneration) return false;
+      // History must only have grown by selection steps: a paint stroke changes no document field but the revision.
+      const before = bound.history.undoStack, after = live.history.undoStack;
+      if (after.length <= before.length || before.some((command, index) => after[index] !== command)
+        || !after.slice(before.length).every(command => historyIconForCommand(command) === 'selection')) return false;
+      const photo = (document: Document) => creativePartnerDocumentModelV1({ ...creativePartnerDocumentWithoutSelectionV1(document), revision: 0 });
+      return photo(live.document) === photo(bound.document);
     },
     subscribePhotoStatistics: photoStatistics.subscribe,
     peekPhotoStatistics() {

@@ -26,6 +26,8 @@ real, unstaged recording: every result is the app's own output from that take. T
 Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
 
+[Full quality (2880×1800, 60 fps, 42 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
+
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
 filters, selections and colour management. Layers are composited on the GPU with WebGL2 in linear
@@ -94,13 +96,13 @@ See [The Project Hub](./docs/manual/project-hub.md).
 ### Project methods: one edit for a whole catalogue
 
 <a href="./docs/readme/readme-make-consistent.jpg">
-  <img src="./docs/readme/readme-make-consistent.jpg" alt="Make These Consistent reviewing results: before and after pairs on a white background, with Keep and Hold for each photo and the Ready and Need a check tabs" width="800" />
+  <img src="./docs/readme/readme-make-consistent.jpg" alt="Reviewing a look’s results: before and after pairs on a white background, with Keep and Hold for each photo and the Ready and Need a check tabs" width="800" />
 </a>
 
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-- In a project, **Make These Consistent** lets you choose samples and save a *look*: canvas size,
+- In a project, **Looks…** in the header lets you open saved looks or choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
   each result, choose **Keep**, and export the kept photos. While a look runs, the project page is
   the progress display: each tile shows whether its photo is waiting, working, ready or needs a

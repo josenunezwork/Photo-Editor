@@ -14,6 +14,11 @@ export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  /** An empty project's page: the empty box is the drop target, so it says so first. */
+  emptyDropTitle: 'Drop photos or a folder here',
+  emptyDropBody: 'You can also use Add Photos… above. Your original files stay where they are.',
+  /** While files hover the page: which project the drop adds to. */
+  dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
   add: 'Add',
   allProjects: 'All projects',

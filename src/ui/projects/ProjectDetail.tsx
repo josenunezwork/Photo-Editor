@@ -3,7 +3,9 @@ import { earlierVersionCount, projectPhotoProductLabel } from './projectPhotoCar
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
-import { catalogueStage } from './catalogue-flow/catalogueStage';
+import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
+import { projectDeliverableDocuments } from './projectDeliverableDocuments';
+import { catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueStage } from './catalogue-flow/catalogueStage';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
@@ -18,7 +20,7 @@ import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStor
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
-import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -272,8 +274,8 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
   { value: 'title', label: 'Title' },
 ];
 
-export const EMPTY_PROJECT_PRIMARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyTitle;
-export const EMPTY_PROJECT_SECONDARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyBody;
+export const EMPTY_PROJECT_PRIMARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropTitle;
+export const EMPTY_PROJECT_SECONDARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropBody;
 export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
 
 /**
@@ -2108,6 +2110,46 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !checkStrip && !working;
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
+  // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
+  const quickExportKind = stageModel.stage !== 'export-problem'
+    && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
+  const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
+  const quickExportDocuments = useMemo(() => {
+    if (quickExportKind === 'export') return projectDeliverableDocuments(exportableProjectDocuments, photoLookStates);
+    const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
+    return changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
+  }, [delivery?.changed, exportableProjectDocuments, photoLookStates, quickExportKind]);
+  // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
+  const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
+    count: quickExportDocuments.length,
+    summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+  } : null;
+  const runQuickExport = () => {
+    const kind = quickExportKind;
+    if (!quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
+    const openDialog = () => kind === 'export-changed' ? beginProjectExportReview(quickExportDocuments) : beginProjectExportReview();
+    const tabs = useDocumentTabsStore.getState();
+    const editor = useEditorStore.getState();
+    const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
+    if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
+    const review = quickExportCode.catalogueQuickExport({
+      documents: quickExportDocuments,
+      namingUniverse: exportableProjectDocuments,
+      projectName: project.name,
+      scope: kind === 'export-changed' ? PROJECT_BATCH_EXPORT_COPY.photoScopes.changed
+        : quickExportDocuments.length === exportableProjectDocuments.length ? PROJECT_BATCH_EXPORT_COPY.photoScopes.all
+          : CATALOGUE_BAND_COPY.exportFinishedScope,
+      lookStates: photoLookStates,
+      fixKinds: photoFixKinds,
+    });
+    if (!review || !selection.isCurrentView()) return;
+    selection.run({
+      kind: 'export',
+      scope: review.scope,
+      resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+    }, review.documents, runSelectedExportWithSettings(review));
+  };
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
   const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
   const addCurrentLabel = PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName);
@@ -2129,6 +2171,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }).catch(() => {});
   };
   const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
+  // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from the header's Looks…, and the
+  // header's Export Photos… steps into the options menu while the band offers an export.
+  const bandOffersExport = catalogueBandOffersExport(stageModel);
+  // The suggested look's Use button is the page's next step while it is on show, so it takes the primary too. While the
+  // suggestion is still finding out whether it applies (a fraction of a second after a folder lands) the header stays
+  // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
+  // ends `lookProposalShown`.
+  const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
   const projectOptionActions: ProjectOptionsAction[] = [
     {
       key: 'match-product-list',
@@ -2139,6 +2189,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
     },
+    ...(hasPhotos && bandOffersExport ? [{
+      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
+      refused: working || !actions || exportableProjectDocuments.length === 0,
+      onSelect: () => beginProjectExportReview(),
+    }] : []),
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
@@ -2386,14 +2441,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {dragActive && !ingestBusy ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-veil"
+          className={`pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg ${project.documents.length > 0 ? 'border-2 border-dashed border-accent bg-accent-veil' : 'bg-accent-veil opacity-50'}`}
           data-project-ingest-affordance="true"
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
+          {/* An empty project's own box is the one lit target (dashed outline and label); this page layer is only a quiet tint there. */}
+          {project.documents.length > 0 ? <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
             <Upload aria-hidden="true" className="h-4 w-4 text-accent" />
-            Drop to add to {project.name}
-          </span>
+            {PROJECT_DETAIL_COPY.dropToAdd(project.name)}
+          </span> : null}
         </div>
       ) : null}
       <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
@@ -2489,7 +2545,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               aria-disabled={openSessionBlocked}
               className={`${HEADER_SECONDARY} aria-disabled:opacity-40${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
               onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
-            {hasPhotos ? (
+            {hasPhotos && !bandOffersExport ? (
               <button
                 className={HEADER_SECONDARY}
                 data-project-export-photos="true"
@@ -2509,8 +2565,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <button
                 aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
-                aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-                className={HEADER_PRIMARY}
+                aria-label={refusedProjectControlName(PROJECT_LOOKS_LAUNCH, methodsRefusal)}
+                className={bandFillsPrimary ? HEADER_SECONDARY : HEADER_PRIMARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
                 onBlur={() => { methodsHintAfterClose.current = false; }}
@@ -2527,7 +2583,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   }
                 }}
                 type="button"
-              >{PROJECT_METHODS_LAUNCH}</button>
+              >{PROJECT_LOOKS_LAUNCH}</button>
             </Tooltip> : null}
             {hasPhotos && reviewReturn ? <span className="sr-only" id="project-methods-review-open">
               {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
@@ -2620,7 +2676,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      <CatalogueBand model={stageModel} primaryDisabled={working || !actions}
+      <CatalogueBand model={stageModel} primaryDisabled={working || !actions} quickExport={quickExport}
         details={{
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
@@ -2648,6 +2704,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
           onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
           onStopKeep: () => stopCatalogueKeepAll(project.id),
+          onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
         }} />
 
@@ -2805,13 +2862,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {project.documents.length === 0 ? (
         <div
-          className="mt-3 flex flex-col items-center rounded-panel border border-dashed border-strong bg-panel px-6 py-16 text-center"
+          className={`relative mt-3 flex flex-col items-center rounded-panel border-2 border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-strong bg-panel'}`}
           data-project-documents-empty="true"
+          data-project-documents-empty-drop={dragActive && !ingestBusy ? 'true' : undefined}
         >
-          <span aria-hidden="true" className="mb-3 grid size-11 place-items-center rounded-full bg-inset text-secondary">
-            <ImagePlus className="size-5" />
+          <span aria-hidden="true" className={`mb-3 grid size-11 place-items-center rounded-full ${dragActive && !ingestBusy ? 'bg-accent-veil text-accent' : 'bg-inset text-secondary'}`}>
+            {dragActive && !ingestBusy ? <Upload className="size-5" /> : <ImagePlus className="size-5" />}
           </span>
-          <p className="max-w-md text-[14px] font-medium text-primary">{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
+          <p className="max-w-md text-[14px] font-medium text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 max-w-md text-[12px] text-secondary">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
         </div>
       ) : visibleDocuments.length === 0 ? (

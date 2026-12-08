@@ -46,7 +46,9 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>
   | Readonly<{ kind: 'floor-shadow'; strengthPermille: number; softnessPermille?: number }>
   | Readonly<{ kind: 'mark-removal'; retouchPermille: number }>
-  | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>;
+  | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>
+  /** A marked area as square mosaic blocks of `blockPixels` source pixels (the editor's Pixelize); 0 changes nothing. */
+  | Readonly<{ kind: 'pixelate'; blockPixels: number }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
   instanceId: string;

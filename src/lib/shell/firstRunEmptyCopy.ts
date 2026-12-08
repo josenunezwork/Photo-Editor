@@ -1,8 +1,6 @@
 /** Purpose and next action for the editor's empty panels. */
 export const FIRST_RUN_EMPTY_COPY = Object.freeze({
   openPhoto: 'Open Photo…',
-  projectEmptyTitle: 'Keep related photos and editable work together in this project.',
-  projectEmptyBody: 'Add photos or drop them here. Your original files stay where they are.',
   addPhotos: 'Add Photos…',
   addingPhotos: 'Finish adding files before adding more',
   editorStarting: 'Wait for the editor to finish opening',

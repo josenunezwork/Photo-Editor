@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1 } from './assignmentTypes';
-import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { interpretCreativeAssignmentLocallyV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1 } from './intentCompiler';
+import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 import { readMarkRemovalRequest } from './markRemovalRequest';
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
 import { CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1 } from './workingExamples';
 
 // A 1500 × 1000 photo with a drawn area. Every reading below goes through the real on-device interpreter and the
@@ -213,6 +214,22 @@ describe('crop to the marked area', () => {
       && operation.leftPixels === 300)).toBe(false);
   });
 
+  // Lane areafix: “crop to this” replied “Cropped to 282:341.”, a ratio nobody says.
+  function cropReply(text: string, crop: Readonly<{ leftPixels: number; topPixels: number; rightPixels: number; bottomPixels: number; aspectWidth: number; aspectHeight: number }>) {
+    const graph = (operations: CreativeAssignmentOperationValueV1[]) => ({ version: 'creative-assignment-graph-v1' as const, sourceDigest: DIGEST,
+      operations: operations.map(operation => ({ ...operation, instanceId: 'crop', scope: { kind: 'whole-photo' as const } })), regions: [], protection: null });
+    return describeCreativeAssignmentDraftReplyV1({ text, before: graph([]), after: graph([{ kind: 'crop', ...crop }]) })?.text;
+  }
+  const oddArea = { leftPixels: 300, topPixels: 200, rightPixels: 918, bottomPixels: 459, aspectWidth: 282, aspectHeight: 341 };
+  it.each(['crop to this', 'crop to the selection', 'Crop to this.'])('“%s” says it cropped to the marked area, not a ratio', text => {
+    expect(cropReply(text, oddArea)).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.croppedToArea);
+    expect(cropReply(text, { ...toArea })).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.croppedToArea);
+  });
+  it('a named ratio still reads as one, and an odd one never does', () => {
+    expect(cropReply('crop to 4:5', { leftPixels: 350, topPixels: 0, rightPixels: 350, bottomPixels: 0, aspectWidth: 4, aspectHeight: 5 })).toBe('Cropped to 4:5');
+    expect(cropReply('crop to 4:5', oddArea)).not.toMatch(/\d:\d/u);
+  });
+
   it.each([
     ['crop to square', { aspectWidth: 1, aspectHeight: 1 }],
     ['crop to 4:5', { aspectWidth: 4, aspectHeight: 5 }],
@@ -223,18 +240,54 @@ describe('crop to the marked area', () => {
   });
 });
 
-describe('privacy words in a marked area draft the strongest blur (Ask has no pixelate operation)', () => {
+describe('privacy words in a marked area draft a real pixelation sized to the mark', () => {
+  // The mark is 600 × 450: blocks of a sixth of its short edge (75 px) leave about six blocks across it.
   it.each([
-    // The 24 px ceiling (units of a 1500 px long edge), whatever the object is called.
-    ['hide the face', 24000], ['censor the plate', 24000], ['pixelate this', 24000], ['make the name unreadable', 24000],
-    ['make this face unrecognisable', 24000], ['obscure the number', 24000], ['anonymise this person', 24000],
-  ])('%s', (text, stdDevMilliPixels) => {
-    expect(drafted(text)).toEqual([expect.objectContaining(blur(stdDevMilliPixels))]);
+    'hide the face', 'censor the plate', 'pixelate this', 'Pixelate it.', 'pixelize this', 'mosaic the face', 'make the name unreadable',
+    'make this face unrecognisable', 'obscure the number', 'anonymise this person', 'redact the address',
+  ])('%s', text => {
+    expect(drafted(text)).toEqual([{ kind: 'pixelate', blockPixels: 75 }]);
   });
-  it.each(['hide the logo', 'hide the sticker', 'hide the dust', 'hide the face and make it warmer'])('“%s” is not read as a blur', text => {
-    expect(drafted(text)?.some(operation => operation.kind === 'gaussian-blur') ?? false).toBe(false);
+  it.each(['hide the logo', 'hide the sticker', 'hide the dust', 'hide the face and make it warmer'])('“%s” is not read as a pixelation', text => {
+    expect(drafted(text)?.some(operation => operation.kind === 'pixelate') ?? false).toBe(false);
   });
-  it('without a marked area the words are not rewritten', () => {
+  it('without a marked area the words are not rewritten, and “pixelate” asks for an area', () => {
     expect(drafted('hide the face', false)).toBeNull();
+    expect(interpret('pixelate it', false).brief.clauses.map(clause => clause.support)).toEqual(['needs-target']);
+  });
+  it('“blur the face” stays the strongest blur', () => {
+    expect(drafted('blur the face')).toEqual([blur(24000)]);
+  });
+  it('a small mark keeps blocks small enough to cover it, a huge one stops at the native 96 px block', () => {
+    const blockFor = (bounds: Readonly<{ x: number; y: number; width: number; height: number }>) => {
+      const result = interpretCreativeAssignmentLocallyV1({
+        attempt, currentDraft: null, scope: { kind: 'region', regionId: region.regionId }, text: 'pixelate this',
+        brief: { version: 'creative-assignment-v1', assignmentId: 'assignment', originalText: 'pixelate this', intentRevision: 1, involvement: 'collaborate', context: null, clauses: [] },
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: DIGEST, operations: [], regions: [region], protection: null },
+        hasMarkedTarget: true, markedAreaBounds: bounds,
+      });
+      if (result.code !== 'interpreted') throw new Error(result.reason);
+      return result.graph.operations.map(operation => operation.kind === 'pixelate' ? operation.blockPixels : null);
+    };
+    expect(blockFor({ x: 10, y: 10, width: 60, height: 30 })).toEqual([5]);
+    expect(blockFor({ x: 0, y: 0, width: 1500, height: 1000 })).toEqual([96]);
+  });
+  it('the reply says it pixelated the area, with the block size', () => {
+    const graph = (blockPixels: number | null) => ({ version: 'creative-assignment-graph-v1' as const, sourceDigest: DIGEST,
+      operations: blockPixels === null ? [] : [{ kind: 'pixelate' as const, blockPixels, instanceId: 'pixelate', scope: { kind: 'region' as const, regionId: region.regionId } }],
+      regions: [region], protection: null });
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'pixelate this', before: graph(null), after: graph(75) })?.text).toBe('Pixelated, 75 px blocks');
+  });
+  it('the host measures the mark for exactly these words', () => {
+    for (const text of ['pixelate this', 'Pixelate it.', 'censor the plate', 'hide the face', 'mosaic']) expect(readsCreativeAssignmentAreaPixelateV1(text), text).toBe(true);
+    for (const text of ['blur the face', 'hide the logo', 'make it warmer', 'crop to this']) expect(readsCreativeAssignmentAreaPixelateV1(text), text).toBe(false);
+    // A Point mark covers its whole extent only for words that should hide it: any pixelation or a privacy blur.
+    for (const text of ['pixelate this', 'censor the plate', 'make the name unreadable', 'Blur the plate', 'blur it so it is unreadable', 'blur the face']) expect(readsCreativeAssignmentAreaHideV1(text), text).toBe(true);
+    for (const text of ['blur this', 'blur the background behind the person', 'make it warmer', 'hide the logo', 'brighten the face']) expect(readsCreativeAssignmentAreaHideV1(text), text).toBe(false);
+  });
+  it('maps to the editor’s own Pixelize at the drafted block size', () => {
+    expect(mapCreativeAssignmentTreatmentV1({ kind: 'pixelate', blockPixels: 75 }, 'effect-1')).toEqual({ id: 'effect-1', type: 'pixelize',
+      params: { sizeX: 75, sizeY: 75, offsetX: 0, offsetY: 0, ratioX: 1, ratioY: 1 }, enabled: true, opacity: 1 });
+    expect(mapCreativeAssignmentTreatmentV1({ kind: 'pixelate', blockPixels: 97 }, 'effect-1')).toBeNull();
   });
 });

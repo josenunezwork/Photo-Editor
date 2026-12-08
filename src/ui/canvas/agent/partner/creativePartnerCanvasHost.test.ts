@@ -2133,6 +2133,28 @@ it('does not turn an ordinary editor marquee into a confirmed subject', async ()
   expect(useEditorStore.getState().document?.selection).toBe(selection);
 });
 
+// Lane areafix: on a photo whose subject cannot be found (a layered photo after a Keep), “behind it” with a marquee
+// asked to click the subject although the selection already says where it is.
+it.each(['brighten the background behind it', 'darken the background behind this', 'blur the background behind it'])(
+  '“%s” with an editor marquee and no subject match takes the background outside the marquee', async text => {
+    const f = fixture(60, 40);
+    const selection = rasterizeRectangle({ x: 10, y: 5, w: 40, h: 30 }, { width: 60, height: 40, antialias: false });
+    const document = { ...f.document, selection };
+    f.environment.document = document;
+    useEditorStore.setState({ document });
+    const rgba = new Uint8Array(60 * 40 * 4).fill(255);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data: rgba }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue(null);
+    await f.session.admitSource(document);
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
+    const { target, alpha8 } = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
+    expect(target).toBe('background');
+    expect([alpha8[0], alpha8[20 * 60 + 30]]).toEqual([255, 0]);
+    expect(useEditorStore.getState().document?.selection).toBe(selection);
+  });
+
 it.each([
   ['Brighten just this selected area', ['exposure']],
   ['make this area much brighter', ['exposure']],

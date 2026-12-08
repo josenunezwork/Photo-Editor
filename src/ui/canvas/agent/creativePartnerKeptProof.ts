@@ -5,6 +5,7 @@ import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creati
 import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
 import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
+import { effectStackIsPointwise } from '@/engine/ops/opSpatialClass';
 
 /** Proves alpha and the unedited complement on the actual installed regional graph. */
 export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
@@ -44,6 +45,15 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
     );
     const finalAllowsTranslucent = input.sourceAllowsTranslucent === true
       || document.layers.some(candidate => candidate.visible && isTransparentFillLayer(candidate));
+    // A neighbourhood op (blur, pixelize, sharpen) averages alpha with its neighbours, so over a
+    // translucent backdrop it moves alpha inside its mask; a pointwise op never does. Only that
+    // pairing may change alpha, only where the mask covers, and only within [0, max]: an opaque
+    // backdrop stays opaque, and outside the mask every channel must still be identical.
+    const isSpatialLayer = (candidate: Document['layers'][number] | undefined): boolean => Boolean(
+      candidate && candidate.visible && candidate.type === 'adjustment' && !effectStackIsPointwise(candidate.effects.filter(effect => effect.enabled)),
+    );
+    const translucentBelow = (layers: Document['layers']): boolean => input.sourceAllowsTranslucent === true
+      || layers.some(candidate => candidate.visible && isTransparentFillLayer(candidate));
     const maxAlpha = storage === 'rgba8' ? 255 : 1;
     const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
     const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
@@ -55,6 +65,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
       let coverageValues: Uint8Array | Float32Array;
       let stageAllowsAlphaReduction = false;
       let stageAllowsAlphaIncrease = false;
+      let stageAllowsMaskedAlphaChange = false;
       if (selection) {
         if (!input.baselineDocument || input.baselineDocument.width !== width || input.baselineDocument.height !== height
           || selection.width !== width || selection.height !== height || !(selection.data instanceof Float32Array)
@@ -62,6 +73,8 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         beforeDocument = input.baselineDocument;
         afterDocument = document;
         coverageValues = selection.data;
+        const added = document.layers.filter(candidate => !input.baselineDocument!.layers.some(prior => prior.id === candidate.id));
+        stageAllowsMaskedAlphaChange = added.some(isSpatialLayer) && translucentBelow(input.baselineDocument.layers);
       } else {
         const stage = compiled.proofStages[stageIndex]!;
         const resource = compiled.resourcePlan[stageIndex];
@@ -77,6 +90,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         previousIndex = index;
         stageAllowsAlphaReduction = isTransparentFillLayer(layer);
         stageAllowsAlphaIncrease = input.sourceAllowsTranslucent === true && isSolidSubjectFillLayer(layer);
+        stageAllowsMaskedAlphaChange = isSpatialLayer(layer) && translucentBelow(document.layers.slice(0, index));
         beforeDocument = { ...document, layers: document.layers.slice(0, index) };
         afterDocument = { ...document, layers: document.layers.slice(0, index + 1) };
         coverageValues = mask.alpha8;
@@ -100,7 +114,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         if (!after || !current() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
           || before.storage !== storage || after.storage !== storage) return false;
         const valid = () => current() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
-        if (largeSource && !stageAllowsAlphaIncrease && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
+        if (largeSource && !stageAllowsAlphaIncrease && !stageAllowsMaskedAlphaChange && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
           if (!valid()) return false;
           const verified = await renderer.verifyCreativeNativeComplementGpu(before, after, coverageValues, {
@@ -156,6 +170,8 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
                 if (right < 0 || right > left || left > maxAlpha) return false;
               } else if (channel === 3 && stageAllowsAlphaIncrease && selected > 0) {
                 if (left < 0 || right < left || right > maxAlpha) return false;
+              } else if (channel === 3 && stageAllowsMaskedAlphaChange && selected > 0) {
+                if (left < 0 || left > maxAlpha || right < 0 || right > maxAlpha) return false;
               } else if ((channel === 3 || selected === 0) && left !== right) {
                 return false;
               }

@@ -51,10 +51,20 @@ export function stripDraftBarTrailingPeriod(name: string): string {
   return name.trim().replace(/(?<!\.\.)\.$/u, '');
 }
 
+/**
+ * An amount on its own ("24 px", "45 px blocks", "+6 %", "−0.5 EV", "+2.1°"). Ask names one edit as
+ * "Pixelated, 45 px blocks", so the comma before an amount is inside that edit's name, not between edits.
+ */
+const DRAFT_BAR_AMOUNT = /^[+−-]?\d+(?:\.\d+)?\s*(?:px blocks|px|%|EV|°)$/u;
+
 export function askDraftBarReply(name: string, overflow: boolean): string {
   const clean = stripDraftBarTrailingPeriod(name);
   if (!overflow) return clean;
-  const clauses = clean.split(/[,;]\s*/u).filter(Boolean);
+  const clauses: string[] = [];
+  for (const part of clean.split(/[,;]\s*/u).filter(Boolean)) {
+    if (clauses.length > 0 && DRAFT_BAR_AMOUNT.test(part)) clauses[clauses.length - 1] += `, ${part}`;
+    else clauses.push(part);
+  }
   return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : clean;
 }
 

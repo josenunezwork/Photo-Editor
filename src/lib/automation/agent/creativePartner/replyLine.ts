@@ -15,7 +15,7 @@ import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
 import { quoteCreativeAssignmentWorkingExamplesV1 } from './workingExamples';
 import {
-  findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1,
+  findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1, readCropToAreaIntentV1,
 } from './geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import type { CreativeAssignmentReplyPartV1, CreativeAssignmentReplyV1 } from './assignmentView';
@@ -106,7 +106,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyLevel: 'This photo already looks level.',
   alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
-  croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
+  // A ratio only reads as one when a person would say it: a crop to a marked area can come out at 282:341.
+  croppedAspect: (aw: number, ah: number) => aw <= 32 && ah <= 32 ? `Cropped to ${aw}:${ah}` : 'Cropped',
+  croppedToArea: 'Cropped to the marked area',
   croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
   croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
@@ -192,6 +194,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   saturationPermille: fw('saturation', 'More saturated', 'Less saturated', 'less saturated', 'more saturated'),
   amountPermille: fwl('clarity', 'More clarity', 'Softer', 'clarity', 'soft'),
   stdDevMilliPixels: fw('blur', 'Blurred'),
+  blockPixels: fw('pixelation', 'Pixelated', 'Finer pixelation', 'finer pixelation', 'coarser pixelation'),
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
   angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
   denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
@@ -232,6 +235,7 @@ function scopedSentence(target: DraftScopeRegionTargetV1, description: string): 
   if (words.startsWith('Brought out with ')) return `Brought out ${area} ${words.slice('Brought out '.length)}.`;
   if (words === 'Inverted') return `Inverted the colours on ${area}.`;
   if (words === 'Inversion removed') return `Removed the colour inversion on ${area}.`;
+  if (words.startsWith('Pixelated')) return `Pixelated ${area}${words.slice('Pixelated'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
   if (words.startsWith('Blurred')) return `Blurred ${area}${words.slice('Blurred'.length).replace(/^, (.+)$/u, ' ($1)')}.`;
   if (/^(?:More|Less) contrast\b/u.test(words)) return `${words.startsWith('More') ? 'Added' : 'Reduced'} contrast on ${area}${words.slice(words.indexOf('contrast') + 'contrast'.length)}.`;
   if (/^(?:Lifted|Recovered|Compressed|Softened|Balanced|Applied|Brought out)\b/u.test(words)) return `${words} on ${area}.`;
@@ -244,7 +248,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   temperaturePermille: ['warming', 'cooling'], tintPermille: ['magenta tint', 'green tint'],
   contrastPermille: ['contrast boost', 'contrast reduction'], vibrancePermille: ['colour boost', 'colour reduction'],
   saturationPermille: ['saturation boost', 'desaturation'], amountPermille: ['clarity boost', 'softening'],
-  stdDevMilliPixels: ['blur', 'blur reduction'], scalePermille: ['sharpening', 'sharpening reduction'],
+  stdDevMilliPixels: ['blur', 'blur reduction'], blockPixels: ['pixelation', 'pixelation reduction'], scalePermille: ['sharpening', 'sharpening reduction'],
   shadowsPermille: ['shadow lift', 'shadow deepening'], highlightsPermille: ['highlight brightening', 'highlight recovery'],
   angleMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
   blackPermille: ['black lift', 'black deepening'], toePermille: ['shadow lift', 'shadow deepening'],
@@ -278,6 +282,7 @@ function amount(change: CreativeAssignmentFieldChangeV1): string {
   if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return `${Math.round(Math.abs(change.to) / 10)} %`;
   if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
+  if (change.kind === 'pixelate') return `${change.to} px blocks`;
   return `${signed(Math.round(change.to / 10), 0)} %`;
 }
 
@@ -497,6 +502,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const cropIntent = readCropIntentV1(repairedInput.text);
     const outputEdge = afterCrop?.outputSquarePixels ?? 0;
     const cropWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
+      : !cropIntent && readCropToAreaIntentV1(repairedInput.text, true) ? copy.croppedToArea
       : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
         : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
           ? copy.croppedTighter(cropIntent?.kind === 'tighter' ? cropIntent.scale === 'small' : Boolean(follow?.small))
@@ -868,6 +874,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.angleMillidegrees !== 0) {
           record('straightened', Math.min(780, 260 + Math.abs(op.angleMillidegrees) / 25));
         }
+        break;
+      case 'pixelate':
+        if (op.blockPixels > 0) record('pixelated', 880);
         break;
       case 'gaussian-blur':
         if (op.stdDevMilliPixels > 0) {

@@ -214,4 +214,26 @@ describe('kept regional complement proof', () => {
       signal: new AbortController().signal,
     })).toBe(true);
   });
+
+  it('lets a blur or pixelation move alpha inside its mask on a translucent photo, and nowhere else', async () => {
+    const makeCase = (type: 'gaussian-blur' | 'pixelize' | 'brightness-contrast') => {
+      const h = fixture();
+      h.document.layers[1]!.effects = [{ id: 'area', type, enabled: true, opacity: 1,
+        params: type === 'gaussian-blur' ? { stdDevX: 4, stdDevY: 4 } : type === 'pixelize'
+          ? { sizeX: 2, sizeY: 2, offsetX: 0, offsetY: 0, ratioX: 1, ratioY: 1 } : { brightness: 0.2, contrast: 0 } }];
+      // A soft edge inside the mask (WebGL row 1, column 1: offsets 12..15) averages with a transparent neighbour.
+      h.baseline[15] = 10; h.result[15] = 70;
+      const run = (sourceAllowsTranslucent: boolean) => proveCreativePartnerKeptComplementV1({ renderer: h.renderer, compiled: h.compiled,
+        masks: h.masks, sourceAllowsTranslucent, isCurrent: () => true, signal: new AbortController().signal });
+      return { ...h, run };
+    };
+    expect(await makeCase('gaussian-blur').run(true)).toBe(true);
+    expect(await makeCase('pixelize').run(true)).toBe(true);
+    // An opaque photo stays opaque, and a pointwise edit never moves alpha.
+    expect(await makeCase('gaussian-blur').run(false)).toBe(false);
+    expect(await makeCase('brightness-contrast').run(true)).toBe(false);
+    // Outside the mask every channel, alpha included, must still be identical.
+    const leaked = makeCase('gaussian-blur'); leaked.result[3] = 200;
+    expect(await leaked.run(true)).toBe(false);
+  });
 });

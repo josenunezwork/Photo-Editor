@@ -149,10 +149,8 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   hasMarkedTarget?: boolean;
   requireRegionalAdjustment?: boolean;
   subjectBounds?: CreativeAssignmentSubjectBoundsV1 | null;
-  /** The marked area's bounding box in source pixels, read only by “crop to this”; the mask itself stays in the host. */
+  /** The marked area's bounding box in source pixels, read only by “crop to this” and “pixelate this”; the mask itself stays in the host. */
   markedAreaBounds?: CreativeAssignmentSubjectBoundsV1 | null;
-  /** Set only by the interpreter when it reads privacy words (“hide the face”) as a blur: the blur is the strongest. */
-  privacyBlur?: boolean;
   straightenProposal?: CreativeAssignmentStraightenProposalV1 | null;
   markRemovalReady?: boolean;
   markRemovalInMarkedArea?: boolean;
@@ -1571,20 +1569,55 @@ const LARGE_BLUR_RE = /\b(?:a lot|lots|much|heavily|heavy|really|very|fully|comp
  * is invisible on a product and useless on a face. The mask's own bounds never reach the interpreter, so the photo's
  * short edge stands in. Only the word blur asks for it: an everyday blur is 0.6 % of that edge (at least 6 px), “a
  * lot” doubles it and “a bit” halves it; a blur that should hide something is the 24 px ceiling. Every value stays
- * inside the native 24 px range.
+ * inside the native 24 px range. (“Hide”, “censor” and “pixelate” are a pixelation, not a blur: `areaPixelateBlockPixelsV1`.)
  */
 function areaBlurMilliPixelsV1(text: string, source: Readonly<{ width: number; height: number }>,
-  flags: Readonly<{ small: boolean; large: boolean; privacy?: boolean }>): number | null {
+  flags: Readonly<{ small: boolean; large: boolean }>): number | null {
   const shortEdge = Math.min(source.width, source.height);
   // “Soften the skin” is a gentle smoothing, not a blur that should be seen: it keeps the 1.5 px step.
   if (!Number.isFinite(shortEdge) || shortEdge <= 0 || !/\b(?:blur|blurry|blurrier|blurred)\b/u.test(text)) return null;
   // A blur that should hide something is the strongest the native blur takes. Local blur values are in units of a
   // 1500 px long edge and scale with the photo, so 24 is about 1.6 % of the long edge on every photo; on a 1200 × 900
   // photo the 2 % rule gave 18 units (14 real px) and a 190 px wide face still showed its eyes and mouth.
-  if (flags.privacy === true || PRIVACY_BLUR_RE.test(text)) return 24_000;
+  if (PRIVACY_BLUR_RE.test(text)) return 24_000;
   const base = Math.max(6_000, shortEdge * 6);
   const scale = flags.small ? 0.5 : flags.large || LARGE_BLUR_RE.test(text) ? 2 : 1;
   return Math.min(24_000, Math.round(base * scale));
+}
+
+/** “Pixelate”, “pixelize it”, “mosaic this”: what the privacy words of a marked area are rewritten to, and typed as is. */
+const AREA_PIXELATE_RE = /^(?:pixel(?:l)?ate|pixeli[sz]e|mosaic)(?: (?:it|this|that|(?:the|this) (?:area|part|selection|marked area|selected area)))?$/u;
+
+/** Whether words ask to pixelate a marked area, so the host measures the mark's bounds only for these and “crop to this”. */
+export function readsCreativeAssignmentAreaPixelateV1(wording: string): boolean {
+  return readCreativeAssignmentAreaPrivacyWordsV1(wording) !== null || AREA_PIXELATE_RE.test(stripClauseEdges(wording).replace(/[.!]+$/u, ''));
+}
+
+/**
+ * Whether words ask a marked area to stop being readable: any pixelation, or a blur with the privacy words that
+ * already size it to the ceiling (“blur the plate”, “blur it so it's unreadable”). The host then covers a Point
+ * mark's whole extent instead of the colour it followed. A blur of the background behind something is not one.
+ */
+export function readsCreativeAssignmentAreaHideV1(wording: string): boolean {
+  if (readsCreativeAssignmentAreaPixelateV1(wording)) return true;
+  const text = wording.toLowerCase();
+  return /\b(?:blur|blurry|blurred)\b/u.test(text) && PRIVACY_BLUR_RE.test(text) && !/\b(?:background|backdrop|behind)\b/u.test(text);
+}
+
+/**
+ * The mosaic block, in source pixels, that hides a marked area: a sixth of the mark's short edge, so about six blocks
+ * cross it whatever its size (a 190 px face gets 32 px blocks and shows no eyes or mouth), never finer than 1/250 of
+ * the photo's short edge (at least 4 px) and never above the native Pixelize ceiling of 96 px. Without the mark's
+ * bounds, a fortieth of the photo's short edge stands in.
+ */
+export function areaPixelateBlockPixelsV1(source: Readonly<{ width: number; height: number }>,
+  bounds: CreativeAssignmentSubjectBoundsV1 | null | undefined): number {
+  const photoShort = Math.min(source.width, source.height);
+  const floor = Math.max(4, Math.round(photoShort / 250));
+  const areaShort = bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height) && bounds.width >= 1 && bounds.height >= 1
+    ? Math.min(bounds.width, bounds.height) : null;
+  const block = areaShort === null ? Math.round(photoShort / 40) : Math.max(Math.min(floor, Math.round(areaShort / 2)), Math.round(areaShort / 6));
+  return Math.max(2, Math.min(96, Number.isFinite(block) ? block : 2));
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
@@ -1716,6 +1749,13 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
     if (request.attempt.origin !== 'local') return failure('unsupported');
     const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.program, scope) };
+    return one({ operation, scope, support: supportAt(request, operation, scope) });
+  }
+  if (AREA_PIXELATE_RE.test(text)) {
+    // A mosaic hides one marked thing; over the whole photo it is a filter, which the Pixelize menu item already is.
+    if (request.attempt.origin !== 'local') return failure('unsupported');
+    if (scope.kind !== 'region') return failure('needs-target');
+    const operation = { kind: 'pixelate' as const, blockPixels: areaPixelateBlockPixelsV1(request.attempt.source, request.markedAreaBounds) };
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
   if (readCropToAreaIntentV1(wording, Boolean(request.markedAreaBounds))) {
@@ -1914,7 +1954,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       : (small ? smallStep : step * (strong || complaint && large ? 2 : 1)) * direction;
     entry[field] = clampField(request.attempt.origin, kind, field, cur + delta);
     const areaBlur = kind === 'gaussian-blur' && cur === 0 && direction > 0 && targetScope.kind === 'region' && request.attempt.origin === 'local'
-      ? areaBlurMilliPixelsV1(`${text} ${wording.toLowerCase()}`, request.attempt.source, { small, large: large || strong, privacy: request.privacyBlur === true }) : null;
+      ? areaBlurMilliPixelsV1(`${text} ${wording.toLowerCase()}`, request.attempt.source, { small, large: large || strong }) : null;
     if (areaBlur !== null) entry[field] = clampField(request.attempt.origin, kind, field, areaBlur);
   }
   const items: ParsedItem[] = [];
@@ -2205,9 +2245,9 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   if (route === 'local' && (input.hasMarkedTarget === true || input.scope?.kind === 'region')) {
     const pointed = stripCreativeAssignmentAreaPointingWordsV1(input.text);
     if (pointed !== input.text) return interpretCreativeAssignmentV1({ ...input, text: pointed }, route);
-    // “Hide the face” or “pixelate this” in a marked area: the strongest blur, which the reply names.
+    // “Hide the face”, “censor the plate” or “pixelate this” in a marked area: a pixelation of the area.
     const hidden = readCreativeAssignmentAreaPrivacyWordsV1(input.text);
-    if (hidden !== null) return interpretCreativeAssignmentV1({ ...input, text: hidden, privacyBlur: true }, route);
+    if (hidden !== null && hidden !== input.text) return interpretCreativeAssignmentV1({ ...input, text: hidden }, route);
   }
   // Parsing a graph with the requested scope validates the scope without inventing a parallel wire parser.
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,

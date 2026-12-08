@@ -4,7 +4,12 @@ import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/us
  * carries only the project id across that boundary.
  */
 export const PROJECT_METHODS_LAUNCH = 'Make These Consistent';
-export const PROJECT_METHODS_LAUNCH_HINT = 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.';
+/**
+ * The project header's way into the same dialog. The suggested look on the page is the usual way to a first look, so the
+ * header names what the dialog holds beyond it: saved looks, and a look made step by step.
+ */
+export const PROJECT_LOOKS_LAUNCH = 'Looks…';
+export const PROJECT_METHODS_LAUNCH_HINT = 'Your saved looks, or make one on a few photos and apply it to the rest. Nothing changes until you keep it.';
 
 const importGuards = new Map<string, () => boolean>();
 

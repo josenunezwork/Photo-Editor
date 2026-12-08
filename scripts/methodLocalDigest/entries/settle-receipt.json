@@ -1,15 +1,15 @@
 {
-  "base": "d5b87c21acfeebc589e8923383118bef71028033a9d8a52605c6c4096a3524fe",
-  "accepted": "860c367a2da4a65dc779a0eb3a4837ae8e7e7d001e5476f74a3c77b834dc537b",
+  "base": "860c367a2da4a65dc779a0eb3a4837ae8e7e7d001e5476f74a3c77b834dc537b",
+  "accepted": "e627b249127850fed9a5a1b0840db1511b1acef5dc2adce808642d71c1dc3c8d",
   "declarations": [
     {
-      "lane": "a-tiles",
+      "lane": "areaops",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodTypes.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+        "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an in-memory record of which photos the parallel run is making (published to grid tiles, removed when the run ends). It reads no pixels, changes no worker request, candidate, commit order or stored record, so no saved Look can produce different output."
+      "reason": "Both files only gain a new operation kind, pixelate: one appended field-range row (after every existing kind, so the canonical rank and order of every existing kind is unchanged) and one new mapping case to the existing pixelize node. No existing kind's range, mapping or order changed, and no saved Look can hold a pixelate operation because none could be produced before this change, so every saved Look validates and maps to the same nodes."
     }
   ],
   "legacyIdentity": []
