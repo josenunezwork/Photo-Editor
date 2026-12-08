@@ -1,4 +1,4 @@
-import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
+import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
 import { defaultFeatherRadius, rasterizeRoughBrushStroke } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster';
 import { isolatePointedObjectMask, type IsolatePointedObjectOptions } from '@/ui/projects/marketplace-batch-lazy/pointObjectCutout';
 

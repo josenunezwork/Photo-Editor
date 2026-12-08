@@ -78,6 +78,11 @@ const WORKER_SEGMENTATION_SOURCES: readonly string[] = [
 const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
   'src/lib/library/photoMeasurementWorker.ts',
+  // Ask Point picks (the subject-cutout worker's point-object job).
+  'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts',
+  'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts',
+  'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
+  'src/lib/selection/areaMaskFeather.ts',
 ] as const;
 
 const SAM_SELECTION_SOURCES = [

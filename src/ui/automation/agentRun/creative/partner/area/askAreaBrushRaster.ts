@@ -1,4 +1,4 @@
-import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
+import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
 
 /**
  * Pure brush rasterizing for Ask marks. Kept apart from the pick module so the subject-cutout worker can run a Point

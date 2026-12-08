@@ -429,6 +429,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
+  // Ask Point picks run in the subject-cutout worker; prefix rules would place these in marketplace-batch / agent-run (UI).
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/areaMaskFeather.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
