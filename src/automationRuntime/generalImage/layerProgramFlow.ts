@@ -117,6 +117,7 @@ import {
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
+  type RetainedProgramPatchLayer,
   type LayerProgramPartialListener,
   type LayerProgramRunnerDeps,
 } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -182,6 +183,7 @@ import type {
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
+  NORM_RECT_GRID,
   REFRAME_LAYER_ID,
   deriveChecks as defaultDeriveChecks,
   evaluateProgramMeasuredChecks,
@@ -1183,6 +1185,104 @@ export function removalHighPassStd(raster: Raster, roi: PixelRect, alpha: Uint8A
   return n ? Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) : 0;
 }
 
+// ── Post-paid local refinement ────────────────────────────────────────────────
+/**
+ * Largest reviewed defect box, as a share of the frame, that the one $0 post-paid touch-up may answer. Live C1
+ * leftovers are 80-160 px smudges inside a 1K paid crop (about 1-3% of the frame) and critic boxes run about twice the
+ * defect per side, so 6% admits them while a box over a quarter of the frame on each side (a whole-object finding) is
+ * left to the paid draft as it was.
+ */
+export const POST_PAID_REFINE_MAX_FRAME_FRACTION = 0.06;
+/** The defect box must also cover less than this share of the paid patch's written zone: beyond it, it is the target. */
+export const POST_PAID_REFINE_MAX_ZONE_FRACTION = 0.4;
+
+export interface PostPaidRefinement {
+  readonly doubt: Doubt;
+  readonly paidLayerId: string;
+  /** The paid patch's written zone (its retained alpha, protect and permission already removed) on the working grid. */
+  readonly zone: Readonly<{ roi: PixelRect; alpha: Uint8Array }>;
+  readonly box: PixelRect;
+}
+
+/**
+ * The single reviewed finding a paid draft may still take one $0 local `over` touch-up for, or null. It must be the
+ * verdict's only gating doubt: a reviewed surface or seam defect (`about: 'what'`) with a box, on the paid
+ * layer's lineage, inside the paid patch's written zone, and small (POST_PAID_REFINE_MAX_*). Measured doubts, reframes
+ * and protected detail never qualify.
+ */
+export function postPaidRefinementFinding(
+  verdict: Verdict, program: LayerProgram, draft: LayerProgramExecutionResult, size: Readonly<{ width: number; height: number }>,
+): PostPaidRefinement | null {
+  if (verdict.state === 'clean' || program.reframe || draft.reframeFrame) return null;
+  const gating = verdict.doubts.filter(doubt => doubt.gating);
+  const doubt = gating.length === 1 ? gating[0]! : null;
+  if (!doubt || doubt.from !== 'review' || doubt.about !== 'what' || !doubt.box
+    || (doubt.primitive !== 'surface' && doubt.primitive !== 'seam')) return null;
+  if (verdict.doubts.some(other => other.primitive === 'protected-detail')) return null;
+  const lineage = repairLayerLineage(program, doubt.layerId);
+  const paid = program.pre.find(layer => lineage.has(layer.id) && layer.kind === 'patch' && 'generative' in layer.source);
+  const patch = paid && draft.retainedPatches.find(item => item.layerId === paid.id && item.section === 'pre');
+  if (!paid || !patch || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return null;
+  const { box } = doubt;
+  const frameShare = ((box.right - box.left) * (box.bottom - box.top)) / (NORM_RECT_GRID * NORM_RECT_GRID);
+  if (!(frameShare > 0) || frameShare > POST_PAID_REFINE_MAX_FRAME_FRACTION) return null;
+  const zoneShare = writtenAlphaCoverage(patch.roi, patch.alpha, patch.sourceSize, box);
+  if (zoneShare === null || zoneShare <= 0 || zoneShare >= POST_PAID_REFINE_MAX_ZONE_FRACTION) return null;
+  return Object.freeze({ doubt, paidLayerId: paid.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
+    box: normalizedBoxToPixelBox(box, size) });
+}
+
+/** Working-grid mask (full frame) of `box ∩ paid zone`: the only pixels the post-paid touch-up may write. */
+export function postPaidRefinementFence(refinement: Pick<PostPaidRefinement, 'zone' | 'box'>, size: Readonly<{ width: number; height: number }>): Uint8Array {
+  const fence = new Uint8Array(size.width * size.height);
+  const { zone: { roi, alpha }, box } = refinement;
+  for (let y = Math.max(roi.y, box.y); y < Math.min(roi.y + roi.height, box.y + box.height, size.height); y++) {
+    for (let x = Math.max(roi.x, box.x); x < Math.min(roi.x + roi.width, box.x + box.width, size.width); x++) {
+      if (alpha[(y - roi.y) * roi.width + x - roi.x]! > 0) fence[y * size.width + x] = 255;
+    }
+  }
+  return fence;
+}
+
+/** True when a retained patch's write alpha is zero everywhere outside `fence` (same working grid, no native ROI). */
+export function retainedPatchWithinFence(patch: RetainedProgramPatchLayer, fence: Uint8Array, size: Readonly<{ width: number; height: number }>): boolean {
+  // A native-ROI replay ignores the native write limit, so it cannot be fenced: never within.
+  if (patch.nativeRoi || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return false;
+  const { roi, alpha } = patch;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
+    if (x < 0 || y < 0 || x >= size.width || y >= size.height || !fence[y * size.width + x]) return false;
+  }
+  return true;
+}
+
+/** The patch with its native write limit intersected with `fence` projected to the native grid. */
+export function fenceRetainedPatchNative(patch: RetainedProgramPatchLayer, fence: Uint8Array, size: Readonly<{ width: number; height: number }>): RetainedProgramPatchLayer {
+  const prior = patch.nativeWriteLimit;
+  return Object.freeze({ ...patch, nativeWriteLimit: (roi: PixelRect, raster: Raster) => {
+    const allowed = projectWriteScope(fence, size, { width: raster.width, height: raster.height }, roi);
+    const limit = prior?.(roi, raster);
+    if (limit) for (let i = 0; i < allowed.length; i++) allowed[i] = Math.min(allowed[i]!, limit[i] ?? 0);
+    return allowed;
+  } });
+}
+
+/** True when every pixel the refinement changed lies inside `box` and the paid zone's written alpha. */
+export function postPaidRefinementContained(prior: Raster, candidate: Raster, refinement: Pick<PostPaidRefinement, 'zone' | 'box'>): boolean {
+  if (prior.width !== candidate.width || prior.height !== candidate.height) return false;
+  const { zone: { roi, alpha }, box } = refinement;
+  for (let y = 0; y < prior.height; y++) for (let x = 0; x < prior.width; x++) {
+    const at = (y * prior.width + x) * 4;
+    if (prior.data[at] === candidate.data[at] && prior.data[at + 1] === candidate.data[at + 1]
+      && prior.data[at + 2] === candidate.data[at + 2] && prior.data[at + 3] === candidate.data[at + 3]) continue;
+    const zx = x - roi.x, zy = y - roi.y;
+    const inZone = zx >= 0 && zy >= 0 && zx < roi.width && zy < roi.height && alpha[zy * roi.width + zx]! > 0;
+    if (!inZone || x < box.x || y < box.y || x >= box.x + box.width || y >= box.y + box.height) return false;
+  }
+  return true;
+}
+
 /**
  * True when the candidate's removal area is clearly flatter than the draft it would replace, and the photo's own
  * surround (the unwritten pixels of the patch crop) is textured. On a flat surround a flat fill is the right answer,
@@ -1964,6 +2064,34 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return nextNamedDoubt(open) ?? open.find(doubt => doubt.gating) ?? open[0] ?? null;
   };
   let lastRepairTargetDoubt: Doubt | null = null;
+  // The one $0 local touch-up a paid draft may take (postPaidRefinementFinding); set while its draft is judged. The
+  // touch-up pass is one loop pass: every exit of it except acceptance delivers `outcome`, the reviewed paid draft.
+  let postPaid = null as {
+    readonly refinement: PostPaidRefinement;
+    readonly outcome: Extract<LayerProgramFlowOutcome, { status: 'completed' }>;
+    readonly attempt: Attempt;
+    readonly touchLayerId: string | null;
+    started: boolean;
+  } | null;
+  let postPaidRefineSpent = false;
+  const postPaidFallback = (): LayerProgramFlowOutcome => {
+    const { outcome, attempt } = postPaid!;
+    postPaid = null;
+    // A halt (abort or steer) wins over the paid draft: nothing is published for a run that is no longer live.
+    const halted = checkLive(program);
+    if (halted) return halted;
+    const recorded = program?.attempts.find(item => item.attemptId === attempt.attemptId);
+    const { replacementLayerIds: _dropped, ...kept } = recorded ?? attempt;
+    const superseded: Attempt = Object.freeze({ ...kept, outcome: 'superseded' as const,
+      reason: (recorded?.outcome === 'superseded' && recorded.reason ? recorded.reason
+        : 'The touch-up was not confirmed; the paid draft stands.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) });
+    const paidProgram: LayerProgram = Object.freeze({ ...outcome.program,
+      attempts: Object.freeze([...outcome.program.attempts.filter(item => item.attemptId !== attempt.attemptId), superseded]) });
+    onProgram?.(paidProgram);
+    onVerdict?.(outcome.verdict, outcome.execution);
+    input.onBestReviewedDraft?.(outcome.execution, true);
+    return Object.freeze({ ...outcome, program: paidProgram, modelCalls, reviewCalls, repairSteps });
+  };
   let evaluatingRepair = false;
   let evaluatingNamedRepair = false;
   let surgery: SurgicalLayerResult | null = null;
@@ -2311,7 +2439,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (people.length !== workingSource.width * workingSource.height) return false;
       return projectWriteScope(people, workingSource, workingSource, crop.roi).every((value, i) => !value || !alpha[i]);
     };
-    if (!peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
+    if (postPaid || !peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
       || !isLive() || input.hasImageServiceCapacity?.() === false || !paidCache.claimSurgicalAttempt(sourceSha256, layer.id)) return null;
 
     const defectKind = paid.evidence.finding.kind;
@@ -2358,7 +2486,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return { ...retained, outcome: 'superseded' as const,
         reason: reason.slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) };
     });
-    return Object.freeze({ ...pending.localProgram, attempts: Object.freeze(attempts) });
+    const restored = Object.freeze({ ...pending.localProgram, attempts: Object.freeze(attempts) });
+    closeGroupedCannotPaid(repairAttemptId, restored);
+    return restored;
   };
   const rollBackRepair = (current: LayerProgram, reason: string, sourceFailed = true): LayerProgram => {
     const attempts = current.attempts.map(attempt => {
@@ -2376,6 +2506,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     evaluatingNamedRepair = false;
     workingVerdict = bestVerdict;
     const restored = Object.freeze({ ...bestProgram, attempts: Object.freeze(attempts) });
+    closeGroupedCannotPaid(repairAttemptId, restored);
     onProgram?.(restored);
     if (bestVerdict && bestExecution) {
       onVerdict?.(bestVerdict, bestExecution);
@@ -2384,6 +2515,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return restored;
   };
   let repairAttemptId: string | null = null;
+  /**
+   * The paid call a grouped repair turn sent its primary finding to after answering `cannot` on it. That call is the
+   * finding's last rung: when it does not stand, the finding closes as cannot instead of reopening a planner turn.
+   */
+  let groupedCannotPaid = null as Readonly<{ doubt: Doubt; attemptId: string }> | null;
+  const closeGroupedCannotPaid = (supersededAttemptId: string | null, active: LayerProgram) => {
+    if (!groupedCannotPaid || groupedCannotPaid.attemptId !== supersededAttemptId) return;
+    findings.declareCannot(groupedCannotPaid.doubt, active);
+    groupedCannotPaid = null;
+  };
   // ── Regional paid repair (critic finding, planner repair, follow-up) ──
   // One matte-registered `remove` call per removal layer, dispatched through guardSource and the
   // pendingPaidRepair comparison. Bytes outside the registered matte stay those of the input.
@@ -2392,6 +2533,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null,
   ): readonly [RegionalRepairGate, string] | null => {
     if (!imageServicesAllowed) return ['consent', 'The image service is not allowed for this task.'];
+    // A paid draft taking its one local touch-up is final: no further paid call in this run.
+    if (postPaid) return ['spent', 'The paid draft is final; only its one local touch-up may run.'];
     if (scene.generativeEditAvailable !== true) return ['service', 'The paired runtime does not offer the image service.'];
     if (input.hasImageServiceCapacity?.() === false) return ['capacity', 'A regional image call does not fit the remaining allowance.'];
     const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
@@ -2565,12 +2708,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
+  /** The photo's texture around a layer's retained patch (working grid only); null when there is none to measure. */
+  const layerSurroundTexture = (draft: LayerProgramExecutionResult | null) => (layerId: string): number | null => {
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!patch || (patch.section === 'post' && draft!.reframeFrame) || patch.sourceSize.width !== workingSource.width
+      || patch.sourceSize.height !== workingSource.height) return null;
+    return surroundTextureStd(workingSource, patch.roi, patch.alpha);
+  };
   const enrichVerdictWithFixes = (raw: Verdict, currentProgram: LayerProgram): Verdict =>
     raw.state === 'look' || raw.doubts.length > 0
       ? attachConcreteFixesToVerdict(raw, doubt =>
           describeConcreteFixForDoubt(currentProgram, doubt, {
             imageServicesAllowed,
             competitionAlternatives: competitionAlternativesByLayer,
+            surroundTexture: layerSurroundTexture(bestExecution),
           }))
       : raw;
   const omitRefusedLayer = (current: LayerProgram, doubt: Doubt): LayerProgram | null => {
@@ -2590,10 +2741,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
   // ── 3. Ground, render, and review ──────────────────────────────────────────
   // Actionable visual findings can guide repair even when calibration leaves delivery advisory.
+  let loopOutcome: LayerProgramFlowOutcome;
+  try {
+    loopOutcome = await runLoop();
+  } catch (error) {
+    if (!postPaid || signal.aborted) throw error;
+    // A failure inside the touch-up pass (a critic or worker error) leaves the reviewed paid draft.
+    return postPaidFallback();
+  }
+  // Any exit of the touch-up pass other than acceptance (which clears postPaid) delivers the paid draft; a halt stays.
+  return postPaid && loopOutcome.status !== 'aborted' && loopOutcome.status !== 'stale' ? postPaidFallback() : loopOutcome;
+
+  async function runLoop(): Promise<LayerProgramFlowOutcome> {
   for (;;) {
+    if (postPaid) {
+      // A second pass means the touch-up was rolled back or left its pass by another route (a missing grounding, a
+      // forced doubt): the paid draft is delivered as it was reviewed, and no further rung runs.
+      if (postPaid.started) return postPaidFallback();
+      postPaid.started = true;
+    }
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
-    const normalized = normalizeLayerProgramUpscale(program);
+    const normalized = normalizeLayerProgramUpscale(program!);
     if (normalized !== program) {
       program = normalized;
       onProgram?.(program);
@@ -3547,7 +3716,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const retained = resumedLocalExecution;
         resumedLocalExecution = undefined;
         surgery = null;
-        if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+        // The touch-up pass renders against the paid draft as reviewed, which ran no surgery: none here either.
+        if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
           surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
             [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
             () => input.resolvePersonMask?.() ?? personMask);
@@ -3776,6 +3946,32 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         let deltaReview: DeltaReviewRequest | undefined;
         let untouchedFindings: readonly TrackedFinding[] = [];
+        if (postPaid && evaluatingRepair && bestExecution) {
+          // Before any review: the touch-up writes only inside the defect box and the paid zone, and keeps its texture.
+          const { refinement } = postPaid;
+          const inBox = refinement.zone.alpha.map((value, i) => {
+            const x = refinement.zone.roi.x + i % refinement.zone.roi.width, y = refinement.zone.roi.y + Math.floor(i / refinement.zone.roi.width);
+            const { box } = refinement;
+            return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height ? value : 0;
+          });
+          const touchPatches = execution.retainedPatches.filter(patch => !bestExecution!.retainedPatches.some(prior => prior.layerId === patch.layerId));
+          const fence = postPaidRefinementFence(refinement, workingSource);
+          const reason = measured.fastFailed ? 'The touch-up failed the measured checks.'
+            : !postPaidRefinementContained(bestExecution.raster, execution.raster, refinement)
+              || touchPatches.some(patch => !retainedPatchWithinFence(patch, fence, workingSource))
+              ? 'The touch-up wrote outside the paid patch\'s defect area.'
+              : execution.raster === bestExecution.raster || execution.outputDigest === bestExecution.outputDigest
+                ? 'The touch-up did not change the draft.'
+                : repairFlattensRemoval(bestExecution.raster, execution.raster, refinement.zone.roi, inBox, workingSource)
+                  ? 'The touch-up painted a flatter fill than the paid draft.' : null;
+          if (reason) {
+            program = rollBackRepair(program, reason);
+            continue;
+          }
+          // Keep replays the touch-up at native size from its retained patch: fence that write to the same region.
+          execution = { ...execution, retainedPatches: execution.retainedPatches.map(patch => touchPatches.includes(patch)
+            ? fenceRetainedPatchNative(patch, fence, workingSource) : patch) };
+        }
         if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
           const target = lastRepairTargetDoubt;
           const layer = [...bestProgram.pre, ...bestProgram.post].find(item => item.id === target.layerId);
@@ -3790,7 +3986,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             || JSON.stringify(execution.reframeFrame?.transform) === JSON.stringify(bestExecution.reframeFrame?.transform))) {
             const prior = patch.section === 'pre' ? bestExecution.preReframeRaster ?? bestExecution.raster : bestExecution.raster;
             const candidate = patch.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
-            if (measureMarkRemovalRegression(patch.workingSource, prior, candidate, patch.roi, patch.markWrites ?? patch.alpha)?.regressed) {
+            // A paid patch already had to beat the local draft in the paid comparison: its departures from the prior
+            // draft are the measured win, not a regression (live w15-mug rolled a paid winner back here).
+            if (!candidateWasPaid
+              && measureMarkRemovalRegression(patch.workingSource, prior, candidate, patch.roi, patch.markWrites ?? patch.alpha)?.regressed) {
               program = rollBackRepair(program, COPY.markRemovalRepairRegressed);
               pendingForcedDoubt = target;
               continue;
@@ -4171,7 +4370,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               }
               execution = rankedExecution;
               surgery = null;
-              if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+              if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
                 surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
                   [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
                   () => input.resolvePersonMask?.() ?? personMask);
@@ -4668,10 +4867,46 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         onVerdict?.(verdict, execution);
         if (bestExecution === execution) input.onBestReviewedDraft?.(execution, false);
 
-        if (candidateWasPaid) {
+        if (candidateWasPaid || postPaid) {
           const ext = verdictToExternalOutcome(verdict);
-          return Object.freeze({ status: 'completed' as const, program: activeProgram, execution, verdict,
+          const completed: Extract<LayerProgramFlowOutcome, { status: 'completed' }> = Object.freeze({ status: 'completed' as const, program: activeProgram, execution, verdict,
             externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps });
+          // The touch-up's draft passed its checks and the review: it is the one refinement this paid draft gets.
+          if (postPaid) {
+            postPaid = null;
+            return completed;
+          }
+          // A paid draft with one small leftover defect inside its own zone may take ONE $0 local `over` touch-up.
+          // No second paid call: the layer's regional call is spent and the ladder is asked with image services off.
+          const refinement = !postPaidRefineSpent && !input.nextRepair && bestExecution === execution
+            && !measured.fastFailed ? postPaidRefinementFinding(verdict, activeProgram, execution, workingSource) : null;
+          const step = refinement ? nextRepairWithContext(activeProgram, refinement.doubt, {
+            imageServicesAllowed: false,
+            unavailableSources,
+            failedSourcesByLayer: findings.failedSources,
+            activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === refinement.doubt.layerId),
+            triedForFinding: findings.tried(refinement.doubt),
+          }) : null;
+          const touchUpSource = step?.kind === 'host-step' && step.action === 'touch-up-over' && 'source' in step.patch
+            ? step.patch.source : undefined;
+          const local = touchUpSource !== undefined && 'inpaint' in touchUpSource
+            && (touchUpSource.inpaint === 'donor' || touchUpSource.inpaint === 'lama');
+          if (!refinement || step?.kind !== 'host-step' || !local || hostStepSourceUnavailableReason(step, scene)) return completed;
+          postPaidRefineSpent = true;
+          const attemptId = nextAttemptId();
+          const repaired = applyHostRepairStep(activeProgram, step, refinement.doubt, attemptId);
+          if (repaired === activeProgram || !parseLayerProgram(repaired)) return completed;
+          input.onRepairStarted?.();
+          findings.recordRung(refinement.doubt, step.rung);
+          lastRepairTargetDoubt = refinement.doubt;
+          const attempt = repaired.attempts.at(-1)!;
+          postPaid = { refinement, outcome: completed, attempt, touchLayerId: attempt.replacementLayerIds?.[0] ?? null, started: false };
+          program = repaired;
+          evaluatingRepair = true;
+          repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
+          repairSteps += 1;
+          onProgram?.(program);
+          continue;
         }
         repairDoubt = nextDoubt(verdict, activeProgram);
         if (verdict.state === 'look' && repairDoubt === null && bestExecution !== execution) {
@@ -4808,6 +5043,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const patch = (execution ?? bestExecution)?.retainedPatches.find(item => item.layerId === layerId);
             return patch ? writtenAlphaCoverage(patch.roi, patch.alpha, patch.sourceSize, box) : null;
           },
+          surroundTexture: layerSurroundTexture(execution ?? bestExecution),
           unavailableSources,
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
@@ -5181,6 +5417,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const primaryToPaid = primaryFinding !== undefined && byId.get(primaryFinding.findingId)?.decision === 'cannot'
         && await regionalAfterFreeTurn(primaryFinding.targetLayerId);
       if (primaryToPaid) {
+        if (repairAttemptId) groupedCannotPaid = Object.freeze({ doubt: repairDoubt, attemptId: repairAttemptId });
         const halted = checkLive(program);
         if (halted) return halted;
       }
@@ -5332,6 +5569,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
       onProgram?.(program);
     }
+  }
   }
 }
 

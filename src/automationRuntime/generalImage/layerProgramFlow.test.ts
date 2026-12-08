@@ -3169,7 +3169,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose).toHaveBeenCalledOnce();
   });
 
-  it('tries the competition runner-up at $0 on a gating doubt, refuses a flatter one, and attaches reframe crops on upscale', async () => {
+  it('tries the competition runner-up at $0 on a gating doubt, skips a flat one over texture, and attaches reframe crops on upscale', async () => {
     const width = 96;
     const height = 80;
     const data = new Uint8Array(width * height * 4);
@@ -3238,12 +3238,10 @@ describe('runLayerProgramFlow', () => {
     });
     // Removal draft signals pick the stripe-continuing donor at $0; the ranker preferring the flat fill is not asked.
     expect(rankSpy).not.toHaveBeenCalled();
-    // The gating doubt tries the runner-up competition Source first without a planner call, and the flat runner-up
-    // is refused because it is flatter than the donor draft it would replace.
+    // The only runner-up is a flat match-ring fill over a striped surround: the ladder skips it before rendering it
+    // (surround texture gate, live w14-mug) instead of rendering it and refusing it as flatter than the donor draft.
     const alternative = outcome.program?.attempts.find(att => att.rung.startsWith('host:competition-alternative:'));
-    expect(alternative).toMatchObject({ sourceKind: 'source:fill', outcome: 'superseded', costMicros: 0 });
-    expect(outcome.program?.attempts.findIndex(att => att === alternative))
-      .toBeLessThan(outcome.program!.attempts.findIndex(att => att.rung === 'model:repair-layer'));
+    expect(alternative).toBeUndefined();
     expect(outcome.program?.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
 
     // Verify upscale + post sharpen passes reframe cross-grid native crops to the reviewer.

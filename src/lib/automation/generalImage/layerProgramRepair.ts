@@ -86,7 +86,21 @@ export interface NextRepairContext {
   readonly removalCoverage?: (layerId: string, box: NormRect) => number | null;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+  /**
+   * Block-median high-pass std of the photo around a layer's written matte (see `surroundTextureStd` in the flow);
+   * null when the host cannot measure it. A flat `match-ring` competition alternative is skipped over a surround at
+   * or above FLAT_ALTERNATIVE_MAX_SURROUND_STD; unmeasured keeps the alternative (the rung as it was before the gate).
+   */
+  readonly surroundTexture?: (layerId: string) => number | null;
 }
+
+/**
+ * Surround texture (block-median high-pass std, 0..255 luma) at which a flat `match-ring` fill stamps a visibly flat
+ * square. Plain studio sweeps and painted walls measure about 0.5-1.5 (sensor and JPEG noise); wood grain, fabric and
+ * cardboard measure about 4 and up (the flow's flat-vs-textured removal test: 0.9 vs 4.4). 3 is twice the flow's
+ * texture floor (1.5), so the gate leaves plain backdrops, where a flat fill is the right answer, untouched.
+ */
+export const FLAT_ALTERNATIVE_MAX_SURROUND_STD = 3;
 
 export type RepairRungCategory =
   | 'touch-up'
@@ -408,14 +422,26 @@ function nextCompetitionAlternativeStep(
   layer: Extract<Layer, { kind: 'patch' }>,
   tried: ReadonlySet<string>,
   alternatives: readonly CompetitionAlternative[] | undefined,
+  surroundTexture?: NextRepairContext['surroundTexture'],
 ): HostStep | null {
   if (!alternatives || alternatives.length === 0) return null;
+  // A flat match-ring runner-up over a textured surround stamps a flat square (live w14-mug: solid brown squares on
+  // wood). Measured once per call, and only when such a runner-up is next in line.
+  let textured: boolean | undefined;
+  const flatOverTexture = (alt: CompetitionAlternative) => {
+    if (!('fill' in alt.source) || alt.source.fill !== 'match-ring' || !surroundTexture) return false;
+    if (textured === undefined) {
+      const std = surroundTexture(layer.id);
+      textured = std !== null && std >= FLAT_ALTERNATIVE_MAX_SURROUND_STD;
+    }
+    return textured;
+  };
   // Allow at most one applied competition alternative swap before escalating to targeted model repair,
   // while skipping any refused/unavailable source kinds monotonically.
   for (const alt of alternatives) {
     const rung = `${COMPETITION_ALT_RUNG_PREFIX}${alt.candidateId}`;
     const canonicalKind = alt.sourceKind.startsWith('source:') ? alt.sourceKind : `source:${alt.sourceKind}`;
-    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind)) continue;
+    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind) || flatOverTexture(alt)) continue;
     return Object.freeze({
       kind: 'host-step' as const,
       layerId: layer.id,
@@ -498,7 +524,7 @@ export function nextRepairWithContext(
     if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
       && tried.has('source:inpaint:donor') && tried.has('source:inpaint:lama')
-      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives)) return null;
+      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture)) return null;
     const { maxMatteTerms, maxRingPx } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
     const protect = layer.protect;
     // An inner protection ring must widen inward to retain the pixels it already excludes.
@@ -596,7 +622,7 @@ export function nextRepairWithContext(
 
   const tryCompetitionAltStep = (): HostStep | null => {
     if (layer.kind !== 'patch' || hasAppliedCompetitionAlternative(program, layer.id)) return null;
-    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives);
+    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture);
   };
 
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
@@ -1154,11 +1180,13 @@ export function describeConcreteFixForDoubt(
   options: Readonly<{
     imageServicesAllowed?: boolean;
     competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+    surroundTexture?: NextRepairContext['surroundTexture'];
   }> = {},
 ): DoubtSuggestedFix {
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
     imageServicesAllowed: options.imageServicesAllowed,
+    surroundTexture: options.surroundTexture,
   });
   const id = `fix:${doubt.layerId}:${doubt.primitive}:${step.kind === 'cannot-meet' ? 'steer' : step.rung}`;
 
@@ -1308,6 +1336,7 @@ export function resolveRepairActionForDoubt(
   options: Readonly<{
     imageServicesAllowed?: boolean;
     competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+    surroundTexture?: NextRepairContext['surroundTexture'];
   }> = {},
 ): Readonly<{
   category: RepairRungCategory;
@@ -1317,6 +1346,7 @@ export function resolveRepairActionForDoubt(
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
     imageServicesAllowed: options.imageServicesAllowed,
+    surroundTexture: options.surroundTexture,
   });
   const suggestedFix = describeConcreteFixForDoubt(program, doubt, options);
   return Object.freeze({
