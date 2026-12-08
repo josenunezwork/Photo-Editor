@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "00f2f38d1577929f2235c2093937d9c3d75da0b6",
-  "editorRevision": "00f2f38d1577929f2235c2093937d9c3d75da0b6",
+  "qualifiedBase": "63740bcb1de9b2047a885437beaff4c4b9691a1d",
+  "editorRevision": "63740bcb1de9b2047a885437beaff4c4b9691a1d",
   "files": [
     {
       "path": "index.html",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "f5584dcd48a2a0d10c93d5dbef36488b0f7a511d024b7b77c9a020df3dbad985",
-      "bytes": 299640
+      "sha256": "7c743c62665b81bb45674979d3da6018267826f267f5cf55f92c994f310a5ff5",
+      "bytes": 300571
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/paidPatchCompetition.ts",
-      "sha256": "be322b6209bcfd3f2851ac137b03e7b8b3fee04b05ed62d30615ab6ede258c72",
-      "bytes": 11023
+      "sha256": "810a8a3366fca25eef455a106f17c3b81c4102b4721815f2bdc776521de2c85e",
+      "bytes": 11954
     },
     {
       "path": "src/lib/automation/generalImage/sources/railExtrusion.ts",
@@ -6471,8 +6471,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
-      "sha256": "91b0a7c658fc4df03a551c46dcb68b9594cd40ef5882834fe335faf16d86b22a",
-      "bytes": 54254
+      "sha256": "48a54150d443c77f30f347266f29c77b15176990a6c0423477118b14624512fe",
+      "bytes": 57876
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalWitnessKernel.ts",
