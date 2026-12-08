@@ -6,7 +6,6 @@ import type { PromptMaskMath } from './promptSegmentationMath';
 import { PromptSegmentationRuntime, PromptSegmentationUnavailableError, loadPromptModelFiles, promptModelFilesCached, promptUnavailableReason } from './promptSegmentationRuntime';
 import type { PromptDownloadProgress } from './promptSegmentationProtocol';
 
-vi.mock('./promptSegmentationMath', () => ({ PROMPT_MASK_MATH: {} })); // TEMP until core lands
 
 // ── Download, verify, cache ─────────────────────────────────────────────────
 
@@ -126,7 +125,7 @@ describe('the object selector model download', () => {
 const PLANE = 256 * 256;
 const shape = (s: readonly number[]) => ({ shape: s });
 
-function fakeLiteRt(options: { webgpu?: boolean; accelerated?: boolean; logits?: number } = {}) {
+function fakeLiteRt(options: { webgpu?: boolean; accelerated?: boolean; logits?: number; planes?: Float32Array } = {}) {
   const live = new Set<object>();
   const deleted: string[] = [];
   const tensor = (name: string, values: Float32Array) => {
@@ -147,7 +146,7 @@ function fakeLiteRt(options: { webgpu?: boolean; accelerated?: boolean; logits?:
     getOutputDetails: () => [shape(t.maskLogits), shape(t.iouScores)],
     run: vi.fn(async (inputs: { name?: string }[]) => {
       expect(inputs.map(input => input.name ?? 'prompt')).toEqual(['embedding', 'prompt', 'feat1', 'feat0']);
-      return [tensor('logits', new Float32Array(3 * PLANE).fill(options.logits ?? 1)), tensor('iou', new Float32Array([0.9, 0.5, 0.4]))];
+      return [tensor('logits', options.planes ? new Float32Array(options.planes) : new Float32Array(3 * PLANE).fill(options.logits ?? 1)), tensor('iou', new Float32Array([0.9, 0.5, 0.4]))];
     }),
     delete: vi.fn(),
   };
@@ -282,6 +281,25 @@ describe('the object selector runtime', () => {
     expect(promptUnavailableReason(await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'click', output).catch(e => e))).toBe('not-encoded');
     await runtime.encode('photo-a', photo);
     expect(runtime.stats).toMatchObject({ compiles: 2, encodes: 2 });
+  });
+
+  it('runs the product mask rules: an object click gives its mask, a background click gives no-object', async () => {
+    // Candidate 0 is a square object in the plane's middle; candidates 1 and 2 are the whole frame (background).
+    const planes = new Float32Array(3 * PLANE).fill(5);
+    for (let i = 0; i < PLANE; i++) planes[i] = -5;
+    for (let y = 64; y < 128; y++) for (let x = 64; x < 128; x++) planes[y * 256 + x] = 5;
+    const constants = new Uint8Array(new Float32Array(768).fill(0.1).buffer);
+    const lite = fakeLiteRt({ planes });
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: async () => ({ ...(await modelFiles()), promptConst: constants }), wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const mask = await runtime.decode('photo-a', [{ x: 15, y: 7 }], 'click', output);
+    expect(mask.alpha[7 * 40 + 15]).toBe(255);
+    expect(mask.alpha[0]).toBe(0);
+    expect(mask.alpha.filter(v => v === 255).length).toBeGreaterThan(20);
+    expect(promptUnavailableReason(await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'click', output).catch(e => e))).toBe('no-object');
+    const stroke = await runtime.decode('photo-a', [{ x: 12, y: 6 }, { x: 18, y: 9 }], 'stroke', output);
+    expect(stroke.alpha[7 * 40 + 15]).toBe(255);
+    expect(stroke.decodes).toBeGreaterThanOrEqual(1);
   });
 
   it('maps errors to typed reasons', () => {

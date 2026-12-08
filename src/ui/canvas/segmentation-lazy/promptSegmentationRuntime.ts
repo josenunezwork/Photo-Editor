@@ -135,7 +135,7 @@ export async function loadPromptModelFiles(options: PromptModelLoadOptions = {})
       if (!await intact(bytes, file)) throw new PromptSegmentationUnavailableError('download-failed', 'The object selector model failed its integrity check.');
       result[name] = bytes;
       // A full quota only costs the next session another download; the verified bytes are still used now.
-      if (cache) await cache.put(file.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
+      if (cache) await cache.put(file.url, new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
     }));
   } catch (error) {
     stop.abort();

@@ -85,7 +85,9 @@ export class PromptSegmentationClient {
   async encode(options: { sampleKey: string; frame: PromptFrame; transfer?: boolean; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<{ encodeMs: number; reused: boolean }>> {
     const { sampleKey, frame } = options;
     const reply = await this.request(id => ({ kind: 'encode', id, wasmUrl: this.wasmUrl(), sampleKey, frame }), {
-      ...options, ...(options.transfer ? { transfer: [frame.rgba.buffer as ArrayBuffer] } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      ...(options.transfer ? { transfer: [frame.rgba.buffer as ArrayBuffer] } : {}),
     });
     return reply.kind === 'encoded' ? { ok: true, value: { encodeMs: reply.encodeMs, reused: reply.reused } } : failure(reply);
   }

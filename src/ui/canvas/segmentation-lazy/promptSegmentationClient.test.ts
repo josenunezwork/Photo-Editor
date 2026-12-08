@@ -10,7 +10,6 @@ import type { PromptSegmentationReply, PromptSegmentationRequest } from './promp
 const counts = { compiles: 0, encodes: 0, decodes: 0, downloads: 0 };
 const control = { webgpu: true };
 
-vi.mock('./promptSegmentationMath', () => ({ PROMPT_MASK_MATH: {} })); // TEMP until core lands
 vi.mock('./promptSegmentationRuntime', async importOriginal => {
   const real = await importOriginal<typeof import('./promptSegmentationRuntime')>();
   const t = PROMPT_OBJECT_MODEL.tensors;
