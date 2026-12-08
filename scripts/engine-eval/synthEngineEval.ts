@@ -80,6 +80,8 @@ export interface SynthSceneScore {
   readonly promptBytes: Readonly<Record<SynthModelMode, number>>;
   /** Review turns whose prompt carried verification-dossier lines. */
   readonly dossierReviews: number;
+  /** Advisory missed-sibling boxes (0..10000 grid) the first review that listed any was given; empty when none did. */
+  readonly missedSiblingBoxes: readonly (readonly [number, number, number, number])[];
   readonly refusedReplies: readonly string[];
   readonly sources: readonly string[];
   readonly reached: readonly SynthStage[];
@@ -635,6 +637,7 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
     modelTurns,
     promptBytes,
     dossierReviews: turns.filter(turn => turn.mode === 'review' && turn.dossierPresent).length,
+    missedSiblingBoxes: turns.find(turn => turn.mode === 'review' && turn.missedSiblingBoxes.length)?.missedSiblingBoxes ?? [],
     refusedReplies: turns.filter(turn => turn.admission !== 'accepted').map(turn => `${turn.mode}: ${turn.admission}`),
     sources,
     reached: SYNTH_STAGES.filter(stage => reachedSet.has(stage)),
@@ -700,6 +703,7 @@ export function formatSynthTable(card: SynthScorecard): string {
   const extras = card.scenes.flatMap(scene => [
     ...(scene.paid ? [`${scene.scene} paid: calls=${scene.paid.calls} posts=${scene.paid.posts} refusals=${scene.paid.refusals.join(',') || '-'} named=${scene.paid.targetNamed ?? '-'} winner=${scene.paid.winner ?? '-'} shadowLeft=${scene.paid.shadowLeft ?? '-'} reason=${scene.paid.reason ?? '-'}`] : []),
     ...(scene.repair ? [`${scene.scene} repair: turns=${scene.repair.repairTurns} failureBrief=${scene.repair.failureBrief} strip=${scene.repair.findingStrip} reviewsAfter=${scene.repair.reviewsAfterRepair} dossierAfter=${scene.repair.dossierAfterRepair} turnsUsed=${scene.repair.turnsUsed}`] : []),
+    ...(scene.missedSiblingBoxes.length ? [`${scene.scene} witness: missed-sibling boxes=${scene.missedSiblingBoxes.map(box => box.join(',')).join(' ')}`] : []),
     ...(scene.keep ? [`${scene.scene} keep: zoneDiff=${scene.keep.zoneDifference ?? '-'} edge draft=${scene.keep.draftEdgeWidth ?? '-'} kept=${scene.keep.keptEdgeWidth ?? '-'} kept ${scene.keep.keptSize.width}x${scene.keep.keptSize.height}`] : []),
   ]);
   return [
