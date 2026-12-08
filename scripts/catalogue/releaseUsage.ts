@@ -1,8 +1,12 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run]
 Runs Prepare, then Method on the held originals, entirely on device.
-Input is a flat PNG/JPEG folder. Default: 2000 × 2000, white, 7.5% margin, keep shadow.
+Input is a flat PNG/JPEG folder. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
+  sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long
+  edge of the originals (originals under 800 px count only when none reach it). It stays 2000 px only when that
+  edge is 2000 or more, or when any original's size cannot be read from its header. \`audit-set\` shows the same size.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
+Method learns shared marks and captions from every original in the folder; release sets that itself.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this
   machine's cores and memory, capped at 8. Neither is part of the saved run, so a resume may change them.
 --dry-run  Validates the input, Look and output folder, prints the plan as JSON, writes nothing to --out.
