@@ -19,16 +19,14 @@ import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSamp
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos, readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { readProjectMethodPlan, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
-import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { saveTextFile } from '@/lib/export/encode';
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -39,7 +37,7 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
-import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, projectMethodRunSubmission, readSavedProjectMethods, startProjectMethodRun, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
+import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
 import { handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import {
@@ -82,7 +80,8 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
-import { methodSize, NEW_LOOK_SETTINGS, readSource, readSourceWithoutPrompt, sameHandSettings, sizeMixText, useProjectLookAuthoring, withAuthoredSettings, type ProjectLookSaved, type SizeScopeChoice } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
+import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
+import { methodSize, NEW_LOOK_SETTINGS, readSource, readSourceWithoutPrompt, sameHandSettings, sizeMixText, useProjectLookAuthoring, withAuthoredSettings, type ProjectLookSaved } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Props, limits and helpers — Dialog props, step trail, notices and run-scope types (authoring helpers live in catalogue-flow/useProjectLookAuthoring.ts).
@@ -150,7 +149,6 @@ function ProjectMethodStepTrail({ current }: { current: number }) {
   </ol>;
 }
 type RunScope = 'affected' | 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
-type RunSizeChoice = { readonly photoIds: readonly string[]; readonly choice: NonNullable<SizeScopeChoice> };
 
 function SmallerPhotosNotice({ photos, size, onSelect }: {
   readonly photos: readonly string[];
@@ -331,6 +329,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     pinSamples,
     continueFromSamples,
     trySubstitute,
+    tryNewSamples,
     save,
     startWithGroup,
     chooseOneSizeForAll,
@@ -425,9 +424,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
-  const [runTarget, setRunTarget] = useState<{ version: GeneralImageMethodVersion; proof: MethodSampleProof; newPhotoIds?: readonly string[];
-    retryPhotoId?: string; undoneOperationId?: string; stale?: boolean; browserOnly?: true; offlineOnly?: true; sourceProjectName?: string;
-    markLearningDocumentIds?: readonly string[]; provedWithLearnedMarks?: true; sizeChoice?: RunSizeChoice } | null>(null);
+  const { runTarget, setRunTarget, applyLook } = useProjectLookApply({ project, live, setMessage });
   const [runScope, setRunScope] = useState<RunScope>(selectedRunIds.length ? 'selection' : 'project');
   const pendingAutoNewScope = useRef(false);
   const newPhotoIdsFor = useCallback((methodId: string): readonly string[] | undefined => {
@@ -945,11 +942,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (saved.sizeChoice) setRunScope('size-choice');
     else if (saved.reproof) setRunScope('project');
     else setRunScope(selectedRunIds.length ? 'selection' : 'project');
-    setRunTarget({ version: saved.version, proof: saved.proof, ...(saved.sourceProjectName ? { sourceProjectName: saved.sourceProjectName } : {}), ...(saved.reproof
-      ? { browserOnly: true, newPhotoIds: newPhotos?.photoIds } : {}),
-      ...(saved.sizeChoice ? { sizeChoice: saved.sizeChoice } : {}),
-      ...(saved.proofMarkScope?.markLearningDocumentIds?.length ? { markLearningDocumentIds: saved.proofMarkScope.markLearningDocumentIds } : {}),
-      ...(saved.proofMarkScope?.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) });
+    setRunTarget(savedLookRunTarget(saved, newPhotos?.photoIds));
     setView('run');
     onLooksChanged?.();
     void reload();
@@ -967,36 +960,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const leaveAfterSubmit = useRef(false);
   const run = async (watchHere = false) => {
     if (!runTarget || runTarget.stale || runProgress) return;
-    const ids = runIds;
-    if (!ids.length) return;
-    try {
-      await requireCurrentProjectLook(runTarget.version);
-    } catch (error) {
-      if (error instanceof Error && error.message === COPY.staleLook) setRunTarget({ ...runTarget, stale: true });
-      else setMessage(COPY.runFailed);
-      return;
-    }
-    if (!live.current) return;
-    const retryMessage = runTarget.retryPhotoId ? retryPhotoMessage(runTarget.retryPhotoId, runTarget.undoneOperationId) : null;
-    if (retryMessage) { setMessage(retryMessage); return; }
-    setMessage(null);
-    const offlineOnly = fixedScope || runTarget.offlineOnly ? true : undefined;
-    const applyingUncoveredPhotos = Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting')));
-    const browserOnly = offlineOnly || applyingUncoveredPhotos || runTarget.version.provenance.model === 'on-device' ? true : runTarget.browserOnly;
-    leaveAfterSubmit.current = leavesAfterApply && !watchHere;
-    await startProjectMethodRun(project.id, ids.length, async (progress, signal) => {
-      const { submission, unreadable } = await projectMethodRunSubmission(project, runTarget.version, runTarget.proof, ids, readSource, progress,
-        {
-          browserOnly,
-          offlineOnly,
-          reviewDrafts: true,
-          ...(runTarget.markLearningDocumentIds?.length ? { markLearningDocumentIds: runTarget.markLearningDocumentIds } : {}),
-          ...(runTarget.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
-        }, signal, readValidPhotoPreps, ensureReadPermission);
-      signal.throwIfAborted();
-      const result = await coordinator.submitProjectMethod(submission);
-      if (result.status === 'conflict') throw new Error('conflict');
-      return { jobId: result.job.id, unreadable };
+    await applyLook(runTarget, runIds, {
+      fixedScope: Boolean(fixedScope),
+      applyingUncoveredPhotos: Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting'))),
+      retryMessage: () => runTarget.retryPhotoId ? retryPhotoMessage(runTarget.retryPhotoId, runTarget.undoneOperationId) : null,
+      onSubmitting: () => { leaveAfterSubmit.current = leavesAfterApply && !watchHere; },
     });
   };
   useEffect(() => {
@@ -1245,7 +1213,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {keptTrials.length && version ? <p className="text-[11px] text-secondary">{COPY.replacingHelp}</p> : null}
     </div>
     {keptTrials.length && version ? <button aria-describedby="project-method-sample-readiness" className={`${PRIMARY} w-fit`} data-project-method-try-new="true" disabled={!selection?.canTry} type="button"
-      onClick={() => void tryVersion(version, samples, readSource, engineSpend, keptTrials)}>{newSampleCount ? COPY.tryNewSample(newSampleCount) : COPY.continue}</button>
+      onClick={tryNewSamples}>{newSampleCount ? COPY.tryNewSample(newSampleCount) : COPY.continue}</button>
       : !reproof && !importedLook ? <button aria-describedby="project-method-sample-readiness" className={`${PRIMARY} w-fit`} disabled={!selection?.canTry}
         onClick={continueFromSamples} type="button">{COPY.continue}</button> : null}
   </div> : undefined;
