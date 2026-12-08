@@ -23,6 +23,7 @@ export const CREATIVE_ASSIGNMENT_WORKING_EXAMPLES_V1: Readonly<Record<CreativeAs
     Object.freeze({ id: 'sharpen', label: 'Sharpen', text: 'Sharpen it' }),
     Object.freeze({ id: 'darker', label: 'Darker', text: 'Make it darker' }),
     Object.freeze({ id: 'more-colourful', label: 'More colourful', text: 'Make it more colourful' }),
+    Object.freeze({ id: 'pixelate', label: 'Pixelate', text: 'Pixelate it' }),
   ]),
 });
 

@@ -17,6 +17,7 @@ export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([
   'clarity',
   'gaussian-blur',
   'sharpen',
+  'pixelate',
 ] as const);
 const NON_ADJUSTMENT_OPERATIONS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'mark-removal']);
 export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
@@ -161,6 +162,11 @@ export function mapCreativeAssignmentTreatmentV1(
       break;
     case 'sharpen':
       params = { stdDev: unit(admitted.stdDevMilliPixels), scale: unit(admitted.scalePermille), threshold: unit(admitted.thresholdPermille) };
+      break;
+    case 'pixelate':
+      // Block sizes are source pixels: `documentUnits.ts` leaves Pixelize unscaled and the draft preview scales it itself.
+      type = 'pixelize';
+      params = { sizeX: Math.max(1, admitted.blockPixels), sizeY: Math.max(1, admitted.blockPixels), offsetX: 0, offsetY: 0, ratioX: 1, ratioY: 1 };
       break;
     case 'color-fill': {
       const hex = (n: number) => n.toString(16).padStart(2, '0');
