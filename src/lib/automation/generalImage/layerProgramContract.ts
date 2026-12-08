@@ -45,6 +45,7 @@ import {
   GENERAL_IMAGE_LOCAL_SKILL_VARIANTS,
   GENERAL_IMAGE_OPERATION_CORNERS,
   GENERAL_IMAGE_LAYER_OPERATIONS,
+  GENERAL_IMAGE_OPERATIONS,
   GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS,
   GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
   type OperationCorner,
@@ -585,7 +586,6 @@ const LAYER_PROGRAM_OPTIONAL_OP_PARAMS: Partial<Record<OperationKind, Readonly<R
   'cutout-background': {
     edgeSoftness: { type: 'number', minimum: 0, maximum: 2 },
   },
-  'masked-tone': GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'],
   'match-reference-look': { backdropOnly: { type: 'boolean' } },
 };
 
@@ -596,12 +596,18 @@ function validOperationParamValue(rule: OperationParamRule, val: unknown): boole
   return typeof val === 'string' && rule.enum.includes(val);
 }
 
+// Programs saved before masked-tone asked for exposureMilliEv carry the v2 box, luma and direction; they still parse.
+const LEGACY_MASKED_TONE_PARAMS = GENERAL_IMAGE_OPERATIONS['masked-tone'].parameters;
+
 function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<string, unknown>> | null {
-  const def = GENERAL_IMAGE_LAYER_OPERATIONS[op];
-  const keys = Object.keys(def.parameters);
+  const legacyMaskedTone = op === 'masked-tone' && isExactDataRecord(raw) && Object.hasOwn(raw, 'targetLuma');
+  const parameters = (legacyMaskedTone
+    ? LEGACY_MASKED_TONE_PARAMS : GENERAL_IMAGE_LAYER_OPERATIONS[op].parameters) as Readonly<Record<string, OperationParamRule>>;
+  const keys = Object.keys(parameters);
   const defaults: Readonly<Record<string, unknown>> | undefined =
     op === 'studio-shadow' ? GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS : undefined;
-  const optionalRules = LAYER_PROGRAM_OPTIONAL_OP_PARAMS[op];
+  const optionalRules: Readonly<Record<string, OperationParamRule>> | undefined = legacyMaskedTone
+    ? GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'] : LAYER_PROGRAM_OPTIONAL_OP_PARAMS[op];
   const optionalKeys = optionalRules ? Object.keys(optionalRules) : [];
   const v = readExactDataRecord(raw, {
     required: defaults ? [] : keys,
@@ -610,7 +616,7 @@ function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<
   if (!v) return null;
   const out: Record<string, unknown> = {};
   for (const key of keys) {
-    const rule = def.parameters[key as keyof typeof def.parameters] as OperationParamRule;
+    const rule = parameters[key]!;
     const val = Object.hasOwn(v, key) ? v[key] : defaults?.[key];
     if (!validOperationParamValue(rule, val)) return null;
     out[key] = val;
@@ -2201,17 +2207,21 @@ const LAYER_INTENT_SCHEMA = Object.freeze({
   properties: { id: { type: 'string' }, say: { type: 'string', minLength: 1, maxLength: LIMIT.maxIntentChars }, layerId: { type: 'string' } },
 });
 
-function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): Record<string, unknown> {
-  const variants: Record<string, unknown>[] = [];
+/** Which wording-gated repair ops this turn offers; the planner prompt and the schema read the same answer. */
+export interface LayerProgramOperationOffer {
+  readonly compression: boolean;
+  readonly glare: boolean;
+}
+const OFFER_EVERY_OPERATION: LayerProgramOperationOffer = Object.freeze({ compression: true, glare: true });
+// Geometry runs only as reframe; as a patch source these throw SourceUnavailableError, so they are never offered there.
+const GEOMETRY_ONLY_OPERATIONS: readonly OperationKind[] = ['frame', 'straighten', 'upscale'];
+
+/** The patch `{ op }` sources one turn offers, in registry order: shared by the schema and the planner's operations menu. */
+export function layerProgramOfferedOperations(
+  context: Pick<GeneralImageLayerProgramContext, 'scene' | 'refusedRungs'>,
+  offer: LayerProgramOperationOffer,
+): OperationKind[] {
   const { scene, refusedRungs } = context;
-  if (!refusedRungs.includes('source:fill')) {
-    variants.push({
-      type: 'object',
-      additionalProperties: false,
-      required: ['fill'],
-      properties: { fill: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
-    });
-  }
   const opScene = {
     native: scene.native,
     working: scene.working,
@@ -2226,10 +2236,30 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
     ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
     ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
   };
-  for (const op of OPERATION_KINDS) {
-    if (refusedRungs.includes(`source:op:${op}`)) continue;
-    const perOpScene = op === 'replace-logo' ? opScene : { ...opScene, logoReference: false };
-    if (!GENERAL_IMAGE_LAYER_OPERATIONS[op].available(perOpScene)) continue;
+  return OPERATION_KINDS.filter(op => !GEOMETRY_ONLY_OPERATIONS.includes(op)
+    && (op !== 'repair-compression' || offer.compression)
+    && (op !== 'repair-glare' || offer.glare)
+    && !refusedRungs.includes(`source:op:${op}`)
+    // Admission reads logoReference only for replace-logo (see the op check in layersAdmitted).
+    && GENERAL_IMAGE_LAYER_OPERATIONS[op].available(op === 'replace-logo' ? opScene : { ...opScene, logoReference: false }));
+}
+
+function buildSourceSchema(
+  context: GeneralImageLayerProgramContext,
+  imageServicesAllowed: boolean,
+  offer: LayerProgramOperationOffer,
+): Record<string, unknown> {
+  const variants: Record<string, unknown>[] = [];
+  const { scene, refusedRungs } = context;
+  if (!refusedRungs.includes('source:fill')) {
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['fill'],
+      properties: { fill: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
+    });
+  }
+  for (const op of layerProgramOfferedOperations(context, offer)) {
     const paramDefs = GENERAL_IMAGE_LAYER_OPERATIONS[op].parameters;
     variants.push({
       type: 'object',
@@ -2351,6 +2381,7 @@ function buildLayerSchema(
   imageServicesAllowed: boolean,
   matteSchema = MATTE_EXPR_SCHEMA,
   strict = false,
+  offer = OFFER_EVERY_OPERATION,
 ): Record<string, unknown> {
   return {
     anyOf: [
@@ -2376,7 +2407,7 @@ function buildLayerSchema(
           where: matteSchema,
           protect: { anyOf: [{ type: 'null' }, matteSchema] },
           over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
-          source: buildSourceSchema(context, imageServicesAllowed),
+          source: buildSourceSchema(context, imageServicesAllowed, offer),
           detail: { type: 'string', enum: [...DETAIL_MODES] },
           blend: { anyOf: [{ type: 'null' }, BLEND_SPEC_SCHEMA] },
         },
@@ -2519,6 +2550,7 @@ export function generalImageLayerProgramSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
   compactPrompt = false,
+  offer: LayerProgramOperationOffer = OFFER_EVERY_OPERATION,
 ): Record<string, unknown> {
   if (context.mode === 'review' && context.review?.candidateLabels) {
     return {
@@ -2543,7 +2575,7 @@ export function generalImageLayerProgramSchema(
   const matteSchema = shareDefinitions ? { $ref: '#/$defs/matte' } : MATTE_EXPR_SCHEMA;
   // Only the agy prompt is compact; every other planner sends this schema as strict structured output.
   const strict = !compactPrompt;
-  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict);
+  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict, offer);
   const layerSchema = shareDefinitions ? { $ref: '#/$defs/layer' } : layerDefinition;
   const reframeSchema = buildReframeSchema(context.scene, matteSchema);
   const proposals: Record<string, unknown>[] = [];
