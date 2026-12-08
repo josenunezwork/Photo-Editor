@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "61d49c29c45ea3ecb8cba956bd75d6093b236182",
-  "editorRevision": "61d49c29c45ea3ecb8cba956bd75d6093b236182",
+  "qualifiedBase": "84fd3a29aaf934bb6fd288bc2ccff0d99f78d509",
+  "editorRevision": "84fd3a29aaf934bb6fd288bc2ccff0d99f78d509",
   "files": [
     {
       "path": "index.html",
@@ -5450,6 +5450,11 @@
       "bytes": 17255
     },
     {
+      "path": "src/lib/automation/generalImage/failureBrief.ts",
+      "sha256": "7d7c23e845a78c4117434c13fa0dc74a563d36cb276c7d0a3c176e789be76b5f",
+      "bytes": 10916
+    },
+    {
       "path": "src/lib/automation/generalImage/feasibilityClassifier.ts",
       "sha256": "df2050e15a21a368a18a07f722b8c5a5f1de82a422ffdb7afd04c80c3958b6ab",
       "bytes": 12225
@@ -6111,8 +6116,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidMarkFootprint.ts",
-      "sha256": "f134d1ac3fdb4dcd9d0bbc418117ba17caac79c4e2b8d1a232201f5a6acb1edc",
-      "bytes": 16193
+      "sha256": "6170a8ce6912a74156f92e1a60cbc30d0bbcfa023b0a811ea558c2863cb7538c",
+      "bytes": 18128
     },
     {
       "path": "src/lib/automation/generalImage/paidPatchPrompt.ts",
@@ -6451,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "3ffbe0d4a067b7633f60ce825e2da6c1e38da57b63d3318ab146862e730a8c2a",
-      "bytes": 73378
+      "sha256": "1a26be628c995d8c8a2f724e0739fbf2ac6345358cee8c85e8da3785b039cbfe",
+      "bytes": 76900
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -6510,6 +6515,11 @@
       "bytes": 12574
     },
     {
+      "path": "src/lib/automation/generalImage/sources/physicalDraftFeatures.ts",
+      "sha256": "4a1ca7819d61ae339c2067aaa5f7f3ee6ca4937ead8ef660e87b0dcb8ced4efd",
+      "bytes": 12629
+    },
+    {
       "path": "src/lib/automation/generalImage/sources/railExtrusion.ts",
       "sha256": "4b35f5ce90d80f1ab7ae530519764868f9f7afedd57c4b78fdae0c89929b690e",
       "bytes": 26359
@@ -6553,6 +6563,11 @@
       "path": "src/lib/automation/generalImage/sources/types.ts",
       "sha256": "e8bff74c1a1f3e0cfa3156139cd056bb78b346a47634cc4a0a38db22edb747ce",
       "bytes": 10567
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/unmaskedSiblings.ts",
+      "sha256": "ad7867b312442eabc57a51cd8acc37dde74cf749a15e20a390cb5ca51cf0a6e3",
+      "bytes": 22934
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
