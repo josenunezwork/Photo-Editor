@@ -190,7 +190,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // keeps a 44px target on a tablet at any viewport width. One button serves both states (a
     // refused launch is `aria-disabled`, not a twin element), so the clause covers the refusal too.
     expect(PROJECT_HEADER_PRIMARY).toContain('[@media(pointer:coarse)]:min-h-11');
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{bandFillsPrimary \? HEADER_SECONDARY : HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
+    // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<button\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
+    expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });

@@ -23,7 +23,7 @@ import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDoc
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
-import { catalogueBandShown, type CatalogueDetail, type CatalogueStage, type CatalogueTone } from './catalogueStage';
+import { catalogueBandFillsPrimary, catalogueBandShown, type CatalogueDetail, type CatalogueStage, type CatalogueTone } from './catalogueStage';
 
 const subscribeDelivery = (listener: () => void) => {
   const offActivity = subscribeProjectExportActivity(listener);
@@ -115,18 +115,19 @@ export function CatalogueBand({ model, details, primaryDisabled = false, quickEx
   const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
   const quick = exportKind && quickExport && quickExport.count > 0 && model.stage !== 'export-problem' && handlers.onQuickExport
     ? quickExport : null;
-  // Up to date after an export, the button steps back: exporting again is offered, not urged.
+  // The filled style follows the one rule the header shares, so the page never shows two filled primaries.
+  const fill = catalogueBandFillsPrimary(model) ? PRIMARY : TINTED;
   const quickAgain = model.stage === 'delivered';
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  const button = primary && quick && quickLabel ? <button type="button" className={quickAgain ? TINTED : PRIMARY}
+  const button = primary && quick && quickLabel ? <button type="button" className={fill}
     aria-label={COPY.exportNowLabel(quickLabel, quick.summary)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}
     onClick={() => handlers.onQuickExport?.()}>{quickLabel}</button>
-    : primary ? <button type="button" className={primary.kind === 'keep-ready' ? PRIMARY : TINTED}
+    : primary ? <button type="button" className={fill}
     aria-label={primary.kind === 'export-changed' ? primary.ariaLabel : undefined}
     data-catalogue-band-primary={primary.kind}
     data-project-method-review-open={primary.kind === 'waiting' && waitingDestination?.kind === 'review' ? 'true' : undefined}
