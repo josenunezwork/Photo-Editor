@@ -131,4 +131,25 @@ describe('EditorCommandRegistryProvider', () => {
 
     expect(registry.getCommands()).toBe(commands);
   });
+
+  it('tells subscribers when the active list changes, and stops after they unsubscribe', () => {
+    const registry = captureRegistry();
+    const heard: (readonly EditorCommandSource[])[] = [];
+    const unsubscribe = registry.subscribe(() => heard.push(registry.getCommands()));
+    const first = [command('first')];
+    const second = [command('second')];
+
+    const firstRegistration = registry.registerCommands(first);
+    const secondRegistration = registry.registerCommands(second);
+    secondRegistration.release();
+    secondRegistration.release();
+
+    expect(heard).toEqual([first, second, first]);
+
+    unsubscribe();
+    firstRegistration.release();
+
+    expect(heard).toHaveLength(3);
+    expect(registry.getSnapshot().state).toBe('unpopulated');
+  });
 });
