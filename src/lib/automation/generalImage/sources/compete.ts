@@ -45,6 +45,7 @@ import {
 import { describeSourceKind, SourceUnavailableError } from './types';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
 import { componentLocalFill, planComponentClusters } from './componentLocalFill';
+import { guidedPatchFill } from './guidedPatchFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
@@ -843,28 +844,16 @@ async function recoverSmoothSurface(
 }
 
 /**
- * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more speck-sized
- * components gets this candidate; every other mask competes exactly as before.
+ * Frame-sized source exclusion for local texture synthesis: no source patch may copy the mark itself, a protected part
+ * or a person. Null when a protected part cannot be resolved reliably.
  */
-async function competeComponentLocalFill(
-  input: RunLayerCompetitionInput, crop: RgbCrop,
-): Promise<RenderedLayerCandidate | undefined> {
-  const { layer, baseRaster, signal } = input;
-  const { width, height } = baseRaster;
+function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | null {
+  const { width, height } = input.baseRaster;
   const roi = input.matte.roi;
-  if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height)) return;
-  const source = { fill: 'match-ring' } as const;
-  const removal = input.localRemovalScope?.(source);
-  const limit = removal ? removal.limit : input.writeLimit?.(source);
-  const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
-  const sameRoi = matte.roi.x === roi.x && matte.roi.y === roi.y && matte.roi.width === roi.width && matte.roi.height === roi.height;
-  if (!sameRoi || (limit && limit.length !== matte.alpha.length) || !matte.alpha.some(Boolean)) return;
-  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
-  // No source patch may copy the mark itself, a protected part or a person.
-  const protect = layer.protect;
-  if (protect && !input.stage) return;
+  const protect = input.layer.protect;
+  if (protect && !input.stage) return null;
   const protectedMatte = protect && input.stage ? resolveMatte(protect, undefined, input.stage.atlas, input.stage.grid) : null;
-  if (protectedMatte && !protectedMatte.reliable) return;
+  if (protectedMatte && !protectedMatte.reliable) return null;
   const excludedFrame = new Uint8Array(width * height);
   const raw = input.structuralExclusion ?? input.matte.alpha;
   for (let i = 0; i < roi.width * roi.height; i++) {
@@ -886,6 +875,96 @@ async function competeComponentLocalFill(
       }
     }
   }
+  return excludedFrame;
+}
+
+/**
+ * LaMa keeps a removal's shading but smooths the grain of wood, cardboard or fabric. When the rendered LaMa draft
+ * measurably lost the surround's grain, this candidate keeps LaMa's shading and synthesizes the grain from the clean
+ * surround. It rewrites only pixels LaMa itself fully wrote, so its write scope is LaMa's. Plain surrounds, a LaMa
+ * draft that kept the grain, or no passing LaMa draft add nothing.
+ */
+function competeGuidedPatch(
+  input: RunLayerCompetitionInput, rendered: readonly RenderedLayerCandidate[], qualityMatte: ResolvedMatte | undefined,
+): RenderedLayerCandidate | undefined {
+  const { layer, baseRaster, signal } = input;
+  if (!input.matte.reliable || layer.blend || signal?.aborted) return;
+  const lama = rendered.find(candidate => candidate.proposal.sourceKind === 'inpaint:lama' && candidate.score.passedHardChecks);
+  if (!lama || lama.nativeRoi) return;
+  const roi = input.matte.roi;
+  const { crop: lamaCrop, raster: lamaRaster, alpha } = lama;
+  if (lamaCrop.width !== roi.width || lamaCrop.height !== roi.height || alpha.length !== roi.width * roi.height) return;
+  if (blocksLocalPersonCandidate(input, lama.proposal.source, lama.writeScope.matte, lama.writeScope.limit)) return;
+  const excludedFrame = removalSourceExclusion(input);
+  if (!excludedFrame) return;
+  // Only pixels LaMa fully replaced, and whose shown value is LaMa's own patch, are resynthesized.
+  const { width } = baseRaster;
+  const hole = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) {
+    if (alpha[i] !== 255) continue;
+    const f = ((roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width) * 4;
+    let changed = false, shown = true;
+    for (let c = 0; c < 3; c++) {
+      if (lamaRaster.data[f + c] !== baseRaster.data[f + c]) changed = true;
+      if (lamaRaster.data[f + c] !== lamaCrop.data[i * 4 + c]) shown = false;
+    }
+    if (changed && shown) hole[i] = 255;
+  }
+  const outcome = guidedPatchFill(baseRaster, lamaRaster, roi, hole, { excludedFrame });
+  if (!outcome.ok || signal?.aborted) return;
+  const { result } = outcome;
+  const raster = { width: lamaRaster.width, height: lamaRaster.height, data: lamaRaster.data.slice() };
+  const crop = lamaCrop.data.slice();
+  for (let i = 0; i < hole.length; i++) {
+    if (!hole[i]) continue;
+    const f = ((roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width) * 4;
+    for (let c = 0; c < 3; c++) {
+      raster.data[f + c] = result.crop.data[i * 4 + c]!;
+      crop[i * 4 + c] = result.crop.data[i * 4 + c]!;
+    }
+  }
+  const { matte, limit } = lama.writeScope;
+  const score = scoreLayerCandidate({
+    kind: 'removal', before: baseRaster, after: raster, matte: layerSourceVerificationMatte(lama.proposal.source, matte, null),
+    ...(qualityMatte ? { qualityMatte } : {}),
+    groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
+    personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
+  });
+  if (!score.passedHardChecks) return;
+  return Object.freeze({
+    proposal: Object.freeze({
+      id: `${layer.id}:guided-patch`,
+      label: CANDIDATE_LABELS[Math.min(rendered.length, CANDIDATE_LABELS.length - 1)]!,
+      source: lama.proposal.source, detail: 'none', sourceKind: lama.proposal.sourceKind,
+      rationale: `Keep LaMa's shading and restore the surround grain (texture ${result.guideTextureRatio.toFixed(2)}`
+        + ` -> ${result.fillTextureRatio.toFixed(2)} of the surround).`,
+    }),
+    // No native replay: Keep resamples this patch, as it does for component-local fills.
+    raster, crop: Object.freeze({ ...lamaCrop, data: crop }), alpha, score,
+    writeScope: { matte, limit },
+  });
+}
+
+/**
+ * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more speck-sized
+ * components gets this candidate; every other mask competes exactly as before.
+ */
+async function competeComponentLocalFill(
+  input: RunLayerCompetitionInput, crop: RgbCrop,
+): Promise<RenderedLayerCandidate | undefined> {
+  const { layer, baseRaster, signal } = input;
+  const { width, height } = baseRaster;
+  const roi = input.matte.roi;
+  if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height)) return;
+  const source = { fill: 'match-ring' } as const;
+  const removal = input.localRemovalScope?.(source);
+  const limit = removal ? removal.limit : input.writeLimit?.(source);
+  const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
+  const sameRoi = matte.roi.x === roi.x && matte.roi.y === roi.y && matte.roi.width === roi.width && matte.roi.height === roi.height;
+  if (!sameRoi || (limit && limit.length !== matte.alpha.length) || !matte.alpha.some(Boolean)) return;
+  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
+  const excludedFrame = removalSourceExclusion(input);
+  if (!excludedFrame) return;
   const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame });
   if (!fill || signal?.aborted) return;
   const composited = await renderLayerSource(source, crop, matte, undefined, () => fill.crop, baseRaster, 'none');
@@ -1237,6 +1316,8 @@ export async function runLayerCompetition(
     const local = await competeComponentLocalFill(input, rgbCrop);
     if (input.signal?.aborted) return null;
     if (local) rendered.push(local);
+    const guided = competeGuidedPatch(input, rendered, bevelQualityMatte);
+    if (guided) rendered.push(guided);
   }
 
   const passing = rendered.filter(c => c.score.passedHardChecks);
