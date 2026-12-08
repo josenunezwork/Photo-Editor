@@ -1,0 +1,268 @@
+/**
+ * Incremental context-loss checkpoint.
+ *
+ * A full checkpoint reads every resident texture back from the GPU. This keeps
+ * the last committed snapshot of each texture and, on the next capture, reads
+ * only what changed: nothing for an untouched texture, one rectangle for a
+ * texture whose every change since then reported its region, the whole texture
+ * otherwise. The snapshot it returns must equal a full capture byte for byte.
+ *
+ * What proves a texture unchanged is the pair the crash-recovery writer already
+ * relies on (`Compositor.getLayerPixelRevisionToken`): the same `Texture`
+ * object with the same storage generation, under the same source revision. A
+ * pixel write that advances neither would also go unseen by crash recovery.
+ */
+
+import {
+  captureRawTextureSnapshotAsync,
+  refreshRawTextureSnapshotRegionAsync,
+  type RawTextureSnapshot,
+  type RawTextureSnapshotRole,
+} from './gl/rawTextureSnapshot';
+import type { Texture } from './gl/texture';
+import {
+  RESOURCE_MANAGER_SNAPSHOT_VERSION,
+  type LayerResourceSnapshot,
+  type ResourceManagerSnapshot,
+} from './ResourceManager';
+
+type DrawableKind = 'layer' | 'mask';
+type CheckpointTexture = Pick<Texture, 'format' | 'handle' | 'height' | 'internalFormat' | 'type' | 'width' | 'storageMutationGeneration'>;
+
+export interface CheckpointRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface ResidentCheckpointTargets {
+  /** Bytes a full snapshot of these textures holds; already checked against the caller's limit. */
+  readonly byteLength: number;
+  readonly resources: ReadonlyArray<{
+    readonly id: string;
+    readonly texture: CheckpointTexture;
+    readonly mask: CheckpointTexture | undefined;
+  }>;
+  readonly selection: CheckpointTexture | null;
+}
+
+/** What one capture cost, for measurement and tests. */
+export interface IncrementalCheckpointStats {
+  readonly bytesRead: number;
+  readonly texturesKept: number;
+  readonly texturesPatched: number;
+  readonly texturesRead: number;
+}
+
+interface TextureWitness {
+  readonly texture: CheckpointTexture;
+  readonly generation: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface CachedTexture {
+  readonly witness: TextureWitness;
+  readonly snapshot: RawTextureSnapshot;
+}
+
+interface CachedResource {
+  readonly revision: number;
+  readonly source: CachedTexture;
+  readonly mask: CachedTexture | null;
+}
+
+/** A run of region-only revision bumps: `count` bumps starting at `baseRevision`, with their union per kind. */
+interface RegionRun {
+  baseRevision: number;
+  count: number;
+  layer: CheckpointRect | null;
+  mask: CheckpointRect | null;
+}
+
+function unionRect(a: CheckpointRect | null, b: CheckpointRect): CheckpointRect {
+  if (!a) return { x: b.x, y: b.y, w: b.w, h: b.h };
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+function witnessOf(texture: CheckpointTexture): TextureWitness {
+  return { texture, generation: texture.storageMutationGeneration, width: texture.width, height: texture.height };
+}
+
+function witnessHolds(witness: TextureWitness, texture: CheckpointTexture | undefined): boolean {
+  return witness.texture === texture
+    && texture.storageMutationGeneration === witness.generation
+    && texture.width === witness.width
+    && texture.height === witness.height;
+}
+
+export class IncrementalResourceCheckpoint {
+  private cached = new Map<string, CachedResource>();
+  private readonly regionRuns = new Map<string, RegionRun>();
+
+  /**
+   * Records a revision bump that changed only `rect` (top-down source pixels)
+   * of one drawable. `revisionBefore` is the revision the bump replaced: a run
+   * continues only when it picks up exactly where the last recorded bump left
+   * off, so any bump that reported no region in between ends the run and the
+   * next capture reads the whole texture.
+   */
+  noteRegion(id: string, kind: DrawableKind, rect: CheckpointRect, revisionBefore: number): void {
+    let run = this.regionRuns.get(id);
+    if (!run || run.baseRevision + run.count !== revisionBefore) {
+      run = { baseRevision: revisionBefore, count: 0, layer: null, mask: null };
+      this.regionRuns.set(id, run);
+    }
+    run.count += 1;
+    if (kind === 'mask') run.mask = unionRect(run.mask, rect);
+    else run.layer = unionRect(run.layer, rect);
+  }
+
+  /**
+   * Must be called whenever a resource's revision counter is reset or removed:
+   * a restarted counter can climb back to a recorded run's end and make a
+   * whole-texture change look like the tail of that run.
+   */
+  forget(id: string): void {
+    this.regionRuns.delete(id);
+    this.cached.delete(id);
+  }
+
+  clear(): void {
+    this.regionRuns.clear();
+    this.cached.clear();
+  }
+
+  /** Regions covering every change between `sinceRevision` and `currentRevision`, or null when one of them had no region. */
+  private regionsSince(id: string, sinceRevision: number, currentRevision: number): RegionRun | null {
+    const run = this.regionRuns.get(id);
+    return run && run.baseRevision <= sinceRevision && run.baseRevision + run.count === currentRevision ? run : null;
+  }
+
+  /**
+   * Captures `readTargets()` and returns a snapshot equal to a full capture.
+   *
+   * The returned snapshot shares its pixel arrays with this cache and the next
+   * call rewrites them in place: a caller must stop treating an earlier result
+   * as restorable before it calls again. Throws, committing nothing, when any
+   * resource changed while GPU reads were pending.
+   */
+  async capture(
+    gl: WebGL2RenderingContext,
+    readTargets: () => ResidentCheckpointTargets,
+    revisionOf: (id: string) => number,
+    maxBytes: number,
+    signal?: AbortSignal,
+  ): Promise<{ readonly snapshot: ResourceManagerSnapshot; readonly stats: IncrementalCheckpointStats }> {
+    let targets: ResidentCheckpointTargets;
+    try {
+      targets = readTargets();
+    } catch (error) {
+      // Over the byte limit (or otherwise uncapturable): keep no pixels for a checkpoint that cannot exist.
+      this.cached.clear();
+      throw error;
+    }
+    const liveIds = new Set(targets.resources.map((resource) => resource.id));
+    for (const id of [...this.cached.keys()]) {
+      if (!liveIds.has(id)) this.cached.delete(id);
+    }
+    for (const id of [...this.regionRuns.keys()]) {
+      if (!liveIds.has(id)) this.regionRuns.delete(id);
+    }
+
+    const started = targets.resources.map((resource) => ({
+      id: resource.id,
+      revision: revisionOf(resource.id),
+      source: witnessOf(resource.texture),
+      mask: resource.mask ? witnessOf(resource.mask) : null,
+    }));
+    const selectionWitness = targets.selection ? witnessOf(targets.selection) : null;
+    const assertUnchanged = () => {
+      const now = readTargets();
+      let same = now.resources.length === started.length
+        && (selectionWitness ? witnessHolds(selectionWitness, now.selection ?? undefined) : now.selection === null);
+      for (let index = 0; same && index < started.length; index += 1) {
+        const before = started[index]!;
+        const live = now.resources[index]!;
+        same = live.id === before.id
+          && revisionOf(before.id) === before.revision
+          && witnessHolds(before.source, live.texture)
+          && (before.mask ? witnessHolds(before.mask, live.mask) : live.mask === undefined);
+      }
+      if (!same) throw new Error('Resource map changed during async checkpoint capture.');
+    };
+
+    let bytesRead = 0;
+    let texturesKept = 0;
+    let texturesPatched = 0;
+    let texturesRead = 0;
+    const refresh = async (
+      texture: CheckpointTexture,
+      role: RawTextureSnapshotRole,
+      previous: CachedTexture | null | undefined,
+      revisionUnchanged: boolean,
+      regions: RegionRun | null,
+      kind: DrawableKind,
+    ): Promise<CachedTexture> => {
+      const witness = witnessOf(texture);
+      if (previous && witnessHolds(previous.witness, texture)) {
+        const rect = kind === 'mask' ? regions?.mask : regions?.layer;
+        if (revisionUnchanged || (regions && !rect)) {
+          texturesKept += 1;
+          return previous;
+        }
+        if (regions && rect) {
+          bytesRead += await refreshRawTextureSnapshotRegionAsync(gl, texture, previous.snapshot, role, rect, signal);
+          texturesPatched += 1;
+          return previous;
+        }
+      }
+      const snapshot = await captureRawTextureSnapshotAsync(gl, texture, role, maxBytes, signal);
+      bytesRead += snapshot.data.byteLength;
+      texturesRead += 1;
+      return { witness, snapshot };
+    };
+
+    const next = new Map<string, CachedResource>();
+    const resources: LayerResourceSnapshot[] = [];
+    for (let index = 0; index < started.length; index += 1) {
+      const before = started[index]!;
+      const target = targets.resources[index]!;
+      const previous = this.cached.get(before.id);
+      const revisionUnchanged = previous?.revision === before.revision;
+      const regions = previous && !revisionUnchanged
+        ? this.regionsSince(before.id, previous.revision, before.revision)
+        : null;
+      assertUnchanged();
+      const source = await refresh(target.texture, 'resource-color', previous?.source, revisionUnchanged, regions, 'layer');
+      assertUnchanged();
+      const mask = target.mask
+        ? await refresh(target.mask, 'resource-mask', previous?.mask, revisionUnchanged, regions, 'mask')
+        : null;
+      assertUnchanged();
+      next.set(before.id, { revision: before.revision, source, mask });
+      resources.push({ id: before.id, source: source.snapshot, mask: mask?.snapshot ?? null });
+    }
+
+    // The selection has no revision of its own, so it is read whole every time.
+    const selection = targets.selection
+      ? await captureRawTextureSnapshotAsync(gl, targets.selection, 'selection-mask', maxBytes, signal)
+      : null;
+    if (selection) {
+      bytesRead += selection.data.byteLength;
+      texturesRead += 1;
+    }
+    assertUnchanged();
+
+    this.cached = next;
+    // Every captured resource now matches its revision, so earlier runs are spent.
+    this.regionRuns.clear();
+    return {
+      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength: targets.byteLength, resources, selection },
+      stats: { bytesRead, texturesKept, texturesPatched, texturesRead },
+    };
+  }
+}

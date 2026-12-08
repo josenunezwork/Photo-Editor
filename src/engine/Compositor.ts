@@ -55,6 +55,7 @@ import {
 import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
+import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
 import { histogramFromPixels } from './histogram';
 import {
   ResourceManager,
@@ -343,6 +344,9 @@ export class Compositor {
   private gpuPaint: GpuPaintEvaluator | null = null;
   private gpuPaintLoading: Promise<boolean> | null = null;
   private readonly lazyLayerBackups = new Map<string, LazyBackupEntry>();
+  private readonly residentCheckpoint = new IncrementalResourceCheckpoint();
+  /** What the last completed {@link captureResidentResourceSnapshotAsync} read back; null before the first. */
+  lastResidentCheckpointStats: IncrementalCheckpointStats | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
@@ -2070,16 +2074,31 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
   }
 
-  /** Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot} for background autosaves. */
+  /**
+   * Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot}
+   * for background autosaves. Incremental: a texture unchanged since the last
+   * call is not read again, and one changed only by region edits has just that
+   * region read. The result shares its pixel arrays with the next call, which
+   * rewrites them in place, so drop an earlier result before calling again.
+   */
   async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
     this.materializeAllLazyBackups();
-    return this.resources.captureSnapshotAsync(maxBytes, { residentOnly: true, signal });
+    const { snapshot, stats } = await this.residentCheckpoint.capture(
+      this.gl,
+      () => this.resources.residentCheckpointTargets(maxBytes),
+      (id) => this.getSourceRevision(id),
+      maxBytes,
+      signal,
+    );
+    this.lastResidentCheckpointStats = stats;
+    return snapshot;
   }
 
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
     this.sourceRevisions.clear();
+    this.residentCheckpoint?.clear();
     this.ops.invalidateAll();
 
     for (const resource of snapshot.resources) {
@@ -2203,6 +2222,7 @@ export class Compositor {
     this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
+    this.residentCheckpoint?.forget(layerId);
     this.ops.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
@@ -2354,6 +2374,7 @@ export class Compositor {
     try {
       this.materializeLazyBackupsForSource(layer.id, 'layer');
       this.sourceRevisions.delete(stageId);
+      this.residentCheckpoint?.forget(stageId);
       this.bumpLayerSourceRevision(layer.id);
       if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
       transferred = true;
@@ -6117,7 +6138,9 @@ export class Compositor {
    */
   private bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void {
     this.creativeCaptures?.revokeAll();
-    this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+    const revisionBefore = this.sourceRevisions.get(layerId) ?? 0;
+    this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
+    this.sourceRevisions.set(layerId, revisionBefore + 1);
     this.ops.markLayerStale(layerId);
     this.contentGeneration += 1;
 

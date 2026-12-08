@@ -353,11 +353,118 @@ export async function captureRawTextureSnapshotAsync(
     return captureRawTextureSnapshot(gl, texture, role, maxBytes);
   }
   const storage = captureStorageFor(gl, texture, role);
-  const byteLength = checkedRawTextureSnapshotByteLength(texture.width, texture.height, storage, maxBytes);
-  const valueLength = texture.width * texture.height * rawStorageChannels(storage);
+  checkedRawTextureSnapshotByteLength(texture.width, texture.height, storage, maxBytes);
+  const data = await readRawTextureRectAsync(gl, texture, storage, 0, 0, texture.width, texture.height, signal);
+  return capturedSnapshot(texture, role, storage, data, maxBytes);
+}
+
+/**
+ * Re-reads one rectangle of `texture` into a snapshot captured from it earlier,
+ * so the snapshot again equals what a full capture would return when nothing
+ * outside the rectangle changed. `rect` is in top-down source pixels (the space
+ * of the compositor's region edits); snapshot rows are WebGL lower-left, hence
+ * the flip. The snapshot is written only after the whole rectangle was read, so
+ * a failed or invalidated read leaves it untouched. Returns the bytes read.
+ */
+export async function refreshRawTextureSnapshotRegionAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  snapshot: RawTextureSnapshot,
+  role: RawTextureSnapshotRole,
+  rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+  signal?: AbortSignal,
+): Promise<number> {
+  if (signal?.aborted) {
+    throw new Error('Raw texture capture aborted.');
+  }
+  throwIfContextLost(gl, 'capture a raw texture snapshot');
+  const storage = captureStorageFor(gl, texture, role);
+  if (snapshot.role !== role || snapshot.storage !== storage
+    || snapshot.width !== texture.width || snapshot.height !== texture.height) {
+    throw new Error('Raw texture snapshot does not match the texture being refreshed.');
+  }
+  const left = Math.max(0, Math.floor(rect.x));
+  const top = Math.max(0, Math.floor(rect.y));
+  const right = Math.min(texture.width, Math.ceil(rect.x + rect.w));
+  const bottom = Math.min(texture.height, Math.ceil(rect.y + rect.h));
+  if (!(right > left) || !(bottom > top)) return 0;
+  const width = right - left;
+  const height = bottom - top;
+  const glY = texture.height - bottom;
+  let region: Float32Array | Uint16Array | Uint8Array;
+  if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+    region = readRawTextureRect(gl, texture, storage, left, glY, width, height);
+  } else {
+    region = await readRawTextureRectAsync(gl, texture, storage, left, glY, width, height, signal);
+  }
+  const channels = rawStorageChannels(storage);
+  const rowValues = width * channels;
+  const target = snapshot.data as Float32Array | Uint16Array | Uint8Array;
+  for (let row = 0; row < height; row += 1) {
+    (target as Uint8Array).set(
+      region.subarray(row * rowValues, (row + 1) * rowValues) as Uint8Array,
+      ((glY + row) * texture.width + left) * channels,
+    );
+  }
+  return region.byteLength;
+}
+
+/** Blocking rectangle read for contexts without fence sync; `y` is WebGL lower-left. */
+function readRawTextureRect(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  storage: RawTextureSnapshotStorage,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Float32Array | Uint16Array | Uint8Array {
+  const data = allocateRawStorage(storage, width * height * rawStorageChannels(storage));
+  const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const framebuffer = gl.createFramebuffer();
+  if (!framebuffer) {
+    throw new Error('Unable to create a framebuffer for raw texture capture.');
+  }
+  try {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
+    }
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    throwOnGlError(gl, 'Preparing raw texture capture');
+    gl.readPixels(x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), data);
+    throwOnGlError(gl, 'Raw texture readback');
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
+    gl.deleteFramebuffer(framebuffer);
+  }
+  return data;
+}
+
+/**
+ * The strip reader behind both async captures: reads the WebGL lower-left
+ * rectangle `(x, y, width, height)` and returns it tightly packed, first row
+ * first. Throws when the texture's storage changes or the context is lost
+ * between slices, so a caller never receives rows from two texture versions.
+ */
+async function readRawTextureRectAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  storage: RawTextureSnapshotStorage,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  signal?: AbortSignal,
+): Promise<Float32Array | Uint16Array | Uint8Array> {
+  const valueLength = width * height * rawStorageChannels(storage);
   const bytesPerElement = rawStorageBytesPerValue(storage);
-  const rowBytes = texture.width * rawStorageChannels(storage) * bytesPerElement;
-  const maxStripRows = Math.max(1, Math.min(texture.height, Math.floor(8_388_608 / Math.max(1, rowBytes))));
+  const rowBytes = width * rawStorageChannels(storage) * bytesPerElement;
+  const byteLength = rowBytes * height;
+  const maxStripRows = Math.max(1, Math.min(height, Math.floor(8_388_608 / Math.max(1, rowBytes))));
   const initialGeneration = texture.storageMutationGeneration;
   const invalidated = () => signal?.aborted
     || gl.isContextLost()
@@ -372,7 +479,7 @@ export async function captureRawTextureSnapshotAsync(
     }
     let submissionSliceStart = performance.now();
     try {
-      for (let stripY = 0; stripY < texture.height; stripY += maxStripRows) {
+      for (let stripY = 0; stripY < height; stripY += maxStripRows) {
         const previousFramebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const previousReadFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
@@ -405,7 +512,7 @@ export async function captureRawTextureSnapshotAsync(
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
           throwOnGlError(gl, 'Preparing async raw texture capture');
-          const rows = Math.min(maxStripRows, texture.height - stripY);
+          const rows = Math.min(maxStripRows, height - stripY);
           const pbo = gl.createBuffer();
           if (!pbo) {
             throw new Error('Unable to create PIXEL_PACK_BUFFER for raw texture capture.');
@@ -417,7 +524,7 @@ export async function captureRawTextureSnapshotAsync(
           });
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
           gl.bufferData(gl.PIXEL_PACK_BUFFER, rows * rowBytes, gl.STREAM_READ);
-          gl.readPixels(0, stripY, texture.width, rows, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), 0);
+          gl.readPixels(x, y + stripY, width, rows, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), 0);
           // Error queries can wait for GPU work. Check one bounded strip before yielding so no other caller consumes its error.
           throwOnGlError(gl, 'Submitting async raw texture capture strip');
         } finally {
@@ -433,7 +540,7 @@ export async function captureRawTextureSnapshotAsync(
         // Without a mutation witness submission remains atomic; yielding could otherwise mix two texture versions.
         if (
           initialGeneration !== undefined
-          && stripY + maxStripRows < texture.height
+          && stripY + maxStripRows < height
           && performance.now() - submissionSliceStart >= 3.5
         ) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -496,7 +603,7 @@ export async function captureRawTextureSnapshotAsync(
 
     throwOnGlError(gl, 'Raw texture async readback');
 
-    return capturedSnapshot(texture, role, storage, data, maxBytes);
+    return data;
   } finally {
     if (sync) {
       try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
