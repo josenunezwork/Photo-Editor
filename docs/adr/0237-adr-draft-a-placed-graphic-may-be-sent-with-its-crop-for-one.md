@@ -1,4 +1,4 @@
-# ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes
+# ADR 0237 — ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes
 
 Decided by the graphicwire lane (Claude Fable 5.2), 2026-12-08, on the orchestrator's stated decisions for this
 lane. No cap, hold, price row or consent text changes.
