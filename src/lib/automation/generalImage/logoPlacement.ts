@@ -1093,6 +1093,42 @@ function measureRingGrain(
 
 // ── 5. Mark Painting ─────────────────────────────────────────────────────────
 
+const SCENE_CAST_RANGE: readonly [number, number] = [0.85, 1.15];
+const SCENE_SHEEN_GAIN = 0.5;
+const SCENE_SHEEN_MAX = 0.1;
+/** Least (ink + 0.05) / (substrate + 0.05) luminance ratio, either way round, that keeps a mark readable. */
+const SCENE_MIN_CONTRAST = 1.4;
+
+/** Per-channel white-balance cast of the visible substrate under the panel, clamped to a mild tint. */
+function measureSceneCast(source: RgbaImage, panel: BrandMarkBox, allowed: Uint8Array): readonly [number, number, number] {
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let y = panel.y; y < panel.y + panel.height; y++) for (let x = panel.x; x < panel.x + panel.width; x++) {
+    const i = y * source.width + x;
+    if (allowed[i] !== 255 || source.data[i * 4 + 3] !== 255) continue;
+    for (let c = 0; c < 3; c++) sum[c]! += SRGB8_TO_LINEAR[source.data[i * 4 + c]!]!;
+    count++;
+  }
+  if (count === 0) return [1, 1, 1];
+  const mean = sum.map(v => v / count);
+  const white = (mean[0]! + mean[1]! + mean[2]!) / 3;
+  const [lo, hi] = SCENE_CAST_RANGE;
+  return [0, 1, 2].map(c => clamp((mean[c]! + 0.02) / (white + 0.02), lo, hi)) as [number, number, number];
+}
+
+/** Legibility floor: shifts the ink's luminance away from the substrate it sits on until the ratio holds. */
+function keepInkLegible(ink: Float64Array, br: number, bg: number, bb: number): void {
+  const il = luma(ink[0]!, ink[1]!, ink[2]!);
+  const bl = luma(br, bg, bb);
+  const lighter = il >= bl;
+  const target = lighter
+    ? SCENE_MIN_CONTRAST * (bl + 0.05) - 0.05
+    : (bl + 0.05) / SCENE_MIN_CONTRAST - 0.05;
+  if (lighter ? il >= target : il <= target) return;
+  const shift = target - il;
+  for (let c = 0; c < 3; c++) ink[c] = clamp(ink[c]! + shift);
+}
+
 /** Projected ink only. The original destination alpha remains authoritative. */
 export function paintBrandMark(
   source: RgbaImage, asset: RgbaImage, placement: BrandMarkPlacement,
@@ -1110,6 +1146,11 @@ export function paintBrandMark(
       readonly gamma?: number;
       readonly shadeRange?: readonly [number, number];
       readonly grainScale?: number;
+      /**
+       * Curved-surface finish: tints the ink with the scene's white-balance cast, adds the substrate's
+       * specular lift, and keeps the ink legible against it. Off by default so flat output is unchanged.
+       */
+      readonly sceneLight?: boolean;
     };
   } = {},
 ): RgbaImage | null {
@@ -1165,6 +1206,8 @@ export function paintBrandMark(
   const polarity = options.finish ? markPolarity(asset, referenceLuma) : null;
   const whitePoint = (mean[0]! + mean[1]! + mean[2]!) / 3;
   const cast = Array.from(mean, channel => clamp((channel + 0.08) / (whitePoint + 0.08), 0.75, 1.25));
+  const scene = surface && panel && options.surface?.sceneLight ? measureSceneCast(source, panel, options.allowed!) : null;
+  const sceneInk = new Float64Array(3);
   const opacity = clamp(options.opacity ?? 1);
   const [cTl, cTr, cBr, cBl] = corners;
   const edgeSpan = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
@@ -1221,10 +1264,23 @@ export function paintBrandMark(
       if (polarity !== null && polarity > 0.5) shade = Math.max(shade, Math.min(1, (3 * (smooth + 0.05) - 0.05) / polarity));
       grain = clamp((observed - smooth) * 0.35, -0.025, 0.025);
     }
+    if (scene && surface && panel) {
+      const index = (y - panel.y) * panel.width + x - panel.x;
+      const sheen = surface.reference >= 0.01
+        ? Math.min(SCENE_SHEEN_MAX, SCENE_SHEEN_GAIN * Math.max(0, surface.smooth[index]! - surface.reference))
+        : 0;
+      for (let c = 0; c < 3; c++) {
+        sceneInk[c] = clamp((polarity ?? sum[c]! / sum[3]!) * shade * scene[c]! + grain + sheen);
+      }
+      keepInkLegible(sceneInk, SRGB8_TO_LINEAR[source.data[offset]!]!, SRGB8_TO_LINEAR[source.data[offset + 1]!]!, SRGB8_TO_LINEAR[source.data[offset + 2]!]!);
+    }
     for (let c = 0; c < 3; c++) {
       const ink = polarity ?? sum[c]! / sum[3]!;
       const background = SRGB8_TO_LINEAR[source.data[offset + c]!]!;
-      if (surface) {
+      if (surface && scene) {
+        const linear = options.inkLayer ? sceneInk[c]! : background * (1 - alpha) + sceneInk[c]! * alpha;
+        data[offset + c] = encodeLinear(linear);
+      } else if (surface) {
         // Blend linear radiance before sensor encoding so bright highlights on
         // anti-aliased edges are not clipped prematurely before coverage weighting.
         const linear = options.inkLayer ? ink * shade + grain : background * (1 - alpha) + (ink * shade + grain) * alpha;
@@ -1254,6 +1310,8 @@ export interface ProjectReplacementMarkOptions {
   readonly gamma?: number;
   readonly shadeRange?: readonly [number, number];
   readonly opacity?: number;
+  /** Curved-surface placement; `corners` then only carries the wrap's image-space bounds. */
+  readonly cylinder?: { readonly cylinder: CylinderSurface; readonly wrap: CylinderWrap };
 }
 
 export interface ProjectReplacementMarkResult {
@@ -1287,19 +1345,20 @@ function maskBounds(mask: Uint8Array, width: number, height: number): BrandMarkB
 export function projectReplacementMarkOntoCleanPlate(
   options: ProjectReplacementMarkOptions,
 ): ProjectReplacementMarkResult | null {
-  const { cleanPlate, asset, corners, allowed, ring, panelCorners, finish = 'print', gamma, shadeRange, opacity } = options;
+  const { cleanPlate, asset, corners, allowed, ring, panelCorners, finish = 'print', gamma, shadeRange, opacity, cylinder } = options;
   if (allowed.length !== cleanPlate.width * cleanPlate.height) return null;
   if (ring && ring.length !== allowed.length) return null;
   if (!homographyFromUnitSquare(corners)) return null;
   const panelBox = options.panelBox ?? maskBounds(allowed, cleanPlate.width, cleanPlate.height);
   if (!panelBox) return null;
   const usedRingGrain = Boolean(ring && measureRingGrain(cleanPlate, ring, allowed, panelBox));
-  const image = paintBrandMark(cleanPlate, asset, { kind: 'surface-quad', corners }, {
+  const image = paintBrandMark(cleanPlate, asset, cylinder ? { kind: 'surface-cylinder', ...cylinder } : { kind: 'surface-quad', corners }, {
     allowed,
     opacity,
     surface: {
       finish,
       panel: panelBox,
+      ...(cylinder ? { sceneLight: true } : {}),
       ...(panelCorners ? { panelCorners } : {}),
       ...(ring ? { ring } : {}),
       ...(gamma !== undefined ? { gamma } : {}),
@@ -1332,8 +1391,10 @@ export function measurePlacedArtworkGradientCorrelation(input: {
   readonly finish?: SurfaceFinish;
   readonly gamma?: number;
   readonly shadeRange?: readonly [number, number];
+  readonly cylinder?: { readonly cylinder: CylinderSurface; readonly wrap: CylinderWrap };
 }): PlacedArtworkGradientCorrelation {
-  const { placed, cleanPlate, asset, corners, allowed, panelCorners, finish = 'print', gamma, shadeRange } = input;
+  const { placed, cleanPlate, asset, corners, allowed, panelCorners, finish = 'print', gamma, shadeRange, cylinder } = input;
+  const placement: BrandMarkPlacement = cylinder ? { kind: 'surface-cylinder', ...cylinder } : { kind: 'surface-quad', corners };
   const { width, height } = placed;
   if (cleanPlate.width !== width || cleanPlate.height !== height) {
     return { correlation: 0, sampleCount: 0, strokePixels: 0 };
@@ -1341,7 +1402,7 @@ export function measurePlacedArtworkGradientCorrelation(input: {
   const reference = input.reference ?? paintBrandMark(
     cleanPlate,
     asset,
-    { kind: 'surface-quad', corners },
+    placement,
     {
       allowed,
       surface: allowed
@@ -1351,6 +1412,7 @@ export function measurePlacedArtworkGradientCorrelation(input: {
             ...(panelCorners ? { panelCorners } : {}),
             ...(gamma !== undefined ? { gamma } : {}),
             ...(shadeRange ? { shadeRange } : {}),
+            ...(cylinder ? { sceneLight: true } : {}),
             grainScale: 0,
           }
         : undefined,
@@ -1362,7 +1424,7 @@ export function measurePlacedArtworkGradientCorrelation(input: {
   const inkLayer = paintBrandMark(
     cleanPlate,
     asset,
-    { kind: 'surface-quad', corners },
+    placement,
     { allowed, inkLayer: true },
   );
   if (!inkLayer) return { correlation: 0, sampleCount: 0, strokePixels: 0 };
