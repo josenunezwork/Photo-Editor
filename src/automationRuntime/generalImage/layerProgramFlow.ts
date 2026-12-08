@@ -366,8 +366,12 @@ const paidRemovalSubstrates = new WeakMap<Extract<Source, { generative: unknown 
 }>>();
 
 export const PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION = 0.40;
-/** Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. */
-export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 64;
+/**
+ * Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. It must reach the end
+ * of a thin object's cast shadow under low light (cable photo: ~110 px on a 1091 px crop; 64 cut it in a straight step).
+ * The soft-zone rule still keeps source bytes wherever the reply did not change; crop sides cap it (buildRemovalZone).
+ */
+export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 100;
 export const UNION_MAX_PRODUCT_PIXEL_FRACTION = 0.50;
 export const UNION_MAX_PRODUCT_BBOX_FRACTION = 0.70;
 export const UNION_MIN_BBOX_CAP_PIXEL_FRACTION = 0.15;
