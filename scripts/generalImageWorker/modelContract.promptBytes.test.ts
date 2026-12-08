@@ -93,6 +93,11 @@ const familyTurns: Record<string, GeneralImageModelRequest> = {
   background: familyRepair(familyLayers.background),
   geometry: familyRepair(null),
   unscoped: familyRepair(familyLayers.unscoped),
+  // tl10-offertrim: a frame-extension post layer under an expand frame, the reframe frozen.
+  extension: request({ mode: 'repair', scene, refusedRungs: [], currentProgram: { ...program,
+    reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto', expand: { left: 0, top: 0, right: 250, bottom: 0 } },
+    post: [{ id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' }, source: { fill: 'match-ring' }, detail: 'none' }] },
+  repair: { ...repairBase, frozenLayerIds: ['reframe'], targetLayerId: 'outpaint', doubt: { ...doubt, layerId: 'outpaint' } } }),
 };
 
 function measure(req: GeneralImageModelRequest) {
@@ -118,7 +123,7 @@ describe('LayerProgram agy prompt bytes', () => {
     const measured = Object.fromEntries(Object.entries(familyTurns).map(([family, req]) => [family, measure(req).total]));
     console.info(`[repair-family-bytes] ${JSON.stringify(measured)}`);
     expect(measured).toEqual(FAMILY_PINNED);
-    for (const family of ['removal', 'tone', 'mark', 'background', 'geometry']) expect(measured[family]).toBeLessThan(measured.unscoped!);
+    for (const family of ['removal', 'tone', 'mark', 'background', 'geometry', 'extension']) expect(measured[family]).toBeLessThan(measured.unscoped!);
   });
 });
 
@@ -216,12 +221,15 @@ describe('LayerProgram operations offer', () => {
 // tl10-defshoist (2026-12-08, main 869f02fbc: plan 23630, plan-narrow 21540, diff 23594; repair, repair-findings, point
 // and review unchanged): plan turns share part refs and rects under $defs as repair and diff do, and every sharing turn
 // adds rgb; a leaf used once is written inline instead. The schema accepts the same values: plan -2548 B, diff -489 B.
+// tl10-offertrim (2026-12-08, main 5d4a2a42d: plan 21082, plan-narrow 18992, repair 14422, repair-findings 15089, diff 23105;
+// point and review unchanged): `blend` left the patch layer schema (-347 B on every plan, diff and repair turn), and a
+// repair with no tone target offers and declares the five tone adjust ops (schema -131 B, declarations -1799 B).
 const PINNED = {
-  plan: { total: 21082, schema: 12846, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 18992, schema: 12715, declarations: 723, metadata: 2830 },
-  repair: { total: 14422, schema: 7912, declarations: 2522, metadata: 2013 },
-  'repair-findings': { total: 15089, schema: 8100, declarations: 2522, metadata: 2188 },
-  diff: { total: 23105, schema: 14524, declarations: 2522, metadata: 3328 },
+  plan: { total: 20735, schema: 12499, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 18645, schema: 12368, declarations: 723, metadata: 2830 },
+  repair: { total: 12145, schema: 7434, declarations: 723, metadata: 2013 },
+  'repair-findings': { total: 12812, schema: 7622, declarations: 723, metadata: 2188 },
+  diff: { total: 22758, schema: 14177, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -241,7 +249,11 @@ const PINNED = {
 // tl10-defshoist (2026-12-08, main 869f02fbc: tone 12287, mark 15714, background 14451, geometry 13907, unscoped 22679;
 // removal unchanged): rgb is shared where a turn uses it twice, and a leaf used once is inline (tone and background
 // -31 B, mark -299 B, geometry and unscoped -489 B).
-const FAMILY_PINNED = { removal: 14422, tone: 12256, mark: 15415, background: 14420, geometry: 13418, unscoped: 22190 };
+// tl10-offertrim (2026-12-08, main 5d4a2a42d: removal 14422, tone 12256, mark 15415, background 14420, geometry 13418,
+// unscoped 22190, extension 13573): no turn offers `blend` (-347 B each); removal, mark, background and both geometry
+// repairs offer and declare the five tone adjust ops (-1930 B more); a reframe repair drops fill, inpaint and the
+// extension hint (-847 B more), and a frame-extension repair sends reframe null (-2722 B more).
+const FAMILY_PINNED = { removal: 12145, tone: 11909, mark: 13138, background: 12143, geometry: 10294, unscoped: 21843, extension: 8574 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
