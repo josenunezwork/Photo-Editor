@@ -117,6 +117,42 @@ describe('LayerProgram operations offer', () => {
     expect(menuOps(kept)).toContain('repair-glare');
   });
 
+  it('offers harmonize-appearance only on composite or scene-light wording', () => {
+    const ask = (goal: string, directions: string[] = []) => {
+      const req = request({ mode: 'plan', scene, refusedRungs: [] }, goal);
+      return { ...req, userDirections: directions };
+    };
+    for (const goal of ['Remove the sticker.', 'Brighten the locker a little.', 'Fix the white balance.', 'Make the colours richer.',
+      'Composite the cutout onto the wooden floor with a shadow.']) {
+      expect(schemaOps(ask(goal))).not.toContain('harmonize-appearance');
+      expect(prepareGeneralImageModelContract(ask(goal), true).instructions).not.toContain('harmonize-appearance');
+    }
+    for (const goal of ['Match the pasted locker’s lighting and white balance to the room.', 'Harmonize the composite.',
+      'Blend the product in so it looks like it belongs.', 'Relight the cutout to fit the scene.']) {
+      const req = ask(goal);
+      expect(schemaOps(req)).toContain('harmonize-appearance');
+      expect(menuOps(req)).toContain('harmonize-appearance');
+      expect(prepareGeneralImageModelContract(req, true).instructions).toContain('op harmonize-appearance');
+    }
+    expect(schemaOps(ask('Make it look better.', ['the pasted box is too blue for the room, match its colour cast']))).toContain('harmonize-appearance');
+    // A look reference attached for match-reference-look is not a composite to harmonize.
+    const reference = request({ mode: 'plan', scene: { ...scene, toneReference: true }, refusedRungs: [] }, 'Match the lighting of the attached photo.');
+    expect(schemaOps(reference)).not.toContain('harmonize-appearance');
+    // A program that already runs the op keeps it on offer for its repair.
+    const layer = { id: 'match', kind: 'patch', where: { pick: 1 }, source: { op: 'harmonize-appearance', params: { mode: 'wb-and-tone', strength: 0.75 } }, detail: 'none' } as const;
+    const kept = request({ mode: 'repair', scene, refusedRungs: [], currentProgram: { ...program, pre: [...program.pre, layer] },
+      repair: { ...repairBase, targetLayerId: 'fix', doubt } });
+    expect(schemaOps(kept)).toContain('harmonize-appearance');
+  });
+
+  it('never offers the artistic adjust ops or the baked adjust-tone-colour patch', () => {
+    const declarations = prepareGeneralImageModelContract(turns.plan!, true).declarations!;
+    const declared = Object.keys((JSON.parse(declarations.slice(declarations.indexOf('{'))) as { adjustParams: object }).adjustParams);
+    expect(declared).toEqual(expect.arrayContaining(['levels', 'hue-saturation', 'color-balance']));
+    for (const op of ['sepia', 'posterize', 'threshold', 'invert-perceptual']) expect(declared).not.toContain(op);
+    for (const req of [turns.plan!, turns.repair!, turns.diff!]) expect(schemaOps(req)).not.toContain('adjust-tone-colour');
+  });
+
   it('declares only the adjust ops the narrowed schema allows', () => {
     const narrow = prepareGeneralImageModelContract(turns['plan-narrow']!, true).declarations!;
     const declared = Object.keys((JSON.parse(narrow.slice(narrow.indexOf('{'))) as { adjustParams: object }).adjustParams);
@@ -137,12 +173,15 @@ describe('LayerProgram operations offer', () => {
   });
 });
 
+// tl2-harmonizewire (main 8b14e4dd7: plan 23777, plan-narrow 22334, repair 22923, repair-findings 23567, diff 23966): levels,
+// hue-saturation and color-balance declarations (+497 B) and their one-line guidance, minus sepia, posterize, threshold,
+// invert-perceptual and the adjust-tone-colour patch op (schema -582 B, menu -188 B): net -113 to -760 B per turn.
 const PINNED = {
-  plan: { total: 23777, schema: 16158, declarations: 2025, metadata: 2940 },
-  'plan-narrow': { total: 22334, schema: 16017, declarations: 723, metadata: 2940 },
-  repair: { total: 22923, schema: 15647, declarations: 2025, metadata: 3588 },
-  'repair-findings': { total: 23567, schema: 15835, declarations: 2025, metadata: 3763 },
-  diff: { total: 23966, schema: 16307, declarations: 2025, metadata: 3438 },
+  plan: { total: 23664, schema: 15576, declarations: 2522, metadata: 2752 },
+  'plan-narrow': { total: 21574, schema: 15445, declarations: 723, metadata: 2752 },
+  repair: { total: 22650, schema: 15065, declarations: 2522, metadata: 3400 },
+  'repair-findings': { total: 23294, schema: 15253, declarations: 2522, metadata: 3575 },
+  diff: { total: 23693, schema: 15725, declarations: 2522, metadata: 3250 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };

@@ -198,6 +198,13 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
     executor: 'device', available: () => true,
     description: 'Reduce specular glare, hotspots and reflections of light on glossy packaging, glass, metal or plastic. Recovers the surface colour and the print visible under the reflection; white print and white surfaces are not reflections and stay unchanged. Use a pre patch with where on the product part (or whole-photo), detail="none" and params={}. Pixels with no measured reflection stay exact.',
   },
+  // Offered only on lighting, colour-match or composite wording (see layerProgramOfferedOperations).
+  'harmonize-appearance': {
+    parameters: { mode: choice('wb-and-tone', 'directional-relight'), strength: number(0.1, 1) },
+    measurements: ['scene-cast', 'outside-support-exact'],
+    executor: 'device', available: () => true,
+    description: 'Match a pasted object’s exposure, contrast and colour cast to the scene around it. Use a pre patch with where on that object only (never whole-photo), protect on labels, hardware or people, and detail="none". mode="wb-and-tone" for colour cast and brightness, "directional-relight" when scene light falls from one side; strength 0.75. Not for grounding a cutout on a floor (ground-composite).',
+  },
 } as const satisfies Record<string, OperationDefinition>;
 
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];

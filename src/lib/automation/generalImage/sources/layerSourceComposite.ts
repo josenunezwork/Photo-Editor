@@ -33,10 +33,25 @@ const GROUND_RATIO_CLAMP_SHARE = 0.01;
  * changes alpha or paints content no bounded ratio can carry; Keep then upsamples the working patch as before.
  */
 export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Array): GroundRatioReplay | undefined {
+  return extractRatioReplay(crop, patch, alpha, false);
+}
+
+/**
+ * The working change of an `op:harmonize-appearance` patch as a ratio plus offset that reproduces the working patch
+ * exactly on the working grid: the bounded ratio carries native texture, the offset carries the rest (a dark object
+ * lifted past the ratio bound). An unchanged crop replays as the identity. Without a replay Keep would paste the
+ * upsampled preview over the native photo and blur it.
+ */
+export function extractHarmonizeReplay(crop: Raster, patch: Raster, alpha: Uint8Array): GroundRatioReplay | undefined {
+  return extractRatioReplay(crop, patch, alpha, true);
+}
+
+function extractRatioReplay(crop: Raster, patch: Raster, alpha: Uint8Array, exact: boolean): GroundRatioReplay | undefined {
   const { width, height } = crop;
   const count = width * height;
   if (patch.width !== width || patch.height !== height || patch.data.length !== crop.data.length || alpha.length !== count) return undefined;
   const ratio = new Float32Array(count * 3).fill(1);
+  const offset = exact ? new Float32Array(count * 3) : undefined;
   const valid = new Uint8Array(count);
   let admitted = 0, clamped = 0, changed = false;
   for (let i = 0; i < count; i++) {
@@ -48,13 +63,17 @@ export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Arra
     let outside = false;
     for (let c = 0; c < 3; c++) {
       if (patch.data[p + c] !== crop.data[p + c]) changed = true;
-      const r = (SRGB8_TO_LINEAR[patch.data[p + c]!]! + GROUND_RATIO_EPS) / (SRGB8_TO_LINEAR[crop.data[p + c]!]! + GROUND_RATIO_EPS);
+      const after = SRGB8_TO_LINEAR[patch.data[p + c]!]!, before = SRGB8_TO_LINEAR[crop.data[p + c]!]!;
+      const r = (after + GROUND_RATIO_EPS) / (before + GROUND_RATIO_EPS);
       if (r < GROUND_RATIO_MIN || r > GROUND_RATIO_MAX) outside = true;
-      ratio[i * 3 + c] = Math.min(GROUND_RATIO_MAX, Math.max(GROUND_RATIO_MIN, r));
+      const bounded = Math.min(GROUND_RATIO_MAX, Math.max(GROUND_RATIO_MIN, r));
+      ratio[i * 3 + c] = bounded;
+      if (offset) offset[i * 3 + c] = after - ((before + GROUND_RATIO_EPS) * bounded - GROUND_RATIO_EPS);
     }
     if (outside) clamped++;
   }
-  if (!admitted || !changed || clamped > admitted * GROUND_RATIO_CLAMP_SHARE) return undefined;
+  if (exact && !changed) return { kind: 'ground-ratio', ratio: new Float32Array(count * 3).fill(1), width, height };
+  if (!admitted || !changed || (!exact && clamped > admitted * GROUND_RATIO_CLAMP_SHARE)) return undefined;
   // Extend the zone's ratio two pixels outward so bilinear Keep sampling at the subject contact reads floor values,
   // not the unit ratio of locked pixels (which would leave a light rim along the contact shadow).
   for (let pass = 0; pass < 2; pass++) {
@@ -62,23 +81,33 @@ export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Arra
     for (let i = 0; i < count; i++) {
       if (valid[i]) continue;
       const x = i % width, y = (i - x) / width;
-      let n = 0, r = 0, g = 0, b = 0;
+      let n = 0, r = 0, g = 0, b = 0, or = 0, og = 0, ob = 0;
       for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1]) {
         if (j < 0 || !valid[j]) continue;
         n++;
         r += ratio[j * 3]!;
         g += ratio[j * 3 + 1]!;
         b += ratio[j * 3 + 2]!;
+        if (offset) {
+          or += offset[j * 3]!;
+          og += offset[j * 3 + 1]!;
+          ob += offset[j * 3 + 2]!;
+        }
       }
       if (!n) continue;
       ratio[i * 3] = r / n;
       ratio[i * 3 + 1] = g / n;
       ratio[i * 3 + 2] = b / n;
+      if (offset) {
+        offset[i * 3] = or / n;
+        offset[i * 3 + 1] = og / n;
+        offset[i * 3 + 2] = ob / n;
+      }
       next[i] = 1;
     }
     valid.set(next);
   }
-  return { kind: 'ground-ratio', ratio, width, height };
+  return offset ? { kind: 'ground-ratio', ratio, offset, width, height } : { kind: 'ground-ratio', ratio, width, height };
 }
 
 /**
@@ -489,6 +518,10 @@ export async function renderLayerSource(
     if ('op' in source && source.op === 'ground-composite') {
       // The working patch carries the shadow and light; native Keep reapplies them to native texture.
       nativeReplay = extractGroundRatio(crop, patch, alpha);
+    }
+    if ('op' in source && source.op === 'harmonize-appearance') {
+      // Never undefined for this op: Keep must not upsample its preview over native texture.
+      nativeReplay = extractHarmonizeReplay(crop, patch, alpha);
     }
   }
 
