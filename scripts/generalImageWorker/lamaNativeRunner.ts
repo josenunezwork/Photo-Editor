@@ -55,7 +55,8 @@ interface Pending { readonly id: string; resolve(value: NativeLamaTileResult): v
 
 /**
  * One warm child, one tile at a time. After a failure tiles go to Docker during a back-off (1 s, 3 s, 8 s); the next
- * tile after it starts a new child. A third failure in a row, with no five healthy minutes between, ends it for good.
+ * tile after it starts a new child. The delays cover the first three failures in a row; the fourth, with no five healthy
+ * minutes between, ends it for good.
  */
 export class LamaNativeRunner implements NativeLamaInpainter {
   private readonly spawn: LamaNativeSpawn;
@@ -65,6 +66,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
   private unavailable = false;
   /** Set when the delays are spent or close() was called; never cleared. */
   private permanent = false;
+  private closed = false;
   private failureCount = 0;
   private readyAt: number | null = null;
   private restartAt = 0;
@@ -131,6 +133,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
   }
 
   private start(): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false);
     if (this.unavailable) {
       // During the back-off a tile never waits for the restart; once it has passed, the next tile starts a new child.
       if (this.permanent || Date.now() < this.restartAt) return Promise.resolve(false);
@@ -139,6 +142,8 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     this.starting ??= (async () => {
       try {
         await (this.options.verifyRuntime ? this.options.verifyRuntime() : Promise.all([access(this.options.python), access(this.options.weights), access(SCRIPT), access(resolve(REGION_ROOT, 'lama_region.py'))]));
+        // close() or a failure may have come while the check ran: nothing is spawned for a runner already finished.
+        if (this.closed || this.unavailable) return false;
         const child = this.spawn(this.options.python, ['-I', SCRIPT, '--weights', this.options.weights, '--region-root', REGION_ROOT], { env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
         this.child = child;
         // Events from a replaced child are ignored, so a late close never fails its successor.
@@ -210,10 +215,19 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     if (child && child.exitCode === null && !child.killed) child.kill('SIGKILL');
   }
 
+  /** Ends the child and returns once a start in flight has settled, so no child is alive after it. */
   async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
     const child = this.child;
+    const starting = this.starting;
     this.fail('closed', false);
-    if (child && child.exitCode === null) await new Promise<void>(resolveExit => { child.once('close', () => resolveExit()); setTimeout(resolveExit, 5000).unref(); });
+    this.permanent = true; // also when already in a back-off, where fail() returns early
+    if (starting) await starting.catch(() => false);
+    if (child && child.exitCode === null) await new Promise<void>(resolveExit => {
+      const timer = setTimeout(resolveExit, 5000); timer.unref();
+      child.once('close', () => { clearTimeout(timer); resolveExit(); });
+    });
   }
 }
 

@@ -199,6 +199,96 @@ describe('LamaNativeRunner restart', () => {
   });
 });
 
+describe('LamaNativeRunner close during start', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  /** A scripted child that exits when killed, like a real one. */
+  const dyingChild = (readyLine: boolean) => {
+    const child = scriptedChild(readyLine);
+    (child.kill as ReturnType<typeof vi.fn>).mockImplementation(() => { child.killed = true; child.exitCode = null; queueMicrotask(() => { child.exitCode = 137; child.emit('close'); }); return true; });
+    return child;
+  };
+  const deferred = () => { let release = () => {}; const promise = new Promise<void>(resolveCheck => { release = resolveCheck; }); return { promise, release }; };
+  const make = (spawnChild: () => unknown, verifyRuntime: () => Promise<void>) => {
+    const spawn = vi.fn(() => spawnChild());
+    return { runner: new LamaNativeRunner({ python: '/usr/bin/python3', weights: '/w', verifyRuntime, spawn: spawn as never }), spawn };
+  };
+
+  it('never spawns when close() returned before the runtime check resolved, and the warmup settles', async () => {
+    vi.useFakeTimers();
+    const check = deferred();
+    const { runner, spawn } = make(() => dyingChild(true), () => check.promise);
+    let warmed = false;
+    const warm = runner.warmup().then(() => { warmed = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    const closing = runner.close();
+    check.release();
+    await closing;
+    await warm;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warmed).toBe(true);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(runner.stats().state).toBe('unavailable');
+  });
+
+  it('waits for the start to settle before close() returns', async () => {
+    const check = deferred();
+    const { runner } = make(() => dyingChild(true), () => check.promise);
+    void runner.warmup();
+    let closed = false;
+    const closing = runner.close().then(() => { closed = true; });
+    await new Promise(resolveTick => setTimeout(resolveTick, 20));
+    expect(closed).toBe(false);
+    check.release();
+    await closing;
+    expect(closed).toBe(true);
+  });
+
+  it('kills a child closed before it is ready, settles the warmup and leaves no timer pending', async () => {
+    vi.useFakeTimers();
+    const child = dyingChild(false);
+    const { runner, spawn } = make(() => child, async () => {});
+    let warmed = false;
+    const warm = runner.warmup().then(() => { warmed = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await runner.close();
+    await warm;
+    expect(warmed).toBe(true);
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('closes a normally started runner as before, and a second close() is a no-op', async () => {
+    vi.useFakeTimers();
+    const child = dyingChild(true);
+    const { runner, spawn } = make(() => child, async () => {});
+    await runner.warmup();
+    expect(runner.stats().state).toBe('ready');
+    await runner.close();
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(runner.stats().state).toBe('unavailable');
+    await runner.close();
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not restart after close() during a back-off', async () => {
+    vi.useFakeTimers();
+    const children: ReturnType<typeof scriptedChild>[] = [];
+    const { runner, spawn } = make(() => { const c = scriptedChild(); children.push(c); return c; }, async () => {});
+    await runner.warmup();
+    children[0]!.emit('close');
+    expect(runner.stats().state).toBe('backoff');
+    await runner.close();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await runner.warmup();
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('lamaNativeConfiguration', () => {
   const args = (values: Record<string, string>) => (name: string) => values[name] ?? null;
   it('opts in only with both paths, and --lama-runner docker forces the sandbox', () => {
