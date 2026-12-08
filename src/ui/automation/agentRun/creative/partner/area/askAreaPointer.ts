@@ -6,9 +6,6 @@
  * outlines the whole object itself. A small, compact dab, an area word (“this area”) or a blemish word (“this
  * scratch”) keeps the mark as the area, so a tight mark over dust still removes just that.
  */
-import type { GeneralImageRemovalSeed } from '@/lib/automation/generalImage/types';
-import { resolveAskAreaBrushObject } from './askAreaBrushObject';
-import { isAskAreaPointPick } from './askAreaHideCover';
 import { readAskAreaWordingV1 } from './askAreaWording';
 
 /** A point on the photo in percent of its width and height. */
@@ -107,70 +104,6 @@ export function readAskPointedRemovalV1(
   }));
   const unique = path.filter((point, index) => index === 0 || point.x !== path[index - 1]!.x || point.y !== path[index - 1]!.y);
   return Object.freeze({ path: Object.freeze(unique) });
-}
-
-const SEED_EDGE = 1024;
-/** A piece of the outline smaller than this share of its largest piece is a stray bit of a neighbour. */
-const SEED_MIN_PIECE = 0.1;
-/** An outline over more of the photo than this is not one object to remove. */
-const SEED_MAX_SHARE = 0.6;
-
-/**
- * The device's outline of the object a mark points at: a Point pick as picked, or the object a Brush stroke resolved
- * to. Null for a stroke the selector kept as drawn (or a fallback disc): that is the person's mark, not the object.
- */
-export async function askPointedObjectOutlineV1(mask: Float32Array, signal: AbortSignal): Promise<Float32Array | null> {
-  if (isAskAreaPointPick(mask)) return mask;
-  return await resolveAskAreaBrushObject(mask, signal).catch(() => null);
-}
-
-/**
- * The outline as the engine's removal target (`GeneralImageRemovalSeed`): binary, at most 1024 px on its long edge,
- * with pieces under a tenth of the largest dropped (the selector can add a fragment of a neighbour). Null when the
- * outline is empty or covers most of the photo.
- */
-export function askRemovalSeedV1(outline: Float32Array, width: number, height: number): GeneralImageRemovalSeed | null {
-  if (width < 1 || height < 1 || outline.length !== width * height) return null;
-  const step = Math.max(1, Math.ceil(Math.max(width, height) / SEED_EDGE));
-  const w = Math.ceil(width / step), h = Math.ceil(height / step), offset = Math.floor(step / 2);
-  const on = new Uint8Array(w * h);
-  for (let y = 0; y < h; y += 1) {
-    const row = Math.min(height - 1, y * step + offset) * width;
-    for (let x = 0; x < w; x += 1) on[y * w + x] = outline[row + Math.min(width - 1, x * step + offset)]! >= CORE ? 1 : 0;
-  }
-  const label = new Int32Array(w * h).fill(-1);
-  const sizes: number[] = [];
-  const stack: number[] = [];
-  for (let start = 0; start < on.length; start += 1) {
-    if (!on[start] || label[start] !== -1) continue;
-    const piece = sizes.length;
-    let size = 0;
-    label[start] = piece;
-    stack.push(start);
-    while (stack.length > 0) {
-      const at = stack.pop()!;
-      size += 1;
-      const ax = at % w, ay = (at - ax) / w;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = ax + dx, ny = ay + dy, next = ny * w + nx;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h || !on[next] || label[next] !== -1) continue;
-          label[next] = piece;
-          stack.push(next);
-        }
-      }
-    }
-    sizes.push(size);
-  }
-  const largest = Math.max(0, ...sizes);
-  const alpha = new Uint8Array(w * h);
-  let kept = 0;
-  for (let i = 0; i < alpha.length; i += 1) {
-    if (label[i]! < 0 || sizes[label[i]!]! < largest * SEED_MIN_PIECE) continue;
-    alpha[i] = 255;
-    kept += 1;
-  }
-  return kept === 0 || kept / alpha.length > SEED_MAX_SHARE ? null : Object.freeze({ width: w, height: h, alpha });
 }
 
 /** The request as the engine reads it: the person's words, then where the mark lies and that it only points. */
