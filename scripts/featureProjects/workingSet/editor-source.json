@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "90ed8d63dd4c52e886cc3d5bb7c247ff8e96f718",
-  "editorRevision": "90ed8d63dd4c52e886cc3d5bb7c247ff8e96f718",
+  "qualifiedBase": "2a62a39c4cf32b505b9c11c77df80b6d61b8800c",
+  "editorRevision": "2a62a39c4cf32b505b9c11c77df80b6d61b8800c",
   "files": [
     {
       "path": "index.html",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "0130b46a54bfcfcab268abd2f0f17eda74b2a0b2970e1c59d7013ec7ce338c2c",
-      "bytes": 90880
+      "sha256": "9beec220e7b0923f5bbf3166bac359ad010a077409385d24246deaffcdcedf57",
+      "bytes": 92801
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
