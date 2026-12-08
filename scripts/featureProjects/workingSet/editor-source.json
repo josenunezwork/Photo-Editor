@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d886c9cfd0a3bf8bb89b6fda7f2eb63e02fd2c89",
-  "editorRevision": "d886c9cfd0a3bf8bb89b6fda7f2eb63e02fd2c89",
+  "qualifiedBase": "852123f325f288d8b695a59226a5673bdea58985",
+  "editorRevision": "852123f325f288d8b695a59226a5673bdea58985",
   "files": [
     {
       "path": "index.html",
@@ -3321,8 +3321,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "717fcb94c4c62f7f637c450c06001d743e1b00a0ec7a645759ea735c14465cce",
-      "bytes": 34963
+      "sha256": "1b6752dc6c3858e63ce0995eaf1df65691f9fb0510ee6c1c3c3bb833544cbc50",
+      "bytes": 36036
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -10211,13 +10211,13 @@
     },
     {
       "path": "src/lib/shell/shortcutContexts.ts",
-      "sha256": "7ed589fdca5421f4df4bf1af22b2dd39bce35f2779d310d7142b707fba86b846",
-      "bytes": 3398
+      "sha256": "2815a452deeb124b3e4a2371b0c2d9433ea9729f14e400b4c462dd9750157f14",
+      "bytes": 4191
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "3e6e0ae0383bd0f5078c6b7b4d1d8ce07850cdf6f419740faedbf4449b6416f0",
-      "bytes": 19700
+      "sha256": "b81bbf596788dd4fd5e4c392fb82bddee331972b1c93da19f697e6647936cd03",
+      "bytes": 19943
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
@@ -16786,8 +16786,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
-      "sha256": "d4346b46809b1bd8d0b761d9f8172ecdc1a8291eeaa3369b9eaf18e71dd73ff0",
-      "bytes": 13347
+      "sha256": "21b1e3d2b3a9ee87a9d8f3e11eefd7eaddafc06ce00618bc004f74f584a26d14",
+      "bytes": 15765
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -16806,8 +16806,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckStripCopy.ts",
-      "sha256": "f8a0585d3f9123869eb1d5bc991f44078abe6f8e6a647718c34e5712341c49c9",
-      "bytes": 1772
+      "sha256": "a8f29090398aeff9c36a5ad4fe108f842a23b92a433d0497084810ae71154d51",
+      "bytes": 1826
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueKeepAllReady.ts",
@@ -17166,8 +17166,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "db01afe5b24499eb655d388153c28f69946e9ae1b88f1b4c8b5f7a60221b299c",
-      "bytes": 128412
+      "sha256": "213b1f2428fc1348504ca5a4939bd666312a8609b80b693a31b3b6565fb7ff93",
+      "bytes": 130248
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
