@@ -2447,6 +2447,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return defects !== null && !shouldEscalateRemoval(defects).escalate;
     });
   };
+  /**
+   * Whether the clean-plate pass (removalEvidence) can act on the layer's draft: a local unmix source or an unmix
+   * attempt, a retained patch on the original photo, and a grounded mark core under it. Competition proposes
+   * 'remove-mark' on every removal layer, so an attempt alone does not count: a SAM find has no mark core, and the
+   * clean-plate pass returns null for it.
+   */
+  const cleanPlateCanWeigh = (layer: Layer, draft: LayerProgramExecutionResult): boolean => {
+    if (layer.kind !== 'patch' || areaCappedRemovalLayers.has(layer.id)) return false;
+    const localUnmix = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
+    if (!localUnmix && !attemptedRemovalUnmix.has(layer.id)) return false;
+    const patch = draft.retainedPatches.find(item => item.layerId === layer.id);
+    if (!patch?.workingSource || (patch.section === 'post' && draft.reframeFrame)) return false;
+    return resolveGroundedMark(layer.where, atlas, 'working', patch.roi)?.some(Boolean) === true;
+  };
   const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
     witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
   /** `instruction` `{ note }`: a reviewer finding, briefed by regionalRemovalInstruction instead of its sentence. */
@@ -3938,9 +3952,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const draft = execution;
           if (!draft || layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) return null;
           const witness = removalDraftWitness(activeProgram, layer.id, draft);
-          const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true
-            && (('op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'))
-              || attemptedRemovalUnmix.has(layer.id));
+          const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true && cleanPlateCanWeigh(layer, draft);
           const route: Pass1WitnessRoute = blocking || witness?.escalate !== true ? 'none'
             : coveredByPass1 ? 'clean-plate'
               : surgery?.layerId === layer.id ? 'review'
