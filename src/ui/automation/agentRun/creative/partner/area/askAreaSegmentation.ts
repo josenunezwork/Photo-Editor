@@ -151,6 +151,27 @@ export function rasterizeRoughBrushStroke(
 }
 
 /**
+ * Takes one rough brush gesture away from `baseMask`: the stroke's soft edge becomes the area's new soft edge.
+ * Returns a new mask; an area brushed away entirely comes back with no editable pixel.
+ */
+export function eraseRoughBrushStroke(
+  points: readonly AskAreaPoint[],
+  radiusPx: number,
+  width: number,
+  height: number,
+  baseMask: Float32Array,
+): Float32Array {
+  const output = new Float32Array(baseMask);
+  if (baseMask.length !== width * height) return output;
+  const stroke = rasterizeRoughBrushStroke(points, radiusPx, width, height);
+  for (let i = 0; i < output.length; i += 1) {
+    const s = stroke[i]!;
+    if (s > 0) output[i] = output[i]! * (1 - s);
+  }
+  return output;
+}
+
+/**
  * Picks the object or background under `(docX, docY)` using the on-device Subject/Background
  * segmenter combined with adaptive colour-connected component isolation.
  */
