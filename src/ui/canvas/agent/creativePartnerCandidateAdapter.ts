@@ -1004,7 +1004,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     inspectAcceptedRegion: reviewedInspection.inspect,
     async prepareMarkRemoval(attempt, target, signal, markedArea = null) {
       if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
-        || !same(attempt.source, source) || anchor.document.selection !== null || anchor.document.layers.length !== 1
+        // An editor selection is refused unless it is the marked area itself: then the patch is built inside it.
+        || !same(attempt.source, source) || anchor.document.selection !== null && markedArea === null || anchor.document.layers.length !== 1
         || !(simpleSource || streamedSourceShape)) return 'unavailable';
       const expectedSource = source;
       const expectedDocument = anchor.document;

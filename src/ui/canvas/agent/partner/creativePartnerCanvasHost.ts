@@ -1,6 +1,7 @@
 import { isSizedProductFrameV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
+import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -43,6 +44,7 @@ import {
   findWholePhotoCropV1,
   isStraightenRequestV1,
   readCropIntentV1,
+  readCropToAreaIntentV1,
   readSquareCropChoiceV1,
   squareCropClipsSubjectV1,
   subjectBoundsFromAlphaMaskV1,
@@ -709,7 +711,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         return hasEditable && hasProtected ? out : null;
       };
-      const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text, { markedArea: hasMarkedAskArea }) : null;
+      // Any marked area says where the mark is, an editor selection as much as a pointed or brushed one: “remove the
+      // dust” with a selection repairs inside it rather than asking for each spot to be clicked.
+      const repairArea = activeAskArea?.hasArea === true;
+      const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text, { markedArea: repairArea }) : null;
       if (markRemoval) {
         // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
         if (stepOffset !== undefined || !markRemoval.supported || request.scope.kind !== 'whole-photo'
@@ -717,8 +722,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const adapter = native;
         // The marked area says where the mark is, so the repair is built inside it instead of searching the photo
         // for a single detached mark. The patch's own guards still refuse a non-plain backdrop or the product.
-        const markedArea = hasMarkedAskArea ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
-        if (hasMarkedAskArea && markedArea === null) return refused('unsupported');
+        const markedArea = repairArea ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height) : null;
+        if (repairArea && markedArea === null) return refused('unsupported');
         const preparation = await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal, markedArea);
         if (signal.aborted) return refused('cancelled');
         if (adapter !== native || !environmentCurrent()) return refused('stale-source');
@@ -1337,6 +1342,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             hasMarkedTarget: Boolean(markedAreaRegion) || Boolean(sample?.source.document.selection),
             requireRegionalAdjustment: selection !== null && markedAreaRegion !== null,
             subjectBounds,
+            // “Crop to this” crops to the mark's bounding box; only those words read it, so other requests skip the scan.
+            ...(request.attempt.origin === 'local' && markedAreaRegion && markedMask
+              && editWords.some(words => readCropToAreaIntentV1(words, true))
+              ? { markedAreaBounds: askMarkedAreaBoundsV1(markedMask, request.attempt.source.width, request.attempt.source.height) } : {}),
             straightenProposal, stepOffset });
         if (interpreted.code === 'interpreted') {
           if (

@@ -74,9 +74,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,
-  notUnderstood: `I can’t make that change here yet; try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo', 2)}.`,
+  notUnderstood: `I can’t make that change here yet; try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo')}.`,
   /** The same refusal inside a marked area names what works in an area, from the list the area chips can share. */
-  notUnderstoodInArea: `I can’t make that change in this area yet; here I can do ${quoteCreativeAssignmentWorkingExamplesV1('area', 3)}.`,
+  notUnderstoodInArea: `I can’t make that change in this area yet; here I can do ${quoteCreativeAssignmentWorkingExamplesV1('area')}.`,
   nearestCrop: 'Ask adjusts light and colour here; use Crop or Rotate in the toolbar to reframe.',
   nearestRetouch: 'Ask can’t erase or retouch objects here; use Heal or Clone in the toolbar, or connect the image engine.',
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
