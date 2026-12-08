@@ -1,6 +1,5 @@
 import { readFile, realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import {
@@ -28,6 +27,7 @@ import { checkType, indexVotes, majoritiesFor } from './labelPack';
 import type { CalibrationVote } from './rejudge';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const referenceFamilies: readonly JudgeFamily[] = ['codex-cli', 'agy-cli'];
 const rubricAliases: Readonly<Record<string, readonly string[]>> = {
@@ -630,6 +630,6 @@ async function main() {
   console.log(JSON.stringify(verifierConsensus(outputs, votes, predictions), null, 2));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
 }

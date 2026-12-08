@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -19,6 +19,7 @@ import {
   ASK_TIER_DOCKER_MEMORY, groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
 } from './rehearseStructuredRemoval';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const exec = promisify(execFile);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -414,4 +415,4 @@ async function main() {
   await report(true);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isEntryModule(import.meta.url)) await main();

@@ -41,6 +41,7 @@ import {
 import { cropRgba, readImageRgba, resizeRgbaBilinear } from './imageIo';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const execFileAsync = promisify(execFile);
 const EXECUTORS_PY = fileURLToPath(new URL('./forgeExecutors.py', import.meta.url));
@@ -1265,7 +1266,7 @@ async function main() {
   process.stdout.write(json);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => {
     console.error(error instanceof Error ? error.stack ?? error.message : error);
     process.exitCode = 1;

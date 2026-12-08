@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -90,6 +90,7 @@ import {
   type RehearsalCase,
   type RehearsalObservation,
 } from './rehearseStructuredRemoval';
+import { isEntryModule } from '../lib/isEntryModule';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Pilot Limits and Receipt Types — Budget and trigger limits, split records, and pilot report shapes.
@@ -2594,7 +2595,7 @@ async function main(): Promise<void> {
   throw new Error('Specify --stage baseline | validate | audit-fit | replay-saved | dry-run | live | replay-crops.');
 }
 
-const isEntrypoint = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+const isEntrypoint = isEntryModule(import.meta.url);
 if (isEntrypoint) {
   main().catch((error: unknown) => {
     const msg = error instanceof Error ? error.message : String(error);

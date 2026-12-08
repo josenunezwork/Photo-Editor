@@ -9,7 +9,6 @@
 import { homedir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_REGIONS,
@@ -32,6 +31,7 @@ import {
 import { readImageRgba } from './imageIo';
 import { assertDevPath } from './calibrationData';
 import { cropCoversPixelBox } from './calibrateReviewPrimitives';
+import { isEntryModule } from '../lib/isEntryModule';
 
 interface SavedV3Live4Trial {
   readonly taskId: string;
@@ -466,7 +466,7 @@ async function main() {
   console.log(JSON.stringify(summary, null, 2));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

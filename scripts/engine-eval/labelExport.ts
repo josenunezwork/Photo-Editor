@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import {
@@ -13,6 +12,7 @@ import { prepareJudgeEvidence, type JudgeInput } from './judge';
 import { assertExternalKey, LABEL_ITEM_ID, LABEL_REPLAY_FAMILIES, LABELS_DIR, type LabelKeyItem, type LabelPackKey } from './labelInterchange';
 import { checkType, indexVotes, majoritiesFor, selectLabelPack } from './labelPack';
 import type { CalibrationVote } from './rejudge';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const INSTRUCTIONS = `# Blind photo labels
 
@@ -193,7 +193,7 @@ async function main() {
   console.log(`Exported ${items.length} blind items with ${items.reduce((count, item) => count + item.checks.length, 0)} checks to ${resolve(values.out)}.`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
