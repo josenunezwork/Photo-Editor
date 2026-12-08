@@ -927,6 +927,13 @@ async function recoverSmoothSurface(
  * or a person. Null when a protected part cannot be resolved reliably.
  */
 function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | null {
+  return removalSourceExclusionParts(input)?.excluded ?? null;
+}
+
+/** `removalSourceExclusion` with its guarded part (protected parts and people, not the mark) kept apart, frame-sized. */
+function removalSourceExclusionParts(
+  input: RunLayerCompetitionInput,
+): Readonly<{ excluded: Uint8Array; guarded: Uint8Array }> | null {
   const { width, height } = input.baseRaster;
   const roi = input.matte.roi;
   const protect = input.layer.protect;
@@ -934,6 +941,7 @@ function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | n
   const protectedMatte = protect && input.stage ? resolveMatte(protect, undefined, input.stage.atlas, input.stage.grid) : null;
   if (protectedMatte && !protectedMatte.reliable) return null;
   const excludedFrame = new Uint8Array(width * height);
+  const guarded = new Uint8Array(width * height);
   const raw = input.structuralExclusion ?? input.matte.alpha;
   for (let i = 0; i < roi.width * roi.height; i++) {
     if (raw[i] || input.matte.alpha[i]) excludedFrame[(roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width] = 1;
@@ -942,7 +950,9 @@ function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | n
     const box = protectedMatte.roi;
     for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y++) {
       for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x++) {
-        if (sampleResolvedMatteBuffer(protectedMatte.alpha, box, x, y, width, height) > 0) excludedFrame[y * width + x] = 1;
+        if (sampleResolvedMatteBuffer(protectedMatte.alpha, box, x, y, width, height) <= 0) continue;
+        excludedFrame[y * width + x] = 1;
+        guarded[y * width + x] = 1;
       }
     }
   }
@@ -950,11 +960,13 @@ function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | n
   if (person) {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        if (sampleResolvedMatteBuffer(person, roi, x, y, width, height) > 0) excludedFrame[y * width + x] = 1;
+        if (sampleResolvedMatteBuffer(person, roi, x, y, width, height) <= 0) continue;
+        excludedFrame[y * width + x] = 1;
+        guarded[y * width + x] = 1;
       }
     }
   }
-  return excludedFrame;
+  return Object.freeze({ excluded: excludedFrame, guarded });
 }
 
 /**
@@ -974,8 +986,9 @@ function competeGuidedPatch(
   const { crop: lamaCrop, raster: lamaRaster, alpha } = lama;
   if (lamaCrop.width !== roi.width || lamaCrop.height !== roi.height || alpha.length !== roi.width * roi.height) return;
   if (blocksLocalPersonCandidate(input, lama.proposal.source, lama.writeScope.matte, lama.writeScope.limit)) return;
-  const excludedFrame = removalSourceExclusion(input);
-  if (!excludedFrame) return;
+  const exclusion = removalSourceExclusionParts(input);
+  if (!exclusion) return;
+  const { excluded: excludedFrame, guarded } = exclusion;
   // Only pixels LaMa fully replaced, and whose shown value is LaMa's own patch, are resynthesized.
   const { width } = baseRaster;
   const hole = new Uint8Array(alpha.length);
@@ -1003,7 +1016,9 @@ function competeGuidedPatch(
     }
   }
   const { matte, limit } = lama.writeScope;
-  const replay = guidedPatchReplay(baseRaster, roi, hole, alpha, excludedFrame);
+  // The mark is what LaMa may write; protected parts and people stay guarded even where its alpha overlaps them.
+  const mark = limit ? alpha.map((a, i) => limit[i] === 255 ? a : 0) : alpha;
+  const replay = guidedPatchReplay(baseRaster, roi, hole, mark, excludedFrame, 1, guarded);
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte: layerSourceVerificationMatte(lama.proposal.source, matte, null),
     ...(qualityMatte ? { qualityMatte } : {}),

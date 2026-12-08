@@ -394,20 +394,26 @@ export function guidedPatchFill(
   };
 }
 
-/** Surround collar around a hole box of `width` x `height`: 0.75 x its long side, clamped, on a grid `scale` x working. */
+/**
+ * Surround collar around a hole box of `width` x `height`: 0.75 x its long side, clamped, on a grid `scale` x working.
+ * Always a whole number of pixels.
+ */
 export function guidedPatchCollar(width: number, height: number, scale = 1): number {
   const { min, max } = GUIDED_PATCH_FILL.collarPx;
-  return Math.min(max * scale, Math.max(min * scale, Math.round(0.75 * Math.max(width, height))));
+  // Whole pixels: a fractional Keep scale (4000 / 1536) must not make the window fractional.
+  const fit = Math.round(0.75 * Math.max(width, height));
+  return Math.min(Math.round(max * scale), Math.max(Math.round(min * scale), fit));
 }
 
 /**
  * The marker a working-grid guided fill hands Keep: its hole, seed and source exclusion within collar reach of the
  * hole (one extra working pixel covers native rounding). `mark` is ROI-sized (the candidate's write alpha); mask value 2
- * is the mark, 1 any other pixel `excludedFrame` refuses. Null for an empty hole.
+ * is the mark, 1 any other pixel `excludedFrame` refuses. Frame-sized `guardedFrame` (protected parts and people) is
+ * always 1, even under the mark, so Keep grows it by half a working pixel. Null for an empty hole.
  */
 export function guidedPatchReplay(
   frame: Readonly<{ width: number; height: number }>, roi: PixelRect, hole: Uint8Array, mark: Uint8Array,
-  excludedFrame: Uint8Array | undefined, seed = 1,
+  excludedFrame: Uint8Array | undefined, seed = 1, guardedFrame?: Uint8Array,
 ): GuidedPatchReplay | null {
   let left = roi.width, top = roi.height, right = -1, bottom = -1;
   for (let i = 0; i < hole.length; i++) {
@@ -430,7 +436,9 @@ export function guidedPatchReplay(
   for (let y = 0; y < rect.height; y++) {
     for (let x = 0; x < rect.width; x++) {
       const fx = rect.x + x, fy = rect.y + y, rx = fx - roi.x, ry = fy - roi.y;
-      if (rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && mark[ry * roi.width + rx]! > 0) mask[y * rect.width + x] = 2;
+      const marked = rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && mark[ry * roi.width + rx]! > 0;
+      if (guardedFrame?.[fy * frame.width + fx]) mask[y * rect.width + x] = 1;
+      else if (marked) mask[y * rect.width + x] = 2;
       else if (excludedFrame?.[fy * frame.width + fx]) mask[y * rect.width + x] = 1;
     }
   }

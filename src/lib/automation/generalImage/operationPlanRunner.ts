@@ -598,8 +598,9 @@ export function applyRetainedMaskedPatch(
 
 /**
  * Native Keep of a guided-patch winner. The resampled Keep (the step without a replay, as before this replay existed)
- * writes the whole step; inside the native hole ∩ write limit ∩ permission, minus native protection, the fill reruns on
- * native pixels and replaces it. Any decline keeps the resampled Keep byte for byte and is reported with its reason.
+ * writes the whole step; inside the native hole ∩ step mask ∩ write limit ∩ permission, minus native protection, the
+ * fill reruns on native pixels and replaces it. Any decline keeps the resampled Keep byte for byte and is reported with
+ * its reason.
  */
 function keepGuidedPatchNative(
   current: RgbaImage, step: GeneralImageMaskedPatchStep, replay: Extract<LayerEdgeReplay, { kind: 'guided-patch' }>,
@@ -615,6 +616,7 @@ function keepGuidedPatchNative(
   };
   const base = resampled();
   if (mapped || step.blend || replay.hole.length !== workingRoi.width * workingRoi.height
+    || step.mask?.length !== workingRoi.width * workingRoi.height
     || (limit && limit.length !== nativeRoi.width * nativeRoi.height)
     || (permission && permission.length !== current.width * current.height)) {
     return finish(base, 'The step cannot map its hole onto the native grid.');
@@ -623,10 +625,12 @@ function keepGuidedPatchNative(
   if (step.nativeProtection && (!cover || cover.length !== nativeRoi.width * nativeRoi.height)) {
     return finish(base, 'Native protection is unavailable.');
   }
+  // The heal writes only inside the step's own mask, as every other replay does.
   const alpha = project(replay.hole).slice();
+  const inside = project(step.mask);
   for (let i = 0; i < alpha.length; i += 1) {
     const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
-    alpha[i] = cover?.[i] || !alpha[i] ? 0 : Math.min(limit?.[i] ?? 255, permission?.[p] ?? 255);
+    alpha[i] = cover?.[i] || !alpha[i] ? 0 : Math.min(inside[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
     if (alpha[i]) holePixels += 1;
   }
   if (!holePixels) return finish(base, 'No native hole pixel is writable.');
