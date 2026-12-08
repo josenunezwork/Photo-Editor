@@ -38,4 +38,22 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** One sample's pair opens larger; the name says what it opens and the keyboard reaches it like any button. */
   enlarge: (name: string) => `Larger view: ${name}`,
   largeTitle: (name: string) => `${name}, before and after`,
+  /** One-click changes to the look; each one tries the same three samples again. */
+  chipsLabel: 'Change the look',
+  chipBackground: 'Background',
+  chipRoom: 'Room around the product',
+  lessRoom: 'Less Room',
+  moreRoom: 'More Room',
+  chipSize: 'Size',
+  originalSizeChip: 'Original Size',
+  squareChip: (edge: number) => `Square ${edge}`,
+  portraitChip: (width: number, height: number) => `Portrait ${width} × ${height}`,
+  softShadow: 'Soft Shadow',
+  undoChange: 'Undo Change',
+  /** Between a click and its try starting; the previous samples stay on screen, dimmed. */
+  updating: 'Trying the change on the samples…',
+  sampleUpdating: 'Updating…',
+  /** A change made with the chips left samples failing: the samples say why, and Undo Change goes back. */
+  changeLeftChecks: (count: number) => `This change left ${countNoun(count, 'sample')} needing a check. Undo Change goes back.`,
+  changeNotTried: 'The change could not be tried on the samples. Undo Change goes back.',
 } as const;

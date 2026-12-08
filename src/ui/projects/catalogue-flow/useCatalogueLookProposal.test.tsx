@@ -29,6 +29,11 @@ vi.mock('@/lib/automation/generalImage/methodSampleSelection', async importOrigi
   ...await importOriginal<typeof import('@/lib/automation/generalImage/methodSampleSelection')>(),
   methodSampleSelectionView: () => ({ canTry: true }),
 }));
+// A version here may carry the settings it was built from (the chips compare them with the settings shown).
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodHandBuilt', async importOriginal => ({
+  ...await importOriginal<typeof import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt')>(),
+  handBuiltSettingsOf: (v: { settings?: unknown }) => v.settings ?? null,
+}));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: mocks.submit }) }));
 
 const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -50,7 +55,8 @@ beforeEach(() => {
     failedSuggestedTrials: [], substituteId: undefined, checkedSubstitute: undefined, sizingFix: undefined, assessedOptions: [{}],
     choosingSizeGroup: false, allChosenChecked: true, brandMarksReady: true, tooFewPassed: false, allAccepted: false, proof: null,
     saving: false, remaining: [], sizeChoice: null, settings: { name: '', request: '', margin: 0.1, background: '#ffffff', shadow: 'keep' },
-    documentById: new Map(), sampleTitle: (id: string) => id, engineSpend: null,
+    documentById: new Map(), sampleTitle: (id: string) => id, engineSpend: null, photoDefaults: { size: { width: 4000, height: 3000 } },
+    sampleTrial: { current: null }, usePhotoSize: vi.fn(), updateSettings: vi.fn(),
     chooseOneSizeForAll: vi.fn(), pinSamples: vi.fn(), tryOnSamples: vi.fn(async () => { mocks.host!.setView('proof'); }), retryWithSizingFix: vi.fn(),
     tryVersion: vi.fn(async () => undefined), trySubstitute: vi.fn(), acceptSamples: vi.fn(async () => undefined), save: vi.fn(async () => undefined),
   };
@@ -126,4 +132,38 @@ it('replaces a failed sample automatically, at most twice, then shows it as it i
   await waitFor(() => expect(result.current.step.kind).toBe('stuck'));
   expect(mocks.authoring.trySubstitute).toHaveBeenCalledTimes(2);
   expect(result.current.ready).toBe(false);
+});
+
+it('a chip change takes the button away until the same samples pass with the new settings, then hands those on', async () => {
+  const settings = { name: '', request: '', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 4000, height: 3000 } };
+  const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn() }));
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  authoring({ trialProgress: 0, settings }); rerender();
+  authoring({ trialProgress: null, version: { ...version, settings }, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(result.current.canAdjust).toBe(true);
+
+  let finish!: () => void;
+  authoring({
+    updateSettings: vi.fn(next => { authoring({ settings: next }); }),
+    tryOnSamples: vi.fn(() => new Promise<void>(resolve => { finish = resolve; })),
+  });
+  act(() => { result.current.adjust({ kind: 'background', value: '#f2f2f2' }); });
+  rerender();
+  // The look line and the selected chip follow at once; the old samples can no longer be used for the new look.
+  expect(result.current.chips.view.background).toBe('#f2f2f2');
+  expect(result.current.ready).toBe(false);
+  await act(async () => { await result.current.applyToAll(); });
+  expect(mocks.authoring.acceptSamples).not.toHaveBeenCalled();
+  expect(result.current.handoff.settings.background).toBe('#f2f2f2');
+
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  const grey = { ...settings, background: '#f2f2f2' };
+  authoring({ trialProgress: 0, version: { ...version, settings: grey }, trials: [] }); rerender();
+  authoring({ trialProgress: null, trials: ['a', 'b', 'c'].map(passed) }); rerender();
+  act(() => finish());
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  // No automatic repair runs over the person's change.
+  expect(mocks.authoring.retryWithSizingFix).not.toHaveBeenCalled();
+  expect(mocks.authoring.trySubstitute).not.toHaveBeenCalled();
 });

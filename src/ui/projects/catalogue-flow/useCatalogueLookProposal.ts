@@ -8,6 +8,8 @@ import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-meth
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { nextProposalStep, type ProposalStep } from './catalogueLookProposalSteps';
+import type { LookChip } from './catalogueLookChips';
+import { useCatalogueLookChips } from './useCatalogueLookChips';
 import { savedLookRunTarget, useProjectLookApply } from './useProjectLookApply';
 import { NEW_LOOK_SETTINGS, readSource, useProjectLookAuthoring, type ProjectLookProposalHandoff, type ProjectLookSaved } from './useProjectLookAuthoring';
 
@@ -102,6 +104,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   const pickerOptions = authoring.assessedOptions ?? [];
   // The dialog's Continue: the same selection check over the same assessed options.
   const canTry = pickerOptions.length > 0 && methodSampleSelectionView(pickerOptions, samples).canTry;
+  const chips = useCatalogueLookChips(authoring);
   const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
     view,
     choosingSizeGroup: authoring.choosingSizeGroup,
@@ -113,7 +116,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     tooFewPassed: authoring.tooFewPassed
       || (samples.length === 0 && authoring.currentInventory?.pending.length === 0 && authoring.brandMarksReady),
     tried,
-    trying: trialProgress !== null || awaiting !== null,
+    trying: trialProgress !== null || awaiting !== null || chips.busy,
     sampleCount: samples.length,
     trialCount: trials.filter(trial => samples.includes(trial.refId)).length,
     previousCount: previousTrials.filter(id => samples.includes(id)).length,
@@ -124,6 +127,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     substituteChecking: Boolean(substituteId && !checkedSubstitute),
     sizingFixesUsed,
     substitutesUsed,
+    adjusted: chips.adjusted,
+    stale: !chips.fresh,
   });
 
   // A started step is finished when its trial has begun and ended; a step that never begins ends on its message.
@@ -179,6 +184,11 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   }, [committing, allAccepted, proof, saving, save]);
 
   const ready = step.kind === 'ready' && !committing;
+  // Chips work once the first try has settled (or on a change of their own); never while the look is being saved.
+  const canAdjust = !committing && Boolean(version) && samples.length > 0
+    && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
+  const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
+  const undoChange = () => { if (canAdjust) chips.undo(); };
   const applyToAll = async () => {
     if (!ready) return;
     setCommitting(true);
@@ -192,13 +202,14 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   }, [committing, message]);
 
   const handoff = useMemo((): ProjectLookProposalHandoff => {
-    const tried = version ? handBuiltSettingsOf(version) : null;
+    // After a chip change the settings shown are the look, even before their try has finished.
+    const tried = version && !chips.adjusted ? handBuiltSettingsOf(version) : null;
     return {
       sizeChoice: authoring.sizeChoice,
       samples: authoring.samples,
       settings: { ...(tried ?? authoring.settings), name: '', request: NEW_LOOK_SETTINGS.request },
     };
-  }, [version, authoring.sizeChoice, authoring.samples, authoring.settings]);
+  }, [version, chips.adjusted, authoring.sizeChoice, authoring.samples, authoring.settings]);
 
   return {
     availability,
@@ -212,6 +223,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     runCount: authoring.projectPhotoIds.length,
     applyToAll,
     handoff,
+    chips,
+    canAdjust,
+    adjust,
+    undoChange,
   };
 }
 
