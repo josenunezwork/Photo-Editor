@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9e186b679f8ce59acddafad9e11616cc569422ba",
-  "editorRevision": "9e186b679f8ce59acddafad9e11616cc569422ba",
+  "qualifiedBase": "be4f0801c8cf7b52adc6b21344c91dc701a58cc1",
+  "editorRevision": "be4f0801c8cf7b52adc6b21344c91dc701a58cc1",
   "files": [
     {
       "path": "index.html",
@@ -2966,8 +2966,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "3f0464fb53cdf8833da3b6bcb39dc2887e16ca473c0ad7ae0f542458db5303e4",
-      "bytes": 267530
+      "sha256": "e7ab167257f38b8db1d3a666a02e284197168b1a20e094baee89e48dc9b7f4e0",
+      "bytes": 269378
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3083,6 +3083,11 @@
       "path": "src/engine/gl/framebuffer.ts",
       "sha256": "d2fea66c486dabcfa0ae008f6e3550b791e258258ca1eb433bcd4d4941f7d38f",
       "bytes": 3431
+    },
+    {
+      "path": "src/engine/gl/gradientFill.ts",
+      "sha256": "1a1c89190e3e2f4c5375847a58a0513485645376e9bd46e654100bcda2737d47",
+      "bytes": 8815
     },
     {
       "path": "src/engine/gl/idleProgramWarmup.ts",
@@ -10746,8 +10751,8 @@
     },
     {
       "path": "src/state/layerResourceBridge.ts",
-      "sha256": "6744f220577795715d09bbd72b4f187799d8188d039e423efeb9c7c2bee97e75",
-      "bytes": 12289
+      "sha256": "eaa214c92ce806d69090ee9f29897dfaca387a1e3d24c95e20f0b09fe6030b15",
+      "bytes": 12835
     },
     {
       "path": "src/state/layerStateHelpers.ts",
@@ -10933,6 +10938,11 @@
       "path": "src/tools/paint/gradient.ts",
       "sha256": "f2f55681d953b8cb6333beb3b12f604d8a80378f26dc355845a970ad7136db6e",
       "bytes": 8625
+    },
+    {
+      "path": "src/tools/paint/gradientRamp.ts",
+      "sha256": "fae90613987744283b2c1fb3b5e45dd25645119bfe117ad231a3ecba7b51426c",
+      "bytes": 4447
     },
     {
       "path": "src/tools/paint/heal.ts",
@@ -13126,8 +13136,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "74973679d5ef3e34bee1e02c498439cc42f3b69f7c57fb40d7b47ca2bde78bbd",
-      "bytes": 556583
+      "sha256": "58a382eb9f821d500b8ef3fa73289dc55244aeff80fd191196da021bad36c0b0",
+      "bytes": 556768
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13666,8 +13676,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "5dcc64b1f886bcf0fcd7a0aabbd5a15871a5c424e01921fcc4c39e158bbc4362",
-      "bytes": 336487
+      "sha256": "9e0245e2bb9cf6d89ac6fe2e8b090f4562ae1427d9f3eac61c19172d52021896",
+      "bytes": 337968
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -14056,8 +14066,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileHistory.ts",
-      "sha256": "8e6911c6067f429ae30f58fb526796497a7ea91f44bf5b6cedf6a49840a2b433",
-      "bytes": 22322
+      "sha256": "36a4887f3d8c353e0a006c5faaf23db094c89c8cb8bb796eb73d165ed9971e2e",
+      "bytes": 23068
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillSerialization.ts",
