@@ -67,7 +67,7 @@ describe('three-panel difference crop on the agy wire', () => {
     console.log(`native panel rows checked ${checked}`);
   });
 
-  it('main\'s shape (the uncut 512 px crop keeping id crop-1) is what went out degraded: JPEG, 341 px panels', () => {
+  it('main\'s shape (the uncut 512 px crop keeping id crop-1) went out degraded as JPEG; it now stays PNG with 341 px panels', () => {
     const before = noisy(512, 512, 1);
     const after = noisy(512, 512, 2);
     const [pair] = rankCropsWithOptions(before, after, [], 4, { hotspots: [{ box: { x: 0, y: 0, width: 512, height: 512 } }] });
@@ -76,6 +76,6 @@ describe('three-panel difference crop on the agy wire', () => {
     console.log(`main shape strip ${preview.width}x${preview.height}`);
     expect(preview.width / 3).toBeCloseTo(341, 0);
     const images = projectAgyRequest(request([preview])).promptBlocks.filter(block => block.type === 'image') as { mimeType: string }[];
-    expect(images.map(image => image.mimeType)).toEqual(['image/jpeg']);
+    expect(images.map(image => image.mimeType)).toEqual(['image/png']);
   });
 });

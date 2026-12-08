@@ -1,6 +1,6 @@
 /**
  * Wire-size trim for agy planner and critic turns: opaque photographic overview previews travel as JPEG q92
- * instead of lossless PNG. Overlays, masks, difference maps, zoom crops and anything with alpha or few colours stay PNG.
+ * instead of lossless PNG. Overlays, masks, difference maps, review crops, zoom crops and anything with alpha or few colours stay PNG.
  */
 import { Buffer } from 'node:buffer';
 import jpeg from 'jpeg-js';
@@ -15,10 +15,14 @@ const PHOTO_MIN_DISTINCT_COLOURS = 2048;
 const MAX_JPEG_TO_PNG_RATIO = 0.7;
 const PHOTO_ROLES = new Set(['source', 'candidate', 'reference']);
 /**
- * Plain photo views only (including the repair turn's `candidate-draft` overview); numbered-part, target, coverage, repair-strip and
+ * Whole-photo context views only, named one by one so a new id defaults to lossless: review crops shown at 1:1 for comparison
+ * (`crop-<n>`, `original-region`, `crop-<n>-before`/`-after`) stay PNG, because JPEG blocks and chroma blur hide a faint seam or ghost.
+ * Plain photo views (including the repair turn's `candidate-draft` overview); numbered-part, target, coverage, repair-strip and
  * difference renders carry hard-edged marks and stay PNG, including the three-panel review crop `crop-<n>-diff` (BEFORE | AFTER | 4x DIFF).
  */
-const PLAIN_PHOTO_ASSET_ID = /^(source|candidate(-\d+|-draft)?|overview-(before|after)|crop-\d+|original-region|working-parent|[\w-]+-(before|after))$/;
+const PLAIN_PHOTO_ASSET_ID = /^(source|candidate(-\d+|-draft)?|overview-(before|after)|working-parent)$/;
+/** The review crops that used to convert; they convert again only when the lossless turn would exceed the wire cap. */
+const REVIEW_CROP_ASSET_ID = /^(crop-\d+|original-region|crop-\d+-(before|after))$/;
 
 export interface AgyPreviewImage {
   readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -36,10 +40,10 @@ function previewIdentity(metadata: string): { role: string; assetId: string; cro
 }
 
 /** Returns the JPEG form of a photographic PNG overview, or the input unchanged when it must stay lossless. */
-export function agyWirePreview(metadata: string, image: AgyPreviewImage): AgyPreviewImage {
+export function agyWirePreview(metadata: string, image: AgyPreviewImage, options: { readonly shrinkReviewCrops?: boolean } = {}): AgyPreviewImage {
   if (image.mimeType !== 'image/png') return image;
   const identity = previewIdentity(metadata);
-  if (!identity || identity.cropped || !PHOTO_ROLES.has(identity.role) || !PLAIN_PHOTO_ASSET_ID.test(identity.assetId)) return image;
+  if (!identity || identity.cropped || !PHOTO_ROLES.has(identity.role) || !(PLAIN_PHOTO_ASSET_ID.test(identity.assetId) || (options.shrinkReviewCrops === true && REVIEW_CROP_ASSET_ID.test(identity.assetId)))) return image;
   const pngBytes = Math.floor(image.data.length * 3 / 4);
   if (pngBytes < AGY_PREVIEW_JPEG_MIN_PNG_BYTES) return image;
   const decoded = decodePngDataUrlSync(`data:image/png;base64,${image.data}`);
