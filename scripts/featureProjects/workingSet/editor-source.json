@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "611f2a2f0864472727903ab26514e695f0c6c592",
-  "editorRevision": "611f2a2f0864472727903ab26514e695f0c6c592",
+  "qualifiedBase": "9037ece88c509d669d49a7b35fc9a5648f12f85d",
+  "editorRevision": "9037ece88c509d669d49a7b35fc9a5648f12f85d",
   "files": [
     {
       "path": "index.html",
@@ -5606,8 +5606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "6f5de69bd838e131e2927d7386b08242d6c7a0b9bc7ae1603a237e2e1d22eb5a",
-      "bytes": 121691
+      "sha256": "1bf7708ca96c3620589ef99d25bf38b80a3bb0d73bae7b6bb81fa81526d7b53b",
+      "bytes": 120349
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -6436,8 +6436,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "0254d370a57eccf86c4be931c26a732852bce40304bbc82c65a8f2486f1170c3",
-      "bytes": 59756
+      "sha256": "93e5141a0c7ec5114fa5cc02241ea3e010ec5549f8a7afe0eddfa0726f409f1b",
+      "bytes": 59870
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
@@ -6568,6 +6568,11 @@
       "path": "src/lib/automation/generalImage/sources/unmaskedSiblings.ts",
       "sha256": "ad7867b312442eabc57a51cd8acc37dde74cf749a15e20a390cb5ca51cf0a6e3",
       "bytes": 22934
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/workerRefusalReasons.ts",
+      "sha256": "34433a4b3448679ae22caccaff73ed4f03d09a2bb76007c3a397670c2614a0ae",
+      "bytes": 6089
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
