@@ -1300,7 +1300,7 @@ export function measureRemovalDraftDefects(
   const tonalTrough = tonal.troughFraction >= tonal.ridgeFraction;
 
   const localHotspots = measureLocalHotspots({
-    before, draft, mask, core, coreMask, coreIn, coreOut, dIn, dOut, width, height, labBefore, labDraft, band,
+    before, draft, mask, core, coreMask, coreIn, dOut, width, height, labBefore, labDraft, band,
     exteriorIsSurround, draftHighPass, beforeHighPass, interior, ring,
     silent: { contour: contour || agreement !== null, seam: seam || labSeamDefect, blur: textureCollapse, shadow: castShadow },
     advisory: options.advisory === true,
@@ -1375,8 +1375,6 @@ interface LocalHotspotInput {
   readonly core: Uint8Array;
   readonly coreMask: Uint8Array;
   readonly coreIn: Float32Array;
-  readonly coreOut: Float32Array;
-  readonly dIn: Float32Array;
   readonly dOut: Float32Array;
   readonly width: number;
   readonly height: number;
@@ -1411,7 +1409,7 @@ class BoxAccumulator {
  * global kinds already flag or pass is read exactly as before except for the added local kinds.
  */
 function measureLocalHotspots(input: LocalHotspotInput): RemovalDraftHotspot[] {
-  const { mask, dIn, dOut, width, height, labBefore, labDraft } = input;
+  const { mask, dOut, width, height, labBefore, labDraft } = input;
   const n = width * height;
   const spots: RemovalDraftHotspot[] = [];
 
