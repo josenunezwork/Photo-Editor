@@ -235,3 +235,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0226 | [Draft ADR (perf-edit): a whole-layer filter transfers its readback; rollback is proven on the GPU](0226-draft-adr-perf-edit-a-whole-layer-filter-transfers-its.md) |
 | 0227 | [A broken dialog fails inside its own frame, not as the whole editor](0227-a-broken-dialog-fails-inside-its-own-frame-not-as-the-whole.md) |
 | 0228 | [Draft ADR (w3-flow2): a paid removal zone may cross a box hint, never a containment fence](0228-draft-adr-w3-flow2-a-paid-removal-zone-may-cross-a-box-hint.md) |
+| 0229 | [Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim](0229-draft-adr-w6-edgeblend-a-ground-composite-product-locks-its.md) |

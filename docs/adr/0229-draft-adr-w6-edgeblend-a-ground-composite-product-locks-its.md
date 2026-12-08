@@ -1,4 +1,4 @@
-# Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim
+# ADR 0229 — Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim
 
 Status: draft, proposed by the w6-edgeblend lane. The integrator numbers it.
 

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "64c7383e9362134beb250d4650f5e63231d8fafc",
-  "editorRevision": "64c7383e9362134beb250d4650f5e63231d8fafc",
+  "qualifiedBase": "fbeca486abd5dabcb33e5f50e2a21875700986da",
+  "editorRevision": "fbeca486abd5dabcb33e5f50e2a21875700986da",
   "files": [
     {
       "path": "index.html",
@@ -5281,8 +5281,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/compositeProductProtection.ts",
-      "sha256": "3625f7183ae72c72761f9262f48e8eba969f0e0b908d6b32ebec4c93a8bda3e5",
-      "bytes": 10556
+      "sha256": "888d18f03bb11715c7460a540c7a5dc8545a9762ffb80f338ca5475ca0342cf8",
+      "bytes": 15730
     },
     {
       "path": "src/lib/automation/generalImage/compositionProtocol.ts",
@@ -5566,8 +5566,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "664de9358ee92465c087e288f646d3a1f2edc7d6bae90624a59d4319579e606c",
-      "bytes": 119291
+      "sha256": "c13dc2b41844f0f0ab7ce90c7d0da9b7002b482a00b0dbb8d7000b93a71e55e9",
+      "bytes": 119705
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5971,8 +5971,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/objectShadowGrounding.ts",
-      "sha256": "8faccbaddd81cec8f2832856baf189cb368dbd5c1d53e9c6e0c493112491bd96",
-      "bytes": 7824
+      "sha256": "6399e33d71f737ab710275367a694f3a17ded837f06f29a20c3948a6ce95d022",
+      "bytes": 23833
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
