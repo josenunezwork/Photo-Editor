@@ -8,7 +8,7 @@ import {
   createGeminiFullFrameImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS as liteCap, GEMINI_IMAGE_LITE_MODEL,
   GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, type GeminiImageModel, type GeminiImageServiceOptions,
 } from './geminiImageService';
-import { geminiHardMaskImageSize, geminiHardMaskPlane, planGeminiHardMaskWindow, readGeminiPngGeometry } from './geminiHardMask';
+import { geminiHardMaskImageSize, type GeminiRegionalMaskMode, geminiHardMaskPlane, planGeminiHardMaskWindow, readGeminiPngGeometry } from './geminiHardMask';
 import { createGeminiFrameMapping } from './geminiFrameMapping';
 import { batchRequestFromInteractionsBody } from './geminiBatchImageService';
 import { paidPatchPrompt } from './paidPatchPrompt';
@@ -133,17 +133,24 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     expect(tiny.body!.response_format).toHaveProperty('aspect_ratio');
   });
 
-  it('keeps the envelope when a 2K-tier native crop would exceed a 1K regional hold, and sends it within a larger hold', async () => {
+  it('keeps the envelope when a 2K-tier native crop would exceed the hold, and sends it within a larger hold', async () => {
+    // Since the NB3 price row, this 1600x1120 native crop bounds at ~$0.136-0.140 and the envelope's 2K canvas at $0.1486, so
+    // both now fit the $0.15 regional hold. Below the crop's own bound the hard mask steps aside and the call is exactly the
+    // envelope's; between the two bounds the native crop is the cheaper request and goes.
     const big = { size: { width: 1600, height: 1200 }, marks: [{ x: 300, y: 300, w: 1000, h: 700 }] };
-    const held = await run({ mode: 'hard-mask', ...big, extra: { maxCostMicros: 150_000, quality: undefined } });
-    const roomy = await run({ mode: 'hard-mask', ...big, extra: { maxCostMicros: 250_000, quality: undefined } });
-    const roomyGeometry = readGeminiPngGeometry(Buffer.from(images(roomy.body!)[0]!.data!, 'base64'))!;
-    expect(roomyGeometry.width * roomyGeometry.height).toBeGreaterThan(1024 * 1024);
-    expect(roomy.body!.response_format.image_size).toBe('2K');
-    // Under the 1K hold the hard mask steps aside and the call behaves exactly as the envelope does with the same hold.
-    const envelopeHeld = await run({ mode: 'envelope', ...big, extra: { maxCostMicros: 150_000, quality: undefined } });
+    const at = async (mode: GeminiRegionalMaskMode, maxCostMicros: number) => run({ mode, ...big, extra: { maxCostMicros, quality: undefined } });
+    const held = await at('hard-mask', 135_000), envelopeHeld = await at('envelope', 135_000);
     expect(JSON.stringify(held.body)).toBe(JSON.stringify(envelopeHeld.body));
     expect(String(held.error)).toBe(String(envelopeHeld.error));
+    expect(String(held.error)).toContain('needs 148578 micro-dollars');
+    const between = await at('hard-mask', 140_000);
+    expect(String((await at('envelope', 140_000)).error)).toContain('needs 148578 micro-dollars');
+    expect(between.body!.response_format).toMatchObject({ mime_type: 'image/png', image_size: '2K' });
+    for (const roomy of [await at('hard-mask', 150_000), await at('hard-mask', 250_000)]) {
+      const geometry = readGeminiPngGeometry(Buffer.from(images(roomy.body!)[0]!.data!, 'base64'))!;
+      expect(geometry.width * geometry.height).toBeGreaterThan(1024 * 1024);
+      expect(roomy.body!.response_format.image_size).toBe('2K');
+    }
   });
 
   it('keeps the envelope for a non-opaque crop, for additions and relighting, and under envelope or the default auto', async () => {
