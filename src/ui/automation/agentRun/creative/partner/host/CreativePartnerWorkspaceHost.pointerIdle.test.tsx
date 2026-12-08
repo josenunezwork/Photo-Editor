@@ -100,7 +100,7 @@ async function renderAsk() {
   const live = idleSession();
   effects.createSession.mockResolvedValue(live.session);
   const photo = createBlankDocument(1200, 900, 'Drawn');
-  useEditorStore.setState({ document: photo, cursor: null });
+  useEditorStore.setState({ document: photo });
   render(<EditorCommandRegistryProvider><TooltipProvider>
     <RegisteredTools />
     <Profiler id="ask" onRender={() => { renders += 1; }}>
@@ -131,7 +131,7 @@ afterEach(() => {
   cleanup();
   generalImageSessionSetup.clear();
   resetAskAreaState();
-  useEditorStore.setState({ document: null, cursor: null });
+  useEditorStore.setState({ document: null });
   vi.restoreAllMocks();
   registerTools = null;
 });
