@@ -4,6 +4,7 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
 import { cutoutBorderStatistics } from './cutoutDetails';
 import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
+import { joinObjectParts } from './pointObjectParts';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Public Types                                — Hints, refusal reasons and the busy-scene result union callers branch on.
@@ -1385,6 +1386,104 @@ export function withoutAttachedSurface(
   return best ? best.mask : winner;
 }
 
+/**
+ * The point-prompted outline of the object under grid cell `(px, py)`: grows from a small patch of the clicked
+ * colour against background seeded on the frame and beyond a trial radius, tries five radii and two biases, and
+ * keeps the best-scoring object-like candidate (minus a surface it merely touches). Null when none qualifies.
+ */
+function pointObjectOutline(grid: WorkingLabGrid, px: number, py: number, regionOn: Uint8Array | null): Uint8Array | null {
+  const { w, h, n, sL, sA, sB, grad } = grid;
+  const fgSeeds = new Uint8Array(n);
+  const seedL = sL[py * w + px]!;
+  const seedA = sA[py * w + px]!;
+  const seedB = sB[py * w + px]!;
+  for (let dy = -2; dy <= 2; dy += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      const nx = px + dx;
+      const ny = py + dy;
+      if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+        const j = ny * w + nx;
+        if ((dx === 0 && dy === 0) || Math.hypot(sL[j]! - seedL, sA[j]! - seedA, sB[j]! - seedB) <= 9) {
+          fgSeeds[j] = 1;
+        }
+      }
+    }
+  }
+  const edgePen = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) edgePen[i] = grad[i]! > 14 ? (grad[i]! - 14) * 0.42 : 0;
+  const dFg = computeLabMbd(sL, sA, sB, w, h, fgSeeds, edgePen);
+
+  let bestMask: Uint8Array | null = null;
+  let bestScore = -Infinity;
+  const pointCandidates: PointCandidate[] = [];
+  for (const radFrac of [0.09, 0.16, 0.30, 0.52, 0.78]) {
+    const bgSeeds = new Uint8Array(n);
+    const maxR = Math.round(Math.max(w, h) * radFrac);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const i = y * w + x;
+        const onFrame = x === 0 || x === w - 1 || y === 0 || y === h - 1;
+        const outsideRegion = Boolean(regionOn && !regionOn[i]);
+        if (onFrame || outsideRegion) {
+          bgSeeds[i] = 1;
+        } else if (Math.hypot(x - px, y - py) >= maxR) {
+          // Do not seed the product's own body as background when a tall object extends past the trial radius.
+          if (Math.hypot(sL[i]! - seedL, sA[i]! - seedA, sB[i]! - seedB) > 16) {
+            bgSeeds[i] = 1;
+          }
+        }
+      }
+    }
+    bgSeeds[py * w + px] = 0;
+    const dBg = computeLabMbd(sL, sA, sB, w, h, bgSeeds, edgePen);
+
+    for (const bias of [0.9, 1.08]) {
+      const raw = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) {
+        if (!bgSeeds[i] && dFg[i]! * bias < dBg[i]! + 2.0) raw[i] = 1;
+      }
+      const closed = splitPinchedComponents(erode(dilate(raw, w, h, 1), w, h, 1), sL, sA, sB, grad, w, h);
+      const { labels, components } = labelComponents(closed, w, h, 8);
+      const targetId = labels[py * w + px]!;
+      if (!targetId) continue;
+      const single = Uint8Array.from(labels, id => (id === targetId ? 1 : 0));
+      const filled = fillEnclosedInterior(single, w, h);
+      const comp = components.find(c => c.id === targetId)!;
+      let filledPixels = 0;
+      for (let i = 0; i < n; i += 1) {
+        if (filled[i]) filledPixels += 1;
+      }
+      const cov = filledPixels / n;
+      if (cov < 0.0015 || cov > 0.72) continue;
+      if (hasSecondLateralObjectInMask(filled, filledPixels, px, py, grid)) continue;
+
+      let edgeSum = 0;
+      let edgeCnt = 0;
+      for (let y = 1; y < h - 1; y += 1) {
+        for (let x = 1; x < w - 1; x += 1) {
+          const i = y * w + x;
+          if (!filled[i]) continue;
+          if (!filled[i - 1] || !filled[i + 1] || !filled[i - w] || !filled[i + w]) {
+            edgeSum += grad[i]!;
+            edgeCnt += 1;
+          }
+        }
+      }
+      const meanEdge = edgeCnt > 0 ? edgeSum / edgeCnt : 0;
+      const compactness = edgeCnt / Math.sqrt(Math.max(1, filledPixels));
+      const fillRatio = filledPixels / Math.max(1, comp.box.width * comp.box.height);
+      if (compactness > 12 || fillRatio < 0.30) continue;
+      const score = meanEdge * 1.1 + fillRatio * 14 - compactness * 1.4;
+      pointCandidates.push({ mask: filled, pixels: filledPixels, score });
+      if (score > bestScore) {
+        bestScore = score;
+        bestMask = filled;
+      }
+    }
+  }
+  return bestMask ? withoutAttachedSurface(bestMask, bestScore, pointCandidates, grad, w, h) : null;
+}
+
 export function segmentBusySceneSubject(
   source: PixelBuffer,
   modelAlpha: Uint8Array | null = null,
@@ -1452,95 +1551,9 @@ export function segmentBusySceneSubject(
   if (hint?.point && Number.isFinite(hint.point.x) && Number.isFinite(hint.point.y)) {
     const px = Math.max(0, Math.min(w - 1, Math.round(hint.point.x * (w - 1))));
     const py = Math.max(0, Math.min(h - 1, Math.round(hint.point.y * (h - 1))));
-    const fgSeeds = new Uint8Array(n);
-    const seedL = sL[py * w + px]!;
-    const seedA = sA[py * w + px]!;
-    const seedB = sB[py * w + px]!;
-    for (let dy = -2; dy <= 2; dy += 1) {
-      for (let dx = -2; dx <= 2; dx += 1) {
-        const nx = px + dx;
-        const ny = py + dy;
-        if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-          const j = ny * w + nx;
-          if ((dx === 0 && dy === 0) || Math.hypot(sL[j]! - seedL, sA[j]! - seedA, sB[j]! - seedB) <= 9) {
-            fgSeeds[j] = 1;
-          }
-        }
-      }
-    }
-    const edgePen = new Float32Array(n);
-    for (let i = 0; i < n; i += 1) edgePen[i] = grad[i]! > 14 ? (grad[i]! - 14) * 0.42 : 0;
-    const dFg = computeLabMbd(sL, sA, sB, w, h, fgSeeds, edgePen);
-
-    let bestMask: Uint8Array | null = null;
-    let bestScore = -Infinity;
-    const pointCandidates: PointCandidate[] = [];
-    for (const radFrac of [0.09, 0.16, 0.30, 0.52, 0.78]) {
-      const bgSeeds = new Uint8Array(n);
-      const maxR = Math.round(Math.max(w, h) * radFrac);
-      for (let y = 0; y < h; y += 1) {
-        for (let x = 0; x < w; x += 1) {
-          const i = y * w + x;
-          const onFrame = x === 0 || x === w - 1 || y === 0 || y === h - 1;
-          const outsideRegion = Boolean(regionOn && !regionOn[i]);
-          if (onFrame || outsideRegion) {
-            bgSeeds[i] = 1;
-          } else if (Math.hypot(x - px, y - py) >= maxR) {
-            // Do not seed the product's own body as background when a tall object extends past the trial radius.
-            if (Math.hypot(sL[i]! - seedL, sA[i]! - seedA, sB[i]! - seedB) > 16) {
-              bgSeeds[i] = 1;
-            }
-          }
-        }
-      }
-      bgSeeds[py * w + px] = 0;
-      const dBg = computeLabMbd(sL, sA, sB, w, h, bgSeeds, edgePen);
-
-      for (const bias of [0.9, 1.08]) {
-        const raw = new Uint8Array(n);
-        for (let i = 0; i < n; i += 1) {
-          if (!bgSeeds[i] && dFg[i]! * bias < dBg[i]! + 2.0) raw[i] = 1;
-        }
-        const closed = splitPinchedComponents(erode(dilate(raw, w, h, 1), w, h, 1), sL, sA, sB, grad, w, h);
-        const { labels, components } = labelComponents(closed, w, h, 8);
-        const targetId = labels[py * w + px]!;
-        if (!targetId) continue;
-        const single = Uint8Array.from(labels, id => (id === targetId ? 1 : 0));
-        const filled = fillEnclosedInterior(single, w, h);
-        const comp = components.find(c => c.id === targetId)!;
-        let filledPixels = 0;
-        for (let i = 0; i < n; i += 1) {
-          if (filled[i]) filledPixels += 1;
-        }
-        const cov = filledPixels / n;
-        if (cov < 0.0015 || cov > 0.72) continue;
-        if (hasSecondLateralObjectInMask(filled, filledPixels, px, py, grid)) continue;
-
-        let edgeSum = 0;
-        let edgeCnt = 0;
-        for (let y = 1; y < h - 1; y += 1) {
-          for (let x = 1; x < w - 1; x += 1) {
-            const i = y * w + x;
-            if (!filled[i]) continue;
-            if (!filled[i - 1] || !filled[i + 1] || !filled[i - w] || !filled[i + w]) {
-              edgeSum += grad[i]!;
-              edgeCnt += 1;
-            }
-          }
-        }
-        const meanEdge = edgeCnt > 0 ? edgeSum / edgeCnt : 0;
-        const compactness = edgeCnt / Math.sqrt(Math.max(1, filledPixels));
-        const fillRatio = filledPixels / Math.max(1, comp.box.width * comp.box.height);
-        if (compactness > 12 || fillRatio < 0.30) continue;
-        const score = meanEdge * 1.1 + fillRatio * 14 - compactness * 1.4;
-        pointCandidates.push({ mask: filled, pixels: filledPixels, score });
-        if (score > bestScore) {
-          bestScore = score;
-          bestMask = filled;
-        }
-      }
-    }
-    if (bestMask) bestMask = withoutAttachedSurface(bestMask, bestScore, pointCandidates, grad, w, h);
+    let bestMask = pointObjectOutline(grid, px, py, regionOn);
+    // The outline grows from the clicked colour; parts of the same object in other colours join here.
+    if (bestMask) bestMask = joinObjectParts(bestMask, grid);
     if (bestMask) {
       let count = 0;
       let ring = 0;

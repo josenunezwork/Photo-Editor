@@ -1,0 +1,6 @@
+{
+  "lane": "markparts",
+  "files": ["src/lib/marketplace/busySceneCutout.ts"],
+  "kind": "equivalent",
+  "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): the point outline moved into pointObjectOutline unchanged, and joinObjectParts (new, pointObjectParts.ts) may add neighbouring parts of the clicked object. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
+}
