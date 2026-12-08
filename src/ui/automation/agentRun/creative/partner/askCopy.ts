@@ -72,9 +72,10 @@ export const ASK_COPY = Object.freeze({
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
-  selectedArea: 'Selected Area',
+  /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
+  selectedArea: 'This Area',
   keepToSelectedArea: 'Keep It to This Area',
-  wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
+  wholePhoto: 'This Photo', reviewedArea: 'This Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
   showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',

@@ -1,0 +1,27 @@
+// @vitest-environment jsdom
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { useAskKeep } from './useAskKeep';
+
+/** "Undo that" on a draft leaves the draft's operations in place at zero: the photo shows as it was. */
+function zeroed(view: CreativeAssignmentViewV1): CreativeAssignmentViewV1 {
+  const draft = view.currentDraft!;
+  const operations = draft.graph.operations.map(operation => ({ ...operation, ...Object.fromEntries(
+    Object.entries(operation).filter(([key, value]) => typeof value === 'number' && /Permille$|MilliEv$/u.test(key)).map(([key]) => [key, 0])) }));
+  return { ...view, currentDraft: { ...draft, graph: { ...draft.graph, operations } } } as CreativeAssignmentViewV1;
+}
+
+describe('Ask Keep on a draft that changes nothing', () => {
+  it('offers Keep for a real draft and not for one whose every change is back at zero', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    expect(view.currentDraft!.graph.operations.length).toBeGreaterThan(0);
+    const real = renderHook(() => useAskKeep({ view, onKeep: vi.fn(), progressing: false }));
+    expect(real.result.current.samePhoto).toBe(false);
+    expect(real.result.current.canKeep).toBe(true);
+    const undone = renderHook(() => useAskKeep({ view: zeroed(view), onKeep: vi.fn(), progressing: false }));
+    expect(undone.result.current.samePhoto).toBe(true);
+    expect(undone.result.current.canKeep).toBe(false);
+  });
+});

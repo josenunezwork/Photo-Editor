@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 
 /** Presentation guard only; every Keep is revalidated at the host's private boundary. */
@@ -49,17 +50,32 @@ export interface AskKeepOptions {
  * The one Keep gesture's state and action, lifted out of the decision slot so that a second control (MAGIC1's bar over
  * the photo) is the same action with the same enablement rather than a copy that can drift.
  */
+/**
+ * "Undo that" on a draft keeps the draft's operations and sets each amount to zero, so the photo shows as it was while
+ * the runtime still offers its Keep. Such a draft has nothing to keep. A kind with no amount field never counts as zero.
+ */
+function draftChangesNothing(view: CreativeAssignmentViewV1): boolean {
+  const operations = view.currentDraft?.graph.operations ?? [];
+  return operations.length > 0 && operations.every(operation => {
+    if (operation.kind === 'invert') return operation.enabled === false;
+    const fields = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind] ?? [];
+    const values = operation as unknown as Readonly<Record<string, unknown>>;
+    return fields.length > 0 && fields.every(field => (values[field] ?? 0) === 0);
+  });
+}
+
 export function useAskKeep({ view, onKeep, progressing, comparing = false }: AskKeepOptions): AskKeepControl {
   const pendingRef = useRef<string | null>(null);
   const [pendingReview, setPendingReview] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const pending = pendingReview !== null && pendingReview === view.publicationReview?.reviewId;
-  const canKeep = askCanReviewKeep(view) && !pending && !progressing && !comparing;
+  const unchanged = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && draftChangesNothing(view);
+  const canKeep = askCanReviewKeep(view) && !unchanged && !pending && !progressing && !comparing;
   const checking = !canKeep && !pending && !comparing && view.publication !== 'committing'
     && (progressing || view.currentDraft !== null) && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
   const samePhoto = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && view.currentDraft !== null
-    && !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input';
+    && (unchanged || !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input');
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
     : samePhoto ? ASK_COPY.samePhoto
     : !view.actions.keep.enabled ? ASK_REFUSAL_COPY[view.actions.keep.reason] : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];

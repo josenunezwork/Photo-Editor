@@ -153,6 +153,39 @@ export function clearAskMarkedArea(
   emit();
 }
 
+/**
+ * After a Keep, moves an Ask-marked area from the photo it was marked on to the kept photo, so the next request
+ * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`, or the
+ * Keep changed the photo's size, because the mask no longer lines up with the pixels.
+ */
+export function rebindAskMarkedAreaAfterKeep(
+  before: Pick<Document, 'id' | 'revision'> | null,
+  kept: Pick<Document, 'id' | 'revision' | 'width' | 'height'> | null,
+): void {
+  const entry = state.entry;
+  if (
+    entry === null
+    || before === null
+    || kept === null
+    || entry.documentId !== before.id
+    || entry.revision !== before.revision
+    || kept.id !== entry.documentId
+    || kept.width !== entry.width
+    || kept.height !== entry.height
+  ) {
+    clearAskMarkedArea();
+    return;
+  }
+  state = {
+    ...state,
+    entry: { ...entry, revision: kept.revision },
+    toolMode: 'idle',
+    finding: false,
+    pendingRequest: null,
+  };
+  emit();
+}
+
 export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
   const nextPending = toolMode === 'idle' ? null : state.pendingRequest;
   if (state.toolMode === toolMode && state.pendingRequest === nextPending) return;
