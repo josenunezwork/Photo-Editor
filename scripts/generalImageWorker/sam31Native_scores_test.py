@@ -222,7 +222,7 @@ class DetectionScoreTransferParity(unittest.TestCase):
         self.assertTrue(native.should_run_adaptive_text([], 1000, 1000, 'window'))
 
     def test_tiling_skipped_for_one_confident_singular_match_but_kept_for_multi_instance(self):
-        # w15-backpack: "red fuel can", one 0.935 box at 0.85% of the frame. The primary pass already resolved it.
+        # One confident (0.935) primary-pass box for a singular name at 0.85% of the frame: the primary pass already resolved it.
         one = [{'score': 0.9345, 'bbox': {'x': 0, 'y': 8, 'width': 82, 'height': 203}, 'area': 13356}]
         self.assertFalse(native.should_run_adaptive_text(one, 1536, 1024, 'red fuel can'))
         # Plural / multi-instance wording keeps the tile pass even for one confident seed (crumbs).

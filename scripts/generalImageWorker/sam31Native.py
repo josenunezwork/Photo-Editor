@@ -133,7 +133,8 @@ def is_multi_instance_query(text):
 def should_run_adaptive_text(accepted_boxes, width, height, text):
     if is_strict_prompt(text):
         return False
-    # One confident (>= 0.9) match for a singular name is the answer: tiling only adds ~2.8 s (w15-backpack, "red fuel can").
+    # One confident (>= 0.9) primary-pass match for a singular name is the answer; tiling costs seconds. Measured on w15-backpack
+    # the primary box is only 0.80 (tiling lifts it to 0.935), so that photo still tiles: this does not claim it.
     if len(accepted_boxes) == 1 and accepted_boxes[0]['score'] >= SINGLE_CONFIDENT_SCORE and not is_multi_instance_query(text):
         return False
     total_pixels = width * height

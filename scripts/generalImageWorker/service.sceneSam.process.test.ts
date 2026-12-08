@@ -244,6 +244,51 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     }
   });
 
+  it('runs SAM once per (photo, name) when the same names are asked again over HTTP', async () => {
+    const width = 300;
+    const height = 300;
+    const rgba = new Uint8Array(width * height * 4);
+    const source = encodeGeneralImagePixels(width, height, rgba)!;
+    const sourceSha256 = createHash('sha256').update(rgba).digest('hex');
+    const { sam31 } = createSam31Harness(width, height);
+    let samCalls = 0;
+    const segment = async (req: Sam31Request): Promise<Sam31Response> => {
+      samCalls += 1;
+      const alpha = new Uint8Array(width * height);
+      alpha.fill(255, 100 * width + 50, 100 * width + 250);
+      return {
+        version: SAM31_VERSION, requestId: req.requestId, sourceSha256: req.source.sha256,
+        width: req.source.width, height: req.source.height, modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text',
+        masks: [{ alpha8Base64: bytesToBase64(alpha), score: 0.9, scoreKind: 'detector-confidence' }],
+        detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
+      };
+    };
+    const port = await freePort();
+    activeService = createGeneralImageWorkerService({
+      origin: TEST_ORIGIN, port, token: TEST_TOKEN,
+      backend: { status: async () => candidateFixtureStatus, propose: vi.fn(), imageEdit: vi.fn() },
+      runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
+      sam31: { ...sam31, segment },
+    });
+    await activeService.listen();
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      headers.set('Origin', TEST_ORIGIN);
+      return originalFetch(rawUrl.replace('http://127.0.0.1:48732', `http://127.0.0.1:${port}`), { ...init, headers });
+    }) as typeof fetch;
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
+    for (let pass = 0; pass < 3; pass++) {
+      for (const text of ['wooden table', 'mug', 'spoon']) {
+        const result = await worker.sceneSamQuery!({ version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source, sourceSha256, text }, new AbortController().signal);
+        expect(result.kind === 'masks' && result.masks.length).toBe(1);
+      }
+    }
+    expect(samCalls).toBe(3);
+  });
+
   it('resolves find, auto-people, and glass-pane queries on a non-plain scene with 0 outside-matte delta', async () => {
     const photo = makeScenePhoto(128, 128);
     const { sam31, seenRequests } = createSam31Harness(128, 128);
