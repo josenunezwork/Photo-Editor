@@ -112,6 +112,30 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
   return newProjectMethodVersion(definition, 'on-device');
 }
 
+/**
+ * The person's "If a photo is too small" and "Maximum enlargement" choices, written over a Look the engine authored, so
+ * the samples, the saved Look and the batch run all use them. A choice the person never made leaves the engine's own
+ * value (or the runner default) in place; an explicit choice wins over whatever the engine wrote.
+ */
+export function withPersonSizeChoice(
+  definition: Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }>,
+  settings: Pick<HandBuiltMethodSettings, 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill'>,
+): Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v6' }> {
+  const { maxEnlargement, whenTooSmall, keepSizeMinFill } = settings;
+  if (maxEnlargement === undefined && whenTooSmall === undefined && keepSizeMinFill === undefined) return definition;
+  const { artifact } = definition;
+  const nextWhenTooSmall = whenTooSmall ?? artifact.whenTooSmall;
+  const nextMinFill = keepSizeMinFill ?? artifact.keepSizeMinFill ?? (nextWhenTooSmall === 'keep-size' ? KEEP_SIZE_MIN_FILL : undefined);
+  const next = parseStoredGeneralImageMethodDefinition({ ...definition, artifact: {
+    ...artifact,
+    ...(maxEnlargement !== undefined ? { maxEnlargement } : {}),
+    ...(nextWhenTooSmall !== undefined ? { whenTooSmall: nextWhenTooSmall } : {}),
+    ...(nextMinFill !== undefined ? { keepSizeMinFill: nextMinFill } : {}),
+  } });
+  if (!next || next.schema !== 'general-image-method-v6') throw new Error('The size choice could not be applied to this look.');
+  return next;
+}
+
 export async function newProjectMethodVersion(definition: GeneralImageMethodDefinition, model: string): Promise<GeneralImageMethodVersion> {
   const contentDigest = await digestGeneralImageMethodDefinition(definition);
   const version = parseStoredGeneralImageMethodVersion({ methodId: newProjectMethodId(), version: 1,
