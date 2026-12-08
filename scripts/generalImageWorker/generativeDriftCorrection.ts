@@ -149,8 +149,9 @@ function isUniformSourceRing(source: Uint8Array, samples: readonly number[]): bo
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
  * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
  * any person mask; every other byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few
- * calibration pixels after structural exclusion (2; the drift reported is then the whole pool's when the mask has at
- * least 64 pixels and the pool at least 5000, else the agreeing pixels'), a fit that does not
+ * calibration pixels after structural exclusion (2; the drift reported is then the pool's, over pool pixels farther
+ * than the 9x9 local mean's reach from the mask, when the mask has at least 64 pixels and at least 5000 such pool
+ * pixels remain, else the agreeing pixels'), a fit that does not
  * lower the calibration median local-mean deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency
  * exposure/white-balance envelope (5).
  * When the boundary ring is a uniform background and global calibration skips, a bounded per-channel linear-light
@@ -215,7 +216,16 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
     if (isUniformSourceRing(source, poolSamples) && poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
       return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.uniformBoundaryRefused);
     }
-    return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+    // The reported drift reads only pool pixels whose 9x9 local mean holds no mask pixel: a thin collar around a large
+    // mask can hold 5000 pixels that all see the edit. Too few such pixels keeps main's value.
+    const touchesMask = dilate(inside, width, height, LOW_BAND_RADIUS);
+    const far = pool.filter(index => touchesMask[index] === 0);
+    if (far.length < MIN_CALIBRATION_PIXELS) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+    const farStride = Math.max(1, Math.ceil(far.length / MAX_FIT_SAMPLES));
+    const farSamples = far.filter((_, at) => at % farStride === 0);
+    const farSource = lowBand(source, source, width, height, farSamples), farCandidate = lowBand(candidate, source, width, height, farSamples);
+    const farBefore = quantile(Float64Array.from(farSamples, (_, at) => deltaE(farSource, at * 3, farCandidate, at * 3)), 0.5);
+    return result(output, farBefore, farBefore, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
   }
 
   const uniformFallback = (): GenerativeDriftCorrection | null => {
