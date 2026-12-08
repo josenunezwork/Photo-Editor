@@ -938,7 +938,8 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.submit(draft.closest('form')!);
     await waitFor(() => expect(liveStatus().textContent).toContain(COPY.directionExpired));
     expect((screen.getByLabelText(COPY.continuationDirection) as HTMLInputElement).value).toBe('Keep the lettering crisp');
-    expect(screen.getByRole('button', { name: COPY.continueAssignment })).toBeTruthy();
+    // The kept draft is a direction, so the box's one button continues in it (ENGINEPANEL).
+    expect(screen.getByRole('button', { name: ACTION_COPY.continueWithDirection })).toBeTruthy();
     cleanup();
 
     const exhausted = liveController({ ...idle, taskId: 'task-2', phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls });

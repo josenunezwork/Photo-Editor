@@ -8,9 +8,7 @@ import {
   type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
 import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
-import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import type { Layer, LayerProgram, PartAtlas, ResolvedMatte, ResolveMatteFn, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, LayerProgram, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { generalImageUpscaleRequestForSource, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
@@ -99,10 +97,10 @@ import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { summarizeBoundedVerifierScore } from './boundedVerifierScore';
 import { assertDevPath } from './calibrationData';
 import {
+  createFrozenReplayRecorder,
   expandRoiMaskToFullFrame,
   parseCompetitionRankInstructions,
   serializeFrozenAtlasMeta,
-  writeFrozenReplayCapture,
 } from './frozenCapture';
 import { auditCatalogueReceipts } from './catalogueJudgeComparability';
 import {
@@ -167,7 +165,6 @@ import type {
   EvalTaskSet,
   OutsideChangeReport,
   RecordedCandidate,
-  RecordedCompetitionRankPick,
   RecordedDeliveryGateCall,
   RecordedExperimentCall,
   RecordedImageEditCall,
@@ -1833,14 +1830,10 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     ? downsampleWholePhotoRgba(nativeSource.data, nativeSource.width, nativeSource.height, workingWidth, workingHeight)
     : nativeSource.data;
   const workingSourceSha256 = createHash('sha256').update(workingRgba).digest('hex');
-  const captureFrozenReplay = evalTaskSplit(task) === 'dev';
-  const capturedPrograms = new Map<number, { mode: 'plan' | 'repair' | 'diff' | 'final'; program: LayerProgram }>();
-  const capturedRankPicks: RecordedCompetitionRankPick[] = [];
-  let observedWorkingAtlas = null as PartAtlas | null;
-  const observedWorkingMattes = new Map<string, ResolvedMatte>();
-  let pendingProgramTurn = null as { turnIndex: number; mode: 'plan' | 'repair' | 'diff' } | null;
-  let lastObservedProgram = null as LayerProgram | null;
-  let lastRetainedFrame = null as GeneralImageRetainedFrame | null;
+  // Development tasks only: the recorder is the one the live task uses, so both leave the same capture.
+  const replayRecorder = evalTaskSplit(task) === 'dev'
+    ? createFrozenReplayRecorder({ runKey, workingWidth, workingHeight, workingSourceSha256 })
+    : null;
 
   if (workingWidth * workingHeight > GENERAL_IMAGE_LIMITS.maxPixels) {
     throw new Error(`Source image ${sourcePhotoPath} exceeds worker pixel limit.`);
@@ -1964,47 +1957,8 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
             const routeProvider = turn.receipt.provider
               ?? status.modelRouting[request.routing.route].provider
               ?? status.provider;
-            let capturedTurnProgramFile: string | undefined;
-            if (captureFrozenReplay) {
-              if (p.kind === 'layer-program-plan') {
-                const candidateProgram = parseLayerProgram({
-                  programId: `turn-${turnIndex}`,
-                  sourceSha256: workingSourceSha256,
-                  steerEpoch: 0,
-                  intent: p.intent,
-                  queries: p.queries,
-                  pre: p.pre,
-                  reframe: p.reframe,
-                  post: p.post,
-                  attempts: [],
-                });
-                if (candidateProgram) {
-                  capturedPrograms.set(turnIndex, { mode: 'plan', program: candidateProgram });
-                  capturedTurnProgramFile = `runs/${runKey}/programs/${turnIndex}.json`;
-                }
-                pendingProgramTurn = { turnIndex, mode: 'plan' };
-              } else if (p.kind === 'layer-program-repair' || p.kind === 'layer-program-repair-findings' || p.kind === 'layer-program-diff') {
-                const mode = p.kind === 'layer-program-diff' ? 'diff' as const : 'repair' as const;
-                pendingProgramTurn = { turnIndex, mode };
-                const baseProgram = request.layerProgram?.currentProgram ? parseLayerProgram(request.layerProgram.currentProgram) : null;
-                if (baseProgram) {
-                  capturedPrograms.set(turnIndex, { mode, program: baseProgram });
-                  capturedTurnProgramFile = `runs/${runKey}/programs/${turnIndex}.json`;
-                }
-              } else if (p.kind === 'layer-program-rank') {
-                const parsedInstructions = parseCompetitionRankInstructions(request.layerProgram?.review?.instructions);
-                capturedRankPicks.push({
-                  turnIndex,
-                  layerId: parsedInstructions.layerId,
-                  winner: p.decision.winner,
-                  winnerSourceKind: parsedInstructions.candidateSourceKinds[p.decision.winner] ?? null,
-                  ranking: [...p.decision.ranking],
-                  candidateLabels: request.layerProgram?.review?.candidateLabels ? [...request.layerProgram.review.candidateLabels] : [],
-                  candidateSourceKinds: parsedInstructions.candidateSourceKinds,
-                  reason: p.decision.reason,
-                });
-              }
-            }
+            const capturedTurnProgramFile = replayRecorder?.observeProposal(turnIndex, request, p)
+              ? `runs/${runKey}/programs/${turnIndex}.json` : undefined;
             for (const diagnostic of turn.receipt.proposalDiagnostics ?? []) {
               process.stderr.write(`[eval] ${runKey} model-proposal-repaired ${formatGeneralImageProposalDiagnostic(diagnostic)}\n`);
             }
@@ -2572,18 +2526,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   let keepingLayerProgram: GeneralImageCandidate | null = null;
   let keptLayerProgramImage: RgbaImage | null = null;
   const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
-  const observingResolveMatte: ResolveMatteFn = (where, protect, atlas, grid, confirmation) => {
-    const resolved = resolveMatte(where, protect, atlas, grid, confirmation);
-    if (captureFrozenReplay && grid === 'working') {
-      if (atlas.workingSize.width === workingWidth && atlas.workingSize.height === workingHeight) observedWorkingAtlas = atlas;
-      observedWorkingMattes.set(JSON.stringify([where, protect ?? null]), {
-        ...resolved,
-        alpha: resolved.alpha.slice(),
-        band: resolved.band.slice(),
-      });
-    }
-    return resolved;
-  };
   const controller = createGeneralImageTaskController(wrappedWorker, {
     ...canvasStub.port,
     async publish(publication) {
@@ -2625,9 +2567,9 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     taskTimeoutMs: controllerTaskTimeoutMs,
     onRetainedFrame: (pixels, frame) => {
       framed.set(pixels, frame);
-      if (captureFrozenReplay) lastRetainedFrame = frame;
+      replayRecorder?.onRetainedFrame(pixels, frame);
     },
-    ...(captureFrozenReplay ? { layerProgramHooks: { resolveMatte: observingResolveMatte } } : {}),
+    ...(replayRecorder ? { layerProgramHooks: { resolveMatte: replayRecorder.resolveMatte } } : {}),
     ...(!dryRun ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
@@ -2726,16 +2668,11 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   let firstDraftKind: EvalTaskRunRecord['firstDraftKind'] = null;
   const unsub = controller.subscribe(() => {
     const view = controller.getSnapshot();
-    if (captureFrozenReplay && view.layerProgram && view.layerProgram !== lastObservedProgram) {
-      lastObservedProgram = view.layerProgram;
-      const parsed = parseLayerProgram(view.layerProgram);
-      if (parsed && pendingProgramTurn) {
-        const turnIndex = pendingProgramTurn.turnIndex;
-        capturedPrograms.set(turnIndex, { mode: pendingProgramTurn.mode, program: parsed });
-        const idx = plannerTurns.findIndex(turn => turn.turnIndex === turnIndex);
-        if (idx >= 0 && !plannerTurns[idx]!.layerProgramFile) {
-          plannerTurns[idx] = { ...plannerTurns[idx]!, layerProgramFile: `runs/${runKey}/programs/${turnIndex}.json` };
-        }
+    const boundTurnIndex = replayRecorder?.observeView(view) ?? null;
+    if (boundTurnIndex !== null) {
+      const idx = plannerTurns.findIndex(turn => turn.turnIndex === boundTurnIndex);
+      if (idx >= 0 && !plannerTurns[idx]!.layerProgramFile) {
+        plannerTurns[idx] = { ...plannerTurns[idx]!, layerProgramFile: `runs/${runKey}/programs/${boundTurnIndex}.json` };
       }
     }
     const round = view.roundTrajectory?.rounds.at(-1);
@@ -2872,21 +2809,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   const totalMs = relMs();
   if (removalMasks) await removalMasks.save(join(masksDir, 'removal'));
 
-  const capturedReplay = captureFrozenReplay
-    ? await writeFrozenReplayCapture({
-        runDir,
-        runKey,
-        workingWidth,
-        workingHeight,
-        capturedPrograms,
-        capturedRankPicks,
-        pendingProgramTurn,
-        finalProgram: view.layerProgram,
-        retainedFrame: (selected ? framed.get(selected.pixels) : undefined) ?? lastRetainedFrame,
-        observedWorkingMattes,
-        observedWorkingAtlas,
-      })
-    : undefined;
+  const capturedReplay = await replayRecorder?.write(runDir, view, selected?.pixels);
 
   // Save all candidates and reconstruct full-size result if whole-photo scaling applied.
   const recordedCandidates: RecordedCandidate[] = [];

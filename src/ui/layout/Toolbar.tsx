@@ -635,13 +635,13 @@ export function Toolbar() {
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
-            className="focus-ring-within focus-within:shadow-[0_0_0_2px_var(--bg-app),0_0_0_4px_var(--accent-hover)] absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
             onChange={setBackgroundColor}
             target="background"
           />
           <ToolbarColorSwatch
-            className="focus-ring-within focus-within:shadow-[0_0_0_2px_var(--bg-app),0_0_0_4px_var(--accent-hover)] absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
+            className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
             onChange={setForegroundColor}
             target="foreground"

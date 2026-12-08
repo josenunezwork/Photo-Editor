@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, steerGeneralImageUpscale } from '@/lib/automation/generalImage/upscale';
 import { CREATIVE_ASSIGNMENT_FOLLOW_UP_SCALE_V1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { isAskKeepConfirmation, isAskRepeatOnOtherPhotos } from '@/lib/automation/agent/creativePartner/steeringPhrases';
@@ -50,8 +51,9 @@ import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/cre
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
+import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -1848,8 +1850,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} imageSpentMicros={view.imageCostMicros} /> : null;
   const retryRecipient =state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
-  const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
-    allowImageServices ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff, imageHoldCopy, `${SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}.`].filter(Boolean).join(' ') : null;
+  // ENGINEPANEL: two sentences that keep every fact needed to consent; the image hold is the line above them.
+  const retryDisclosure = canRetry || canRetryExpired ? `${RECOVERY_COPY.retrySharing(retryRecipient, sharePreviews)} ${RECOVERY_COPY.retryCharges(generalImageModelMoney(maxModelCostMicros), Boolean(allowImageServices && imageService))}` : null;
   const attachedReferences = useMemo(() => assets.filter(asset => asset.role === 'reference'), [assets]);
   const sendCardReferences = useMemo<readonly GeneralImageSendCardReference[]>(
     () => attachedReferences.map(asset => ({
@@ -2004,6 +2006,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // request is what happened when no result headline is shown; under a headline it is the first thing to check.
   const resultPhase = view?.phase === 'ready' || view?.phase === 'partial';
   const headlineShown = resultPhase && selected !== null && !partialDraftNote;
+  const partialProgressLine = view ? generalImagePartialProgressLine(view, selected) : null;
   const attention = view !== null && needsAttention(view, taskError);
   const failureCard = (part: 'sentence' | 'actions') => view ? <GeneralImageFailureCard part={part}
     view={view} help={failureHelp}
@@ -2191,14 +2194,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   {/* MAGIC1 E3, from facts only: this request was sent without previews and the model is asking. */}
                   {!sharePreviews && !sourceSeed && !revisionHandoff ? <div data-general-image-blind="true" className="flex flex-wrap items-center gap-2 border-t border-accent-muted pt-2">
                     <p className="text-[12px] leading-5 text-primary">{SEND_COPY.blindQuestion}</p>
-                    <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
+                    <button type="button" className={`${direction.trim() ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
                     <GeneralImagePaidHoldDisclosure entry="let-it-see" summary={letItSeeHoldSummary} inline />
                   </div> : null}
-                  {question.options.length > 0 ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} /> : null}
-                  <div className="flex flex-wrap gap-2">
+                  {/* The options' cost ends their row, so it reads as theirs and not as a repeat of the line above. */}
+                  <div className="flex flex-wrap items-center gap-2">
                     {question.options.map(option => <button key={option} type="button"
                       className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
                       onClick={() => void answer(option)}>{option}</button>)}
+                    {question.options.length > 0 ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline /> : null}
                   </div>
                 </section>
               ) : null}
@@ -2210,6 +2214,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               >{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline}</p> : null}
               {attention && !headlineShown ? failureCard('sentence') : null}
               {(view.phase === 'ready' || view.phase === 'partial') && presentedSelected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
+              {/* ENGINEPANEL: what is left of a partial result is one line here, not only inside collapsed Details. */}
+              {partialProgressLine ? <p data-general-image-partial-progress="true" title={partialProgressLine} className="truncate text-[12px] leading-4 text-secondary">{partialProgressLine}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -2344,6 +2350,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 const startAgainClass = hasOtherPrimaryAction ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
                 // ASKTOUR2: the failure card below offers Try Again (the same request again) with its own hold and reason.
                 const retryInFailureCard = presented === 'failed' && attention && failureHelp?.action === 'try-again';
+                // ENGINEPANEL: after Stop, the box's button continues the same request (empty) or in a typed direction,
+                // with its cost beside it; a Start Again here would be a second way to do the same thing.
+                const continuedFromBox = canContinueStopped && !requiresGeneralImageFreshTask(view);
                 const handleStartAgain = () => {
                   if (canContinueStopped) {
                     void continueAssignment(false);
@@ -2368,7 +2377,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       </div>
                     ) : null}
                     {startAgainReason && !retryInFailureCard ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
-                    {view.notice?.kind !== 'image-provider-refused' && !retryInFailureCard ? <div className="flex flex-wrap items-center gap-2">
+                    {view.notice?.kind !== 'image-provider-refused' && !retryInFailureCard && !continuedFromBox ? <div className="flex flex-wrap items-center gap-2">
                       <button type="button" data-general-image-start-again="true" className={`${startAgainClass} min-h-11 w-fit`} disabled={startAgainDisabled} onClick={handleStartAgain}>{COPY.startAgain}</button>
                       <GeneralImagePaidHoldDisclosure entry="start-again" summary={startAgainHoldSummary} inline />
                     </div> : null}
@@ -2386,12 +2395,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
                   activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} />
               ) : null}
-              <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
+              <details data-general-image-details="true" open={detailsOpen} className="group/details border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
                   // Closing it at Keep (addition C) is not the person's choice, so it is not remembered.
                   if (keptClosedDetails.current && !open) { keptClosedDetails.current = false; return; }
                   keptClosedDetails.current = false; writeTaskDetailsOpen(open); }}>
-                <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
+                {/* The flex summary hides the native marker, which left "Details" reading as an empty heading (ENGINEPANEL). */}
+                <summary className="focus-ring flex min-h-11 cursor-pointer items-center gap-1 text-[12px] font-medium text-primary"><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary transition-transform group-open/details:rotate-90" />{COPY.details}</summary>
                 <div className="grid gap-3">
               {(view.phase === 'ready' || view.phase === 'partial') && view.notice === null ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.transitionPending} onClick={requestNewAssignment}>{COPY.newTask}</button> : null}
               {view.candidates.length > 1 ? <CandidateStrip view={view} selected={selected} onSelect={candidateId => state.controller?.selectCandidate(candidateId)} /> : null}

@@ -293,7 +293,8 @@ describe('GeneralImageActionBar', () => {
   it('uses one continuation action for a typed direction', () => {
     const onContinue = vi.fn();
     render(<GeneralImageActionBar {...props({ direction: 'Continue with the lighter sign', onContinue, view: view('stopped') })} />);
-    expect(screen.getAllByRole('button', { name: COPY.continueAssignment })).toHaveLength(1);
+    // ENGINEPANEL: with a direction typed, the one button says it continues in that direction.
+    expect(screen.getAllByRole('button', { name: /^Continue/u }).map(button => button.textContent)).toEqual([ACTION_COPY.continueWithDirection]);
     fireEvent.submit(screen.getByLabelText(COPY.continuationDirection).closest('form')!);
     expect(onContinue).toHaveBeenCalledWith(false);
   });
