@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5cd6e5522a90926c34e80d93a9cbca57dee48a78",
-  "editorRevision": "5cd6e5522a90926c34e80d93a9cbca57dee48a78",
+  "qualifiedBase": "d292dcd5a62e14c8f8e1488bcbfec9f157052289",
+  "editorRevision": "d292dcd5a62e14c8f8e1488bcbfec9f157052289",
   "files": [
     {
       "path": "index.html",
@@ -6356,13 +6356,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "ba9e40ef66238bcb1b489d0e003fe2cac0c50d716d47130375ba4e3728959805",
-      "bytes": 93605
+      "sha256": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf",
+      "bytes": 95302
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
-      "sha256": "df9923abf95838ab3afbf1736b0c8bb75c8ecb77fa8120ee6a73c41226699fd3",
-      "bytes": 69045
+      "sha256": "4bf88fb9be424a3093d628393e5567ddb3541f37fe5329b3277d5455871d8441",
+      "bytes": 69820
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramReplayChecks.ts",
