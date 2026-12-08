@@ -1289,7 +1289,7 @@ export function evaluateLiveGuardRatchet(
 }
 
 export async function runPaidCarrierCassetteReplayCheck(
-  options: Readonly<{ manifestDir?: string; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
+  options: Readonly<{ manifestDir?: string; generate?: typeof generateBank; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
 ): Promise<RuntimeGateCheckResult> {
   return timed('paid-carrier-cassette-replay', async (): Promise<CheckOutcome> => {
     const manifestDir = await assertDevelopmentPath(options.manifestDir ?? PAID_CARRIER_BANK_DIR);
@@ -1302,7 +1302,9 @@ export async function runPaidCarrierCassetteReplayCheck(
     const changed: string[] = [];
     let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
     try {
-      const generated = await generateBank(bank);
+      const generated = await (options.generate ?? generateBank)(bank);
+      const pinned = new Set(entries.map(entry => entry.name));
+      for (const item of generated) if (!pinned.has(item.name)) changed.push(`${item.name}: generated but not pinned in the manifest`);
       for (const entry of entries) {
         if (!generated.some(item => item.name === entry.name)) { changed.push(`${entry.name}: in the manifest but no longer generated`); continue; }
         const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
