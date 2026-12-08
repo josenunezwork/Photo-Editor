@@ -134,7 +134,7 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros } from './imageRouteAvailability';
+import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -730,7 +730,7 @@ export function regionalCallStepsUpTo2K(input: Readonly<{
   ceiling2KMicros: number;
 }>): boolean {
   const { imageService, matte, width, height } = input;
-  if (imageService?.provider !== 'gemini' || !/-auto-v\d+$/u.test(imageService.executionRevision)) return false;
+  if (imageService?.provider !== 'gemini' || !isGeminiAutoSizeRevision(imageService.executionRevision)) return false;
   if (!(input.ceiling2KMicros >= REGIONAL_2K_RESERVATION_MICROS) || matte.length !== width * height) return false;
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -1289,7 +1289,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     // imageServiceCapacity(true) shrinks the price ceiling to the remainder; a regional call needs its full ceiling.
     const regionalRouteOpen = () => status.imageService !== null
       && (ports.imageRouteBlocker ? ports.imageRouteBlocker() === null : ports.imageServiceCapacity(true));
-    const regional2K = status.imageService?.provider === 'gemini' && /-2k-/u.test(status.imageService.executionRevision);
+    const regional2K = status.imageService?.provider === 'gemini' && isGemini2KRevision(status.imageService.executionRevision);
     const regionalCeiling = () => Math.min(
       status.imageService ? regionalImageCallCeilingMicros(status.imageService) : 0,
       ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,

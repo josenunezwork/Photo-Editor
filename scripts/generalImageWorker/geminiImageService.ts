@@ -1,7 +1,7 @@
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { archivePaidProviderInputs, archivePaidProviderResponse, paidCarrierDiagnostics } from './paidResponseArchive';
 import { runWorkerRaster } from './computePool';
-import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiNoImageActualCost, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiNoImageActualCost, geminiRegional2KCostBound, geminiRegionalLowCostBound, geminiTotalsOnlyCost } from './imagePrices';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import {
@@ -1508,7 +1508,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       const noImageActual = !payloadHasImage && modelMatches && imageActual === null
         ? geminiNoImageActualCost(model, rawPayloadUsage)
         : null;
-      const actual = imageActual ?? noImageActual;
+      // Totals that parse without a valid breakdown settle at the larger of their conservative price and the quote, as actual.
+      const totalsOnly = imageActual === null && noImageActual === null && modelMatches ? geminiTotalsOnlyCost(model, rawPayloadUsage) : null;
+      const actual = imageActual ?? noImageActual ?? (totalsOnly ? { ...totalsOnly, chargedMicros: Math.max(totalsOnly.chargedMicros, boundMicros) } : null);
       const invalidUsage = rawPayloadUsage !== undefined && actual === null;
       // On full-frame calls, HTTP 200 with NO image and NO usage settles at the published single-image price (estimated).
       // Crop-only calls stay fail-closed at the regional upper-bound quote whenever usage is missing or malformed.

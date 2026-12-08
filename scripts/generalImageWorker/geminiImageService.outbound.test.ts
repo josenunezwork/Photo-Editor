@@ -116,6 +116,37 @@ describe('Gemini outbound request bytes', () => {
     expect(digest).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
   });
 
+  it('sends Nano Banana 3 the same regional removal wire shape on its own model, with no max_output_tokens', async () => {
+    const width = 400, height = 300;
+    const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([(x * 7 + y * 3) % 256, (x * 2 + y * 11) % 256, (x * 5 + 40) % 256, 255], offset);
+      if (x >= 180 && x < 220 && y >= 130 && y < 160) maskBytes[offset + 3] = 255;
+    }
+    const nb3 = 'gemini-nano-banana-3';
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${nb3}` }] }), { status: 200 });
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ model: nb3, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    expect(imageService.executionRevision).toMatch(/-nb3-v1$/u);
+    await outboundDigest(adapter, {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
+      source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(width, height, maskBytes)!, id: 'mask', name: 'Mask', role: 'mask' },
+      imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
+    }, sent);
+    const body = JSON.parse(sent[0]!) as { model: string; input: { type: string; mime_type?: string; text?: string }[]; generation_config: Record<string, unknown> };
+    expect(body.model).toBe(nb3);
+    expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
+    expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* remove that defect/u);
+    expect(body.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+  });
+
   it('a soft zone leaves the regional removal wire byte-identical, and a soft zone off the photo grid is refused before any POST', async () => {
     const width = 400, height = 300;
     const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length), zoneBytes = new Uint8Array(rgba.length);
