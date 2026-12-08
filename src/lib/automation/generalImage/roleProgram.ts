@@ -1244,6 +1244,12 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
           : { role: ref.role, ...(ref.selection !== undefined ? { selection: ref.selection } : {}) })
       : { part: ref.part };
 
+  // A reference to one of this program's own queries resolves only to what that query lifted to. It never falls
+  // through to a scene part or a role word with the same id: `{ part: 'logo' }` naming clicks is not the logo role.
+  // Ids are collected up front because a diff or repair can list a query before the query it is scoped by.
+  const declaredQueryIds = new Set<PartId>(program.queries.map(entry => entry.id));
+  const autoPeopleQueryIds = new Set<PartId>();
+
   const mapPartRef = (ref: PartRef, liftedQueryIds: ReadonlySet<PartId>): RoleRef | null => {
     if ('pick' in ref) {
       const mapped = pickToRole.get(ref.pick);
@@ -1255,6 +1261,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       return cloneRoleRef(mapped);
     }
     if (singleProductPartIds.has(ref.part)) return null;
+    if (declaredQueryIds.has(ref.part) && !liftedQueryIds.has(ref.part) && !autoPeopleQueryIds.has(ref.part)) return null;
     const known = partToRole.get(ref.part);
     if (known) return cloneRoleRef(known);
     if (liftedQueryIds.has(ref.part)) return { part: ref.part };
@@ -1264,52 +1271,67 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
     return single ? { role: inferred, selection: 'one' } : { role: inferred };
   };
 
-  // Lift generalizable queries (never storing single-photo `near` boxes, `mark-stroke`, or `person-selection`).
+  // Lift generalizable queries. Every PartQuery kind has a case, so a new kind fails typecheck instead of falling
+  // through to `partToSymbolicRole` and being remembered as whatever role its id spells (`logo`, `caption`).
   const liftedQueries: NamedRoleQuery[] = [];
   const liftedQueryIds = new Set<PartId>();
   const ungeneralizableQueryIds = new Set<PartId>();
 
   for (const entry of program.queries) {
     const q: PartQuery = entry.query;
-    if (q.kind === 'mark-stroke' || q.kind === 'person-selection') {
-      ungeneralizableQueryIds.add(entry.id);
-      continue;
-    }
-    if (q.kind === 'auto-people') {
-      partToRole.set(entry.id, { role: 'person' });
-      continue;
-    }
-    if (q.kind === 'auto-hardware' || q.kind === 'interior-holes') {
-      const inside = mapPartRef(q.inside, liftedQueryIds);
-      if (!inside) {
+    switch (q.kind) {
+      // Strokes and a person selection belong to this photo. Clicks (`sam-points`) and a sampled seed colour
+      // (`color-region`) are coordinates on this photo, not a role on the next one. RoleQuery has no form for
+      // `scattered-defects` or `attached-shadow`, so replay could not re-ground them: a speck search is fenced by
+      // its `near` box or seeded by this photo's review, and a shadow `of` one grounded part is not the scene's
+      // `cast-shadow` role. Storing any of these as a role would replay a different region.
+      case 'mark-stroke':
+      case 'person-selection':
+      case 'sam-points':
+      case 'color-region':
+      case 'scattered-defects':
+      case 'attached-shadow':
         ungeneralizableQueryIds.add(entry.id);
         continue;
-      }
-      liftedQueries.push({ id: entry.id, query: { kind: q.kind, inside } });
-      liftedQueryIds.add(entry.id);
-      continue;
-    }
-    if (q.kind === 'capability-mask') {
-      liftedQueries.push({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
-      liftedQueryIds.add(entry.id);
-      continue;
-    }
-    if (q.kind === 'find') {
-      // The containing part can still hold multiple instances; it cannot replace a photo-specific point.
-      if (q.near !== undefined) {
-        ungeneralizableQueryIds.add(entry.id);
+      case 'auto-people':
+        partToRole.set(entry.id, { role: 'person' });
+        autoPeopleQueryIds.add(entry.id);
+        continue;
+      case 'auto-hardware':
+      case 'interior-holes': {
+        const inside = mapPartRef(q.inside, liftedQueryIds);
+        if (!inside) {
+          ungeneralizableQueryIds.add(entry.id);
+          continue;
+        }
+        liftedQueries.push({ id: entry.id, query: { kind: q.kind, inside } });
+        liftedQueryIds.add(entry.id);
         continue;
       }
-      const within = q.within ? mapPartRef(q.within, liftedQueryIds) : undefined;
-      if (q.within && !within) {
-        ungeneralizableQueryIds.add(entry.id);
+      case 'capability-mask':
+        liftedQueries.push({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
+        liftedQueryIds.add(entry.id);
+        continue;
+      case 'find': {
+        // The containing part can still hold multiple instances; it cannot replace a photo-specific point.
+        if (q.near !== undefined) {
+          ungeneralizableQueryIds.add(entry.id);
+          continue;
+        }
+        const within = q.within ? mapPartRef(q.within, liftedQueryIds) : undefined;
+        if (q.within && !within) {
+          ungeneralizableQueryIds.add(entry.id);
+          continue;
+        }
+        liftedQueries.push({
+          id: entry.id,
+          query: { kind: 'find', noun: q.noun.trim(), count: q.count, ...(within ? { within } : {}) },
+        });
+        liftedQueryIds.add(entry.id);
         continue;
       }
-      liftedQueries.push({
-        id: entry.id,
-        query: { kind: 'find', noun: q.noun.trim(), count: q.count, ...(within ? { within } : {}) },
-      });
-      liftedQueryIds.add(entry.id);
+      default:
+        return unreachableQueryKind(q);
     }
   }
 
@@ -1508,6 +1530,12 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
   };
 
   return parseRoleProgram(candidate, { bindRememberedGeometry: true });
+}
+
+/** Type-level exhaustiveness for the generalize loop: a PartQuery kind without a case fails typecheck here. */
+function unreachableQueryKind(query: never): null {
+  void query;
+  return null;
 }
 
 function sourceKindTag(source: Source): string {
