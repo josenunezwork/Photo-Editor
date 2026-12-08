@@ -78,6 +78,8 @@ export function isNativeResolutionKeepExecution(
   for (const patch of execution.retainedPatches) {
     if (patch.nativeRoi !== undefined) continue;
     const replay = patch.nativeReplay;
+    // Compression repair reruns on native pixels or writes nothing (operationPlanRunner applyRetainedMaskedPatch).
+    if (replay?.kind === 'compression-repair') continue;
     if (!replay || (replay.kind !== 'surface-asset' && replay.kind !== 'flat-asset')) return false;
     const { width: w, height: h } = patch.roi;
     let minX = w, minY = h, maxX = -1, maxY = -1;
@@ -372,10 +374,16 @@ function* renderPublication(
 ) {
   const frame = steps.find(step => step.kind === 'frame')?.frame;
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
+  // Every step copies on write, so a raster never changes after it is yielded: upscale each one once per run.
+  const upscaled = new Map<RgbaImage, RgbaImage>();
   function* frameRaster(raster: RgbaImage): Generator<ModelFrame, RgbaImage, RgbaImage> {
     if (!frame || !framedSize) return raster;
     if (!retainedLayerUpscale(frame)) return renderRetainedOperationFrame(raster, framedSize, frame);
-    return yield { raster, output: framedSize, frame };
+    const known = upscaled.get(raster);
+    if (known) return known;
+    const result: RgbaImage = yield { raster, output: framedSize, frame };
+    upscaled.set(raster, result);
+    return result;
   }
   const retainedTransform = frame && framedSize ? retainedFrameTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) => {
