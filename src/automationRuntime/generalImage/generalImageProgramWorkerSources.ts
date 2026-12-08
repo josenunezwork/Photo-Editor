@@ -34,6 +34,8 @@ interface ProgramWorkerSources {
   readonly source: GeneralImageAsset;
   readonly workingBytes: Uint8Array;
   readonly nativeSize: Size;
+  /** Native-photo reader for device ops that must measure the native grid (`op:repair-compression`). */
+  readonly readNativeRoi?: (roi: PixelRect) => Promise<Uint8Array | null>;
   readonly assets: readonly GeneralImageAsset[];
   readonly layerSources: readonly GeneralImageWorkerLayerSourceKind[];
   readonly sceneModel: SceneModel | null;
@@ -874,6 +876,9 @@ function workerSourcesForStage(
       nativeSize: stage?.frame?.requestedSize ?? nativeSize,
       fullPhoto: photo,
       signal,
+      // The working grid must be the photo's own grid scaled, so a reframed stage never reads native pixels.
+      ...(input.readNativeRoi && !stage?.frame && photo.width === source.width && photo.height === source.height
+        ? { readNativeRoi: input.readNativeRoi } : {}),
       resolveAsset: resolveAssetForSource,
       ...(markReplace ? { markReplace } : {}),
       ...(dispatchWorkerRecolor ? { runWorkerRecolor: dispatchWorkerRecolor } : {}),
