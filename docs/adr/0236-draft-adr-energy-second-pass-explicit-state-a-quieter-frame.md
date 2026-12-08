@@ -1,4 +1,4 @@
-# Draft ADR — Energy, second pass: explicit state, a quieter frame, and where Keep goes
+# ADR 0236 — Draft ADR — Energy, second pass: explicit state, a quieter frame, and where Keep goes
 
 Status: draft (lane askenergy2), 2026-12-08. Decided under the owner's delegation after a look at the first
 pass on screen.
