@@ -279,7 +279,7 @@ describe('click contact seeds (a part the model sees as another object)', () => 
     expect(seeds).toContainEqual([45, 206]);
     expect(seeds).toContainEqual([33, 110]);
     // Above row 20 is row 13; right of the shade is column 186.
-    expect(seeds.map(([x, y]) => (y === 13 || x === 186 ? 1 : 0)).reduce((a, b) => a + b, 0)).toBe(2);
+    expect(seeds.filter(([x, y]) => y === 13 || x === 186)).toHaveLength(2);
     const speck = first.plane.slice();
     speck[250 * M + 250] = 8;
     expect(clickContactSeeds(speck, click, W, H)).toEqual(clickContactSeeds(first.plane, click, W, H));
