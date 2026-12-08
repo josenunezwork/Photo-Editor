@@ -103,6 +103,19 @@ describe('draft-choice dump adapter', () => {
 });
 
 describe('receipt adapter and fit', () => {
+  it('reads the kinds a live receipt records (the layer-source request kinds)', () => {
+    // Saved live receipts hold remove-mark / donor / lama; before the map they yielded no observation at all.
+    const item = competitionFromReceipt(OPAQUE_SAM, receipt([
+      { kind: 'remove-mark', refused: true }, { kind: 'donor', refused: true }, { kind: 'lama', refused: false },
+      { kind: 'somebody-else', refused: true },
+    ]));
+    expect(item.observations).toEqual([
+      { features: OPAQUE_SAM, sourceKind: 'op:remove-mark', outcome: 'refused' },
+      { features: OPAQUE_SAM, sourceKind: 'inpaint:donor', outcome: 'refused' },
+      { features: OPAQUE_SAM, sourceKind: 'inpaint:lama', outcome: 'admitted' },
+    ]);
+  });
+
   it('counts refusals as failures and other outcomes as admitted, ignoring summaries and unknown kinds', () => {
     const item = competitionFromReceipt(OPAQUE_SAM, receipt([
       { kind: 'op:remove-mark', refused: true }, { kind: 'inpaint:lama', refused: false }, { kind: 'source:generative', refused: true },

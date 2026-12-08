@@ -7,7 +7,7 @@ import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -94,11 +94,12 @@ import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
-import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
+import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
+import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, ownsLayerMaskReviewMenuClose, requestLayerMaskReview, retireLayerMaskReviewFromPanel } from '@/ui/dialogs/layerMaskReviewStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
@@ -985,7 +986,9 @@ export function LayersPanel() {
   const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState('');
+  // The draft lives in the rename field, not in panel state, so a keystroke
+  // re-renders the field alone; commit reads the latest draft from here.
+  const renameValueRef = useRef('');
   const renameCancelledRef = useRef(false);
   const renameExitFocusRef = useRef<RenameExitFocusClaim | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
@@ -1800,14 +1803,14 @@ export function LayersPanel() {
     renameExitFocusRef.current = null;
     renameCancelledRef.current = false;
     setRenamingLayerId(layer.id);
-    setRenameValue(layer.name);
+    renameValueRef.current = layer.name;
   };
   const cancelRename = (input?: HTMLInputElement) => {
     const claim = captureRenameExitFocus(renamingLayerId, input);
     renameCancelledRef.current = true;
     armRenameExitFocus(claim);
     setRenamingLayerId(null);
-    setRenameValue('');
+    renameValueRef.current = '';
   };
   const commitRename = (layerId: string, input?: HTMLInputElement) => {
     const claim = captureRenameExitFocus(layerId, input);
@@ -1818,7 +1821,7 @@ export function LayersPanel() {
     }
 
     const layer = findLayerById(document?.layers, layerId);
-    const trimmed = renameValue.trim();
+    const trimmed = renameValueRef.current.trim();
 
     try {
       if (trimmed && trimmed !== layer?.name) {
@@ -1831,7 +1834,7 @@ export function LayersPanel() {
 
     armRenameExitFocus(claim);
     setRenamingLayerId(null);
-    setRenameValue('');
+    renameValueRef.current = '';
   };
   const closeDeleteConfirmation = () => {
     deleteConfirmationOwnerRef.current = null;
@@ -2105,6 +2108,80 @@ export function LayersPanel() {
       </button>
     </Tooltip>
   );
+
+  // One identity for the panel's life, so a memoised row skips every layer
+  // action that does not change its own props (see LayerRow).
+  const rowHandlers = useStableHandlers({
+    onContextAction: runContextAction,
+    onContextOpen: (layer: Layer) => {
+      retireLayerRowActionFocus();
+      if (layer.id !== useEditorStore.getState().activeLayerId && canvasDraftIsOpen()) return;
+      activateLayerForAction(layer.id);
+    },
+    onDragEnd: () => retireLayerDrag(),
+    onDragOver: (layer: Layer, event: DragEvent<HTMLElement>) => {
+      if (event.dataTransfer.types.includes('application/x-gimpshop-mask')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; return; }
+      overLayerDrag(event, layer);
+    },
+    onDragStart: (layer: Layer, event: DragEvent<HTMLElement>) => {
+      retireLayerRowActionFocus();
+      startLayerDrag(event, layer.id);
+    },
+    onDrop: (layer: Layer, event: DragEvent<HTMLElement>) => {
+      const sourceId = event.dataTransfer.getData('application/x-gimpshop-mask');
+      if (sourceId) { event.preventDefault(); event.stopPropagation(); useEditorStore.getState().copyLayerMask(sourceId, layer.id); return; }
+      dropLayerDrag(event, layer);
+    },
+    onKeyDown: (layer: Layer, event: KeyboardEvent<HTMLDivElement>) => handleLayerKeyDown(layer.id, event),
+    onRenameCommit: (layerId: string) => commitRename(layerId),
+    onRenameKeyDown: (layer: Layer, event: KeyboardEvent<HTMLInputElement>) => {
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+        return;
+      }
+
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        commitRename(layer.id, event.currentTarget);
+      }
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelRename(event.currentTarget);
+      }
+    },
+    onRenameStart: (layer: Layer) => startRename(layer),
+    onRenameValueChange: (value: string) => { renameValueRef.current = value; },
+    onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
+    onSelectPixels: (layer: Layer) => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); },
+    onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
+      activateLayerForAction(layer.id);
+      if (event.ctrlKey || event.metaKey) {
+        void useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
+        return;
+      }
+      if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
+      setActiveEditTarget({ kind: 'mask', layerId: layer.id });
+    },
+    onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id)),
+    onToggleCollapse: (layer: Layer) => toggleGroupCollapsed(layer.id),
+    onToggleVisibility: (layer: Layer, solo: boolean, button: HTMLButtonElement) => {
+      if (solo) {
+        runLayerRowAction(button, layer.id, 'visibility-solo', () => isolateLayerVisibility(layer.id));
+        announceVisibilityResult(layer.name + ' shown alone.');
+        return;
+      }
+
+      runLayerRowAction(button, layer.id, layer.visible ? 'visibility-hide' : 'visibility-show', () => setLayerVisibility(layer.id, !layer.visible));
+      announceVisibility(layer);
+    },
+  });
+  // What only an open context menu reads. Rows do not subscribe to it, so a
+  // document or selection change reaches the menus that are open, not every row.
+  const rowMenuContext = useMemo<LayerRowMenuContextValue | null>(() => (document ? {
+    document, hasSelection, onContextAction: rowHandlers.onContextAction, selectedLayerCount: selectionCount, selectedLayerIds: selectedLayerIdSet,
+  } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
@@ -2595,93 +2672,38 @@ export function LayersPanel() {
             ref={layerListRef}
             role="treegrid"
           >
-            {layers.map((layer) => (
-              <LayerRow
-                active={layer.id === activeLayerId}
-                canDrag={!layerFilterActive}
-                document={document}
-                dragging={draggingLayerIds.includes(layer.id)}
-                dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
-                focusable={layer.id === focusableLayerId}
-                forceExpanded={layerFilterActive}
-                hasSelection={hasSelection}
-                key={layer.id}
-                layer={layer}
-                matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
-                onContextAction={runContextAction}
-                onContextOpen={() => {
-                  retireLayerRowActionFocus();
-                  if (layer.id !== useEditorStore.getState().activeLayerId && canvasDraftIsOpen()) return;
-                  activateLayerForAction(layer.id);
-                }}
-                onDragEnd={() => retireLayerDrag()}
-                onDragOver={(event) => {
-                  if (event.dataTransfer.types.includes('application/x-gimpshop-mask')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; return; }
-                  overLayerDrag(event, layer);
-                }}
-                onDragStart={(event) => {
-                  retireLayerRowActionFocus();
-                  startLayerDrag(event, layer.id);
-                }}
-                onDrop={(event) => {
-                  const sourceId = event.dataTransfer.getData('application/x-gimpshop-mask');
-                  if (sourceId) { event.preventDefault(); event.stopPropagation(); useEditorStore.getState().copyLayerMask(sourceId, layer.id); return; }
-                  dropLayerDrag(event, layer);
-                }}
-                onKeyDown={(event) => handleLayerKeyDown(layer.id, event)}
-                onRenameCommit={commitRename}
-                onRenameKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-                    return;
-                  }
-
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    commitRename(layer.id, event.currentTarget);
-                  }
-
-                  if (event.key === 'Escape') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    cancelRename(event.currentTarget);
-                  }
-                }}
-                onRenameStart={() => startRename(layer)}
-                onRenameValueChange={setRenameValue}
-                onSelect={(event) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); }}
-                onSelectPixels={() => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); }}
-                onSelectMask={(event) => {
-                  activateLayerForAction(layer.id);
-                  if (event.ctrlKey || event.metaKey) {
-                    void useEditorStore.getState().selectFromActiveLayerMask(event.shiftKey && event.altKey ? 'intersect' : event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace');
-                    return;
-                  }
-                  if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
-                  setActiveEditTarget({ kind: 'mask', layerId: layer.id });
-                }}
-                onToggleMaskEnabled={(button) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id))}
-                onToggleCollapse={() => toggleGroupCollapsed(layer.id)}
-                maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
-                pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
-                onToggleVisibility={(solo, button) => {
-                  if (solo) {
-                    runLayerRowAction(button, layer.id, 'visibility-solo', () => isolateLayerVisibility(layer.id));
-                    announceVisibilityResult(layer.name + ' shown alone.');
-                    return;
-                  }
-
-                  runLayerRowAction(button, layer.id, layer.visible ? 'visibility-hide' : 'visibility-show', () => setLayerVisibility(layer.id, !layer.visible));
-                  announceVisibility(layer);
-                }}
-                renaming={renamingLayerId === layer.id}
-                renameValue={renameValue}
-                selected={selectedLayerIdSet.has(layer.id)}
-                selectedLayerCount={selectionCount}
-                thumbnail={thumbnails[layer.id]}
-                treeIndex={layerTreeIndex}
-              />
-            ))}
+            <LayerRowMenuContext.Provider value={rowMenuContext}>
+            {layers.map((layer) => {
+              const blockingGroupName = layerRowBlockingAncestorName(layerTreeIndex, layer.id);
+              const selected = selectedLayerIdSet.has(layer.id);
+              const thumbnail = thumbnails[layer.id];
+              return (
+                <LayerRow
+                  active={layer.id === activeLayerId}
+                  batchVisibilityCount={selected && selectionCount > 1 ? selectionCount : 0}
+                  blockingGroupName={layer.visible ? blockingGroupName : null}
+                  canDrag={!layerFilterActive}
+                  clippingBaseName={layer.clipToBelow && document ? clippingBaseForLayer(document.layers, layer.id)?.name ?? null : null}
+                  depth={layerRowDepth(layerTreeIndex, layer.id)}
+                  dragging={draggingLayerIds.includes(layer.id)}
+                  dropIndicator={dropIndicator?.layerId === layer.id ? dropIndicator.position : null}
+                  focusable={layer.id === focusableLayerId}
+                  forceExpanded={layerFilterActive}
+                  groupChildCount={layer.type === 'group' ? layerRowChildCount(layerTreeIndex, layer.id) : undefined}
+                  handlers={rowHandlers}
+                  key={layer.id}
+                  layer={layer}
+                  maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
+                  matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
+                  pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
+                  renaming={renamingLayerId === layer.id}
+                  selected={selected}
+                  thumbnailLayer={thumbnail?.layer}
+                  thumbnailMask={thumbnail?.mask}
+                />
+              );
+            })}
+            </LayerRowMenuContext.Provider>
           </div>
         )}
         </ScrollArea.Viewport>
@@ -2850,25 +2872,24 @@ export function LayersPanel() {
  */
 // ── 4. Context Menu Surfaces ──────────────────────────────────────────────────
 
-function LayerContextMenuBody({
-  document,
-  hasSelection,
-  layer,
-  onContextAction,
-  selected,
-  selectedLayerCount,
-}: {
+interface LayerRowMenuContextValue {
   document: Document;
   hasSelection: boolean;
-  layer: Layer;
   onContextAction: (layer: Layer, action: string) => void;
-  selected: boolean;
   selectedLayerCount: number;
-}) {
+  selectedLayerIds: ReadonlySet<string>;
+}
+
+const LayerRowMenuContext = createContext<LayerRowMenuContextValue | null>(null);
+
+function LayerContextMenuBody({ layer }: { layer: Layer }) {
   const maskClipboard = useEditorStore(state => state.maskClipboard);
+  const context = useContext(LayerRowMenuContext);
+  if (!context) return null;
+  const { document, hasSelection, onContextAction, selectedLayerCount, selectedLayerIds } = context;
   return (
     <LayerContextMenuEntries
-      items={contextMenuItems(document, layer, hasSelection, selected, selectedLayerCount, Boolean(maskClipboard))}
+      items={contextMenuItems(document, layer, hasSelection, selectedLayerIds.has(layer.id), selectedLayerCount, Boolean(maskClipboard))}
       layer={layer}
       onContextAction={onContextAction}
     />
@@ -2938,84 +2959,114 @@ function LayerContextMenuEntries({
 
 // ── 5. Layer Row Contracts and Rendering ──────────────────────────────────────
 
+/** Row handlers, one identity for the panel's life; each receives the row's layer. */
+interface LayerRowHandlers {
+  onContextAction: (layer: Layer, action: string) => void;
+  onContextOpen: (layer: Layer) => void;
+  onDragEnd: () => void;
+  onDragOver: (layer: Layer, event: DragEvent<HTMLElement>) => void;
+  onDragStart: (layer: Layer, event: DragEvent<HTMLElement>) => void;
+  onDrop: (layer: Layer, event: DragEvent<HTMLElement>) => void;
+  onKeyDown: (layer: Layer, event: KeyboardEvent<HTMLDivElement>) => void;
+  onRenameCommit: (layerId: string) => void;
+  onRenameKeyDown: (layer: Layer, event: KeyboardEvent<HTMLInputElement>) => void;
+  onRenameStart: (layer: Layer) => void;
+  onRenameValueChange: (value: string) => void;
+  onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => void;
+  onSelectPixels: (layer: Layer) => void;
+  onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
+  onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => void;
+  onToggleCollapse: (layer: Layer) => void;
+  onToggleVisibility: (layer: Layer, solo: boolean, button: HTMLButtonElement) => void;
+}
+
+/**
+ * Plain values only, so `memo` skips every row an action does not touch: a
+ * layer click re-renders the row that lost the selection and the one that
+ * gained it. Anything derived from the whole document (depth, group child
+ * count, blocking group, clipping base) is resolved by the panel per row;
+ * passing the document or the tree index would change every row's props on
+ * every edit. The context menu reads the document through LayerRowMenuContext
+ * when it opens.
+ */
 interface LayerRowProps {
   active: boolean;
+  /** Selection size when this row is selected inside a multi-selection, else 0. */
+  batchVisibilityCount: number;
+  /** The hidden ancestor group that keeps this visible layer from drawing, else null. */
+  blockingGroupName: string | null;
   canDrag: boolean;
-  document: Document;
+  clippingBaseName: string | null;
+  depth: number;
   dragging: boolean;
   dropIndicator: LayerDropPosition | null;
   focusable: boolean;
   forceExpanded: boolean;
-  hasSelection: boolean;
+  groupChildCount: number | undefined;
+  handlers: LayerRowHandlers;
   layer: Layer;
   matchedSearch: boolean;
   renaming: boolean;
-  renameValue: string;
   selected: boolean;
-  selectedLayerCount: number;
-  thumbnail?: { layer?: string; mask?: string };
-  treeIndex: LayerTreeRowIndex;
-  onContextAction: (layer: Layer, action: string) => void;
-  onContextOpen: () => void;
-  onDragEnd: () => void;
-  onDragOver: (event: DragEvent<HTMLElement>) => void;
-  onDragStart: (event: DragEvent<HTMLElement>) => void;
-  onDrop: (event: DragEvent<HTMLElement>) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
-  onRenameCommit: (layerId: string) => void;
-  onRenameKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
-  onRenameStart: () => void;
-  onRenameValueChange: (value: string) => void;
-  onSelect: (event: MouseEvent<HTMLElement>) => void;
-  onSelectPixels: () => void;
-  onSelectMask: (event: React.MouseEvent<HTMLButtonElement>) => void;
-  onToggleMaskEnabled: (button: HTMLButtonElement) => void;
-  onToggleCollapse: () => void;
-  onToggleVisibility: (solo: boolean, button: HTMLButtonElement) => void;
+  thumbnailLayer: string | undefined;
+  thumbnailMask: string | undefined;
   maskActive: boolean;
   pixelActive: boolean;
 }
 
-function LayerRow({
+/**
+ * The rename input. It owns the draft so typing re-renders only this field;
+ * each keystroke still reports the draft to the panel, which commits it.
+ */
+function LayerRenameField({ handlers, layer }: { handlers: LayerRowHandlers; layer: Layer }) {
+  const [value, setValue] = useState(layer.name);
+  return (
+    <input
+      // The field replaces the row's name cell, so the layer name that
+      // would otherwise name it is gone from the DOM while it is open.
+      // Same string the rename trigger builds, so the name a user hears
+      // before and during the rename is the same.
+      aria-label={'Rename ' + layer.name}
+      autoFocus
+      className="focus-ring h-6 w-full rounded border border-accent bg-input px-1.5 text-[12px] text-primary"
+      onBlur={() => handlers.onRenameCommit(layer.id)}
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        setValue(next);
+        handlers.onRenameValueChange(next);
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={(event) => handlers.onRenameKeyDown(layer, event)}
+      onPointerDown={(event) => event.stopPropagation()}
+      value={value}
+    />
+  );
+}
+
+const LayerRow = memo(function LayerRow({
   active,
+  batchVisibilityCount,
+  blockingGroupName,
   canDrag,
-  document,
+  clippingBaseName,
+  depth,
   dragging,
   dropIndicator,
   focusable,
   forceExpanded,
-  hasSelection,
+  groupChildCount,
+  handlers,
   layer,
   matchedSearch,
   renaming,
-  renameValue,
   selected,
-  selectedLayerCount,
-  thumbnail,
-  treeIndex,
-  onContextAction,
-  onContextOpen,
-  onDragEnd,
-  onDragOver,
-  onDragStart,
-  onDrop,
-  onKeyDown,
-  onRenameCommit,
-  onRenameKeyDown,
-  onRenameStart,
-  onRenameValueChange,
-  onSelect,
-  onSelectPixels,
-  onSelectMask,
-  onToggleMaskEnabled,
-  onToggleCollapse,
-  onToggleVisibility,
+  thumbnailLayer,
+  thumbnailMask,
   maskActive,
   pixelActive,
 }: LayerRowProps) {
-  const depth = layerRowDepth(treeIndex, layer.id);
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
-  const groupChildCount = layer.type === 'group' ? layerRowChildCount(treeIndex, layer.id) : undefined;
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
@@ -3024,22 +3075,20 @@ function LayerRow({
   // The compositor skips a hidden or zero-opacity group entry whole, so an open
   // eye on one of its descendants promises pixels that are never drawn. The
   // closed-eye case already reads correctly, so only an open eye is annotated.
-  const blockingGroupName = layerRowBlockingAncestorName(treeIndex, layer.id);
   const blockedByGroup = layer.visible && blockingGroupName !== null;
   const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true, omitLabeledColor: true });
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
-  const batchVisibilityMeta = selected && selectedLayerCount > 1
+  const batchVisibilityMeta = batchVisibilityCount > 1
     ? {
-        ariaLabel: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers',
-        tooltip: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers',
+        ariaLabel: (layer.visible ? 'Hide ' : 'Show ') + batchVisibilityCount.toString() + ' selected layers',
+        tooltip: (layer.visible ? 'Hide ' : 'Show ') + batchVisibilityCount.toString() + ' selected layers',
       }
     : visibilityMeta;
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
   const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
     : pixelActive && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
-  const clippingBase = layer.clipToBelow ? clippingBaseForLayer(document.layers, layer.id) : null;
 
   return (
     <ContextMenu.Root>
@@ -3071,13 +3120,13 @@ function LayerRow({
           data-layer-id={layer.id}
           data-layer-name={layer.name}
           draggable={canDrag}
-          onClick={onSelect}
-          onContextMenu={onContextOpen}
-          onDragEnd={onDragEnd}
-          onDragOver={onDragOver}
-          onDragStart={onDragStart}
-          onDrop={onDrop}
-          onKeyDown={onKeyDown}
+          onClick={(event) => handlers.onSelect(layer, event)}
+          onContextMenu={() => handlers.onContextOpen(layer)}
+          onDragEnd={handlers.onDragEnd}
+          onDragOver={(event) => handlers.onDragOver(layer, event)}
+          onDragStart={(event) => handlers.onDragStart(layer, event)}
+          onDrop={(event) => handlers.onDrop(layer, event)}
+          onKeyDown={(event) => handlers.onKeyDown(layer, event)}
           role="row"
           tabIndex={focusable ? 0 : -1}
           title={canDrag ? undefined : REORDER_UNDER_FILTER_REFUSAL}
@@ -3122,7 +3171,7 @@ function LayerRow({
                 aria-label={batchVisibilityMeta.ariaLabel}
                 onClick={(event: MouseEvent<HTMLButtonElement>) => {
                   event.stopPropagation();
-                  onToggleVisibility(event.altKey, event.currentTarget);
+                  handlers.onToggleVisibility(layer, event.altKey, event.currentTarget);
                 }}
                 tabIndex={focusable ? 0 : -1}
                 type="button"
@@ -3141,15 +3190,15 @@ function LayerRow({
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
-                  onSelectPixels();
+                  handlers.onSelectPixels(layer);
                 }}
                 tabIndex={focusable ? 0 : -1}
                 type="button"
               >
                 {layer.type === 'group' ? (
                   <FolderIcon aria-hidden="true" className="h-4 w-4 text-accent-hover" />
-                ) : thumbnail?.layer ? (
-                  <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.layer} />
+                ) : thumbnailLayer ? (
+                  <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailLayer} />
                 ) : (
                   <ImagePlus aria-hidden="true" className="h-4 w-4 text-accent-muted" />
                 )}
@@ -3169,28 +3218,13 @@ function LayerRow({
           */}
           <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
-              <input
-                // The field replaces the row's name cell, so the layer name that
-                // would otherwise name it is gone from the DOM while it is open.
-                // Same string the rename trigger builds, so the name a user hears
-                // before and during the rename is the same.
-                aria-label={'Rename ' + layer.name}
-                autoFocus
-                className="focus-ring h-6 w-full rounded border border-accent bg-input px-1.5 text-[12px] text-primary"
-                onBlur={() => onRenameCommit(layer.id)}
-                onChange={(event) => onRenameValueChange(event.currentTarget.value)}
-                onClick={(event) => event.stopPropagation()}
-                onFocus={(event) => event.currentTarget.select()}
-                onKeyDown={onRenameKeyDown}
-                onPointerDown={(event) => event.stopPropagation()}
-                value={renameValue}
-              />
+              <LayerRenameField handlers={handlers} layer={layer} />
             ) : (
               <div className="relative flex min-w-0 items-center gap-1">
                 {layer.clipToBelow ? (
-                  <Tooltip content={'Clipped to ' + (clippingBase?.name ?? 'the sibling below')} side="left">
+                  <Tooltip content={'Clipped to ' + (clippingBaseName ?? 'the sibling below')} side="left">
                     <span
-                      aria-label={'Clipped to ' + (clippingBase?.name ?? 'the sibling below')}
+                      aria-label={'Clipped to ' + (clippingBaseName ?? 'the sibling below')}
                       className="grid h-5 w-5 shrink-0 place-items-center text-accent-hover"
                       role="img"
                     >
@@ -3214,7 +3248,7 @@ function LayerRow({
                       className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={(event) => {
                         event.stopPropagation();
-                        onToggleCollapse();
+                        handlers.onToggleCollapse(layer);
                       }}
                       tabIndex={focusable ? 0 : -1}
                       type="button"
@@ -3233,17 +3267,17 @@ function LayerRow({
                     )}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onSelect(event);
+                      handlers.onSelect(layer, event);
                     }}
                     onDoubleClick={(event) => {
                       event.stopPropagation();
-                      onRenameStart();
+                      handlers.onRenameStart(layer);
                     }}
                     onKeyDown={(event) => {
                       if (event.key === 'F2') {
                         event.preventDefault();
                         event.stopPropagation();
-                        onRenameStart();
+                        handlers.onRenameStart(layer);
                       }
                     }}
                     tabIndex={focusable ? 0 : -1}
@@ -3259,7 +3293,7 @@ function LayerRow({
                     className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-hover text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
-                      onRenameStart();
+                      handlers.onRenameStart(layer);
                     }}
                     tabIndex={focusable ? 0 : -1}
                     type="button"
@@ -3308,17 +3342,17 @@ function LayerRow({
                   onClick={(event) => {
                     event.stopPropagation();
                     if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
-                      onToggleMaskEnabled(event.currentTarget);
+                      handlers.onToggleMaskEnabled(layer, event.currentTarget);
                       return;
                     }
 
-                    onSelectMask(event);
+                    handlers.onSelectMask(layer, event);
                   }}
                   tabIndex={focusable ? 0 : -1}
                   type="button"
                 >
                   {!layer.maskEnabled ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" viewBox="0 0 32 32"><path d="M2 2L30 30M30 2L2 30" stroke="currentColor" strokeWidth="3" /></svg> : null}
-                  {thumbnail?.mask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail.mask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                  {thumbnailMask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailMask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
                 </button>
               </Tooltip>
             ) : null}
@@ -3336,19 +3370,12 @@ function LayerRow({
             if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();
           }}
         >
-          <LayerContextMenuBody
-            document={document}
-            hasSelection={hasSelection}
-            layer={layer}
-            onContextAction={onContextAction}
-            selected={selected}
-            selectedLayerCount={selectedLayerCount}
-          />
+          <LayerContextMenuBody layer={layer} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>
   );
-}
+});
 
 // ── 6. Shared Panel Button ─────────────────────────────────────────────────────
 

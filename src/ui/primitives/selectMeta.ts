@@ -11,6 +11,16 @@ export interface SelectMetaOptionGroup {
 export const DEFAULT_SELECT_PREVIEW_DESCRIPTION =
   'Move through options to preview. Press Enter or Space to apply, or Escape to restore.';
 
+/** The chosen option's label, or undefined when no option has `value` (Radix then shows nothing). */
+export function selectOptionLabel(
+  value: string,
+  options: SelectMetaOption[] = [],
+  groups: SelectMetaOptionGroup[] = [],
+): string | undefined {
+  return (options.find((option) => option.value === value)
+    ?? groups.flatMap((group) => group.options).find((option) => option.value === value))?.label;
+}
+
 export function selectDisplayLabel(
   value: string,
   options: SelectMetaOption[] = [],

@@ -41,6 +41,7 @@ import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
+import { missedSiblingProtectedFrame } from '@/lib/automation/generalImage/sources/missedSiblingProtection';
 import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
 import { rankCrops, rankCropsWithOptions, type RankCropsHotspot } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { buildVerificationDossier, type DossierRemovalWitness } from '@/lib/automation/generalImage/verificationDossier';
@@ -5112,7 +5113,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             // A paid removal (a generative Source that won its comparison) is read on the footprint of that comparison, and
             // joins only when that read flags it or names a hotspot, so a clean paid draft's review stays main's.
             for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
-              const witness = removalDraftDefects(activeProgram, layer.id, execution, undefined, { advisory: true });
+              const witness = removalDraftDefects(activeProgram, layer.id, execution, undefined, { advisory: true,
+                missedSiblingProtection: matte => missedSiblingProtectedFrame(atlas, layer.protect, matte) });
               const paidWitness = witness ? null : paidRemovalDossierWitness(activeProgram, layer, execution);
               if (witness) dossierWitnesses.push({ layerId: layer.id, witness });
               else if (paidWitness && (paidWitness.defect || (paidWitness.localHotspots?.length ?? 0) > 0)) {

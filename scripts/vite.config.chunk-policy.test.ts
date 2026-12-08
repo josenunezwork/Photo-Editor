@@ -1343,6 +1343,25 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetStorage.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts': ['agent-run-contracts', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectContextHandoffReview.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectContextSelectionControls.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SavedContextDraftAction.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SavedContextWordsReview.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/contextSelectionCopy.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/projectContextController.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/projectContextSelectionReviewModel.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/savedContextWordsCopy.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts': ['agent-ask-context', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
@@ -2098,4 +2117,35 @@ it('keeps static value imports of installed project screens out of first-use roo
       }
     }
   }
+});
+
+describe('the Ask project Context chunk stays off the Ask-open path', () => {
+  // A static value import of any `agent-ask-context` module from outside the set makes `agent-run` statically
+  // import the chunk, so every Ask open fetches it again and the byte budget it freed is silently spent.
+  const pinned = new Set<string>(MANUAL_CHUNK_SOURCE_PINS
+    .filter((pin) => pin.chunk === 'agent-ask-context' && pin.match === 'exact').map((pin) => pin.path));
+  const staticValueSpecifiers = (source: string): string[] => [
+    ...source.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type[\s{])([^;]*?)\s+from\s+['"]([^'"]+)['"]/gu),
+  ].flatMap(([, clause, specifier]) => {
+    const named = /^\{([\s\S]*)\}$/u.exec(clause!.trim());
+    const parts = named ? named[1]!.split(',').map((part) => part.trim()).filter(Boolean) : [];
+    return named && parts.length > 0 && parts.every((part) => part.startsWith('type ')) ? [] : [specifier!];
+  });
+  const resolveSource = (from: string, specifier: string, files: ReadonlySet<string>): string | undefined => {
+    const base = specifier.startsWith('@/') ? `src/${specifier.slice(2)}`
+      : specifier.startsWith('.') ? relative(process.cwd(), resolve(process.cwd(), from, '..', specifier)) : undefined;
+    return base === undefined ? undefined : [base, `${base}.ts`, `${base}.tsx`].find((path) => files.has(path));
+  };
+
+  it('is entered only through the workspace host\'s dynamic import', () => {
+    expect(pinned.size).toBe(19);
+    const files = new Set(sourceFiles(resolve(process.cwd(), 'src')));
+    const leaks = [...files].filter((file) => !pinned.has(file)).flatMap((file) => staticValueSpecifiers(readFileSync(file, 'utf8'))
+      .map((specifier) => resolveSource(file, specifier, files))
+      .filter((target): target is string => target !== undefined && pinned.has(target))
+      .map((target) => `${file} -> ${target}`));
+    expect(leaks).toEqual([]);
+    const host = readFileSync(resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx'), 'utf8');
+    expect(host).toContain("import('@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter')");
+  });
 });

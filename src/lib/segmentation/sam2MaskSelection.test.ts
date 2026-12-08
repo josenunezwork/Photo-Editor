@@ -91,6 +91,50 @@ describe('click rule (c0-first)', () => {
   });
 });
 
+describe('click rule: a thin thing lying on a surface', () => {
+  // First-decode stats measured on the thinselect set (real SAM 2.1 Tiny, 2026-12-08): per candidate
+  // [predicted IoU, coverage, frame edges, share inside candidate 0]; every candidate holds the click.
+  const measured = (rows: readonly (readonly [number, number, number, number])[]): PromptCandidateStats[] =>
+    rows.map(([iou, coverage, edges, insideFirst], index) => ({ index, iou, coverage, contains: 1, edges, insideFirst }));
+
+  it('takes the thin thing, not the surface c0 found beside it', () => {
+    // A spoon on its saucer: c0 is the saucer, c2 the whole spoon.
+    expect(pickClickCandidate(measured([[0.12, 0.207, 0, 1], [0.54, 0.024, 0, 0.49], [0.94, 0.031, 0, 0.44]]))).toBe(2);
+    // A chain on linen: c0 is the linen the chain encloses, c2 the chain.
+    expect(pickClickCandidate(measured([[0.05, 0.262, 1, 1], [0.49, 0.014, 0, 0.7], [0.74, 0.024, 0, 0.68]]))).toBe(2);
+    // A stroke point on a bag's strap: c0 is the backdrop between strap and bag, c1 the strap.
+    expect(pickClickCandidate(measured([[0.02, 0.403, 1, 1], [0.68, 0.011, 0, 0.08], [0.04, 0.047, 0, 0.58]]))).toBe(1);
+  });
+
+  it('keeps c0 when the confident small candidate is a part of c0, the model is unsure, or c0 is the backdrop', () => {
+    // Teapot handle, pendant: parts inside the whole object.
+    expect(pickClickCandidate(measured([[0.1, 0.412, 0, 1], [0.93, 0.038, 0, 0.95], [0.91, 0.038, 0, 0.95]]))).toBe(0);
+    expect(pickClickCandidate(measured([[0.13, 0.023, 0, 1], [0.95, 0.002, 0, 0.99], [0.84, 0.003, 0, 0.98]]))).toBe(0);
+    // Pickguard: c2 is partly outside c0, but the model is not confident about it.
+    expect(pickClickCandidate(measured([[0.15, 0.211, 0, 1], [0.98, 0.019, 0, 0.99], [0.54, 0.04, 0, 0.63]]))).toBe(0);
+    // A lamp cord: c0 is the backdrop; the cord-sized c1 scores 0.02 (left as it is: no signal to act on).
+    expect(pickClickCandidate(measured([[0.95, 0.193, 3, 1], [0.02, 0.004, 0, 0.71], [0.8, 0.182, 3, 0.99]]))).toBe(0);
+    // A backdrop click whose c1 is a confident piece of the same backdrop.
+    expect(pickClickCandidate(measured([[0.23, 0.634, 3, 1], [0.85, 0.113, 1, 1], [0.79, 0.147, 2, 0.99]]))).toBe(0);
+    // Stats without the inside share (older callers) read as inside: c0-first as before.
+    expect(pickClickCandidate(stats([[0.12, 0.207, 1], [0.54, 0.024, 1], [0.94, 0.031, 1]]))).toBe(0);
+  });
+
+  it('turns a stroke along a chain on linen into the chain', () => {
+    const W = 1536, H = 1024;
+    const at = (cx: number, cy: number) => ({ x: (cx * W) / M, y: (cy * H) / M });
+    // Each point's c0 is a patch of linen beside the chain (alternating sides); c2 is the chain, a 2-cell line.
+    const point = (cx: number, side: number): PromptPointDecode => ({
+      ...decodeOf([side ? [cx - 20, 100, cx + 20, 129] : [cx - 20, 127, cx + 20, 160], null, [40, 127, 220, 129]], [0.05, 0.3, 0.74]),
+      point: at(cx, 128),
+    });
+    const choice = selectStrokePlane([point(60, 0), point(100, 1), point(140, 0), point(180, 1)], W, H)!;
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(180 * 2);
+  });
+});
+
 describe('candidate statistics from logits', () => {
   it('measures coverage, click containment and frame edges on the 256 plane', () => {
     const decode = decodeOf([[64, 128, 128, 192], [0, 0, 256, 128], null], [0.5, 0.9, 0.1]);
@@ -98,6 +142,11 @@ describe('candidate statistics from logits', () => {
     expect(a).toMatchObject({ coverage: 1 / 16, contains: 1, edges: 0 });
     expect(b).toMatchObject({ coverage: 0.5, contains: 0, edges: 3 });
     expect(c).toMatchObject({ coverage: 0, contains: 0, edges: 0 });
+  });
+
+  it('measures the share of each candidate inside candidate 0', () => {
+    const decode = decodeOf([[0, 0, 100, 100], [50, 0, 150, 100], [0, 0, 20, 20]], [0.5, 0.9, 0.9]);
+    expect(promptCandidateStats(decode, [], 1024, 1024).map((s) => s.insideFirst)).toEqual([1, 0.5, 1]);
   });
 
   it('refuses a decoder answer of the wrong shape', () => {

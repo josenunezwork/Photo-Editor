@@ -3,7 +3,7 @@ import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
-import { folderCanvasEdge, headerLongEdge } from './auditSet';
+import { folderCanvasEdge, headerLongEdge, skippedEntries, type ReleaseSkipped } from './auditSet';
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
@@ -12,8 +12,17 @@ import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
 
 export { RELEASE_USAGE } from './releaseUsage';
+export type { ReleaseSkipped } from './auditSet';
 
 export interface ReleaseOptions { input: string; out: string; look?: string; concurrency?: number; jobs?: number; dryRun?: boolean }
+
+/**
+ * Prepare checks that hold a photo for Method. `components` is here because a corner logo Prepare did not recognise
+ * stays in the matte as a detached island: without it Prepare released the photo with the logo kept and the frame
+ * fitted around product plus logo (batchrun 2026-12-08: 14 of 15 such releases carried components:warn, 0 of 25 clean
+ * ones). Method, which removes logos, then handles the photo.
+ */
+export const RELEASE_BLOCKING_QC = ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'] as const;
 
 const MAX_RELEASE_WORKERS = 8;
 function workerNumber(name: string, value: number | undefined, max: number): number | undefined {
@@ -35,6 +44,12 @@ type PrepareRow = Pick<ImageRow, 'sourceImage' | 'listingId' | 'imageId' | 'stat
   outputs: readonly { path: string; sha256: string }[];
   exceptions: readonly { reason: string; blocking: boolean }[];
 };
+/** One stderr line per Method photo, in the same shape as `method run --json` progress. */
+export function methodProgressLine(progress: { completed: number; count: number; skipped: boolean; row: MethodRunRow }): void {
+  const { row } = progress;
+  const reason = row.status === 'written' ? '' : ` (${reasonText(row.holdReason ?? row.failures[0] ?? row.status)})`;
+  console.error(`Method [${progress.completed}/${progress.count}] ${progress.skipped ? 'resumed ' : ''}${row.status} ${JSON.stringify(row.source)}${reason}`);
+}
 interface ReleaseDependencies {
   prepare: (options: Options) => Promise<readonly PrepareRow[]>;
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
@@ -48,7 +63,9 @@ const dependencies: ReleaseDependencies = {
   },
   method: async options => {
     const { runMethodFiles } = await import('./methodRun');
-    return (await runMethodFiles(options)).rows;
+    // Method is the long stage (seconds per photo); without these lines a 300-photo release prints nothing for minutes.
+    console.error(`Method: ${options.sources?.length ?? 0} held original(s), ${options.jobs ?? 'default'} worker(s).`);
+    return (await runMethodFiles({ ...options, onProgress: methodProgressLine })).rows;
   },
 };
 
@@ -107,8 +124,9 @@ interface ReleaseRow {
 
 // Stage errors can carry a browser stack with the dev server's port, so a resumed run on another
 // port would report a different reason for the same photo; keep only the first line.
+// The browser's "page.evaluate: Error: " wrapper is plumbing, not part of what went wrong.
 function reasonText(reason: string): string {
-  return reason.split('\n', 1)[0]!.trim();
+  return reason.split('\n', 1)[0]!.trim().replace(/^page\.evaluate: (?:Error: )?/u, '');
 }
 
 // Qualification reasons carry per-photo measurements in brackets, which would give every photo its
@@ -116,12 +134,15 @@ function reasonText(reason: string): string {
 function reasonGroup(reason: string): string {
   const check = reason.replace(/\(.*\)$/su, '');
   if (check.includes('room-scene')) return 'room-scene';
+  // Each decoder names the file differently ("source.jpg", "source.png"), so a damaged folder made one group per extension.
+  if (/unable to decode image|could not be decoded/iu.test(check)) return 'source-unreadable';
   if (check.includes('source-enlargement-required') || check === 'source-too-small' || check === 'enlargement'
     || check === 'qualification:enlargement') return 'source-too-small';
   return check;
 }
 
-export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string) {
+export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string,
+  skipped: readonly ReleaseSkipped[] = []) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -158,10 +179,22 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     groups.set(group, [...(groups.get(group) ?? []), row.source]);
   }
   const held = rows.filter(row => row.status === 'held').length;
+  const skippedPhotos = skipped.filter(entry => entry.photo).length;
   return { schema: 'catalogue-release-v1', complete: !error, localOnly: true, providerRequests: 0, providerSpend: 0,
-    count: rows.length, released: rows.length - held, held, logoKeptUnsafe: rows.filter(row => row.advisory).length,
-    exitCode: error ? 1 : held ? 2 : 0, ...(error ? { error } : {}),
+    count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory).length,
+    exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows };
+}
+
+/** A few plain lines for the terminal; stdout keeps the full JSON report. */
+export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
+  const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released, ${report.held} held`
+    + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
+  for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
+  for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
+  if (report.error) lines.push('  ' + report.error);
+  lines.push(`Report: ${path} (exit ${report.exitCode})`);
+  return lines.join('\n');
 }
 
 /**
@@ -204,6 +237,7 @@ async function resolveRelease(options: ReleaseOptions) {
   if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
   const edges: (number | null)[] = [];
   const sources = await inventory(input, edges);
+  const skipped = await skippedEntries(input);
   const edge = releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
     : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
@@ -217,13 +251,13 @@ async function resolveRelease(options: ReleaseOptions) {
   const spec = parseSpec({ version: 1, background: target.background, shadow: target.shadow === 'add' ? 'rebuild' : target.shadow === 'remove' ? 'none' : 'keep',
     sizes: [{ name: 'square', width: target.width, height: target.height }], format: 'jpeg', quality: 95,
     framing: { rule: 'centre', margin }, mark: null, filename: '{listingId}-{n}.{ext}',
-    blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'], stages: { separation: 'editor', tone: 'match' } });
+    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
   const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path: source }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
-  return { input, out, sources, invocation, spec, listings, binding, existed: Boolean(existed) };
+  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed) };
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
@@ -239,12 +273,12 @@ export async function planCatalogueRelease(options: ReleaseOptions) {
   }
   const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
   return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: true, providerRequests: 0, providerSpend: 0,
-    count: run.sources.length, sourceBytes: bytes, resumesExistingRun: resumes, stages: ['prepare', 'method'],
+    count: run.sources.length, skipped: run.skipped, sourceBytes: bytes, resumesExistingRun: resumes, stages: ['prepare', 'method'],
     ...(await releaseWorkers(options)), report: join(run.out, 'report.json') };
 }
 
 export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
-  const { input, out, sources, invocation, spec, listings, binding, existed } = await resolveRelease(options);
+  const { input, out, sources, skipped, invocation, spec, listings, binding, existed } = await resolveRelease(options);
   const workers = await releaseWorkers(options);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
@@ -262,7 +296,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     await atomic(out, 'remove-logo.look.json', invocation.method);
     let prepared: readonly PrepareRow[] = sources.map(({ source, sha256 }, i) => ({ sourceImage: source, listingId: `product-${i + 1}`,
       imageId: source, complete: true, approvedForRelease: false, status: 'error', sourceSha256: sha256, outputs: [], exceptions: [] }));
-    await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.'));
+    await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
     let method: readonly MethodRunRow[] = [];
     let failure: string | undefined;
     try {
@@ -279,8 +313,8 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure); }
-    catch (error) { report = combineReleaseReport(prepared, [], message(error)); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped); }
+    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped); }
     await atomic(out, 'report.json', report);
     return report;
   } finally { await unlock(); }
