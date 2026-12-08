@@ -58,3 +58,11 @@ it('keeps refusals separate per task', async () => {
   }
   expect(dispatch).toHaveBeenCalledTimes(4);
 });
+
+it('answers a refusal from the closed deterministic table from memory on first sight', async () => {
+  const dispatch = vi.fn<Dispatch>(async () => ({ ...refusal, reason: 'The available methods could not establish a supported removal.' }));
+  const { attempt } = setup(dispatch);
+  for (let i = 0; i < 5; i++) await expect(attempt()).rejects.toBeDefined();
+  // Main dispatched twice before trusting the refusal.
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
