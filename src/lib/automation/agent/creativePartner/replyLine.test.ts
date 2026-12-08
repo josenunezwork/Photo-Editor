@@ -200,6 +200,16 @@ describe('computed subject and background replies', () => {
     const reply = describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: whole });
     expect(reply?.text).not.toMatch(/^(?:Background|Subject) /u);
   });
+  it.each([['make it green', 'green'], ['make these white', 'white'], ['green', 'green']])(
+    'names the colour of a marked-object recolour asked as %j', (text, colour) => {
+      const recolor = { kind: 'recolor', redByte: 30, greenByte: 140, blueByte: 60, referenceLumaPermille: 500, amountPermille: 1000 } as const;
+      expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(recolor), targetForRegion: () => 'subject' })?.text)
+        .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(colour));
+      // A whole-photo tint asked with the same words keeps its own description.
+      const tint = { kind: 'temperature', temperaturePermille: -200, tintPermille: 0 } as const;
+      expect(describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: regional(tint) })?.text)
+        .not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.surfaceRecolored(colour));
+    });
   it('describes a subject correction as the same white background around the new subject', () => {
     const fill = { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 } as const;
     const before = regional(fill);

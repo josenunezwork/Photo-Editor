@@ -158,6 +158,23 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
     destinationText: edit.colorText, preserve: exclusion ? colorHsl(exclusion.rgb) : null, namesPart };
 }
 
+/** “it”, “these”, “them”: with an object marked, a pronoun can only mean the marked object. */
+const MARKED_PRONOUN = '(?:both of them|these ones|those ones|this one|that one|the whole thing|both|it|these|those|them)';
+const MARKED_RECOLOR = new RegExp(`^(?:(?:make|turn|change|switch|paint|colou?r|recolou?r|repaint|dye|do) ${MARKED_PRONOUN}(?: (?:to|into|in))?|${MARKED_PRONOUN}(?: in)?|in) (?<color>.+)$`, 'u');
+
+/**
+ * With an object marked, “make it green”, “turn them red”, “I want it green” and a bare “green” name the marked object as
+ * plainly as “make this green” does; without a mark “make it blue” is a cooler photo, so callers use this only while an
+ * object is marked. Returns the “make this <colour>” wording that `readSubjectRecolor` reads as a pointed recolour, or
+ * null when the words are not a plain colour for the object (“a bit more green”, “warmer”, “make the background green”).
+ */
+export function readMarkedSubjectRecolorWordingV1(words: string): string | null {
+  const text = stripConversationalEdgesV1(words);
+  if (text.length > 200) return null;
+  const color = MARKED_RECOLOR.exec(text)?.groups?.color ?? text;
+  return colorRgb(color) ? `make this ${color}` : null;
+}
+
 const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
 const COLOR_MATCH_WIDTH = 45;
 const COLOR_MATCH_INNER_WIDTH = 32;
@@ -365,8 +382,8 @@ const PAINT_LIT_MAX = 235;
 /** The brightest a painted surface's bright side may print before its highlights flatten into one white (sRGB luma). */
 const PAINT_HIGHLIGHT_LUMA = 245;
 /**
- * White or near-white asked of a finish darker than this lit tone (sRGB luma) would multiply its shading several
- * times over, printing its grain and compression noise as a grey speckle; the device declines it.
+ * White or near-white asked of a finish darker than this lit tone (sRGB luma) needs more lift than the luma-knot map
+ * has, so it is painted by linear-light ratio to the lit tone instead (see `finishPaint`).
  */
 const LIGHT_PAINT_MIN_LIT_LUMA = 70;
 
@@ -413,15 +430,23 @@ function histogramPercentile(histogram: Float64Array, total: number, share: numb
  * bright side is `highLuma`. The recolour maps luma piecewise through knots at 0, ½ and 1 so that the reference prints
  * as the swatch. Proportional to luma, a light colour on a mid-tone finish would push the bright side past white and
  * leave a flat cut-out; then the reference moves to the middle knot, where the map keeps the same slope below it and
- * rolls the bright side off toward white instead of clipping it. Null when white is asked of a dark finish.
+ * rolls the bright side off toward white instead of clipping it.
  */
-function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly<{ rgb: Rgb; referenceLumaPermille: number }> | null {
+function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly<{ rgb: Rgb; referenceLumaPermille: number; sourceFinishRgb24?: number }> {
   const lightNeutral = Math.max(...target) - Math.min(...target) <= NEUTRAL_CHROMA && srgbLuma709(...target) >= 200;
-  if (lightNeutral && reference < LIGHT_PAINT_MIN_LIT_LUMA) return null;
+  const permille = (luma: number) => Math.max(1, Math.min(1000, Math.round(luma / 255 * 1000)));
+  if (lightNeutral && reference < LIGHT_PAINT_MIN_LIT_LUMA) {
+    // The luma-knot map can lift a tone at most twice before its midtone clips, which prints black as one flat white.
+    // A neutral source finish switches the shader to a linear-light ratio instead: every shade keeps its ratio to the
+    // lit tone, so the cups, seams and grain of a black object stay visible in white, as they would on white material.
+    const grey = byte(reference), peak = Math.max(...target);
+    const scale = peak > PAINT_LIT_MAX ? PAINT_LIT_MAX / peak : 1;
+    return { rgb: [byte(target[0] * scale), byte(target[1] * scale), byte(target[2] * scale)],
+      referenceLumaPermille: permille(reference), sourceFinishRgb24: (grey << 16) | (grey << 8) | grey };
+  }
   let rgb = finishDestinationRgb(target, reference);
   const peak = Math.max(...rgb);
   if (peak > PAINT_LIT_MAX) rgb = [byte(rgb[0] * PAINT_LIT_MAX / peak), byte(rgb[1] * PAINT_LIT_MAX / peak), byte(rgb[2] * PAINT_LIT_MAX / peak)];
-  const permille = (luma: number) => Math.max(1, Math.min(1000, Math.round(luma / 255 * 1000)));
   if (reference >= 127.5 || srgbLuma709(...rgb) * highLuma / Math.max(1, reference) <= PAINT_HIGHLIGHT_LUMA) {
     return { rgb, referenceLumaPermille: permille(reference) };
   }
@@ -435,7 +460,7 @@ function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly
  * tone lands on the named colour (as that finish would show it, see `finishDestinationRgb`), shading and texture keep
  * their luma ratios, specular glints stay the light's colour, pale tinted parts take the colour by their own luma and
  * saturated details keep theirs. Returns undefined when the mark is not mostly neutral (the ordinary hue path
- * decides), and null for an unlit black silhouette, which has no shading to carry a colour, or white on a dark finish.
+ * decides), and null for an unlit black silhouette, which has no shading to carry a colour.
  */
 function prepareNeutralFinishRecolor(
   request: SubjectRecolorRequest,
@@ -467,7 +492,6 @@ function prepareNeutralFinishRecolor(
   const litLuma = histogramPercentile(lumaHistogram, neutral, NEUTRAL_FINISH_LIT_PERCENTILE);
   if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA) return null;
   const paint = finishPaint(request.destinationRgb, litLuma, histogramPercentile(lumaHistogram, neutral, FINISH_HIGH_PERCENTILE));
-  if (!paint) return null;
   // Each tinted hue is one material: pale ones are painted whole (their stronger patches too), saturated ones kept whole.
   // A material spans neighbouring hue bins, so each bin is judged with its neighbours; a sliver never outvotes the part.
   const binCover = Array.from(tintWeight, (weight, bin) => {
@@ -497,12 +521,14 @@ function prepareNeutralFinishRecolor(
     const tintCover = tint === 0 ? 1 : 1 - tint + tint * paleCover(hueOf(r, g, b, max, chroma));
     const luma = srgbLuma709(r, g, b);
     const shadowCover = shadowStart > 0 ? Math.max(0, Math.min(1, (luma - shadowStart) / shadowStart)) : 1;
-    const glintCover = Math.max(0, Math.min(1, (glintStart + 12 - luma) / 12));
+    // Painted white by ratio, a glint already lands on white; left unpainted it would print as a dark fleck.
+    const glintCover = paint.sourceFinishRgb24 !== undefined ? 1 : Math.max(0, Math.min(1, (glintStart + 12 - luma) / 12));
     alpha8[i] = Math.round(weight * tintCover * shadowCover * glintCover);
   }
   const [redByte, greenByte, blueByte] = paint.rgb;
   return { alpha8, operation: {
     kind: 'recolor', redByte, greenByte, blueByte, referenceLumaPermille: paint.referenceLumaPermille, amountPermille: 1000,
+    ...(paint.sourceFinishRgb24 !== undefined ? { sourceFinishRgb24: paint.sourceFinishRgb24 } : {}),
   } };
 }
 
@@ -625,7 +651,6 @@ export function prepareSubjectRecolor(
     const highLuma = histogramPercentile(finishHistogram, finishWeight, FINISH_HIGH_PERCENTILE);
     const paint = finishPaint(target, finishReference, highLuma);
     if (pointedMark && srgbLuma709(...target) < 200) fadePaintFromLight(sample, mask);
-    if (!paint) return null;
     const bounds = { left, top, right, bottom };
     const reference = hasBlockedFinish(sample, mask, bounds)
       ? diffuseFinishReference(sample, mask, bounds, finishReference) : null;
@@ -635,11 +660,12 @@ export function prepareSubjectRecolor(
       && linearReference < 0.95 && linearReference > Math.max(...linearRgb(target));
     if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, bounds, reference, marked);
     const [redByte, greenByte, blueByte] = useRatio ? bracketSwatch(target, reference, finishReference) : paint.rgb;
+    const ratioFinish = useRatio ? (reference[0] << 16) | (reference[1] << 8) | reference[2] : paint.sourceFinishRgb24;
     return { alpha8: mask, operation: {
       kind: 'recolor', redByte, greenByte, blueByte,
       referenceLumaPermille: useRatio ? Math.max(1, Math.round(finishReference / 255 * 1000)) : paint.referenceLumaPermille,
       amountPermille: 1000,
-      ...(useRatio ? { sourceFinishRgb24: (reference[0] << 16) | (reference[1] << 8) | reference[2] } : {}),
+      ...(ratioFinish !== undefined ? { sourceFinishRgb24: ratioFinish } : {}),
     } };
   }
   const operation = { ...COLOR_NEUTRAL, kind: 'color-range' as const };
