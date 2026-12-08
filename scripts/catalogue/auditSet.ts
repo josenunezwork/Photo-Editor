@@ -113,6 +113,27 @@ export function headerLongEdge(bytes: Uint8Array, totalBytes = bytes.byteLength)
   return size ? Math.max(size.width, size.height) : null;
 }
 
+/** Extensions a person would call a photo; any of them a folder run cannot read is reported, never dropped silently. */
+const PHOTO_LIKE = /\.(jpe|webp|gif|bmp|avif|tiff?|heic|heif|dng|raw|cr2|nef|arw|psd)$/iu;
+
+export interface ReleaseSkipped { source: string; reason: 'unsupported-format' | 'subfolder-not-read' | 'not-an-image'; photo: boolean }
+
+/**
+ * Folder entries a folder run (release, audit-set) does not process. Photos it cannot read and subfolders (which may hold photos) count as
+ * not released, so the exit code cannot say "all released" while they sit in the folder; dotfiles are ignored.
+ */
+export async function skippedEntries(input: string): Promise<ReleaseSkipped[]> {
+  const skipped: ReleaseSkipped[] = [];
+  for (const entry of (await readdir(input, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    if (entry.name.startsWith('.') || /\.(png|jpe?g)$/iu.test(entry.name)) continue;
+    refuseHeldOutPath(entry.name);
+    if (entry.isDirectory()) skipped.push({ source: entry.name + '/', reason: 'subfolder-not-read', photo: true });
+    else if (PHOTO_LIKE.test(entry.name)) skipped.push({ source: entry.name, reason: 'unsupported-format', photo: true });
+    else skipped.push({ source: entry.name, reason: 'not-an-image', photo: false });
+  }
+  return skipped;
+}
+
 /** Folder-level image names, sorted. Fixture banks and held-out paths are refused. */
 async function folderImages(requested: string): Promise<{ input: string; names: string[] }> {
   if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
@@ -202,6 +223,12 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
   if (names.length > rows.length + unreadable.length) {
     notes.push(`Measured ${rows.length} of ${names.length} photos (--limit ${limit}); size drift covers every photo.`);
   }
+
+  // A photo whose header cannot be read is left out of the size rule; say so even when it was not a decoded sample.
+  for (const [name, edge] of headerEdges) {
+    if (edge === null && !unreadable.some(item => item.source === name)) unreadable.push({ source: name, reason: 'header-unreadable: empty, damaged or not a PNG/JPEG' });
+  }
+  for (const item of await skippedEntries(input)) if (item.photo) unreadable.push({ source: item.source, reason: item.reason });
 
   const setSummary = summarizeCatalogueSetMetrics(rows);
   const drift: AuditDriftRow[] = [];

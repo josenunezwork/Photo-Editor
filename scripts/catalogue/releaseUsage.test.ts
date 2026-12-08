@@ -26,6 +26,8 @@ describe('release usage text', () => {
     expect(RELEASE_USAGE).not.toMatch(/Default:\s*2000/u);
     expect(RELEASE_USAGE).not.toMatch(/2000 × 2000/u);
     expect(RELEASE_USAGE).toMatch(/sized from the folder/u);
-    expect(RELEASE_USAGE).toMatch(/cannot be read/u);
+    // The rule ignores unreadable headers when any is readable (folderCanvasEdge); it once said "any original".
+    expect(RELEASE_USAGE).toMatch(/no original's size can be read/u);
+    expect(RELEASE_USAGE).not.toMatch(/any original's size cannot be read/u);
   });
 });
