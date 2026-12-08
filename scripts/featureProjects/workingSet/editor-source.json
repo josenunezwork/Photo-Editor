@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0632229632ea76be40d296fe7c2f306ad940afe6",
-  "editorRevision": "0632229632ea76be40d296fe7c2f306ad940afe6",
+  "qualifiedBase": "5b42dc061e8cef2596ca6878284318a692b50de0",
+  "editorRevision": "5b42dc061e8cef2596ca6878284318a692b50de0",
   "files": [
     {
       "path": "index.html",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "16baa91da5e8a1580a934cfc4855a58edee01c1b88083ec50fe4bd416ef9b8eb",
-      "bytes": 318335
+      "sha256": "560db0c3734b1379e50363750b58265b940484f1310dbbd6c69da803a7ecadd1",
+      "bytes": 325391
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6011,8 +6011,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/objectShadowGrounding.ts",
-      "sha256": "6399e33d71f737ab710275367a694f3a17ded837f06f29a20c3948a6ce95d022",
-      "bytes": 23833
+      "sha256": "5ab97eb2ba05e1c42a2c36110341d4891d19a2432ae5464090fcc8c39d6f49aa",
+      "bytes": 27938
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
