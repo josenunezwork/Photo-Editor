@@ -154,12 +154,23 @@ describe('Gemini image service', () => {
     const left = (511 * 1024 + 511) * 4;
     expect(Array.from(guide.data.slice(left, left + 8))).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
   });
-  it.each([undefined, { ...capturedUsage, output_tokens_by_modality: [{ modality: 'image', tokens: 1341 }] }])('retains the bound when usage is missing or inconsistent (%j)', async usage => {
-    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage }) : catalog());
+  it('retains the bound when usage is missing', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage: undefined }) : catalog());
     const result = await service(fetcher).imageEdit(request, signal());
     expect(result).toMatchObject({ chargedMicros: 598_848, costStatus: 'upper-bound' });
     expect(result).not.toHaveProperty('usage');
     expect(result).not.toHaveProperty('usageStatus');
+  });
+  it('settles parseable totals with an inconsistent breakdown as actual, at the larger of their price and the quote', async () => {
+    const inconsistent = { ...capturedUsage, output_tokens_by_modality: [{ modality: 'image', tokens: 1341 }] };
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage: inconsistent }) : catalog());
+    const result = await service(fetcher).imageEdit(request, signal());
+    // Totals price 1,161 x $1.50 + 1,340 x $30 = $0.0419, below the $0.5988 quote, so the quote is recorded as actual.
+    expect(result).toMatchObject({ chargedMicros: 598_848, costStatus: 'actual', usage: { textInputTokens: 1161, imageInputTokens: 0, imageOutputTokens: 1340 } });
+    // Totals above the quote are recorded at their own price.
+    const heavy = { ...inconsistent, total_input_tokens: 60_000, initial_input_tokens: 60_000, total_output_tokens: 20_000, total_thought_tokens: 10_000, total_tokens: 90_000 };
+    const heavyFetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage: heavy }) : catalog());
+    expect(await service(heavyFetcher).imageEdit(request, signal())).toMatchObject({ chargedMicros: 60_000 * 1.5 + 20_000 * 30 + 10_000 * 7.5, costStatus: 'actual' });
   });
   it('uses an unscaled, centered non-square canvas and restores source alpha', async () => {
     const sourcePixels = encodeGeneralImagePixels(3, 2, Uint8Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 33))!;
@@ -311,7 +322,7 @@ describe('Gemini scope-specific pricing', () => {
     console.info('Gemini full-frame cap: reached=2 triggered=2 adversarialRejected=1');
   });
 
-  it('selects task-aware thinking_level, input ordering, and matching regional quote across all patch kinds', async () => {
+  it.each([model, 'gemini-nano-banana-3'] as const)('selects task-aware thinking_level, input ordering, and matching regional quote across all patch kinds on %s', async editModel => {
     const cases = [
       { patchKind: 'remove' as const, prompt: 'Continue the brushed metal surface.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072, expectedOrder: 'text-first' as const },
       { patchKind: 'clean-plate' as const, prompt: 'Restore blank metal.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072, expectedOrder: 'text-first' as const },
@@ -327,11 +338,11 @@ describe('Gemini scope-specific pricing', () => {
     for (const item of cases) {
       let sentBody = null as { input: Array<{ type: string; text?: string }>; generation_config: Record<string, unknown> } | null;
       const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
-        if (init?.method !== 'POST') return catalog();
+        if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${editModel}` }] }), { status: 200 });
         sentBody = JSON.parse(String(init.body)) as typeof sentBody;
         return Response.json({}, { status: 500 });
       });
-      const adapter = createGeminiFullFrameImageService({ model, apiKey: 'fixture', imageSize: '1K', maxCostMicrosPerCall: cap, fetcher });
+      const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'fixture', imageSize: '1K', maxCostMicrosPerCall: cap, fetcher });
       const imageService = await adapter.status(signal());
       let quote = 0;
       const req: GeneralImageServiceRequest = item.cropOnly
@@ -341,8 +352,9 @@ describe('Gemini scope-specific pricing', () => {
         quote = evidence.quotedMicros;
         return true;
       }, () => adapter.imageEdit(req, signal()))).rejects.toMatchObject({ dispatch: 'sent' });
+      // Nano Banana 3 rejects max_output_tokens; its thinking levels match 2.1's per patch kind.
       expect(sentBody?.generation_config).toEqual({
-        max_output_tokens: item.expectedMaxOut,
+        ...(editModel === model ? { max_output_tokens: item.expectedMaxOut } : {}),
         thinking_level: item.expectedThinking,
         tool_choice: 'none',
       });
@@ -363,7 +375,7 @@ describe('Gemini scope-specific pricing', () => {
         const sourceHeader = sentBody!.input.find(part => part.text?.startsWith('Image 1: '))!.text!;
         const dimensions = /\((\d+)x(\d+) px\)/u.exec(sourceHeader)!;
         const textBytes = sentBody!.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
-        const sentBound = geminiRegionalLowCostBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking)!;
+        const sentBound = geminiRegionalLowCostBound(editModel, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking)!;
         // The quote is fixed before the wire is built; a mask-free call sends one image fewer, so it stays covered.
         if (maskFree) expect(quote).toBeGreaterThanOrEqual(sentBound); else expect(quote).toBe(sentBound);
         expect(quote).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
@@ -429,9 +441,8 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 99, 99, 99, 33, 33, 33, 33, 33]);
   const expected = Uint8Array.from(rgba); expected.set([99, 99, 99, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
-  expect(result).toMatchObject({ chargedMicros: 615_648, costStatus: 'upper-bound' });
-  expect(result).not.toHaveProperty('usage');
-  expect(result).not.toHaveProperty('reservedMicros');
+  // 1,120 image tokens cannot be a 2K image, so the breakdown is refused; the parseable totals settle at the quote as actual.
+  expect(result).toMatchObject({ chargedMicros: 615_648, costStatus: 'actual', reservedMicros: cap, usage: { imageOutputTokens: 1340 } });
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), carrierRegistrationChecked: 1, boundarySpillChecked: 1, outsideFeatherMaxDelta: 0, detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 }, 20000);

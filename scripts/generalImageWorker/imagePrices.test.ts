@@ -8,6 +8,7 @@ import {
   geminiNoImageActualCost,
   geminiImageCostBound,
   geminiImagePublishedPrice,
+  geminiTotalsOnlyCost,
   geminiRegional2KCostBound,
   geminiRegionalLowCostBound,
   openAIImageCostBound,
@@ -54,8 +55,14 @@ it('prices Nano Banana 3 from its reviewed row and settles usage up to its own m
   // Twice its 131,072 input limit at $1.50, the 4,096 output allowance at $30, 32,768 thought tokens at $7.50, one image.
   expect(geminiImageCostBound('gemini-nano-banana-3', '1K')).toBe(795_456);
   expect(geminiImageCostBound('gemini-nano-banana-3', '2K')).toBe(812_256);
-  // Same rates, so the regional quote on the same carrier equals 2.1's.
-  expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'medium')).toBe(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium'));
+  // Regional quotes use the row's measured allowances (thought 4,096 minimal / 6,144 medium, 1,536 output beyond the image):
+  // 1K $0.1193 / $0.1347 (holds $0.15), 2K $0.1485 / $0.1639 (hold $0.20). 2.1 keeps its capped 3,072 output allowance.
+  expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'minimal')).toBe(119_328);
+  expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'medium')).toBe(134_688);
+  expect(geminiRegional2KCostBound('gemini-nano-banana-3', 2496, 1664, 400, 'minimal')).toBe(148_512);
+  expect(geminiRegional2KCostBound('gemini-nano-banana-3', 2496, 1664, 400, 'medium')).toBe(163_872);
+  // Every measured live call fits inside its quote: the largest medium crop call settled at $0.0495.
+  expect(IMAGE_PRICES['gemini-nano-banana-3'].regionalThought).toEqual({ minimal: 4096, medium: 6144 });
   expect(geminiImageCostBound('gemini-nano-banana-4', '1K')).toBeNull();
   const usage = (input: number, image: number, thought: number) => ({ total_input_tokens: input, initial_input_tokens: input, total_cached_tokens: 0,
     input_tokens_by_modality: [{ modality: 'text', tokens: 100 }, { modality: 'image', tokens: input - 100 }],
@@ -68,6 +75,11 @@ it('prices Nano Banana 3 from its reviewed row and settles usage up to its own m
   expect(geminiImageActualCost(geminiModel, usage(1524, 5000, 217), '2K')).toBeNull();
   expect(geminiImageActualCost('gemini-nano-banana-3', usage(140_000, 1680, 0), '2K')).toBeNull();
   expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 70_000, 0), '2K')).toBeNull();
+  // Totals that parse without a breakdown are priced conservatively; nothing parseable returns null.
+  expect(geminiTotalsOnlyCost('gemini-nano-banana-3', { total_input_tokens: 2000, total_output_tokens: 3000, total_thought_tokens: 500 })?.chargedMicros).toBe(2000 * 1.5 + 3000 * 30 + 500 * 7.5);
+  expect(geminiTotalsOnlyCost('gemini-nano-banana-3', { total_input_tokens: -1, total_output_tokens: 3000 })).toBeNull();
+  expect(geminiTotalsOnlyCost('gemini-nano-banana-3', undefined)).toBeNull();
+  expect(geminiTotalsOnlyCost('unreviewed', { total_input_tokens: 1, total_output_tokens: 1 })).toBeNull();
   expect(geminiNoImageActualCost('gemini-nano-banana-3', { total_input_tokens: 1000, total_output_tokens: 0, total_thought_tokens: 300 })?.chargedMicros).toBe(Math.ceil(1000 * 1.5 + 300 * 7.5));
 });
 

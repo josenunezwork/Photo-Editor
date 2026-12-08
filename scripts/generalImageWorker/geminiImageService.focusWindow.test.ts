@@ -64,7 +64,7 @@ describe('Gemini focus window service option', () => {
 });
 
 describe('Gemini focus window edits', () => {
-  it.each([false, true])('runs the crop-only return guards with invented detail=%s', async invented => {
+  it.each([[false, model], [true, model], [false, 'gemini-nano-banana-3'], [true, 'gemini-nano-banana-3']] as const)('runs the crop-only return guards with invented detail=%s on %s', async (invented, editModel) => {
     const source = rgba.slice(), expected = rgba.slice(), mask = new Uint8Array(rgba.length);
     for (let y = 245; y < 355; y++) for (let x = 245; x < 355; x++) {
       const at = (y * width + x) * 4;
@@ -73,17 +73,17 @@ describe('Gemini focus window edits', () => {
       if (invented && x >= 280 && x < 320 && y >= 278 && y < 322) expected.set([20, 20, 20], at);
     }
     const prompt = 'Remove the printed mark and continue the adjacent surface.';
-    const plan = selectGeminiFullFramePlan(width, height, mask, prompt, 'auto', 'auto', false, source, true)!;
+    const plan = selectGeminiFullFramePlan(width, height, mask, prompt, 'auto', 'auto', editModel, source, true)!;
     const { width: w, height: h } = plan.canvas;
     const edited = prepareGeminiFullFrame(cropGeminiFocusWindow(expected, plan.focus!), plan.mapping);
     const reply = jpeg.encode({ width: w, height: h, data: edited }, 100).data;
     const sent: string[] = [];
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
-      if (init?.method !== 'POST') return catalog();
+      if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${editModel}` }] }), { status: 200 });
       sent.push(String(init.body));
-      return output(reply);
+      return Response.json({ ...await output(reply).json(), model: editModel });
     });
-    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const scoped = { ...base, prompt, source: asset('source', source), mask: asset('mask', mask),
       imageService, cropOnly: true as const, maxCostMicros: 250_000 };
@@ -104,10 +104,11 @@ describe('Gemini focus window edits', () => {
       expect(pixels.some((value, i) => value !== source[i] && (i % 4 === 3 || !mask[(i & ~3) + 3]))).toBe(false);
     }
     expect(sent).toHaveLength(1);
-    expect(JSON.parse(sent[0]!)).toMatchObject({
-      response_format: { image_size: '1K' },
-      generation_config: { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' },
-    });
+    // Nano Banana 3 rejects max_output_tokens, so its crop-only body carries only the thinking level and tool choice.
+    expect(JSON.parse(sent[0]!)).toMatchObject({ model: editModel, response_format: { image_size: '1K' } });
+    expect(JSON.parse(sent[0]!).generation_config).toEqual(editModel === model
+      ? { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' }
+      : { thinking_level: 'minimal', tool_choice: 'none' });
   });
 
   it('decodes a nearby admitted JPEG canvas for crop-only and preserves native permission', async () => {

@@ -73,6 +73,22 @@ carry the execution revision suffix `-nb3-v1`. `gemini-nano-banana-2.1` stays pr
 (`--gemini-image-model nano-banana-2.1`), on its own canvases and bodies, so a saved configuration still runs. The
 offline pilot and catalogue clean-plate scripts still name 2.1 with their own fixed 1K carrier table.
 
+Review follow-up, same day. Without an output cap the regional quote is no longer a bound, so the Nano Banana 3 price
+row carries its own measured allowance. Thought tokens on 34 live 1K regional calls: minimal (removal, clean plate)
+327 to 1,174, median about 400; medium (surgical repair, add-integrate, outpaint frame, three calls each) 669 to 1,639,
+median 1,066. Output always equalled the image tokens exactly. The row allows 4,096 thought tokens at minimal and
+6,144 at medium (over 3x the observed maximum) and 1,536 unclassified output tokens (2.1 keeps 0 / 1,536 and 3,072).
+Regional quotes are $0.119 / $0.135 at 1K and $0.149 / $0.164 at 2K (minimal / medium), inside the unchanged $0.15 and
+$0.20 holds. Minimal is already the lowest level the model accepts and stays on removal, clean plate, relight and
+harmonise; surgical repair, add-integrate and outpaint frame stay on medium, because they synthesise structure and no
+study shows minimal is good enough for them. The true worst case is the output limit: about $0.52 at 1K and $0.54 at
+2K if the excess is thinking (up to about $1.97 if it were billed as image output). Nothing refuses on that; a charge
+above the hold settles at its real cost as an overage and the ledger refuses the next call it no longer fits. Totals
+that parse with a broken breakdown settle as actual at the larger of input + output at the image rate + thinking at
+the text rate, and the quote; only usage with no parseable totals settles at the quote. All 24 Nano Banana 3 canvases
+(14 at 1K, 10 at 2K) were confirmed live. Size checks read the execution revision without its `-nb3-vN` model suffix
+(`geminiTransportRevision`), so the automatic-size Nano Banana 3 service still steps large regional crops up to 2K.
+
 ## Consequences
 
 Per-call ceilings rise for every role that moved off a cheaper line: OpenAI critic $0.021 → $0.21; Gemini routine and

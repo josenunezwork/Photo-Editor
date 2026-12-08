@@ -8,6 +8,8 @@ import {
   GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS, selectGeminiFullFramePlan, type GeminiImageModel,
 } from './geminiImageService';
 import { geminiImageCostBound } from './imagePrices';
+import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import { createPaidImageCallRunner } from './paidImageCall';
 
 const DEFAULT_MODEL = 'gemini-nano-banana-3';
 const PREVIOUS_MODEL = 'gemini-nano-banana-2.1';
@@ -141,5 +143,52 @@ describe('Gemini image model option', () => {
     const imageService = { provider: 'gemini' as const, model: DEFAULT_MODEL, maxCostMicrosPerCall: liteCap, executionRevision: 'gemini-image-jpeg-full-frame-v3-lite-v1' };
     await expect(lite.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'lite', intentEpoch: 0, prompt: 'Recolor.', ...fixture(240, 240), maxCostMicros: liteCap, imageService }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     expect(sent).toHaveLength(0);
+  });
+
+  describe('Nano Banana 3 settlement through the reservation ledger', () => {
+    const baseUsage = { total_input_tokens: 1524, initial_input_tokens: 1524, total_cached_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'text', tokens: 404 }, { modality: 'image', tokens: 1120 }],
+      total_output_tokens: 1120, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }], total_tool_use_tokens: 0 };
+    const settle = async (assignmentId: string, usage: Record<string, unknown>) => {
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.checkOrCreateAssignment(assignmentId, 2 * cap);
+      const runner = createPaidImageCallRunner(() => ledger, 5_000);
+      const { source } = fixture(1500, 1000);
+      const reply = jpeg.encode({ width: 1248, height: 832, data: new Uint8Array(1248 * 832 * 4).fill(128) }, 90).data.toString('base64');
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method !== 'POST' ? catalog([PREVIOUS_MODEL, DEFAULT_MODEL])
+        : new Response(JSON.stringify({ status: 'completed', model: DEFAULT_MODEL, usage, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: reply }] }] }), { status: 200 }));
+      const adapter = createGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher, imageSize: '1K' });
+      const imageService = await adapter.status(new AbortController().signal);
+      const [first, next] = (await runner.reserveMany({ assignmentId, taskId: 't-1', count: 2, reservedMicrosPerCall: cap }))!;
+      const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'nb3', intentEpoch: 0, prompt: 'Recolor the whole photo warmer.', source, mask: null, maxCostMicros: cap, imageService } as const;
+      const outcome = await runner.dispatchReserved({ reservationId: first!, assignmentId, reservedMicros: cap, signal: new AbortController().signal, dispatch: sig => adapter.imageEdit(request, sig) });
+      const nextDispatch = vi.fn(async () => adapter.imageEdit(request, new AbortController().signal));
+      const nextOutcome = await runner.dispatchReserved({ reservationId: next!, assignmentId, reservedMicros: cap, signal: new AbortController().signal, dispatch: nextDispatch });
+      return { ledger, first: first!, next: next!, outcome, nextOutcome, nextDispatch };
+    };
+
+    it('records a charge above the hold as an overage and refuses the next call it no longer fits', async () => {
+      // 200,000 thought tokens (far past the measured 1,639 maximum) take the charge past the $1.50 hold.
+      const charged = Math.ceil(1524 * 1.5 + 1120 * 30 + 200_000 * 7.5);
+      expect(charged).toBeGreaterThan(cap);
+      const run = await settle('asg-nb3-over', { ...baseUsage, total_thought_tokens: 200_000 });
+      expect(run.outcome.kind).toBe('ok');
+      expect(run.ledger.get(run.first)).toMatchObject({ status: 'settled', estimated: false });
+      expect(run.ledger.assignmentSnapshot('asg-nb3-over').settledMicros).toBe(charged);
+      expect(run.nextDispatch).not.toHaveBeenCalled();
+      expect(run.nextOutcome.kind).toBe('notSent');
+      expect(run.ledger.get(run.next)?.status).toBe('released');
+    });
+
+    it('settles parseable totals with a broken breakdown as actual at no less than the quote', async () => {
+      const usage = { ...baseUsage, total_thought_tokens: 300, output_tokens_by_modality: [{ modality: 'image', tokens: -1 }] };
+      const run = await settle('asg-nb3-totals', usage);
+      expect(run.outcome.kind).toBe('ok');
+      const quote = geminiImageCostBound(DEFAULT_MODEL, '1K')!;
+      expect(run.ledger.get(run.first)).toMatchObject({ estimated: false });
+      // Both calls fit and each settles at max(conservative totals price, quote).
+      expect(run.nextOutcome.kind).toBe('ok');
+      expect(run.ledger.assignmentSnapshot('asg-nb3-totals').settledMicros).toBe(2 * Math.max(quote, Math.ceil(1524 * 1.5 + 1120 * 30 + 300 * 7.5)));
+    });
   });
 });
