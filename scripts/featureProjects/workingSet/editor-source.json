@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4c5e584b2993f1357493c83da0a71c6a33ffdfb7",
-  "editorRevision": "4c5e584b2993f1357493c83da0a71c6a33ffdfb7",
+  "qualifiedBase": "862aad82b6cab11577900367f4cb3cccf8373faa",
+  "editorRevision": "862aad82b6cab11577900367f4cb3cccf8373faa",
   "files": [
     {
       "path": "index.html",
@@ -13076,8 +13076,8 @@
     },
     {
       "path": "src/ui/canvas/SelectionRefinementNumberInput.tsx",
-      "sha256": "b3b9a135eba6fe910057c4c06c681c2fe3943eedf0977895d65639b42160ad30",
-      "bytes": 2256
+      "sha256": "8eee5d4825c2c32714e66d5726e8fa9f6d13a17183924c2d047ebecbe638649a",
+      "bytes": 2377
     },
     {
       "path": "src/ui/canvas/adjustmentBeforeCopy.ts",
@@ -13506,8 +13506,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentTabPaging.ts",
-      "sha256": "15b365848f0b9517294a7f7a4a7c3a636040967f72a28fac9b4432863abf8345",
-      "bytes": 7178
+      "sha256": "481efa3296f5905ae30e978b753fda6bf67bab031a978e965fc9fd8bc3c6f2ea",
+      "bytes": 8605
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
@@ -13596,8 +13596,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "32a6cb87517d1187272fa62e61ee44693b9c25e9f170445e1735489a6555f743",
-      "bytes": 327367
+      "sha256": "691d4d7a4ad07daf210839830ae60536ab4dd1de414da43632b3f3e427f13211",
+      "bytes": 330481
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -13636,8 +13636,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
-      "sha256": "258622411d128640f097070157c32e192ab21d8bba5ffe02fa6898fd366d637c",
-      "bytes": 2654
+      "sha256": "7e4d6570168f954857c70b2490562bf07a0d45d7126a8445519f1d87e94e567d",
+      "bytes": 2663
     },
     {
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
@@ -15266,8 +15266,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "25046e067dafe01fec87fa435e448860b42c9963faa6f70f6a60f53f36cc351e",
-      "bytes": 114636
+      "sha256": "f3a649c430b2508b54b87fcc5c6c676fa1e97fbfa159ee8bc5fd83fe5b542664",
+      "bytes": 114753
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
