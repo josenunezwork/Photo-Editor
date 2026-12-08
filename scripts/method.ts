@@ -168,7 +168,12 @@ async function main() {
   const [subcommand, ...args] = process.argv.slice(2).filter(arg => arg !== '--');
   if (subcommand === 'audit-set') {
     const { runAuditSetCommand } = await import('./catalogue/auditSet');
-    await runAuditSetCommand(args);
+    try { await runAuditSetCommand(args); }
+    catch (error) {
+      // Same refusal as `catalogue:prepare audit-set`: one message prefix and exit 2, not the generic exit 1 below.
+      console.error('Catalogue preparation refused: ' + (error instanceof Error ? error.message : String(error)));
+      process.exitCode = 2;
+    }
     return;
   }
   if (subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h')) {
