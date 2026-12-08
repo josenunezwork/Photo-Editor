@@ -3,9 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const nameRenders: string[] = [];
+const panelRenders = { count: 0 };
 
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
 // Every layer row renders its name through LayerName once per row render.
+// The panel renders its opacity control once per panel render.
+vi.mock('./LayerOpacityControl', () => ({
+  LayerOpacityControl: () => { panelRenders.count += 1; return null; },
+}));
 vi.mock('@/ui/primitives/LayerName', () => ({
   LayerName: ({ name }: { name: string }) => { nameRenders.push(name); return <span>{name}</span>; },
 }));
@@ -31,6 +36,7 @@ function openStack(count: number) {
   });
   render(<CanvasActionsProvider><TooltipProvider><LayersPanel /></TooltipProvider></CanvasActionsProvider>);
   nameRenders.length = 0;
+  panelRenders.count = 0;
 }
 
 const row = (name: string) => screen.getByRole('row', { name });
@@ -90,4 +96,22 @@ it('a multi-selection relabels the selected rows\' eyes as a batch, and only tho
 
   expect(nameRenders.sort()).toEqual(['Layer 0', 'Layer 1']);
   expect(screen.getAllByRole('button', { name: 'Hide 2 selected layers' })).toHaveLength(2);
+});
+
+it('typing a new name re-renders neither the panel nor any row, and Enter commits the typed name', () => {
+  openStack(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Rename Layer 1' }));
+  const field = screen.getByRole('textbox', { name: 'Rename Layer 1' });
+  nameRenders.length = 0;
+  panelRenders.count = 0;
+
+  for (const value of ['N', 'Ne', 'New']) fireEvent.change(field, { target: { value } });
+
+  expect(panelRenders.count).toBe(0);
+  expect(nameRenders).toEqual([]);
+  expect((field as HTMLInputElement).value).toBe('New');
+
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === 'layer-1')?.name).toBe('New');
+  expect(row('New')).toBeTruthy();
 });

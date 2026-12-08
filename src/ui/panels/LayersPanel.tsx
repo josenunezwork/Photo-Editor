@@ -986,7 +986,9 @@ export function LayersPanel() {
   const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState('');
+  // The draft lives in the rename field, not in panel state, so a keystroke
+  // re-renders the field alone; commit reads the latest draft from here.
+  const renameValueRef = useRef('');
   const renameCancelledRef = useRef(false);
   const renameExitFocusRef = useRef<RenameExitFocusClaim | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
@@ -1801,14 +1803,14 @@ export function LayersPanel() {
     renameExitFocusRef.current = null;
     renameCancelledRef.current = false;
     setRenamingLayerId(layer.id);
-    setRenameValue(layer.name);
+    renameValueRef.current = layer.name;
   };
   const cancelRename = (input?: HTMLInputElement) => {
     const claim = captureRenameExitFocus(renamingLayerId, input);
     renameCancelledRef.current = true;
     armRenameExitFocus(claim);
     setRenamingLayerId(null);
-    setRenameValue('');
+    renameValueRef.current = '';
   };
   const commitRename = (layerId: string, input?: HTMLInputElement) => {
     const claim = captureRenameExitFocus(layerId, input);
@@ -1819,7 +1821,7 @@ export function LayersPanel() {
     }
 
     const layer = findLayerById(document?.layers, layerId);
-    const trimmed = renameValue.trim();
+    const trimmed = renameValueRef.current.trim();
 
     try {
       if (trimmed && trimmed !== layer?.name) {
@@ -1832,7 +1834,7 @@ export function LayersPanel() {
 
     armRenameExitFocus(claim);
     setRenamingLayerId(null);
-    setRenameValue('');
+    renameValueRef.current = '';
   };
   const closeDeleteConfirmation = () => {
     deleteConfirmationOwnerRef.current = null;
@@ -2150,7 +2152,7 @@ export function LayersPanel() {
       }
     },
     onRenameStart: (layer: Layer) => startRename(layer),
-    onRenameValueChange: (value: string) => setRenameValue(value),
+    onRenameValueChange: (value: string) => { renameValueRef.current = value; },
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
     onSelectPixels: (layer: Layer) => { useMaskViewStore.getState().clear(); activateLayerForAction(layer.id); },
     onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
@@ -2694,7 +2696,6 @@ export function LayersPanel() {
                   maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
                   matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
                   pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
-                  renameValue={renamingLayerId === layer.id ? renameValue : ''}
                   renaming={renamingLayerId === layer.id}
                   selected={selected}
                   thumbnailLayer={thumbnail?.layer}
@@ -3006,13 +3007,41 @@ interface LayerRowProps {
   layer: Layer;
   matchedSearch: boolean;
   renaming: boolean;
-  /** The field's value while this row renames, else ''. */
-  renameValue: string;
   selected: boolean;
   thumbnailLayer: string | undefined;
   thumbnailMask: string | undefined;
   maskActive: boolean;
   pixelActive: boolean;
+}
+
+/**
+ * The rename input. It owns the draft so typing re-renders only this field;
+ * each keystroke still reports the draft to the panel, which commits it.
+ */
+function LayerRenameField({ handlers, layer }: { handlers: LayerRowHandlers; layer: Layer }) {
+  const [value, setValue] = useState(layer.name);
+  return (
+    <input
+      // The field replaces the row's name cell, so the layer name that
+      // would otherwise name it is gone from the DOM while it is open.
+      // Same string the rename trigger builds, so the name a user hears
+      // before and during the rename is the same.
+      aria-label={'Rename ' + layer.name}
+      autoFocus
+      className="focus-ring h-6 w-full rounded border border-accent bg-input px-1.5 text-[12px] text-primary"
+      onBlur={() => handlers.onRenameCommit(layer.id)}
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        setValue(next);
+        handlers.onRenameValueChange(next);
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={(event) => handlers.onRenameKeyDown(layer, event)}
+      onPointerDown={(event) => event.stopPropagation()}
+      value={value}
+    />
+  );
 }
 
 const LayerRow = memo(function LayerRow({
@@ -3031,7 +3060,6 @@ const LayerRow = memo(function LayerRow({
   layer,
   matchedSearch,
   renaming,
-  renameValue,
   selected,
   thumbnailLayer,
   thumbnailMask,
@@ -3190,22 +3218,7 @@ const LayerRow = memo(function LayerRow({
           */}
           <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
-              <input
-                // The field replaces the row's name cell, so the layer name that
-                // would otherwise name it is gone from the DOM while it is open.
-                // Same string the rename trigger builds, so the name a user hears
-                // before and during the rename is the same.
-                aria-label={'Rename ' + layer.name}
-                autoFocus
-                className="focus-ring h-6 w-full rounded border border-accent bg-input px-1.5 text-[12px] text-primary"
-                onBlur={() => handlers.onRenameCommit(layer.id)}
-                onChange={(event) => handlers.onRenameValueChange(event.currentTarget.value)}
-                onClick={(event) => event.stopPropagation()}
-                onFocus={(event) => event.currentTarget.select()}
-                onKeyDown={(event) => handlers.onRenameKeyDown(layer, event)}
-                onPointerDown={(event) => event.stopPropagation()}
-                value={renameValue}
-              />
+              <LayerRenameField handlers={handlers} layer={layer} />
             ) : (
               <div className="relative flex min-w-0 items-center gap-1">
                 {layer.clipToBelow ? (
