@@ -52,6 +52,10 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
+<img src="./docs/readme/clip-live-slider.gif" alt="A candle photo in the Pro workspace: the pointer drags the Exposure slider in the Inspector's effect stack up and then down, and the photo brightens and darkens live as it moves" width="720" />
+
+*Exposure is one node in the layer's effect stack: drag it and the photo follows.*
+
 The feature counts below come from the runtime registries:
 
 - **62 operations** — tone, colour, blur, sharpen, noise, pixel, stylize and distort.
@@ -95,12 +99,12 @@ See [The Project Hub](./docs/manual/project-hub.md).
 
 ### Project methods: one edit for a whole catalogue
 
-<a href="./docs/readme/readme-make-consistent.jpg">
-  <img src="./docs/readme/readme-make-consistent.jpg" alt="Reviewing a look’s results: before and after pairs on a white background, with Keep and Hold for each photo and the Ready and Need a check tabs" width="800" />
-</a>
-
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
+
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A project grid of eight supplier photos on mismatched backgrounds; a divider wipes across it to the results of one look, where six photos sit on the same white background and two are left as they were for a check" width="800" />
+
+*Eight photos before and after one look: six ready to keep, two flagged for a check.*
 
 - In a project, **Looks…** in the header lets you open saved looks or choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
@@ -129,9 +133,9 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 ### Ask and the image engine
 
-<a href="./docs/readme/readme-ask-draft.jpg">
-  <img src="./docs/readme/readme-ask-draft.jpg" alt="Ask beside a product photo after the request “Make it warmer”: an on-device draft on the photo with a strength slider, Before, Discard and Keep" width="800" />
-</a>
+<img src="./docs/readme/clip-recolour.gif" alt="One rough brush stroke along a white sneaker: the outline snaps to the whole shoe, “make this blue” is typed in Ask, and the shoe turns blue. Then one click on a backpack outlines all of it, “make this red” is typed, and the backpack turns red" width="800" />
+
+*Point at an object, say the colour: Ask selects the whole object and recolours it on the device.*
 
 **Ask** opens beside a photo. Type a request such as "too dark" or "noir with a vignette", or
 pick a suggested starting point. Ask shows a draft on the photo. Adjust it with "more" or "less",
@@ -148,6 +152,10 @@ npm run engine:doctor   # check what the engine needs
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
+
+<img src="./docs/readme/clip-remove-cable.gif" alt="A watch on a wooden table with a tangled charging cable: a rough brush stroke covers the cable, “remove this” is typed and sent, and the engine's result shows the table with the cable and its shadow gone" width="800" />
+
+*Brush over the cable and type “remove this”: the engine plans the edit and local tools remove it (the 45 s wait is cut).*
 
 The engine only works with the separate `agentic` build. The default and hosted builds cannot
 connect to it. See [General image editing](./docs/manual/general-image-editing.md) and the
