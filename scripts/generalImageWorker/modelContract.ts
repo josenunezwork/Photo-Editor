@@ -2072,10 +2072,10 @@ function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolea
     );
 }
 
-/** Preview bytes remain separate so each transport can encode its own image parts. */
 /** Plain wording for a JPEG / compression-artefact repair; deliberately narrow so ordinary edits never match. */
 const COMPRESSION_WORDING = /\b(?:jpe?g|compression|blocky|blockiness|pixelat(?:ed|ion)|mosquito|deblock(?:ing)?)\b/iu;
 
+/** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest, compactLayerProgramPrompt = false): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
   if (request.layerProgram) {
