@@ -9,6 +9,7 @@ import {
   type GeneralImageModelUsage,
   type GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
+import { agyWirePreview } from './agyPreviewJpeg';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 /** Engine planner and critic default (owner, 2026-12-05): Gemini 4 Hydrogen at low effort. */
@@ -105,8 +106,9 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     if (++imageCount > AGY_CLI_MAX_IMAGES) {
       throw new GeneralImageModelTurnError('invalid-proposal', null, 'agy-cli:image-count-limit');
     }
-    const mimeType = `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp';
-    const data = match[2]!;
+    const wire = agyWirePreview(pendingPreviewMetadata ?? '', { mimeType: `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp', data: match[2]! });
+    const mimeType = wire.mimeType;
+    const data = wire.data;
     totalBytes += Buffer.byteLength(data);
     promptBlocks.push(Object.freeze({ type: 'image', mimeType, data }));
     const meta = pendingPreviewMetadata ?? '';

@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/generalImage/logoPlacement.ts",
-  "sha256": "360449632c82260830ae8f0a3f3c3896cf5c1f830e63eca3384babcb0bb0aede",
-  "reason": "w6-curved: paintBrandMark gains a 'surface-cylinder' placement that only the asset source chooses per photo; BrandMarkPlacementKind (what saved methods and recipes may name) excludes it. The homography inverse moved into a closure with the same float operations in the same order, so surface-quad and canvas-anchor output is unchanged: a randomized old-vs-new comparison of paintBrandMark over 3,000 quad/anchor cases (plain, allowed, printed, ink layer, surface print/decal light) was byte-identical, and logoPlacement.test.ts plus assetSource.test.ts pass unmodified."
+  "sha256": "64ee25e9fdc3e070a8d76467737b955ad7551eb18aa8c0f22ca34eedb409212c",
+  "reason": "tl-cylmark: Mark replacement on a detected side-on cylinder (bottle, mug, can) now wraps the artwork on the cylinder projection and, on that curved path only, applies a clamped scene white-balance cast, specular lift and a legibility floor. A saved Look that replaces a mark on a curved part can therefore produce different pixels and must be qualified again. Flat quads, canvas anchors and every placement without a detected cylinder are unchanged: paintBrandMark only takes the new finish when the caller sets surface.sceneLight, which only the curved mark-replace path does."
 }
