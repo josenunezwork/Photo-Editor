@@ -327,18 +327,21 @@ describe('LayerProgram shared schema definitions', () => {
 
 // Captured on main 869f02fbc (before plan turns shared ref, rect and rgb): each turn's schema with every $ref resolved,
 // so sharing a definition leaves these unchanged and only a change to what a turn accepts moves one.
+// tl10-offertrim (2026-12-08): `blend` left every patch layer schema; plan, plan-narrow, plan-starting, diff, tone,
+// unscoped and grouped repairs, point and review are otherwise identical to main 5d4a2a42d. Removal, mark and
+// background repairs offer the five tone adjust ops; the reframe repair also drops fill and inpaint.
 const INLINED_SCHEMA_SHA256: Record<string, string> = {
-  'plan': 'fc235342820c7abf', 'plan strict': '8043268215436914', 'plan no-image': '4caaf3bc112fc275', 'plan no-image strict': '01d09f690a1fcaf2',
-  'plan-narrow': '30a24270981186ec', 'plan-narrow strict': '5908e55f79304380', 'plan-narrow no-image': '509d03c3d54093fb', 'plan-narrow no-image strict': 'be38607e16b18a11',
-  'plan-starting': '8262e46a3993a4b6', 'plan-starting strict': '32cb53d82aa4e6bc', 'plan-starting no-image': '7c97cdc6013d76cb', 'plan-starting no-image strict': '5504a1b2675ba522',
-  'diff': '4deba428785615ff', 'diff strict': 'd46db66a8a276d89', 'diff no-image': 'd2c90c8ca66d6599', 'diff no-image strict': 'd13465bbf1a5c45a',
-  'repair:fix': '50564008e5b14f2b', 'repair:fix strict': '71f1bfc8f5e0b4ee', 'repair:fix no-image': '10474acbdf501213', 'repair:fix no-image strict': '41a8614817055b87',
-  'repair:tone': '74f2d2cb8c20bb78', 'repair:tone strict': '985c1092c053bba6', 'repair:tone no-image': '87171cf6d74fbe01', 'repair:tone no-image strict': 'ea7cb8913d7fdfbe',
-  'repair:logo': '8f4273ef3d8abd25', 'repair:logo strict': 'a1ff4f14fd6334b8', 'repair:logo no-image': '0b6f02e6cd7d1678', 'repair:logo no-image strict': '7b2967b0fec21688',
-  'repair:shadow': '083738598fda516b', 'repair:shadow strict': '8ef227cda79af940', 'repair:shadow no-image': '762ce18813c118cb', 'repair:shadow no-image strict': '15ffc893d8d26511',
-  'repair:gen': '39d56951fa2b2d4a', 'repair:gen strict': 'f82ba146f3c02109', 'repair:gen no-image': 'eb837d4e629551e4', 'repair:gen no-image strict': '03cb45cefbe04d62',
-  'repair:geometry': 'bac8a2d4c081a02c', 'repair:geometry strict': 'd1271ca53089dcfe', 'repair:geometry no-image': 'e887c1cf3e6e3e3b', 'repair:geometry no-image strict': 'becc834c27d299eb',
-  'repair-findings': 'b557a32234e9d8bb', 'repair-findings strict': '32cd9815a19a0f38', 'repair-findings no-image': '697a76b18399f6ef', 'repair-findings no-image strict': '059f1cb89ad50571',
+  'plan': '29c0d2297adf3b72', 'plan strict': '2565d67bc29dcc88', 'plan no-image': '9fe30ca895fcc1bf', 'plan no-image strict': 'a5c2086d934fa913',
+  'plan-narrow': 'ea43bf448675b2ec', 'plan-narrow strict': '71d9dcfa7c733816', 'plan-narrow no-image': '8b767b13235567b2', 'plan-narrow no-image strict': 'af89010c93fabd63',
+  'plan-starting': 'ac16dd5ddd1d4e34', 'plan-starting strict': 'dba05ab200ffad7a', 'plan-starting no-image': '7f1cfaca4307d133', 'plan-starting no-image strict': '1c8de390513cc1d0',
+  'diff': 'c0bbaef44b363ca4', 'diff strict': 'd61af0783233e177', 'diff no-image': '964c5148de406180', 'diff no-image strict': '6f25f5e023731fb6',
+  'repair:fix': 'b0329d26fc2c803a', 'repair:fix strict': 'e4a600a96cb1b782', 'repair:fix no-image': 'ea58ace91bda8069', 'repair:fix no-image strict': '5526b0c5d39dc726',
+  'repair:tone': '98026273835876dd', 'repair:tone strict': 'addbf78d03e61344', 'repair:tone no-image': '3ff5af995a75a2fb', 'repair:tone no-image strict': 'f4624625ecde0dee',
+  'repair:logo': '59eb16b46b7010e7', 'repair:logo strict': '770320ad4c1b7476', 'repair:logo no-image': 'a6766d2c51322370', 'repair:logo no-image strict': '79f3a0073e280b16',
+  'repair:shadow': 'd79083b253cb692f', 'repair:shadow strict': 'db8f0960251ec68b', 'repair:shadow no-image': '65d2e47240730044', 'repair:shadow no-image strict': 'df71794eb1d1ac6c',
+  'repair:gen': 'fe0a3b388e9ad78e', 'repair:gen strict': '9330df1540c5ee88', 'repair:gen no-image': '25e2556d3f42d8f3', 'repair:gen no-image strict': '607e3e0809e99ab5',
+  'repair:geometry': '978f2edf7316acd7', 'repair:geometry strict': '92ee795db6ce65df', 'repair:geometry no-image': 'd63d03f74d157df7', 'repair:geometry no-image strict': '09f2602ad93a3875',
+  'repair-findings': '03788900442f45b4', 'repair-findings strict': 'cc50a26a72b3b725', 'repair-findings no-image': 'dc53ae280bbd4767', 'repair-findings no-image strict': 'd3d1b10302e2b29f',
   'point': '33e85c97a27803fe', 'point strict': '33e85c97a27803fe', 'point no-image': '33e85c97a27803fe', 'point no-image strict': '33e85c97a27803fe',
   'review': '3b40b5c6ab0eb93c', 'review strict': 'dbb67f0d30cbb958', 'review no-image': '3b40b5c6ab0eb93c', 'review no-image strict': 'dbb67f0d30cbb958',
 };

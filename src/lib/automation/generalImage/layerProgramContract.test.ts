@@ -104,7 +104,7 @@ describe('layerProgramContract', () => {
     // corner-inset is its own source variant without finish or box, so the schema now refuses what the parser refuses.
     const cornerInset = plan(null, [{
       id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
-      source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none', blend: null,
+      source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none',
     }]);
     expect(validate({ proposal: cornerInset })).toBe(false);
     expect(parseGeneralImageLayerProgramReply(cornerInset)).toBeNull();
@@ -117,7 +117,7 @@ describe('layerProgramContract', () => {
       queries: [{ id: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one', within: { pick }, near } }],
       pre: [{
         id: 'fix', kind: 'patch', where: { union: [{ part: 'sticker' }, { pick }] }, protect: { ring: { pick: 2 }, px: 4 }, over: null,
-        source: { fill }, detail: 'none', blend: null,
+        source: { fill }, detail: 'none',
       }],
       reframe: { kind: 'crop', box: rect, width: 0, height: 0, native: false, margin: 0, padding: [255, 255, 255] },
       post: [], summary: 'Remove the sticker and crop.',
@@ -144,7 +144,7 @@ describe('layerProgramContract', () => {
     const plan = (source: Record<string, unknown>) => ({
       kind: 'layer-program-plan', intent: [{ id: 'badge', say: 'Add the badge.', layerId: 'logo' }],
       queries: [], post: [], reframe: null, summary: 'Add the badge.',
-      pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', blend: null, source }],
+      pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', source }],
     });
     for (const finish of ['decal', 'print', null]) {
       const proposal = plan({ asset: 'logo', fit: 'mark', finish, box: null });
@@ -1158,10 +1158,12 @@ describe('layerProgramContract', () => {
     expect(parseGeneralImageLayerProgramContext(badUnknown)).toBeNull();
   });
 
-  it('exposes the five implemented blend operators on the patch wire schema and counts blend changes in repair no-op checks', () => {
+  it('offers no blend operator on the patch wire schema and counts blend changes in repair no-op checks', () => {
+    // tl10-offertrim: blend left the offered schema (undescribed, it switched off the guided patch); saved programs and
+    // replies that carry it still parse, run and are admitted.
     const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false));
-    for (const op of ['matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
-      expect(schema).toContain(`"${op}"`);
+    for (const op of ['blend', 'matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
+      expect(schema).not.toContain(`"${op}"`);
     }
     expect(schema).not.toContain('shadowSpec');
     expect(Buffer.byteLength(schema)).toBeLessThan(60 * 1024);

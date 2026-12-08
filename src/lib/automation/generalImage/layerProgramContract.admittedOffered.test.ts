@@ -194,9 +194,12 @@ function converse() {
 
 // Admitted but not offered, out of this rule's scope: legacy adjust ops parse on new replies (their schema enum is the
 // offered set), and a reframe reaches a non-geometry repair (its schema sends reframe:null). Both are follow-ups.
+// tl10-offertrim (2026-12-08): a repair with no tone target admits only the tone ops and those its program runs, so the
+// legacy gaps left repair:removal, repair:mark, repair:background and repair:geometry (45 gaps to 29).
 const LEGACY_ADJUST = ['sepia', 'posterize', 'threshold', 'invert-perceptual'];
+const WHOLE_ADJUST_MENU = ['plan', 'plan-starting', 'diff', 'repair:tone', 'repair:unscoped', 'repair-findings'];
 const KNOWN_GAPS = [
-  ...Object.keys(contexts).flatMap(mode => LEGACY_ADJUST.map(type => `${mode} adjust:${type}`)),
+  ...WHOLE_ADJUST_MENU.flatMap(mode => LEGACY_ADJUST.map(type => `${mode} adjust:${type}`)),
   ...['repair:removal', 'repair:tone', 'repair:mark', 'repair:background', 'repair-findings'].map(mode => `${mode} reframe:crop`),
 ].sort();
 
