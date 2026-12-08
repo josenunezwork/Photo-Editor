@@ -115,3 +115,17 @@ export function describeAskPointedRemovalV1(goal: string, pointer: AskAreaPointe
     + 'The mark only points and is not an outline: name the one object it lies on, find all of that object, and remove '
     + 'the whole object with its shadow, including the parts outside the mark. Do not bound the edit to the mark.)';
 }
+
+const REMOVAL_INTENT = /^(?:find and )?(?:remove|erase|delete|take out|get rid of)\s+(?<thing>.+?)[.\s]*$/iu;
+
+/**
+ * The result line for a pointer run. The engine outlined the object itself, so “only the marked area was changed”
+ * would be false; the verified claim is that nothing changed outside the engine's own edit. Names what was removed
+ * when the engine's plan says so in one removal statement.
+ */
+export function askPointerScopeSentenceV1(intents: readonly string[]): string {
+  const things = intents.map(say => REMOVAL_INTENT.exec(say.trim())?.groups?.thing?.trim()).filter((thing): thing is string => Boolean(thing));
+  return things.length === 1
+    ? `Removed ${things[0]!}. 0 pixels changed outside that edit.`
+    : 'Removed what your mark pointed at. 0 pixels changed outside that edit.';
+}

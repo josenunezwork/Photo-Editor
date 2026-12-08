@@ -49,7 +49,7 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
+import { askPointerScopeSentenceV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
@@ -1770,10 +1770,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       : editorDocument
         ? { width: editorDocument.width, height: editorDocument.height }
         : null;
-  const selectedScopeSentence = generalImageResultScopeSentence(presentedSelected, {
+  // On a pointer run the engine outlined the object, so the verified line names that edit, not the person's mark.
+  const pointerScopeSentence = pointedCapture.current !== null && pointedCapture.current.capture === sourceCapture
+    ? askPointerScopeSentenceV1(view?.layerProgram?.intent.map(item => item.say) ?? [])
+    : null;
+  const onPointerRun = (sentence: ReturnType<typeof generalImageResultScopeSentence>) =>
+    sentence?.kind === 'locked' && pointerScopeSentence !== null ? Object.freeze({ kind: 'locked' as const, text: pointerScopeSentence }) : sentence;
+  const selectedScopeSentence = onPointerRun(generalImageResultScopeSentence(presentedSelected, {
     documentDimensions: previewDocumentDimensions,
     canonicalRegion: sourceCapture?.canonicalRegion ?? null,
-  });
+  }));
   const currentTurnDrafts = view
     ? view.candidates.filter(candidate => !candidate.localVariant && candidate.hardChecks === 'passed' && candidate.reviewRevision === view.intentRevision)
     : [];
@@ -1805,7 +1811,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
     : null;
   const keptScopeSentence = view?.phase === 'published'
-    ? generalImageResultScopeSentence(selected, { kept: true, keepVerdict: keptScopeStep?.pixelLockVerdict ?? null })
+    ? onPointerRun(generalImageResultScopeSentence(selected, { kept: true, keepVerdict: keptScopeStep?.pixelLockVerdict ?? null }))
     : null;
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
@@ -2493,6 +2499,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         draftComparison={draftComparison}
         settledSpendLabel={draftSettledSpendLabel}
         outsidePreservedVerified={outsidePreservedVerified}
+        {...(outsidePreservedVerified && selectedScopeSentence ? { outsidePreservedTitle: selectedScopeSentence.text } : {})}
         loupeSource={view.source}
         loupeLocalPixels={localDraftCandidate?.pixels ?? null}
         loupeEnhancedPixels={enhancedDraftCandidate?.pixels ?? null}

@@ -499,11 +499,29 @@ function extractRgbCrop(raster: Raster, roi: PixelRect): RgbCrop {
 export function coverReviewChanges(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
 ): readonly CropPair[] {
-  if (limit < 1) return [];
+  return coverReviewChangesWithRemainder(before, after, ranked, limit, layerId).crops;
+}
+
+/**
+ * `coverReviewChanges` plus the changed regions no crop shows at 1:1: when a capped coverage tile dropped changed
+ * pixels and crop slots are spare, further windows (strongest summed delta first) are appended after the usual
+ * crops; `uncovered` lists what is still only visible in the overviews (bounding box and changed-pixel count per
+ * capped tile, empty when nothing was dropped), for the caller to name in the review text.
+ */
+export function coverReviewChangesWithRemainder(
+  before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  if (limit < 1) return { crops: [], uncovered: [] };
   const preferred = ranked.slice(0, limit);
   const occupied = occupiedChangeTiles(before, after, preferred, limit);
-  if (occupied.length === 0) return preferred;
-  if (preferred.length + occupied.length <= limit) return [...preferred, ...coverageCrops(before, after, occupied, layerId, preferred)];
+  if (occupied.length === 0) return { crops: preferred, uncovered: [] };
+  if (preferred.length + occupied.length <= limit) {
+    const coverage = coverageCrops(before, after, occupied, layerId, preferred);
+    const capped = occupied.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE);
+    if (capped.length === 0) return { crops: [...preferred, ...coverage], uncovered: [] };
+    const extra = spareWindows(before, after, capped, [...preferred, ...coverage], limit - preferred.length - coverage.length, layerId, coverage.length);
+    return { crops: [...preferred, ...coverage, ...extra.crops], uncovered: extra.uncovered };
+  }
 
   // Ranked crops leave no room for complete coverage: re-tile the whole change instead of dropping overflow or
   // sending only the strongest changes, but keep the top-priority crop (its 1:1 detail) and the unchanged control
@@ -514,7 +532,74 @@ export function coverReviewChanges(
   const control = ranked.find(crop => crop.reason === 'control');
   if (control && limit - reserved.length > 1) reserved.push(control);
   const tiles = occupiedChangeTiles(before, after, reserved, limit - reserved.length);
-  return [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)];
+  return { crops: [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)], uncovered: [] };
+}
+
+/** Changed pixels a capped coverage tile left out of every crop. */
+export interface UncoveredChange { readonly roi: PixelRect; readonly changedPixels: number }
+
+const tileBox = (width: number, height: number) => (tile: ChangeTile): PixelRect => {
+  const x = Math.max(0, tile.left - MIN_MARGIN), y = Math.max(0, tile.top - MIN_MARGIN);
+  return { x, y, width: Math.min(width, tile.right + MIN_MARGIN) - x, height: Math.min(height, tile.bottom + MIN_MARGIN) - y };
+};
+
+/**
+ * Spends up to `spare` slots on further native windows over the changed pixels the capped boxes lost, strongest
+ * summed |delta| first; returns the extra crops and the capped-box remainders still not shown at 1:1.
+ */
+function spareWindows(
+  before: Raster, after: Raster, capped: readonly PixelRect[], shown: readonly CropPair[], spare: number, layerId: string, firstIndex: number,
+): Readonly<{ crops: CropPair[]; uncovered: UncoveredChange[] }> {
+  const { width, height } = after;
+  const covered = rasterize(shown.filter(crop => crop.reason !== 'control').map(crop => crop.roi), width, height);
+  const crops: CropPair[] = [];
+  const remaining = () => {
+    // Per capped box: changed pixels no shown crop covers, their summed delta and bounding box.
+    return capped.map(box => {
+      let sum = 0, count = 0, left = width, top = height, right = 0, bottom = 0;
+      for (let y = box.y; y < box.y + box.height; y++) {
+        for (let x = box.x; x < box.x + box.width; x++) {
+          const i = y * width + x;
+          if (covered[i]) continue;
+          const o = i * 4;
+          const delta = Math.abs(before.data[o]! - after.data[o]!) + Math.abs(before.data[o + 1]! - after.data[o + 1]!)
+            + Math.abs(before.data[o + 2]! - after.data[o + 2]!) + Math.abs(before.data[o + 3]! - after.data[o + 3]!);
+          if (delta === 0) continue;
+          sum += delta; count++;
+          if (x < left) left = x; if (x + 1 > right) right = x + 1;
+          if (y < top) top = y; if (y + 1 > bottom) bottom = y + 1;
+        }
+      }
+      return { box, sum, count, left, top, right, bottom };
+    });
+  };
+  for (let n = 0; n < spare; n++) {
+    const best = remaining().filter(r => r.count > 0).sort((a, b) => b.sum - a.sum)[0];
+    if (!best) break;
+    const integral = new Int32Array((width + 1) * (height + 1));
+    const stride = width + 1;
+    for (let y = 0, i = 0; y < height; y++) {
+      let rowSum = 0;
+      for (let x = 0; x < width; x++, i++) {
+        const o = i * 4;
+        if (!covered[i] && (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
+          || before.data[o + 2] !== after.data[o + 2] || before.data[o + 3] !== after.data[o + 3])) rowSum++;
+        integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1]! + rowSum;
+      }
+    }
+    const roi = capCoverageBox({ x: best.left, y: best.top, width: best.right - best.left, height: best.bottom - best.top }, integral, width);
+    if (roi.width < 1 || roi.height < 1) break;
+    crops.push({
+      id: `coverage-${firstIndex + n + 1}`, layerId, roi, reason: 'peak-change', score: 0,
+      normRect: pixelRectToNormRect(roi, width, height),
+      before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+    });
+    rasterize([roi], width, height, covered);
+  }
+  const uncovered = remaining().filter(r => r.count > 0).map((r): UncoveredChange => ({
+    roi: { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }, changedPixels: r.count,
+  }));
+  return { crops, uncovered };
 }
 
 interface ChangeTile { left: number; top: number; right: number; bottom: number }

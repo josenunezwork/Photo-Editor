@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { detectScatteredSpecks, protectedNounsFromGoal, scatteredDefectRoute } from './scatteredSpecks';
+import { detectScatteredSpecks, protectedNounsFromGoal, scatteredDefectRoute, type ScatteredSpeckTrace } from './scatteredSpecks';
 import { buildTier0SceneModel } from './sceneModel';
 import type { SceneRawSegmentMask } from './sceneModelTypes';
 
@@ -208,6 +208,17 @@ describe('crumbs on a glare patch', () => {
     expect(score.grain, 'grain lines selected').toBeLessThan(0.03);
     expect(score.sheen, 'sheen streaks selected').toBeLessThan(0.03);
     expect(score.onMug).toBe(0);
+  });
+
+  it.each([11, 12, 13, 14])('adds nothing through the late passes on the glare fixture (seed %i)', seed => {
+    const f = glareFixture(seed);
+    const allowed = new Uint8Array(GW * GH);
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      allowed[y * GW + x] = (x - mugCx) ** 2 + (y - mugCy) ** 2 <= (mugR + 6) ** 2 ? 0 : 1;
+    }
+    const trace: ScatteredSpeckTrace = { secondSign: 0, pairs: 0 };
+    detectScatteredSpecks({ source: { width: GW, height: GH, data: f.data } as never, allowed, polarity: null, plural: true, trace });
+    expect(trace).toEqual({ secondSign: 0, pairs: 0 });
   });
 
   it('reaches the patch crumbs through the scene model, the way a live "remove the crumbs" request grounds them', async () => {
