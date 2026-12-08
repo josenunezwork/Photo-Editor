@@ -4,7 +4,8 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
 /**
  * Where one photo stands in the project's live look run: `waiting` for its turn, `working` while it is being
- * made, `settled` once the run has moved past it, `none` when no run is live (the tile then shows its usual label).
+ * made (the recorded active photo, else the next one to commit), `settled` once the run has moved past it, `none`
+ * when no run is live (the tile then shows its usual label).
  * A string on purpose: a tile subscribed to it re-renders only when its own state changes.
  */
 export type ProjectRunTileState = 'none' | 'waiting' | 'working' | 'settled';
@@ -29,7 +30,10 @@ export function projectRunTileState(jobs: readonly AutomationJobRecord[], projec
     const ordinal = ordinalOf(job, photoId);
     const summary = job.batchSummary;
     if (ordinal === undefined || !summary) continue;
-    if (summary.activeOrdinal === ordinal) return 'working';
+    // The parallel worker path commits results in order and never records an active photo; while its run is
+    // running, the next photo to commit is the one being made.
+    const working = summary.activeOrdinal ?? (job.status === 'running' ? summary.nextOrdinal : null);
+    if (working === ordinal) return 'working';
     return ordinal < summary.nextOrdinal ? 'settled' : 'waiting';
   }
   return 'none';

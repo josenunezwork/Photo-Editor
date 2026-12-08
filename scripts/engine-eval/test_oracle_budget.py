@@ -24,6 +24,29 @@ class WorkerOracleTest(unittest.TestCase):
         np.testing.assert_array_equal(fit["overlay"], [205, 70, 51])
         self.assertEqual(trace, {"opacityClassSubstitutions": 1, "inkFitCalls": 2, "inkSubstitutions": 1})
 
+    def test_supplied_cast_accepts_the_fit_cache_and_passes_it_to_later_real_fits(self):
+        # The worker hands its fit cache to the drop-shadow fit as a keyword; the supplied fit must take it.
+        seen = []
+
+        def real_fit(luma, strokes, *, directional=False, evidence=None):
+            seen.append((directional, evidence))
+            return "real"
+
+        def unmix(*args, **kwargs):
+            cache = {"key": 1}
+            luma, strokes = np.zeros((4, 4), dtype=np.float32), np.zeros((4, 4), dtype=bool)
+            first = namespace["_uot_fit_drop_shadow"](luma, strokes, directional=True, evidence=cache)
+            return first, namespace["_uot_fit_drop_shadow"](luma, strokes, directional=True, evidence=cache)
+
+        namespace = {"edit": lambda *a: None, "refine_overlay_residue": lambda *a: None, "unmix_overlay_text": unmix,
+                     "_uot_fit_drop_shadow": real_fit, "_uot_shadow_reference": lambda *a: (0, 0)}
+        trace = dict.fromkeys(("opacityClassSubstitutions", "inkFitCalls", "inkSubstitutions", "castSubstitutions"), 0)
+        instrument(namespace, {"opaque": False, "opacity": .65, "colour": [205, 70, 51], "singleCast": True,
+                               "shadow": None}, trace)
+        self.assertEqual(namespace["unmix_overlay_text"](), (None, "real"))
+        self.assertEqual(seen, [(True, {"key": 1})])
+        self.assertEqual(trace["castSubstitutions"], 1)
+
     def test_shift_and_blur_use_direction_and_strength(self):
         glyph = np.zeros((31, 31), dtype=np.float32)
         glyph[15, 15] = 1

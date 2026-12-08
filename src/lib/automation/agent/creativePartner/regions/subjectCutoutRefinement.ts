@@ -571,8 +571,26 @@ function exteriorMatteColours(width: number, height: number, alpha: Uint8Array, 
   return { mean, variance };
 }
 
+/** Pixels a two-pixel matte closing can pinch off the frame-connected exterior. */
+const PINCHED_GAP_RADIUS = 3;
+
+function holeTouchesExterior(width: number, height: number, hole: Uint32Array, size: number, outside: Uint8Array): boolean {
+  for (let n = 0; n < size; n += 1) {
+    const i = hole[n]!, x = i % width, y = (i - x) / width;
+    for (let dy = -PINCHED_GAP_RADIUS; dy <= PINCHED_GAP_RADIUS; dy += 1) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -PINCHED_GAP_RADIUS; dx <= PINCHED_GAP_RADIUS; dx += 1) {
+        const nx = x + dx;
+        if (nx >= 0 && nx < width && outside[ny * width + nx] === 1) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function matteHoleLooksLikeBackground(width: number, height: number, alpha: Uint8Array, rgba: Uint8Array,
-  hole: Uint32Array, size: number, background: MatteColourDistribution | null): boolean {
+  hole: Uint32Array, size: number, background: MatteColourDistribution | null, outside?: Uint8Array): boolean {
   if (!background) return false;
   const foreground = new Float64Array(3);
   let count = 0;
@@ -596,23 +614,39 @@ function matteHoleLooksLikeBackground(width: number, height: number, alpha: Uint
   }
   if (!count) return false;
   for (let c = 0; c < 3; c += 1) foreground[c] = foreground[c]! / count;
-  let matching = 0, total = 0;
+  // A busy exterior must not turn its broad variance into permission to erase the subject.
+  const tolerance = [0, 1, 2].map(c => Math.max(8, Math.min(24, 3 * Math.sqrt(background.variance[c]!))));
+  let matching = 0, closer = 0, total = 0;
+  const channels: number[][] = [[], [], []];
+  let opaque = true;
   for (let n = 0; n < size; n += 1) {
     const i = hole[n]!, weight = 1 - alpha[i]! / 255;
     let bgDistance = 0, fgDistance = 0, inDistribution = rgba[i * 4 + 3] === 255;
+    if (rgba[i * 4 + 3] !== 255) opaque = false;
     for (let c = 0; c < 3; c += 1) {
       const value = rgba[i * 4 + c]!, delta = value - background.mean[c]!;
-      // A busy exterior must not turn its broad variance into permission to erase the subject.
-      const tolerance = Math.max(8, Math.min(24, 3 * Math.sqrt(background.variance[c]!)));
-      if (Math.abs(delta) > tolerance) inDistribution = false;
+      if (Math.abs(delta) > tolerance[c]!) inDistribution = false;
       bgDistance += delta * delta;
       fgDistance += (value - foreground[c]!) ** 2;
+      channels[c]!.push(value);
     }
     total += weight;
-    if (inDistribution && Math.sqrt(bgDistance) + 12 < Math.sqrt(fgDistance)) matching += weight;
+    const nearer = Math.sqrt(bgDistance) + 12 < Math.sqrt(fgDistance);
+    if (nearer) closer += weight;
+    if (inDistribution && nearer) matching += weight;
   }
+  if (total <= 0) return false;
   // Individual holes are classified separately so a large handle cannot hide a small cheek defect.
-  return total > 0 && matching / total >= 0.85;
+  if (matching / total >= 0.85) return true;
+  // JPEG ringing beside a dark edge pushes single pixels of a small backdrop gap past the per-pixel bound. A gap the
+  // matte's closing pinched off the exterior (within a few pixels of it) still counts as backdrop when its median
+  // colour is in the backdrop distribution and its pixels are nearer the backdrop than the product around it. White
+  // labels and printed marks deep inside a product are not near the exterior and keep the strict test.
+  if (!opaque || closer / total < 0.85 || !outside || !holeTouchesExterior(width, height, hole, size, outside)) return false;
+  return channels.every((values, c) => {
+    values.sort((a, b) => a - b);
+    return Math.abs(values[values.length >> 1]! - background.mean[c]!) <= tolerance[c]!;
+  });
 }
 
 /** Frame-connected background is outside; optional photo colours exclude genuine enclosed backdrop gaps. */
@@ -657,7 +691,7 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
     // A single sampling speck is not an interior defect; connected holes count by missing area.
     if (missingAlpha < 4) continue;
     if (photo && background === undefined) background = exteriorMatteColours(width, height, alpha, photo, outside);
-    if (!(photo && matteHoleLooksLikeBackground(width, height, alpha, photo, queue, write, background ?? null))) holeWeight += missingAlpha;
+    if (!(photo && matteHoleLooksLikeBackground(width, height, alpha, photo, queue, write, background ?? null, outside))) holeWeight += missingAlpha;
   }
   return outlineArea > 0 ? holeWeight / outlineArea : 0;
 }

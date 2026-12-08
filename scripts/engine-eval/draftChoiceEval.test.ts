@@ -8,11 +8,12 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import {
-  DRAFT_CHOICE_DUMP_MEMORY, draftChoiceCasesFromBudgetCsv, draftChoiceSplit, evaluateDraftChoice, hasDraftChoiceCase,
+  DRAFT_CHOICE_DUMP_MEMORY, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice, hasDraftChoiceCase,
   loadDraftChoiceDump, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser, signalTournamentSelector,
   signTestP, truthBestChooser, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
 } from './draftChoiceEval';
+import { developmentSplit } from './developmentSplit';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const scratch: string[] = [];
@@ -133,10 +134,10 @@ describe('candidate dump', () => {
 describe('split and sign test', () => {
   it('keeps every case of a photo on one side and holds about a third back', () => {
     const photos = Array.from({ length: 300 }, (_, i) => i.toString(16).padStart(64, '0'));
-    const check = photos.filter(photo => draftChoiceSplit(photo) === 'check').length;
+    const check = photos.filter(photo => developmentSplit(photo) === 'check').length;
     expect(check).toBeGreaterThan(70);
     expect(check).toBeLessThan(130);
-    for (const photo of photos.slice(0, 20)) expect(draftChoiceSplit(photo)).toBe(draftChoiceSplit(photo));
+    for (const photo of photos.slice(0, 20)) expect(developmentSplit(photo)).toBe(developmentSplit(photo));
   });
 
   it('reaches p < 0.05 at 5 of 5, 7 of 8, 9 of 11 and 12 of 16 photos, and not one photo earlier', () => {
