@@ -5,6 +5,8 @@ import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
 import {
   ASK_AREA_PICK_SAMPLE_EDGE,
   askAreaPickSampleKey,
@@ -275,6 +277,8 @@ export interface AskAreaCanvasOverlayProps {
   readonly computeCutout?: PickObjectAtPointOptions['computeCutout'];
 }
 
+const FINDING_ENERGY = energyView('reading');
+
 /**
  * Portals Ask's soft `--ask` feathered wash and pointer marking gestures (`Point at Object` and
  * `Brush Area`) over `#canvas-workspace` without writing History or altering `CanvasView`.
@@ -296,7 +300,7 @@ export function AskAreaCanvasOverlay({
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
   const [erasing, setErasing] = useState(false);
-  /** Where a Point pick in flight was clicked: the mark there pulses until the object's outline arrives. */
+  /** Where a Point pick in flight was clicked: light travels round the mark there until the object's outline arrives. */
   const [findingAt, setFindingAt] = useState<AskAreaPoint | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fillCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -777,7 +781,7 @@ export function AskAreaCanvasOverlay({
               data-ask-area-wash={outline ? 'outline' : 'true'}
               data-ask-area-finding={findingObject ? 'true' : undefined}
               style={{ opacity: !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY }}
-              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none${findingObject ? ' motion-safe:animate-pulse' : ''}`}
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none`}
             />
           </>
         ) : null}
@@ -805,11 +809,11 @@ export function AskAreaCanvasOverlay({
           </p>
         ) : null}
         {findingAt ? (
-          // The Point mark while its object is found: the brush ring's two-tone edge, pulsing gently.
-          <svg
+          // The Point mark while its object is found: the brush ring's two-tone edge, still, with the light travelling round it.
+          <><svg
             aria-hidden="true"
             data-ask-area-finding="point"
-            className="pointer-events-none absolute inset-0 h-full w-full motion-safe:animate-pulse"
+            className="pointer-events-none absolute inset-0 h-full w-full"
             viewBox={`0 0 ${openDocument.width} ${openDocument.height}`}
           >
             <circle cx={findingAt.x} cy={findingAt.y} r={brushRadiusDocPx} fill="#ffffff" fillOpacity="0.16"
@@ -817,6 +821,9 @@ export function AskAreaCanvasOverlay({
             <circle cx={findingAt.x} cy={findingAt.y} r={brushRadiusDocPx} fill="none"
               stroke="#ffffff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           </svg>
+          <EnergyEdge view={FINDING_ENERGY} on="area" shape="round" style={{ inset: 'auto', borderRadius: '9999px',
+            left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
+            width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
         ) : null}
         {area.toolMode === 'brush' && cursorDoc ? (
           <svg

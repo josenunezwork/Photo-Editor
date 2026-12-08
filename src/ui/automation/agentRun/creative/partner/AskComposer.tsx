@@ -8,6 +8,9 @@ import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
+import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { useEnergyLive } from '@/ui/primitives/energyEdge';
+import { askComposerEnergy } from './askEnergy';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
 
@@ -60,6 +63,7 @@ export const ASK_HELD_SEND_MS = 5000;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId }: AskComposerProps) {
   const id = useId();
+  const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const openDocumentId = useEditorStore(state => state.document?.id ?? null);
@@ -168,7 +172,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         the field may never be the anonymous control. */}
     <label className="sr-only" htmlFor={id}>{askComposerLabel(continuation)}</label>
     {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. */}
-    <div data-ask-composer-surface="true"
+    <div data-ask-composer-surface="true" data-ask-composer-energy={energy}
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised transition-shadow duration-150 ease-pro [&:has(textarea:focus)]:shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)]">
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
     {attached ? <div className="flex min-w-0 px-2 pt-2" data-ask-reference-pill-row="true">

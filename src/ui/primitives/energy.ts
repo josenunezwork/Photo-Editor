@@ -143,7 +143,7 @@ function tone(hue: number, saturation: number, backdrop: number): { css: string;
  * The light's colours for one request, or null when the theme's own `--energy-*` tones should stand.
  * `backdrop` is the luminance the light is drawn on when the caller knows it (the canvas surround for a
  * whole photo). Left out, it is the samples' own mean luminance times `veil`: inside a photo the light
- * rides a dark neutral track (`--energy-veil`), so it is judged against the photo as darkened by that track.
+ * carries a dark casing (`--energy-veil`), so it is judged against the photo as darkened by that casing.
  */
 export function energyTints(rgba: ArrayLike<number>, options: Readonly<{ backdrop?: number; veil?: number }> = {}): EnergyTints | null {
   const sample = energySample(rgba);
@@ -194,4 +194,38 @@ export function energySampleBase64Rgba(
     }
   }
   return out.subarray(0, written);
+}
+
+/**
+ * A small picture of a marked shape's outline, from the shape's RGBA mask (alpha is the shape): two cells of
+ * white just inside the edge and one cell of near-black just outside it, both opaque, everything else clear.
+ * Drawn once per mask on a grid of at most `maxEdge` cells, it is the quiet track and the light's mask.
+ * Null when the mask is empty or unusable, so the caller falls back to the frame.
+ */
+export function energyOutline(rgba: ArrayLike<number>, width: number, height: number, maxEdge = 640): { width: number; height: number; data: Uint8ClampedArray } | null {
+  if (!(width > 0 && height > 0) || rgba.length < width * height * 4) return null;
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  const gridWidth = Math.max(1, Math.round(width * scale)), gridHeight = Math.max(1, Math.round(height * scale));
+  const inside = new Uint8Array(gridWidth * gridHeight);
+  let any = false;
+  for (let y = 0; y < gridHeight; y += 1) {
+    const sourceY = Math.min(height - 1, Math.floor((y + 0.5) * height / gridHeight));
+    for (let x = 0; x < gridWidth; x += 1) {
+      const sourceX = Math.min(width - 1, Math.floor((x + 0.5) * width / gridWidth));
+      if ((rgba[(sourceY * width + sourceX) * 4 + 3] ?? 0) >= 128) { inside[y * gridWidth + x] = 1; any = true; }
+    }
+  }
+  if (!any) return null;
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < gridWidth && y < gridHeight ? inside[y * gridWidth + x]! : 0;
+  const data = new Uint8ClampedArray(gridWidth * gridHeight * 4);
+  for (let y = 0; y < gridHeight; y += 1) {
+    for (let x = 0; x < gridWidth; x += 1) {
+      const around = at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1);
+      const offset = (y * gridWidth + x) * 4;
+      if (at(x, y)) {
+        if (around < 4 || at(x - 2, y) + at(x + 2, y) + at(x, y - 2) + at(x, y + 2) < 4) { data[offset] = 255; data[offset + 1] = 255; data[offset + 2] = 255; data[offset + 3] = 255; }
+      } else if (around > 0) { data[offset] = 17; data[offset + 1] = 17; data[offset + 2] = 17; data[offset + 3] = 255; }
+    }
+  }
+  return { width: gridWidth, height: gridHeight, data };
 }

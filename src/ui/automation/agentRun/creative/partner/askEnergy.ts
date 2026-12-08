@@ -1,4 +1,4 @@
-import { ENERGY_DRAINED, ENERGY_REST, energySampleBase64Rgba, energyTints, energyView, type EnergyTints, type EnergyView } from '@/ui/primitives/energy';
+import { ENERGY_DRAINED, ENERGY_REST, energyOutline, energySampleBase64Rgba, energyTints, energyView, type EnergyTints, type EnergyView } from '@/ui/primitives/energy';
 import type { GeneralImagePhotoWorkStep } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 
 /**
@@ -9,7 +9,7 @@ import type { GeneralImagePhotoWorkStep } from '@/ui/automation/agentRun/general
 /** The canvas surround is dark in both appearances, so a whole photo's light is always judged against it. */
 export const ASK_ENERGY_SURROUND_LUMINANCE = 0.03;
 
-/** What `--energy-veil` (60% black) leaves of the photo under an area's light. Keep the two in step. */
+/** What `--energy-veil` (60% black), the casing that travels with an area light, leaves of the photo under it. Keep the two in step. */
 export const ASK_ENERGY_AREA_VEIL = 0.4;
 
 /** While the engine works on the photo: the step it reports, or rest when it reports none. */
@@ -62,4 +62,46 @@ export function askEnergyReveal(areaFrame: Frame | null, frame: Readonly<{ width
   const reference = Math.hypot(frame.width, frame.height) / Math.SQRT2;
   const round = (value: number) => String(Math.round(value * 10) / 10);
   return { origin: `${round(left! + width! / 2)}% ${round(top! + height! / 2)}%`, radius: `${round(Math.min(150, reach / reference * 100 + 2))}%` };
+}
+
+/**
+ * The top-bar Ask button and the composer, from three facts already on screen: a lit energy primitive is
+ * mounted (`working`), a draft is on the photo (`draft`), and Ask's panel is showing (`askShowing`).
+ *
+ * Button: grey at rest; lit while Ask works; lit when a draft waits and Ask's panel is not showing, because
+ * then the button is the way back to something waiting. With the panel showing and a draft waiting it is
+ * grey: Keep is the lit control.
+ * Composer: carries the light while Ask works; steps back to a neutral focus line while a draft waits.
+ */
+export type AskChromeEnergy = 'rest' | 'working' | 'waiting';
+export function askButtonEnergy(input: Readonly<{ working: boolean; draft: boolean; askShowing: boolean }>): AskChromeEnergy {
+  if (input.working) return 'working';
+  return input.draft && !input.askShowing ? 'waiting' : 'rest';
+}
+export function askComposerEnergy(input: Readonly<{ working: boolean; draft: boolean }>): AskChromeEnergy {
+  return input.working ? 'working' : input.draft ? 'waiting' : 'rest';
+}
+
+/**
+ * A marked shape's outline as a CSS `url(...)`, drawn once on a small 2D canvas (display only; it never
+ * touches the photo's pixels). Null when the mask covers everything or nothing, cannot be read, or there is
+ * no canvas: the caller then lights the frame instead.
+ */
+export function askEnergyOutlineUrl(mask: Readonly<{ width: number; height: number }>, rgba: ArrayLike<number> | null): string | null {
+  if (!rgba || typeof document === 'undefined') return null;
+  let covered = true;
+  for (let offset = 3; offset < rgba.length && covered; offset += 4) covered = (rgba[offset] ?? 0) >= 128;
+  if (covered) return null;
+  const outline = energyOutline(rgba, mask.width, mask.height);
+  if (!outline) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = outline.width; canvas.height = outline.height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    const image = context.createImageData(outline.width, outline.height);
+    image.data.set(outline.data);
+    context.putImageData(image, 0, 0);
+    return `url(${canvas.toDataURL('image/png')})`;
+  } catch { return null; }
 }

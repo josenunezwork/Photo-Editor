@@ -15,7 +15,7 @@ export function AskPanelRail() {
       const Icon = ICONS[panel];
       const label = essentialPanelDockPanelLabel(panel);
       return <Tooltip key={panel} content={label} side="left">
-        <button type="button" aria-label={label}
+        <button type="button" aria-label={label} data-ask-panel-rail-button={panel}
           className="focus-ring grid h-11 w-11 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary motion-reduce:transition-none"
           onClick={() => {
             useAgentWorkspaceStore.setState({ askDockExpanded: true });
