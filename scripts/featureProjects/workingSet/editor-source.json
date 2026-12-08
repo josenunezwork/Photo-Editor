@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2466db3f7456c85becf73c6b8cc2e5e217bc2a0c",
-  "editorRevision": "2466db3f7456c85becf73c6b8cc2e5e217bc2a0c",
+  "qualifiedBase": "7daaefad3938118d5ff404ee770b10422ff81750",
+  "editorRevision": "7daaefad3938118d5ff404ee770b10422ff81750",
   "files": [
     {
       "path": "index.html",
@@ -6481,8 +6481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/guidedPatchFill.ts",
-      "sha256": "0eeafbf50f5850e91cce0099e7170a36a2608e689216fa9c97dbc8a864b40f4a",
-      "bytes": 15735
+      "sha256": "3081c19fd8b217b9fa55c84b91dbb633a1337e8b4cd1b9d1035b9cc79d0e99af",
+      "bytes": 19507
     },
     {
       "path": "src/lib/automation/generalImage/sources/index.ts",
@@ -9336,8 +9336,8 @@
     },
     {
       "path": "src/lib/patchMatch.ts",
-      "sha256": "9f99986442fdb6c659d6724d17c5b9ba26d83d04b75e2cec6bb7bb1618824025",
-      "bytes": 12787
+      "sha256": "76e7d769dc2c6c2625c6e83945ecd3fefbda0ebdd69764a4be633c661c57ccad",
+      "bytes": 14938
     },
     {
       "path": "src/lib/pixelOps/anisotropic.ts",
