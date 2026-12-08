@@ -8,7 +8,7 @@ import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import { readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -379,7 +379,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const parts = Object.freeze(singleIntentListed.map(item => item.part));
   const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
   const overflow = Object.freeze([...new Set((input.overflow ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
-  const requests = readSubjectBackgroundRequest(input.text, 'local');
+  // A recolour drafted from a marked object's “make it green” (see readMarkedSubjectRecolorWordingV1) is described as one.
+  const markedRecolor = changes.length > 0 && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')
+    ? readMarkedSubjectRecolorWordingV1(input.text) : null;
+  const requests = readSubjectBackgroundRequest(input.text, 'local') ?? (markedRecolor ? readSubjectBackgroundRequest(markedRecolor, 'local') : null);
   const scope = changes[0]?.scope;
   const region = scope?.kind === 'region' ? after.regions.find(item => item.regionId === scope.regionId)
     ?? before.regions.find(item => item.regionId === scope.regionId) : undefined;

@@ -1,5 +1,5 @@
 import { encodeSparsePrompt, parseSam2PromptConstants, sampleStrokePrompts, type Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
-import { clickFollowUpPoint, resolveClickPairMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
+import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
 import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
 
 /**
@@ -14,9 +14,12 @@ export interface PromptMaskMath {
   strokePoints(path: readonly PromptPoint[], width: number, height: number): PromptPoint[];
   /** For a click: the second point of a follow-up two-point decode, or null for none. */
   clickFollowUp(decode: PromptPointDecode, width: number, height: number): PromptPoint | null;
+  /** For a click, after its first decode and optional follow-up: points just beyond the mask, one decode each. */
+  clickSeeds(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptPoint[];
   /**
    * One 0/255 mask at `width` x `height`, or null when no decode found an object. A click's decodes are the click
-   * alone, then (when {@link clickFollowUp} gave a point) the click and that point together.
+   * alone, then (when {@link clickFollowUp} gave a point) the click and that point together, then one per
+   * {@link clickSeeds} point.
    */
   resolve(mode: PromptMode, decodes: readonly PromptPointsDecode[], width: number, height: number): Uint8Array | null;
 }
@@ -26,7 +29,8 @@ export const PROMPT_MASK_MATH: PromptMaskMath = {
   sparsePrompt: (constants, points, width, height) => encodeSparsePrompt(constants as Sam2PromptConstants, points, width, height),
   strokePoints: (path, width, height) => sampleStrokePrompts(path, width, height),
   clickFollowUp: (decode, width, height) => clickFollowUpPoint(decode, decode.point, width, height),
+  clickSeeds: (decodes, width, height) => clickSeedPoints(decodes, width, height),
   resolve: (mode, decodes, width, height) => (mode === 'click'
-    ? (decodes[0] ? resolveClickPairMask(decodes[0], decodes[1] ?? null, decodes[0].point, width, height) : null)
+    ? resolveClickMarkMask(decodes, width, height)
     : resolveStrokeMask(decodes, width, height))?.alpha ?? null,
 };

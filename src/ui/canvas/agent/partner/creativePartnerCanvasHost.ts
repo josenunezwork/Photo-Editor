@@ -16,7 +16,7 @@ import {
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import { readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -712,7 +712,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const priorBackgroundWording = subjectCorrection
         ? correctedBackgroundWordingV1(request.brief, request.graph, request.attempt.source) : null;
       const correctedWording = subjectCorrection?.replacement ?? priorBackgroundWording;
-      const subjectRequest = correctedWording ? { ...request, text: correctedWording } : request;
+      // With an object marked, “make it green” or a bare “green” names it as plainly as “make this green”.
+      const markedRecolor = hasMarkedAskArea && !correctedWording && !readSubjectBackgroundRequest(request.text, 'local')
+        ? readMarkedSubjectRecolorWordingV1(request.text) : null;
+      const subjectRequest = correctedWording ? { ...request, text: correctedWording } : markedRecolor ? { ...request, text: markedRecolor } : request;
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
       const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
         ? readSubjectRecolorFollowUp(request.text) : null;
