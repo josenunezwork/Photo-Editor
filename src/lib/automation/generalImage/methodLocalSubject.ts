@@ -139,21 +139,28 @@ export type PreparedClassicalReader = (
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
   onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
-): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
+): {
+  evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean;
+  /** `estimateStudioSweepField(working)` when the plain route measured it (null: no sweep); absent when it was not measured. */
+  sweep?: ReturnType<typeof estimateStudioSweepField>;
+} {
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
   let hasAlpha = false, busy = false;
+  let sweep: ReturnType<typeof estimateStudioSweepField> | undefined;
   for (let i = 3; i < source.rgba.length; i += 4) if (source.rgba[i] !== 255) { hasAlpha = true; break; }
-  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy });
+  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy, ...(sweep !== undefined ? { sweep } : {}) });
   if (hasAlpha) {
     alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   } else {
     const plain = chooseMarketplaceCutout(working, null);
     if (plain) {
       alpha = plain.alpha; method = plain.method; route = 'plain-background';
+      // Both arms hold the default-option field of this working raster; callers reuse it instead of measuring again.
+      sweep = plain.sweep ?? estimateStudioSweepField(working);
       const studio = plain.sweep && plain.seedAlpha
         ? { alpha: plain.alpha, unfeathered: plain.seedAlpha, sweep: plain.sweep }
-        : studioSweepCutout(working);
+        : studioSweepCutout(working, sweep);
       const glass = studio && studioGlassContour(working, studio);
       if (studio && glass) {
         if (glass.widenedBase || studioBaseHasResidual(width, height, rgba, glass.alpha, studio.sweep)

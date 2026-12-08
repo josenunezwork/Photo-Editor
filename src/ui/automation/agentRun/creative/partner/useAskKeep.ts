@@ -52,13 +52,18 @@ export interface AskKeepOptions {
  */
 function draftChangesNothing(view: CreativeAssignmentViewV1): boolean {
   const operations = view.currentDraft?.graph.operations ?? [];
-  return operations.length > 0 && operations.every(operation => {
-    if (operation.kind === 'invert') return operation.enabled === false;
-    const fields = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind] ?? [];
-    const values = operation as unknown as Readonly<Record<string, unknown>>;
-    return fields.length > 0 && fields.every(field => (values[field] ?? 0) === 0);
-  });
+  return operations.length > 0 && operations.every(askOperationChangesNothing);
 }
+
+/** One draft operation that "Undo that" (or strength at 0 %) left at zero, so it is not on the photo. */
+export function askOperationChangesNothing(operation: CreativeAssignmentDraftOperation): boolean {
+  if (operation.kind === 'invert') return operation.enabled === false;
+  const fields = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind] ?? [];
+  const values = operation as unknown as Readonly<Record<string, unknown>>;
+  return fields.length > 0 && fields.every(field => (values[field] ?? 0) === 0);
+}
+
+type CreativeAssignmentDraftOperation = NonNullable<CreativeAssignmentViewV1['currentDraft']>['graph']['operations'][number];
 
 /**
  * The one Keep gesture's state and action, lifted out of the decision slot so that a second control (MAGIC1's bar over

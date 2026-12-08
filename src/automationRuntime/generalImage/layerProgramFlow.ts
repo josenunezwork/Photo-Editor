@@ -803,6 +803,8 @@ export interface LayerProgramFlowInput {
 
 /** Synthetic part id under which a removal target's measured cast shadow joins its matte (never serialized). */
 const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
+/** What a person reads when a repair pass's review could not finish and the last reviewed draft is kept. */
+const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
 
 /**
  * Puts a target's shadow beside each positive `{ part }` leaf that has one: a bare part, the members of a union,
@@ -2142,6 +2144,25 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       reviewCalls,
       repairSteps,
     });
+  };
+  /** The repair pass's review could not finish: deliver the last reviewed draft, with the repair closed as unreviewed. */
+  const retainUnreviewedRepair = (): LayerProgramFlowOutcome | null => {
+    if (program && repairAttemptId) {
+      program = Object.freeze({ ...program, attempts: Object.freeze(program.attempts.map(attempt => {
+        if (attempt.attemptId !== repairAttemptId) return attempt;
+        const { replacementLayerIds: _unreviewedLayers, ...kept } = attempt;
+        return Object.freeze({ ...kept, outcome: 'superseded' as const, reason: REVIEW_UNFINISHED_NOTE });
+      })) });
+    }
+    const retained = retainDraft(REVIEW_UNFINISHED_NOTE);
+    if (!retained || retained.status !== 'cannot-meet') return retained;
+    if (retained.program) onProgram?.(retained.program);
+    if (retained.execution) {
+      onVerdict?.(retained.verdict, retained.execution);
+      input.onBestReviewedDraft?.(retained.execution, true);
+    }
+    return Object.freeze({ ...retained,
+      partialDraftNote: retained.partialDraftNote ? `${REVIEW_UNFINISHED_NOTE} ${retained.partialDraftNote}` : REVIEW_UNFINISHED_NOTE });
   };
   let askedGrounding = false;
   let groundingRepairUsed = false;
@@ -5264,6 +5285,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const comparison = paidStands ? -1 : bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
           resolvedTargetFinding: evaluatingRepair ? lastRepairTargetDoubt?.findingId : undefined,
         }) : -1;
+        // A repair the critic could not review (a malformed, truncated, timed-out or failed reply) is unreviewed, not
+        // worse: keep the last reviewed draft, close the repair as unreviewed without blaming its source, and ask for
+        // nothing more on its account. Measured failures and a complete review that ranks it worse still roll it back.
+        if (evaluatingRepair && bestExecution && bestVerdict && !bestVerdict.reviewIncomplete && lastRepairTargetDoubt
+          && !paidStands && verdict.reviewIncomplete && !measured.fastFailed && !verdict.worsenedFindingIds?.length) {
+          const unreviewed = retainUnreviewedRepair();
+          if (unreviewed) return unreviewed;
+        }
         if (evaluatingRepair && bestExecution && lastRepairTargetDoubt && !paidStands
           && (measured.fastFailed || comparison >= 0 || verdict.worsenedFindingIds?.length)) {
           input.onRepairRolledBack?.(execution);
@@ -5772,7 +5801,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           outcome: 'refused', reason: (reason.trim() || 'Repair request failed.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars), costMicros: 0,
         });
         onProgram?.(program);
-        if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal') {
+        // A reply the editor could not use (an invalid plan, unparseable JSON, a truncated answer) is a reply, not an
+        // outage: a grouped turn falls back to the single-finding turn, as the plan turn does for the same reasons.
+        if (error instanceof GeneralImageModelTurnError && (error.reason === 'invalid-proposal'
+          || error.reason === 'invalid-json' || error.reason === 'output-incomplete')) {
           if (assessTogether) resumeSingleFinding();
           else pendingForcedDoubt = repairDoubt;
           continue;

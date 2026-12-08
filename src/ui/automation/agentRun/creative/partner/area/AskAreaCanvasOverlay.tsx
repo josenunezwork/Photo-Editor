@@ -357,6 +357,26 @@ export function AskAreaCanvasOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
+  // Entering Point or Brush encodes the photo ahead of the first mark, but only when the object selector's model is
+  // already on this device: choosing a tool never starts a download (askObjectSelector.ts).
+  const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
+    && typeof navigator !== 'undefined' && 'gpu' in navigator
+    ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
+  const sampleRef = useRef(sampleMergedPixels);
+  sampleRef.current = sampleMergedPixels;
+  useEffect(() => {
+    if (!warmKey) return undefined;
+    const abort = new AbortController();
+    void import('@/ui/canvas/segmentation-lazy/askObjectSelector')
+      .then(({ warmAskObjectSelector }) => warmAskObjectSelector({
+        sampleKey: warmKey,
+        read: () => sampleRef.current?.(ASK_AREA_PICK_SAMPLE_EDGE) ?? null,
+        signal: abort.signal,
+      }))
+      .catch(() => false);
+    return () => abort.abort();
+  }, [warmKey]);
+
   const interactive = area.toolMode !== 'idle';
   // The photo revision the current mark was made on. Once an edit is kept there (a new layer from the area, a kept
   // adjustment), the photo has changed under the same mark.
@@ -565,7 +585,7 @@ export function AskAreaCanvasOverlay({
         documentId: openDocument.id,
         signal: abort.signal,
         ...(computeCutout ? { computeCutout } : {}),
-        ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : {}),
+        ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : { selector: { mode: 'click' as const, points: [pt] } }),
         ...(excludePeople ? { excludePeople } : {}),
       })
         .then((mask) => {
@@ -672,8 +692,9 @@ export function AskAreaCanvasOverlay({
           ...(computeCutout ? { computeCutout } : {}),
           // A stroke that finds no object keeps its own outline rather than a rough disc.
           onFallbackRefused: () => undefined,
+          selector: { mode: 'stroke', points: stroke.points },
         });
-      });
+      }, stroke.points);
     }
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
