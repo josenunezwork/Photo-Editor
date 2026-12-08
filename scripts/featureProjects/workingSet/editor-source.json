@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7daaefad3938118d5ff404ee770b10422ff81750",
-  "editorRevision": "7daaefad3938118d5ff404ee770b10422ff81750",
+  "qualifiedBase": "8c144a91115fbaa87b6621e8f20a952500352907",
+  "editorRevision": "8c144a91115fbaa87b6621e8f20a952500352907",
   "files": [
     {
       "path": "index.html",
@@ -2821,8 +2821,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "f5b821f048e67336c93b692a82a3d8330acf26adcf5a498e11c22e43fe643883",
-      "bytes": 49565
+      "sha256": "474b388caa424775c4a931ceff896b295bb5698edacf937ca784a33c656eff01",
+      "bytes": 50049
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -5606,8 +5606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "c13dc2b41844f0f0ab7ce90c7d0da9b7002b482a00b0dbb8d7000b93a71e55e9",
-      "bytes": 119705
+      "sha256": "6f5de69bd838e131e2927d7386b08242d6c7a0b9bc7ae1603a237e2e1d22eb5a",
+      "bytes": 121691
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
