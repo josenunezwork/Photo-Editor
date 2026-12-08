@@ -124,7 +124,7 @@
   /*
    * Editor: the seat is the top-centre floating seat over the canvas gutter, 12 px under
    * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
-   * notice arrives. Notices stack downward to two, then the seat scrolls. The seat itself
+   * notice arrives. Notices stack downward to about two, then the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */
   .app-chrome[data-hub-open='false'] > .editor-notice-seat {
@@ -134,7 +134,7 @@
     inset-inline: var(--toolbar-w) 0;
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: calc(2 * 2.25rem + 0.5rem + 0.5rem);
+    max-height: 8rem;
     overflow-x: hidden;
     padding: 0.25rem 0;
     pointer-events: none;
@@ -166,8 +166,21 @@
     box-shadow: none;
   }
 
+  /*
+   * A notice is one line most of the time, but a failure says what happened, what is safe and
+   * what to do, and the last sentence is the action. It grows to four lines rather than hiding
+   * that sentence behind a scrollbar macOS does not draw. `.editor-notice-seat > *` above
+   * still pins the other seat guests to one row.
+   */
   .app-chrome[data-hub-open='false'] .editor-notice {
-    height: 2.25rem;
+    --editor-notice-message-max: 4rem;
+    height: auto;
+    min-height: 2.25rem;
+    padding-block: 0.125rem;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > .editor-notice {
+    height: auto;
   }
 
   /*
