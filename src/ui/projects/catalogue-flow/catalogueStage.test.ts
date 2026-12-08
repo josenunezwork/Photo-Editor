@@ -196,6 +196,7 @@ describe('catalogueStage: one filled primary per page', () => {
     ['delivered, export again', { withLook: 14, delivery: current }, { fills: true, export: true }],
     ['export problem', { withLook: 14, exportRun: { pending: false, stopping: false, label: 'x', problem: true } }, { fills: true, export: true }],
     ['keep all ready', { waiting: { ...ready, readyCount: 8 }, canKeepReady: true }, { fills: true, export: false }],
+    ['only checks left', { waiting: checks, withLook: 8 }, { fills: true, export: false }],
     ['review ready', { waiting: ready }, { fills: false, export: false }],
     ['no look', {}, { fills: false, export: false }],
     ['suggestion put away', { proposal: 'dismissed' }, { fills: false, export: false }],

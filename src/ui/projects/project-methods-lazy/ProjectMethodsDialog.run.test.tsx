@@ -24,6 +24,7 @@ import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
@@ -297,6 +298,15 @@ it('offers all 600 photos and submits a single job for the entire project', asyn
   expect(document.querySelectorAll('[data-review-job]')).toHaveLength(0);
 }, 15_000);
 
+it('fills Apply, not New Look, when a saved look can be applied', async () => {
+  const { project } = await catalogue();
+  mount({ project, selectedIds: [] }, vi.fn());
+  const apply = await screen.findByRole('button', { name: COPY.apply });
+  const filled = screen.getAllByRole('button').filter(button => button.className === PRIMARY);
+  expect(filled).toEqual([apply]);
+  expect(screen.getByRole('button', { name: COPY.newMethod }).className).toBe(BUTTON);
+});
+
 async function openWholeProjectApply(unmountOnClose = false) {
   const { project } = await catalogue();
   ports.coverage.mockReturnValue(new Map());
@@ -452,7 +462,8 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
     COPY.reviewMore,
   ]);
   expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
-  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(false);
+  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.newMethod }).classList.contains('bg-action')).toBe(false);
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);

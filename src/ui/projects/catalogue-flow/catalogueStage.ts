@@ -209,10 +209,11 @@ export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
 }
 
 /**
- * The band owns the page's one filled primary when its action is an export or Keep All Ready; otherwise the
- * header's Looks… keeps it. Stop, Review, Apply and Show suggestion stay tinted, so the two
- * never both fill. The band and the header both read this, so they cannot drift apart.
+ * The band owns the page's one filled primary when its action is an export, Keep All Ready, or Review of photos
+ * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
+ * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
  */
 export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
-  return catalogueBandOffersExport(stage) || (catalogueBandShown(stage) && stage.primary?.kind === 'keep-ready');
+  return catalogueBandOffersExport(stage)
+    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
 }

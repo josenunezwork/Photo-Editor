@@ -33,7 +33,7 @@ const FRAME = `relative grid aspect-square w-full place-items-center overflow-hi
 const PICTURE_EDGE = 'rounded-[2px] outline outline-1 outline-[var(--border-strong)]';
 const CAPTION = 'pointer-events-none absolute left-1 top-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary';
 
-/** `ownSize` is true when every sample is already the look's size, so the line says "Original size" not a big number. */
+/** `ownSize` is true when the look follows the photos' own size (the Size chip reads Original Size), so the line says so. */
 export function lookSummary(settings: HandBuiltMethodSettings, ownSize = false): string {
   const background = settings.background.toLowerCase() === '#ffffff' ? METHODS_COPY.white
     : settings.background.toLowerCase() === '#f2f2f2' ? METHODS_COPY.lightGrey : settings.background.toUpperCase();
@@ -231,10 +231,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
                 : !version ? COPY.choosingSamples : null;
   const otherSizes = otherSizeCount(chips.view, authoring.sizeChoice?.kind === 'all' ? authoring.sizeChoice.otherPhotoIds.length : 0);
   const lookSize = tried ? tried.size ?? HAND_BUILT_DEFAULTS.size : null;
-  const ownSize = lookSize !== null && samples.length > 0 && samples.every(id => {
-    const photo = documentById.get(id);
-    return photo?.width === lookSize.width && photo.height === lookSize.height;
-  });
+  // The Size chip and the summary read the same value: when the chip says the look follows the photos' size, so does the line.
+  const ownSize = lookSize !== null && chips.view.size === 'photos';
   // Nothing could be tried: no empty frames and no Use button that can never turn on; Change… is the way on.
   const nothingToShow = step.kind === 'stuck' && samples.length === 0;
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
