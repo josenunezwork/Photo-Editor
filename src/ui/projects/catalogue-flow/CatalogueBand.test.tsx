@@ -95,7 +95,7 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
   it('has no band button in the no-look stage; the headline names the header button', () => {
     render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
     expect(document.querySelector('[data-catalogue-band-primary]')).toBeNull();
-    expect(screen.getByRole('region', { name: new RegExp(`^${COPY.region}: `) }).textContent).toContain('Make These Consistent');
+    expect(screen.getByRole('region', { name: new RegExp(`^${COPY.region}: `) }).textContent).toContain('Looks…');
     expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
   });
 

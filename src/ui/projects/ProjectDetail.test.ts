@@ -1,4 +1,3 @@
-import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -88,11 +87,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps Add Photos and the drop target available throughout the project', () => {
-    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyTitle);
+    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropTitle);
     expect(PROJECT_DETAIL_SOURCE).toContain('void handleAddFiles();');
     expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
     expect(PROJECT_DETAIL_SOURCE).toContain('data-project-add-photos="true"');
-    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyBody);
+    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropBody);
   });
 
   it('carries no accessible name on a host ARIA forbids one on', () => {

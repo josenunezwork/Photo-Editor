@@ -183,7 +183,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
-    // The header's Make These Consistent is the one way in, so the band points at it instead of repeating it.
+    // The header's Looks… is the one way in, so the band points at it instead of repeating it.
     if (inputs.canChooseLook && inputs.proposal === 'showing') {
       return result('no-look', COPY.proposalShowing, 'active', undefined, importNote);
     }
@@ -210,7 +210,7 @@ export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
 
 /**
  * The band owns the page's one filled primary when its action is an export or Keep All Ready; otherwise the
- * header's Make These Consistent keeps it. Stop, Review, Apply and Show suggestion stay tinted, so the two
+ * header's Looks… keeps it. Stop, Review, Apply and Show suggestion stay tinted, so the two
  * never both fill. The band and the header both read this, so they cannot drift apart.
  */
 export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {

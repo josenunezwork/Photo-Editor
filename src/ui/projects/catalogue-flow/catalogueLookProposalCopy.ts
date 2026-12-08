@@ -32,7 +32,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
   stuck: 'Three samples did not pass with this look. Change… lets you choose other samples or settings.',
   tooFew: 'Fewer than three photos have a product this look can find. Change… lets you choose samples yourself.',
-  failed: 'The suggested look could not be prepared. Make These Consistent can make one by hand.',
+  failed: 'The suggested look could not be prepared. Use Looks… to make one by hand.',
   before: (name: string) => `${name} before`,
   after: (name: string) => `${name} after`,
   pairsLabel: 'Sample photos before and after',
