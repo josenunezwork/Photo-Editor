@@ -2324,6 +2324,12 @@ const NAMED_QUERY_SCHEMA = Object.freeze({
   properties: { id: { type: 'string' }, query: PART_QUERY_SCHEMA },
 });
 
+/** NAMED_QUERY_SCHEMA with only the query variants whose first kind is listed (auto-hardware carries interior-holes). */
+function namedQuerySchema(kinds: readonly RepairQueryKind[]): Record<string, unknown> {
+  const variants = PART_QUERY_SCHEMA.anyOf.filter(variant => kinds.includes(variant.properties.kind.enum[0] as RepairQueryKind));
+  return { ...NAMED_QUERY_SCHEMA, properties: { id: { type: 'string' }, query: { anyOf: variants } } };
+}
+
 const LAYER_INTENT_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -2344,12 +2350,87 @@ const OFFER_EVERY_OPERATION: LayerProgramOperationOffer = Object.freeze({ compre
 // color-temperature, vibrance, color-balance) keep editable; saved programs that use it still parse and run.
 const GEOMETRY_ONLY_OPERATIONS: readonly OperationKind[] = ['frame', 'straighten', 'upscale', 'adjust-tone-colour'];
 
+/** What a repair target edits; a repair turn offers only the sources, queries and reframe that family can use. */
+export type LayerProgramRepairFamily = 'removal' | 'tone' | 'mark' | 'background' | 'geometry';
+type RepairSourceKind = 'fill' | 'inpaint' | 'asset';
+type RepairQueryKind = 'find' | 'mark-stroke' | 'auto-people' | 'auto-hardware' | 'person-selection' | 'capability-mask';
+interface RepairFamilyScope {
+  readonly ops: readonly OperationKind[];
+  readonly sources: readonly RepairSourceKind[];
+  readonly queries: readonly RepairQueryKind[];
+  readonly reframe: boolean;
+}
+const EVERY_REPAIR_QUERY: readonly RepairQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection', 'capability-mask'];
+const SURFACE_REPAIR_QUERIES: readonly RepairQueryKind[] = ['find', 'auto-people', 'auto-hardware', 'person-selection', 'capability-mask'];
+// Adjust layers and (when offered) generative sources stay in every family: any failing layer may be retoned with an
+// adjust touch-up or regenerated. Only a geometry repair may emit a reframe; the others send reframe:null.
+const REPAIR_FAMILY_SCOPES: Readonly<Record<LayerProgramRepairFamily, RepairFamilyScope>> = {
+  removal: { ops: ['remove-mark', 'remove-corner-mark'], sources: ['fill', 'inpaint'], queries: EVERY_REPAIR_QUERY, reframe: false },
+  tone: {
+    ops: ['adjust-tone-colour', 'recolor-surface', 'masked-tone', 'match-reference-look', 'repair-compression', 'repair-glare', 'harmonize-appearance'],
+    sources: [], queries: SURFACE_REPAIR_QUERIES, reframe: false,
+  },
+  mark: { ops: ['remove-mark', 'remove-corner-mark', 'replace-logo'], sources: ['fill', 'inpaint', 'asset'], queries: EVERY_REPAIR_QUERY, reframe: false },
+  background: {
+    ops: ['replace-background', 'cutout-background', 'ground-composite', 'studio-shadow', 'match-reference-look', 'harmonize-appearance'],
+    sources: ['fill'], queries: SURFACE_REPAIR_QUERIES, reframe: false,
+  },
+  geometry: { ops: [], sources: ['fill', 'inpaint'], queries: ['find'], reframe: true },
+};
+
+function repairLayerFamily(layer: Layer | undefined, program: LayerProgram, layerId: string): LayerProgramRepairFamily | null {
+  if (!layer) return program.reframe !== null && (layerId === 'reframe' || layerId === '__reframe__') ? 'geometry' : null;
+  if (layer.kind === 'adjust') return 'tone';
+  if (isFrameExtensionMatte(layer.where)) return 'geometry';
+  const source = layer.source;
+  if ('fill' in source || 'inpaint' in source) return 'removal';
+  if ('asset' in source) return 'mark';
+  if (!('op' in source)) return null; // generative (or a future source): any family, so the turn keeps the whole menu
+  const op = source.op;
+  for (const family of ['removal', 'mark', 'tone', 'background'] as const) {
+    if (REPAIR_FAMILY_SCOPES[family].ops.includes(op)) return family;
+  }
+  return null;
+}
+
+/**
+ * The families a repair turn targets (one per open finding), or null when the turn is not a repair or a target has no
+ * family (a generative or unknown source, a missing layer): those turns keep the whole plan menu.
+ */
+export function layerProgramRepairFamilies(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+): readonly LayerProgramRepairFamily[] | null {
+  const program = context.currentProgram;
+  if (context.mode !== 'repair' || !context.repair || !program) return null;
+  const targets = context.repair.openFindings?.map(finding => finding.targetLayerId) ?? [context.repair.targetLayerId];
+  const families = new Set<LayerProgramRepairFamily>();
+  for (const id of targets) {
+    const family = repairLayerFamily([...program.pre, ...program.post].find(layer => layer.id === id), program, id);
+    if (!family) return null;
+    families.add(family);
+  }
+  return [...families].sort();
+}
+
+function repairScope(context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>): RepairFamilyScope | null {
+  const families = layerProgramRepairFamilies(context);
+  if (!families) return null;
+  const scopes = families.map(family => REPAIR_FAMILY_SCOPES[family]);
+  return {
+    ops: [...new Set(scopes.flatMap(scope => scope.ops))],
+    sources: [...new Set(scopes.flatMap(scope => scope.sources))],
+    queries: [...new Set(scopes.flatMap(scope => scope.queries))],
+    reframe: scopes.some(scope => scope.reframe),
+  };
+}
+
 /** The patch `{ op }` sources one turn offers, in registry order: shared by the schema and the planner's operations menu. */
 export function layerProgramOfferedOperations(
-  context: Pick<GeneralImageLayerProgramContext, 'scene' | 'refusedRungs'>,
+  context: Pick<GeneralImageLayerProgramContext, 'scene' | 'refusedRungs'> & Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
   offer: LayerProgramOperationOffer,
 ): OperationKind[] {
   const { scene, refusedRungs } = context;
+  const scope = repairScope(context);
   const opScene = {
     native: scene.native,
     working: scene.working,
@@ -2365,6 +2446,7 @@ export function layerProgramOfferedOperations(
     ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
   };
   return OPERATION_KINDS.filter(op => !GEOMETRY_ONLY_OPERATIONS.includes(op)
+    && (!scope || scope.ops.includes(op))
     && (op !== 'repair-compression' || offer.compression)
     && (op !== 'repair-glare' || offer.glare)
     && (op !== 'harmonize-appearance' || offer.harmonize === true)
@@ -2380,7 +2462,9 @@ function buildSourceSchema(
 ): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [];
   const { scene, refusedRungs } = context;
-  if (!refusedRungs.includes('source:fill')) {
+  const scope = repairScope(context);
+  const sourceInScope = (kind: RepairSourceKind) => !scope || scope.sources.includes(kind);
+  if (!refusedRungs.includes('source:fill') && sourceInScope('fill')) {
     variants.push({
       type: 'object',
       additionalProperties: false,
@@ -2411,7 +2495,7 @@ function buildSourceSchema(
   const inpaints: ('donor' | 'lama')[] = [];
   if (scene.inpaintDonorAvailable && !refusedRungs.includes('source:inpaint:donor')) inpaints.push('donor');
   if (scene.inpaintLamaAvailable && !refusedRungs.includes('source:inpaint:lama')) inpaints.push('lama');
-  if (inpaints.length > 0) {
+  if (inpaints.length > 0 && sourceInScope('inpaint')) {
     variants.push({
       type: 'object',
       additionalProperties: false,
@@ -2419,7 +2503,7 @@ function buildSourceSchema(
       properties: { inpaint: { type: 'string', enum: inpaints } },
     });
   }
-  if (scene.logoReference && !refusedRungs.includes('source:asset')) {
+  if (scene.logoReference && !refusedRungs.includes('source:asset') && sourceInScope('asset')) {
     variants.push({
       type: 'object',
       additionalProperties: false,
@@ -2512,6 +2596,9 @@ function buildLayerSchema(
   strict = false,
   offer = OFFER_EVERY_OPERATION,
 ): Record<string, unknown> {
+  const source = buildSourceSchema(context, imageServicesAllowed, offer);
+  // A scoped repair whose family has no source on offer here keeps only the adjust layer.
+  const patchOffered = (source.anyOf as unknown[]).length > 0;
   return {
     anyOf: [
       {
@@ -2526,7 +2613,7 @@ function buildLayerSchema(
           node: buildAdjustNodeSchema(context.narrowAdjustSubset, strict),
         },
       },
-      {
+      ...(patchOffered ? [{
         type: 'object',
         additionalProperties: false,
         required: ['id', 'kind', 'where', 'source', 'detail'],
@@ -2536,11 +2623,11 @@ function buildLayerSchema(
           where: matteSchema,
           protect: { anyOf: [{ type: 'null' }, matteSchema] },
           over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
-          source: buildSourceSchema(context, imageServicesAllowed, offer),
+          source,
           detail: { type: 'string', enum: [...DETAIL_MODES] },
           blend: { anyOf: [{ type: 'null' }, BLEND_SPEC_SCHEMA] },
         },
-      },
+      }] : []),
     ],
   };
 }
@@ -2707,6 +2794,10 @@ export function generalImageLayerProgramSchema(
   const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict, offer);
   const layerSchema = shareDefinitions ? { $ref: '#/$defs/layer' } : layerDefinition;
   const reframeSchema = buildReframeSchema(context.scene, matteSchema);
+  // A repair scoped to one family offers only that family's queries, and a reframe only for geometry.
+  const scope = repairScope(context);
+  const repairReframeSchema = scope && !scope.reframe ? { type: 'null' } : reframeSchema;
+  const repairQuerySchema = scope ? namedQuerySchema(scope.queries) : NAMED_QUERY_SCHEMA;
   const proposals: Record<string, unknown>[] = [];
 
   if (context.mode === 'plan') {
@@ -2771,9 +2862,9 @@ export function generalImageLayerProgramSchema(
                 operation: {
                   type: 'object', additionalProperties: false, required: ['queries', 'replacementLayers', 'reframe'],
                   properties: {
-                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
                     replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
-                    reframe: reframeSchema,
+                    reframe: repairReframeSchema,
                   },
                 },
               },
@@ -2791,9 +2882,9 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-repair'] },
         targetLayerId: compactPrompt ? { type: 'string' } : { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
         replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
-        reframe: reframeSchema,
+        reframe: repairReframeSchema,
         summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
       },
     });
