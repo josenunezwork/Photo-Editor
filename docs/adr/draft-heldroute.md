@@ -42,6 +42,27 @@ a hold.
    - The report says so: `localOnly: false`, `providerRequests`, `providerSpend` (USD) and a
      `paidOutline` block; each released row made this way carries `paidOutline: true`.
 
+3. **The fallback release Look enlarges up to 1.5x (was 1.25x).** 54 of the 155 holds were products too small in
+   their photo: 3 needed up to 1.25x by the classical outline, 17 needed 1.25-1.5x, 13 needed 1.5-1.75x, 11 needed
+   1.75-2x, 6 needed 2-3x and 4 more than 3x. The 24 MP originals, reduced and enlarged again with the Method's own
+   linear resample, keep clean edges at 1.5x (fine-texture energy 0.32-0.37 of the original, against 0.43-0.52 at
+   1.25x); at 2x edges are visibly soft and texture falls to 0.14-0.22. 1.5x is also the most a Look may ask for.
+   The product is not left smaller in the frame instead: keep-size places it at native scale, which for these photos
+   means 50-66% of the frame's space, and a shrunk product is a wrong release. A photo that needs more is held as
+   `source-enlargement-required(needs=N.NNx,limit=1.50x: supply a larger photo, or pass a --look with a smaller size)`.
+   No generative upscale.
+
+4. **The reply-match check undoes a removed colour cast.** 11 of 18 pilot replies were refused as `photo-mismatch`.
+   Four were sent again and kept: shape, position and scale matched exactly (no shift, no warped tile), and the model
+   had taken the photo's blue cast out of the product (offsets of about +42, +17 and -57 with gains near 1). With one
+   gain and offset per channel undone the error is 2-4 levels (limit 14). The check now makes that correction when the
+   plain comparison fails, with gains limited to 0.6-1.6; a re-textured product still fails. A mask-only request
+   returned the same outline (IoU 0.997 with the cutout's alpha) for slightly more money and without the photo's
+   pixels to prove it is the same photo, so the cutout request stays.
+
+5. **`--paid-outline-max N`** limits how many photos one run sends. The dollar cap alone is not a count: a call costs
+   about $0.04 against a $0.135 reservation.
+
 ## What still may not happen
 
 The default release never calls a provider. No existing consent wording, default about what leaves
@@ -52,6 +73,5 @@ the device, or price hold is changed by this draft. A provider's pixels never re
 - Whether the release command may carry this flag at all, and whether its consent is the flag plus the
   printed count, or needs a typed confirmation.
 - A ceiling on `--spend-cap` (today any positive amount is accepted).
-- The price: the reservation and the usage arithmetic use a stand-in for the Nano Banana 3 price row
-  that lives on the unlanded cx/banana3 branch (`NANO_BANANA_3_OUTLINE_PRICING`); it must be replaced
-  by that row when it lands.
+- The price now comes from the reviewed `gemini-nano-banana-3` row in `imagePrices.ts` (reservation: its 1K regional
+  bound, about $0.135; actual: its usage arithmetic).
