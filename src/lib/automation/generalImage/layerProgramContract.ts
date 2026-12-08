@@ -322,6 +322,76 @@ export interface LayerProgramRepairFinding {
   readonly failedSources?: readonly string[];
 }
 
+/** Closed failure vocabulary of `repair.failureBrief` (built by failureBrief.ts), in tie-break priority order. */
+export const FAILURE_BRIEF_CODES = Object.freeze([
+  'paid-cap-reached',
+  'paid-unavailable',
+  'matte-missed-target',
+  'no-supported-removal',
+  'no-same-photo-donor',
+  'repeating-pattern',
+  'contour-retained',
+  'blocky-texture',
+  'surface-off',
+  'seam-step',
+  'tonal-ring',
+  'hardware-inventory-changed',
+  'outside-matte-drift',
+  'person-protected',
+  'no-improvement',
+] as const);
+export type FailureBriefCode = typeof FAILURE_BRIEF_CODES[number];
+
+/** Closed source families an entry can name. Critic findings use `review`; paid dispatch gates use `generative`. */
+export const FAILURE_BRIEF_SOURCES = Object.freeze([
+  'op:remove-mark',
+  'inpaint:donor',
+  'inpaint:lama',
+  'fill:match-ring',
+  'generative',
+  'fill',
+  'inpaint',
+  'op',
+  'asset',
+  'reframe',
+  'host',
+  'model',
+  'query',
+  'worker',
+  'review',
+] as const);
+export type FailureBriefSource = typeof FAILURE_BRIEF_SOURCES[number];
+
+/** Fixed avoid line per code: the only prose a brief carries. */
+export const FAILURE_BRIEF_AVOID: Readonly<Record<FailureBriefCode, string>> = Object.freeze({
+  'paid-cap-reached': 'One paid call already ran; no second paid call this task.',
+  'paid-unavailable': 'Paid generation is off here; use local sources.',
+  'matte-missed-target': 'The matte missed part of the target; add a find query near it.',
+  'no-supported-removal': 'Do not retry remove-mark on this matte; try lama or donor.',
+  'no-same-photo-donor': 'No verified repeat exists in this photo; do not retry donor.',
+  'repeating-pattern': 'A repeating pattern runs under the mark; local inpaint smears it.',
+  'contour-retained': 'The target outline still shows; widen the matte, not the fill.',
+  'blocky-texture': 'The fill looks flat or blocky; use a textured source.',
+  'surface-off': 'The surface still looks off (blur, haze, glare); try another source.',
+  'seam-step': 'The fill leaves a seam step; change source or matte edge.',
+  'tonal-ring': 'The fill tone differs from the surround; do not refill as is.',
+  'hardware-inventory-changed': 'Protected detail changed; exclude it from the matte.',
+  'outside-matte-drift': 'The edit spilled outside the matte; tighten the matte.',
+  'person-protected': 'People are protected; do not edit them.',
+  'no-improvement': 'This repair did not improve the draft; do not repeat it.',
+});
+
+export interface FailureBriefEntry {
+  readonly source: FailureBriefSource;
+  readonly code: FailureBriefCode;
+  readonly count: number;
+  readonly avoid: string;
+}
+
+export const FAILURE_BRIEF_MAX_ENTRIES = 3;
+/** Count shown per entry is clamped so the serialised size has a fixed bound. */
+export const FAILURE_BRIEF_MAX_COUNT = 9;
+
 export interface LayerProgramRepairContext {
   readonly targetLayerId: string;
   readonly doubt: Doubt;
@@ -331,6 +401,8 @@ export interface LayerProgramRepairContext {
   readonly triedRungs: readonly string[];
   readonly frozenLayerIds: readonly string[];
   readonly replayLayerIds: readonly string[];
+  /** What already failed on this task (failureBrief.ts), 1..3 closed-table entries; absent when nothing has. */
+  readonly failureBrief?: readonly FailureBriefEntry[];
 }
 
 export interface LayerProgramPointContext {
@@ -1345,6 +1417,21 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   });
 }
 
+/** A wire failure brief: 1..3 entries whose every field is from failureBrief.ts's closed tables, or null. */
+function parseFailureBrief(value: unknown): readonly FailureBriefEntry[] | null {
+  const raw = readDenseDataArray(value, FAILURE_BRIEF_MAX_ENTRIES);
+  if (!raw?.length) return null;
+  const entries: FailureBriefEntry[] = [];
+  for (const item of raw) {
+    const e = readExactDataRecord(item, { required: ['source', 'code', 'count', 'avoid'] });
+    const code = e && (FAILURE_BRIEF_CODES as readonly unknown[]).includes(e.code) ? e.code as FailureBriefCode : null;
+    if (!e || !code || !(FAILURE_BRIEF_SOURCES as readonly unknown[]).includes(e.source)
+      || !safeInt(e.count, 1, FAILURE_BRIEF_MAX_COUNT) || e.avoid !== FAILURE_BRIEF_AVOID[code]) return null;
+    entries.push(Object.freeze({ source: e.source as FailureBriefSource, code, count: e.count, avoid: FAILURE_BRIEF_AVOID[code] }));
+  }
+  return Object.freeze(entries);
+}
+
 export function parseGeneralImageLayerProgramContext(value: unknown): GeneralImageLayerProgramContext | null {
   const v = readExactDataRecord(value, {
     required: ['mode', 'scene', 'refusedRungs'],
@@ -1390,7 +1477,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
 
   let repair: LayerProgramRepairContext | undefined;
   if (v.repair !== undefined) {
-    const r = readExactDataRecord(v.repair, { required: ['targetLayerId', 'doubt', 'triedRungs', 'frozenLayerIds', 'replayLayerIds'], optional: ['failedSources', 'openFindingId', 'openFindings'] });
+    const r = readExactDataRecord(v.repair, { required: ['targetLayerId', 'doubt', 'triedRungs', 'frozenLayerIds', 'replayLayerIds'], optional: ['failedSources', 'openFindingId', 'openFindings', 'failureBrief'] });
     const doubt = r ? parseDoubt(r.doubt) : null;
     const tried = r ? readDenseDataArray(r.triedRungs, LIMIT.maxAttempts) : null;
     const frozen = r ? readDenseDataArray(r.frozenLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers) : null;
@@ -1403,6 +1490,8 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
     const openFindings = r.openFindings === undefined ? undefined : parseRepairFindings(r.openFindings, currentProgram);
     if (openFindings === null || openFindings && !openFindings.some(finding =>
       finding.findingId === r.openFindingId && finding.targetLayerId === r.targetLayerId)) return null;
+    const failureBrief = r.failureBrief === undefined ? undefined : parseFailureBrief(r.failureBrief);
+    if (failureBrief === null) return null;
     repair = Object.freeze({
       ...(openFindings ? { openFindings } : {}),
       ...(failed ? { failedSources: Object.freeze(failed as string[]) } : {}),
@@ -1412,6 +1501,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
       triedRungs: Object.freeze([...tried]),
       frozenLayerIds: Object.freeze([...frozen]),
       replayLayerIds: Object.freeze([...replay]),
+      ...(failureBrief ? { failureBrief } : {}),
     });
   }
 
