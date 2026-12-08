@@ -216,9 +216,9 @@ describe('LayerProgram operations offer', () => {
 const PINNED = {
   plan: { total: 23812, schema: 15576, declarations: 2522, metadata: 2830 },
   'plan-narrow': { total: 21722, schema: 15445, declarations: 723, metadata: 2830 },
-  repair: { total: 14709, schema: 8624, declarations: 2522, metadata: 2013 },
-  'repair-findings': { total: 15376, schema: 8812, declarations: 2522, metadata: 2188 },
-  diff: { total: 23881, schema: 15725, declarations: 2522, metadata: 3328 },
+  repair: { total: 14604, schema: 8094, declarations: 2522, metadata: 2013 },
+  'repair-findings': { total: 15271, schema: 8282, declarations: 2522, metadata: 2188 },
+  diff: { total: 23776, schema: 15195, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -226,7 +226,11 @@ const PINNED = {
 // tl3-repairscope (main 2c82723ac: repair 22650, repair-findings 23294; plan and diff unchanged): a repair turn offers only
 // its target family's sources, queries and (for geometry only) reframe, in the schema and the operations menu. A target
 // with no family (a generative patch) keeps the whole menu: `unscoped` is that turn with one more layer in its program.
-const FAMILY_PINNED = { removal: 14709, tone: 14100, mark: 15853, background: 16264, geometry: 15309, unscoped: 22966 };
+// tl4-partqueries2 (main 663b53901: repair 14709, repair-findings 15376, diff 23881; tone 14100, mark 15853, background
+// 16264, geometry 15309, unscoped 22966): repair and diff share part refs, rects and points under $defs (schema -530 B)
+// and offer the inner ring (px -64..-1); removal, mark, diff and unscoped repairs add sam-points, scattered-defects,
+// attached-shadow and color-region with one sentence each. Every repair and diff turn is smaller; plan is byte-identical.
+const FAMILY_PINNED = { removal: 14604, tone: 12469, mark: 15748, background: 14633, geometry: 13907, unscoped: 22861 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
