@@ -20,6 +20,7 @@ import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
 import { renderLayerSource } from './layerSourceComposite';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
+import { CANDIDATE_CONNECTION_INTERRUPTED, isTransientCandidateRefusal } from './compete';
 import {
   COMPETITION_KIND_CALIBRATION,
   classifyCompetitionKind,
@@ -2003,17 +2004,13 @@ describe('a candidate whose worker connection drops', () => {
     refused: result?.refused.map(({ proposal, sourceKind, reason }) => [proposal.id, sourceKind, reason]),
   });
 
-  it('records it as refused and keeps the candidate that rendered', async () => {
+  it('rethrows when only the in-process fill rendered beside it', async () => {
+    const error = interrupted();
     const render = vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
-      if ('inpaint' in source) throw interrupted();
+      if ('inpaint' in source) throw error;
       return runSource(source, crop, alpha, ring);
     });
-    const { proposals, pending } = compete(render);
-    expect(summary(await pending)).toEqual({
-      winner: proposals[0]!.id,
-      candidates: [proposals[0]!.id],
-      refused: [[proposals[1]!.id, 'inpaint:lama', 'The image worker connection was interrupted for this candidate.']],
-    });
+    await expect(compete(render).pending).rejects.toBe(error);
     expect(render).toHaveBeenCalledTimes(2);
   });
 
@@ -2059,6 +2056,73 @@ describe('a candidate whose worker connection drops', () => {
       winner: clean.proposals[0]!.id,
       candidates: clean.proposals.map(proposal => proposal.id),
       refused: [],
+    });
+  });
+
+  describe('on a removal whose worker is gone', () => {
+    const removal = { ...layer, source: { op: 'remove-mark', params: {} } } as const;
+    const removalProposals = () => proposeLayerCandidates(removal, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: false,
+    });
+    const competeRemoval = (render: RunSourceFn, extra: Partial<RunLayerCompetitionInput> = {}) => {
+      const { marked, matte } = makePeriodicStripedRaster(120, 96);
+      return runLayerCompetition({
+        layer: removal, intent: 'Remove the mark.', baseRaster: marked, matte, runSource: render,
+        proposals: removalProposals(), sharePreviews: false, ...extra,
+      });
+    };
+    // Every worker Source drops its connection; only the in-process flat fill can render.
+    const outage = (error: Error, onCall?: () => void) => vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
+      onCall?.();
+      if ('fill' in source) return runSource(source, crop, alpha, ring);
+      throw error;
+    });
+
+    it('proposes every worker Source beside the in-process flat fill', () => {
+      expect(removalProposals().map(proposal => proposal.sourceKind))
+        .toEqual(['op:remove-mark', 'inpaint:donor', 'inpaint:lama', 'fill:match-ring']);
+    });
+
+    it('rethrows the transport error instead of returning the flat fill as winner', async () => {
+      const error = interrupted();
+      const render = outage(error);
+      await expect(competeRemoval(render)).rejects.toBe(error);
+      const kinds = render.mock.calls.map(([source]) => ('fill' in source ? 'fill' : 'worker'));
+      expect(kinds.filter(kind => kind === 'fill')).toHaveLength(1);
+      expect(kinds.filter(kind => kind === 'worker')).toHaveLength(3);
+    });
+
+    it('keeps the outcome when LaMa drops while the worker donor renders', async () => {
+      const { truth } = makePeriodicStripedRaster(120, 96);
+      const render = vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
+        if ('fill' in source) return runSource(source, crop, alpha, ring);
+        if ('inpaint' in source && source.inpaint === 'lama') throw interrupted();
+        if ('inpaint' in source) return { ...crop, data: truth.data.slice() };
+        throw new SourceUnavailableError('op:remove-mark', 'No measured removal here.');
+      });
+      const proposals = removalProposals();
+      const id = (kind: string) => proposals.find(proposal => proposal.sourceKind === kind)!.id;
+      const result = await competeRemoval(render);
+      expect(summary(result)).toEqual({
+        winner: id('inpaint:donor'),
+        candidates: [id('inpaint:donor'), id('fill:match-ring')],
+        refused: [
+          [id('op:remove-mark'), 'op:remove-mark', 'No measured removal here.'],
+          [id('inpaint:lama'), 'inpaint:lama', 'The image worker connection was interrupted for this candidate.'],
+        ],
+      });
+    });
+
+    it('stays an abort when the signal was aborted', async () => {
+      const controller = new AbortController();
+      await expect(competeRemoval(outage(interrupted(), () => controller.abort()), { signal: controller.signal }))
+        .resolves.toBeNull();
+    });
+
+    it('names the interruption as transient and a donor phase refusal as not', () => {
+      expect(isTransientCandidateRefusal(CANDIDATE_CONNECTION_INTERRUPTED)).toBe(true);
+      expect(CANDIDATE_CONNECTION_INTERRUPTED).toBe('The image worker connection was interrupted for this candidate.');
+      expect(isTransientCandidateRefusal(GENERAL_IMAGE_DONOR_PHASE_REFUSAL)).toBe(false);
     });
   });
 

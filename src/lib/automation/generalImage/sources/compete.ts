@@ -648,12 +648,27 @@ type CandidateRender =
       limit: Uint8Array | undefined;
       localRemoval: boolean;
       targetLab: RecolorTarget['lab'] | undefined;
+      workerAnswered?: true;
     }
-  | { refused: RefusedLayerCandidate; interrupted?: GeneralImageLayerSourceTransportError }
+  | { refused: RefusedLayerCandidate; interrupted?: GeneralImageLayerSourceTransportError; workerAnswered?: true }
   | { error: unknown };
 
 /** Closed reason for a candidate whose worker connection dropped; the failure brief has no code for it. */
-const CANDIDATE_CONNECTION_INTERRUPTED = 'The image worker connection was interrupted for this candidate.';
+export const CANDIDATE_CONNECTION_INTERRUPTED = 'The image worker connection was interrupted for this candidate.';
+
+/** Whether a refused candidate's reason is a dropped connection rather than a verdict on the Source. */
+export const isTransientCandidateRefusal = (reason: string): boolean => reason === CANDIDATE_CONNECTION_INTERRUPTED;
+
+/**
+ * Whether a source call's outcome shows that something beyond this process answered. A patch carrying an in-process
+ * replay marker came from the on-device runner; any other patch, and any rejection other than a dropped connection, is
+ * counted as an answer, because a worker refusal and an in-process refusal reach here as the same error class.
+ */
+function sourceCallAnswered(outcome: { patch: RgbCrop } | { error: unknown }): boolean {
+  if ('error' in outcome) return !(outcome.error instanceof GeneralImageLayerSourceTransportError);
+  const { patch } = outcome;
+  return !patch.matchRingReplay && !patch.deviceDonorReplay && !patch.componentLocalReplay;
+}
 
 type CompletedCandidateRender = Extract<CandidateRender, { composited: CompositedLayerSource }>;
 
@@ -691,6 +706,23 @@ async function renderCompetingSources(
     while (next < proposals.length && !failed && !input.signal?.aborted) {
       const index = next++;
       const proposal = proposals[index]!;
+      let answered = false;
+      const note = (outcome: Parameters<typeof sourceCallAnswered>[0]) => { answered ||= sourceCallAnswered(outcome); };
+      const candidateSource: RunSourceFn = (...args) => {
+        let pending: ReturnType<RunSourceFn>;
+        try {
+          pending = runSource(...args);
+        } catch (error) {
+          note({ error });
+          throw error;
+        }
+        if (!(pending instanceof Promise)) {
+          note({ patch: pending });
+          return pending;
+        }
+        return pending.then(patch => { note({ patch }); return patch; }, (error: unknown) => { note({ error }); throw error; });
+      };
+      const answer = () => (answered ? { workerAnswered: true as const } : {});
       try {
         const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
         const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
@@ -750,19 +782,19 @@ async function renderCompetingSources(
           ? { ...proposal, detail: 'none' as const } : proposal;
         const expandedRim = removal && limit !== removal.limit;
         const native = input.renderNative && !expandedRim
-          ? await input.renderNative(scoringProposal, matte, runSource, limit) : null;
+          ? await input.renderNative(scoringProposal, matte, candidateSource, limit) : null;
         const layer = { ...input.layer, source: proposal.source, detail: scoringProposal.detail };
-        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
+        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, candidateSource, input.baseRaster, patchBlendDetail(layer),
           undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
-          targetLab: settings ? swatch?.lab : undefined };
+          targetLab: settings ? swatch?.lab : undefined, ...answer() };
       } catch (error) {
         if (error instanceof SourceUnavailableError) {
           results[index] = { refused: Object.freeze({
             proposal,
             sourceKind: error.sourceKind,
             reason: error.message,
-          }) };
+          }), ...answer() };
         } else if (error instanceof GeneralImageLayerSourceTransportError && !input.signal?.aborted) {
           // Only the client's closed transport class is a candidate's own failure; anything else is a bug and stops the competition.
           results[index] = { refused: Object.freeze({
@@ -1557,10 +1589,14 @@ export async function runLayerCompetition(
   const phaseConflict = kind === 'removal' && results.some(result =>
     'refused' in result && result.refused.sourceKind === 'inpaint:donor'
     && result.refused.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
-  // A dropped connection is rethrown only when no candidate rendered, so a worker outage still surfaces as one.
+  // A dropped connection is rethrown when no candidate rendered, or when no candidate's source call was answered
+  // beyond this process: an in-process fill rendering beside dropped workers is an outage, not a winner.
   let interrupted = null as GeneralImageLayerSourceTransportError | null;
   for (const result of results) if ('refused' in result) interrupted ??= result.interrupted ?? null;
-  if (interrupted && !results.some(result => 'composited' in result || 'error' in result)) throw interrupted;
+  if (interrupted && !results.some(result => 'error' in result)
+    && (!results.some(result => 'composited' in result) || !results.some(result => 'workerAnswered' in result))) {
+    throw interrupted;
+  }
   for (const result of results) {
     if (input.signal?.aborted) return null;
     if ('error' in result) throw result.error;
