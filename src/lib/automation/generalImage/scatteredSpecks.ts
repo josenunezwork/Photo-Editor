@@ -18,7 +18,7 @@ export interface ScatteredDefectRoute {
 
 const QUALIFIER = '(?:the|these|those|all|any|some|of|small|tiny|little|loose|stray|scattered|leftover|visible|fine'
   + '|bread|cookie|cake|toast|biscuit|food|wood|paper|white|light|pale|dark|black|brown|gr[ae]y)';
-const HEAD = '(crumbs?|sawdust|dust(?:\\s+(?:specks?|spots?|particles?))?|specks?|flecks?|lint|debris|particles?|grit)';
+const HEAD = '(crumbs?|sawdust|dust(?:\\s+(?:specks?|spots|particles?))?|specks?|flecks?|lint|debris|particles?|grit)';
 const SCATTERED_NOUN_RE = new RegExp(
   `^(?:${QUALIFIER}\\s+)*${HEAD}(?:\\s+(?:on|from|off|across|over|in)\\s+(?:the\\s+|this\\s+|that\\s+|my\\s+|a\\s+)?([\\p{L}\\p{N} '-]{1,40}))?$`,
   'iu',
