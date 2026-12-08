@@ -131,13 +131,14 @@ describe('component-local Keep: review round 1', () => {
     expect(Buffer.from(declined.data).equals(Buffer.from(replayFree.data))).toBe(true);
   });
 
-  // Speck 1 spills one native column into the next working cell (a fitted outer rim, layerSourceComposite's fitted
-  // branch); aligned specks leave no fitted rim (its unfitted branch). Either way a declined native heal keeps exactly
-  // the pre-replay Keep, and the clean native columns beside the speck stay byte-exact.
+  // Speck 1 spills one native column into the next working cell (a fitted outer rim the preview grows into,
+  // layerSourceComposite's fitted branch); a faint aligned speck fits nothing (its unfitted branch). Either way the
+  // native heal runs on the speck, a declined heal keeps exactly the pre-replay Keep, and the clean native columns
+  // beside the speck stay byte-exact.
   it.each([
-    { spill: true, expectReplay: 'edge' },
-    { spill: false, expectReplay: 'component-local' },
-  ] as const)('Finding 2: open-edge matte (spill $spill) keeps clean native subpixels and fallback parity', async ({ spill, expectReplay }) => {
+    { spill: true },
+    { spill: false },
+  ] as const)('Finding 2: open-edge matte (spill $spill) keeps clean native subpixels and fallback parity', async ({ spill }) => {
     const scale = 4, workW = 64, workH = 32, natW = workW * scale, natH = workH * scale;
     // A faint speck on a flat ground separates too little for the edge fit: nothing is fitted.
     const ink = spill ? [215, 30, 45] as const : [235, 239, 243] as const;
@@ -200,7 +201,7 @@ describe('component-local Keep: review round 1', () => {
       workingSource: roiCrop, featherPx: 0, detail: 'none', nativeReplay: compNow.nativeReplay,
     });
 
-    if (expectReplay === 'component-local') expect(calls.native).toBeGreaterThan(before);
+    expect(calls.native).toBeGreaterThan(before);
     let fallbackDiffFromBase = 0;
     for (let i = 0; i < natW * natH; i++) {
       if ([0, 1, 2, 3].some(c => keptBase.data[i * 4 + c] !== keptFallback.data[i * 4 + c])) fallbackDiffFromBase++;
@@ -215,6 +216,6 @@ describe('component-local Keep: review round 1', () => {
     }
     expect(cleanOuterColsChangedBase).toBe(0);
     expect({ fallbackDiffFromBase, cleanOuterColsChangedActive }).toEqual({ fallbackDiffFromBase: 0, cleanOuterColsChangedActive: 0 });
-    expect(compNow.nativeReplay?.kind).toBe(expectReplay);
+    expect(compNow.nativeReplay?.kind).toBe('component-local');
   });
 });

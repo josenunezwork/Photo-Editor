@@ -228,23 +228,38 @@ export function applyRetainedMaskedPatch(
   const structural = step.nativeReplay?.kind === 'seam' || step.nativeReplay?.kind === 'rail';
   const stepReplay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
   if (stepReplay?.kind === 'component-local') {
-    if (!mapping && step.mask?.length === workingRoi.width * workingRoi.height
+    // On an edge matte the heal writes only inside the matte; outer cells the edge fit grew keep the edge replay.
+    const { declined } = stepReplay;
+    const interior = declined?.kind === 'edge' ? declined.matte.alpha : step.mask;
+    if (!mapping && step.mask?.length === workingRoi.width * workingRoi.height && interior?.length === step.mask.length
       && (!limit || limit.length === nativeRoi.width * nativeRoi.height)
       && (!permission || permission.length === current.width * current.height)) {
       const cover = step.nativeProtection?.(nativeRoi, current);
       if (step.nativeProtection && (!cover || cover.length !== nativeRoi.width * nativeRoi.height)) return current;
-      const alpha = project(step.mask).slice();
+      const alpha = project(interior).slice();
       for (let i = 0; i < alpha.length; i += 1) {
         const p = (nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width;
         alpha[i] = cover?.[i] ? 0 : Math.min(alpha[i]!, limit?.[i] ?? 255, permission?.[p] ?? 255);
       }
-      if (!alpha.some(Boolean)) return current;
-      const healed = healComponentLocalNative(current, step.sourceSize, nativeRoi, alpha, step.nativeProtection, stepReplay);
+      const healed = alpha.some(Boolean)
+        ? healComponentLocalNative(current, step.sourceSize, nativeRoi, alpha, step.nativeProtection, stepReplay)
+        : null;
       if (healed) {
         const composited = compositeDetailTransferPatch({
           destination: current, roi: nativeRoi, alpha, patch: healed, workingSource: null, detail: 'none', inwardFeatherPx: 0,
         }).raster;
-        return blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
+        const healedKeep = blend(constrainMatteWrites(current, composited, nativeRoi, limit, step.preserveAlpha), nativeRoi, alpha, limit);
+        const mask = step.mask;
+        if (!interior.some((value, i) => value !== mask[i])) return healedKeep;
+        // The fit grew the matte: the edge replay writes the whole step, then the native heal replaces the interior.
+        const rim = applyRetainedMaskedPatch(current, { ...step, nativeReplay: declined }, permission, tileEdge, expansion);
+        const data = rim.data.slice();
+        for (let i = 0; i < alpha.length; i += 1) {
+          if (!alpha[i]) continue;
+          const o = ((nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width) * 4;
+          data.set(healedKeep.data.subarray(o, o + 4), o);
+        }
+        return { ...rim, data };
       }
     }
   }

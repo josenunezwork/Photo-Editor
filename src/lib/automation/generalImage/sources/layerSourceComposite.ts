@@ -420,14 +420,18 @@ export async function renderLayerSource(
         if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
           throw new RangeError('Edge Source returned a patch on a different grid.');
         }
-        // No component-local replay here: fitted outer cells publish at full alpha in the preview, and only the
-        // edge replay refits them on the native grid instead of overwriting their clean native subpixels.
-        nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
+        const edgeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+          ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) } as const;
+        // Keep heals the specks natively only inside the matte (`edgeReplay.matte.alpha`). Outer cells the fit grew
+        // publish at full alpha in the preview; there the edge replay refits them on the native grid instead of
+        // overwriting their clean native subpixels, and it is the whole replay when the native heal declines.
+        nativeReplay = matchRing && raw.componentLocalReplay && fallback.componentLocalReplay
+          ? { kind: 'component-local', ...raw.componentLocalReplay, declined: edgeReplay }
+          : matchRing && raw.matchRingReplay && fallback.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
             ? { kind: 'device-donor' }
-            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
-                ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+            : edgeReplay;
         const output = fallback.data.slice();
         const previewAlpha = alpha.slice();
         for (let i = 0; i < alpha.length; i++) {
