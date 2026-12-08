@@ -86,7 +86,7 @@ import { methodSize, NEW_LOOK_SETTINGS, readSource, readSourceWithoutPrompt, sam
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Props, limits and helpers — Dialog props, step trail, notices and run-scope types (authoring helpers live in catalogue-flow/useProjectLookAuthoring.ts).
-//   2. Looks dialog — The Make These Consistent dialog: looks, samples, runs and review.
+//   2. Looks dialog — The Looks dialog: looks, samples, runs and review.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Props, limits and helpers ────────────────────────────────────────

@@ -38,7 +38,7 @@ export const ACTIVITY_COPY = {
 };
 
 export const AUTOMATION_JOBS_EMPTY_COPY =
-  `Open a project and choose Make These Consistent or ${arrowText('Options', 'Apply Recipe…')}`;
+  `Open a project and choose Looks… or ${arrowText('Options', 'Apply Recipe…')}`;
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 
