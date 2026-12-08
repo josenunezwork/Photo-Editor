@@ -56,6 +56,7 @@ import {
   methodRequiresSubject,
   resampleAlphaArea,
   resampleSubjectExcludedMasks,
+  setsAsideCornerMarks,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
   type CapabilityExclusionMaskOutcome,
@@ -267,6 +268,8 @@ export interface LocalMethodRunOptions {
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   /** Optional runtime digest override for staleness checks in tests. */
   readonly expectedCapabilityRuntimeDigest?: string;
+  /** This keep-logo run is the catalogue's release retry of a remove Look, so corner marks are still set aside. */
+  readonly releaseRetryOfRemoveLook?: boolean;
 }
 export interface LocalMethodCapabilityVerdictRecord {
   readonly capabilityId: string;
@@ -1467,10 +1470,12 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const anchorClipped = frame?.edgeClipped === 'anchor-flush';
-    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason
+    const setAsideMarks = setsAsideCornerMarks(logosPolicy, options?.releaseRetryOfRemoveLook);
+    // A prepared matte counts every piece, so it cannot stand in for a run that sets corner marks aside.
+    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason && !setAsideMarks
       ? await options?.readClassical?.(pixelDigest, anchorClipped) : undefined;
     let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(
-      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null,
+      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null, setAsideMarks,
     ) : null;
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND

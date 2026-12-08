@@ -11,7 +11,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
-  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
@@ -41,6 +41,8 @@ interface MethodSubjectOptions {
   readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   readonly onSceneEvidence?: (scene: BusySubjectSceneEvidence, hasPerson: boolean, frameContact: number | null) => void;
+  /** This keep-logo run is the catalogue's release retry of a remove Look, so corner marks are still set aside. */
+  readonly releaseRetryOfRemoveLook?: boolean;
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
@@ -251,9 +253,10 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     };
   }
   const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
+  const setAsideMarks = setsAsideCornerMarks(artifact.logos?.policy, options.releaseRetryOfRemoveLook);
   if (validatedMark.mark && !validatedMark.mark.onPlainBackground) {
     if (validatedMark.mark.hasUnexplainedInk) {
-      const uncleaned = deriveClassicalSubject(source, anchorClipped);
+      const uncleaned = deriveClassicalSubject(source, anchorClipped, null, undefined, undefined, setAsideMarks);
       const reason = uncleaned.evidence.reason ?? 'mark-not-on-plain-background';
       const route = uncleaned.evidence.reason ? uncleaned.evidence.route : 'mark-evidence';
       return {
@@ -271,8 +274,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     ? { width: source.width, height: source.height, rgba: cleanedPixels }
     : source;
   const attempts: Attempt[] = [];
-  // A cleaned source has its own pixels, so an original-source matte cannot stand in for it.
-  const prepared = cleanedPixels ? undefined : await options.readClassical?.(bound.pixelDigest, anchorClipped);
+  // A cleaned source has its own pixels, so an original-source matte cannot stand in for it. A prepared matte counts
+  // every piece, so it cannot stand in for a run that sets corner marks aside either.
+  const prepared = cleanedPixels || setAsideMarks ? undefined : await options.readClassical?.(bound.pixelDigest, anchorClipped);
   runSignal?.throwIfAborted();
   const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')
     && validatedMark.mark?.onPlainBackground === true;
@@ -280,7 +284,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   let hasPerson = false;
   const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
     options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null),
-    options.onSceneEvidence ? scene => { busyScene = scene; } : undefined);
+    options.onSceneEvidence ? scene => { busyScene = scene; } : undefined, setAsideMarks);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
   const outcome = (
