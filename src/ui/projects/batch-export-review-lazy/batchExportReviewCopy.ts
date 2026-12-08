@@ -28,8 +28,10 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write', moreOptions: 'More options' },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
-  scopeAppearance: (kept: number, needsCheck: number) =>
-    `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+  // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
+  // whole project being checked while photos outside the scope still were not.
+  scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a kept look`
+    : `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
     const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : 'Nothing extra';
