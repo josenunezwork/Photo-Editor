@@ -292,8 +292,9 @@ function canvasToPixelBuffer(source: TexImageSource, width: number, height: numb
   // `openImageFile` always yields a drawable canvas/bitmap, never the `ImageData`
   // arm of `TexImageSource`, so narrowing to `CanvasImageSource` here is sound.
   context.drawImage(source as CanvasImageSource, 0, 0, width, height);
+  // `getImageData` returns a fresh buffer this call alone holds, so it is viewed, not copied again.
   const { data } = context.getImageData(0, 0, width, height);
-  return { width, height, data: new Uint8Array(data.buffer.slice(0)) };
+  return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
 
 /**

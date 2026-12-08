@@ -1,0 +1,6 @@
+{
+  "lane": "perf-thumb",
+  "files": ["src/lib/automation/core/digest.ts"],
+  "kind": "equivalent",
+  "reason": "sha256Bytes now hands an ArrayBuffer-backed view to subtle.digest instead of a copy of it; digest copies its input synchronously, so the hashed bytes and every digest are unchanged (domain-separated and SharedArrayBuffer inputs still copy). digest.test.ts pins the digests against node's sha256."
+}
