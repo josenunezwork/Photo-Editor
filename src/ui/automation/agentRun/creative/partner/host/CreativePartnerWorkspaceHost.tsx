@@ -26,7 +26,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -1240,6 +1240,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setAskWorkspaceComposerOccupied(false);
     }
   };
+  const restoreUndoneDraftRef = useRef<(live: CreativePartnerCanvasSessionV1 | null, receipt: import('./askDocumentConversations').AskKeptUndoReceipt | undefined, markTurn: boolean) => void>(() => undefined);
   const settleUndoneKeep = (
     live: CreativePartnerCanvasSessionV1 | null,
     settled: import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>,
@@ -1294,21 +1295,35 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           }
           return;
         }
-        if (!live?.restoreUndoneKeep?.(receipt?.restorable ?? null)) return;
-        setUndone(false);
-        if (fromButton) {
-          setMessages(current => {
-            const latest = current.map(entry => entry.role).lastIndexOf('user');
-            if (latest < 0 || current[latest]!.discarded || current[latest]!.unkept) return current;
-            return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
-          });
-        }
-        const requests = receipt?.requests ?? [];
-        conversation.generation++;
-        conversation.pending = requests; conversation.candidate = requests;
+        restoreUndoneDraft(live, receipt, fromButton);
       });
     }, UNDO_ADMISSION_DELAY_MS);
   };
+  /**
+   * The kept edit comes back as the draft only when the Keep alone was undone: anything done after it, now waiting
+   * in Redo (a moved layer, a changed selection), would be lost by keeping again, so that Undo stays plain.
+   */
+  const restoreUndoneDraft = (live: CreativePartnerCanvasSessionV1 | null, receipt: import('./askDocumentConversations').AskKeptUndoReceipt | undefined, markTurn: boolean): void => {
+    const onlyKeepUndone = useEditorStore.getState().history.redoStack.length === 1;
+    const finish = (restored: boolean) => {
+      if (!restored || !mounted.current || sessionRef.current !== live) return;
+      setUndone(false);
+      if (markTurn) {
+        setMessages(current => {
+          const latest = current.map(entry => entry.role).lastIndexOf('user');
+          if (latest < 0 || current[latest]!.discarded || current[latest]!.unkept) return current;
+          return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
+        });
+      }
+      const requests = receipt?.requests ?? [];
+      conversation.generation++;
+      conversation.pending = requests; conversation.candidate = requests;
+    };
+    const result = live?.restoreUndoneKeep?.(onlyKeepUndone ? receipt?.restorable ?? null : null) ?? false;
+    if (typeof result === 'boolean') finish(result);
+    else void result.then(finish, () => undefined);
+  };
+  restoreUndoneDraftRef.current = restoreUndoneDraft;
   const admitAfterExternalUndo = useRef(admitSource);
   admitAfterExternalUndo.current = admitSource;
   useEffect(() => {
@@ -1316,8 +1331,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || !session.client.getView().source
       || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
     const timer = window.setTimeout(() => {
+      const undoneKeep = verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory);
       if (!mounted.current || sessionRef.current !== session || settledUndoCursor.current === undoHistory
-        || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
+        || !isAskKeepCommand(undoneKeep)) return;
       settledUndoCursor.current = undoHistory;
       conversation.generation++;
       conversation.pending = [];
@@ -1326,7 +1342,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.strength = null;
       conversation.draftLook = null;
       setUndone(true);
-      void admitAfterExternalUndo.current(undefined, currentDocumentRevision);
+      // Cmd+Z and the History panel undo a Keep exactly as Ask's own Undo does, draft and all.
+      const receipt = askKeepReceipt(undoneKeep);
+      void admitAfterExternalUndo.current(undefined, currentDocumentRevision).then(admitted => {
+        const { document, history } = useEditorStore.getState();
+        if (admitted && mounted.current && sessionRef.current === session && document === currentDocumentRevision
+          && history.redoStack.at(-1) === undoneKeep) restoreUndoneDraftRef.current(session, receipt, true);
+      });
     }, UNDO_ADMISSION_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
@@ -2215,6 +2237,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         // History may have trimmed an earlier Keep while publishing this one.
         const restorable = askKeepInHistory(undoStack.slice(0, -1)) ? null : live.peekRestorableKeep?.() ?? null;
         setEngineKeepState(null);
+        rememberAskKeepReceipt(outcome.historyCommand, { restorable, requests: keptRequests });
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
       } else {
         keptUndo.retire();

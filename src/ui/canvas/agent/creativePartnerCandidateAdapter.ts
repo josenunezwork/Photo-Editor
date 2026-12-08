@@ -106,7 +106,8 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly previewTransientDocument: CanvasActions['previewTransientDocument'];
   readonly previewTransientResources: CanvasActions['previewTransientResources'];
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
-  readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<DocumentCommitWitness | undefined>;
+  readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document,
+    fitViewportOnAspectChange?: boolean, historyLabel?: string) => Promise<DocumentCommitWitness | undefined>;
   readonly runDenoiseKernel?: DenoiseKernelRunnerV1;
   readonly resolveSubjectFrameContext?: (graph: CreativeAssignmentGraphV1) => SubjectFrameRenderContextV1 | null;
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
@@ -1578,7 +1579,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                   ],
                 };
               } : undefined;
-              const witness = await ports.commitDocumentGeometry(geomOp, afterTransform);
+              const witness = await ports.commitDocumentGeometry(geomOp, afterTransform, false, keepCommits.creativeAssignmentHistoryLabelV1(c.draft.graph));
               const post = useEditorStore.getState();
               if (!witness || !post.document || post.document === claimed.anchor.document) {
                 if (post.history !== claimed.anchor.history || post.automationIsolationQuarantine) return { code: 'uncertain' as const };

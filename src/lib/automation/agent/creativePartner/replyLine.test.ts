@@ -5,6 +5,7 @@ import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, inter
 import {
   CREATIVE_ASSIGNMENT_REPLY_COPY_V1, creativeAssignmentHistoryLabelV1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
   describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentGraphSummaryV1, describeCreativeAssignmentHintV1,
+  nameCreativeAssignmentKeepV1,
 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -371,6 +372,25 @@ describe('one-gesture part-drag fallback hints', () => {
 });
 
 describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', () => {
+  it('names a Keep with the words Ask gave it, only for that exact graph and only until it settles', () => {
+    const first = graphFor('blur this');
+    const second = { ...EMPTY, operations: [
+      { kind: 'pixelate' as const, instanceId: 'pix', scope: { kind: 'whole-photo' as const }, blockPixels: 69 },
+      ...first.operations,
+    ] };
+    const summary = creativeAssignmentHistoryLabelV1(second);
+    const release = nameCreativeAssignmentKeepV1(second, 'Ask: Pixelated, 69 px blocks');
+    // A parsed copy may order its keys differently; the content is what names it.
+    const reordered = JSON.parse(JSON.stringify({ protection: second.protection, regions: second.regions, operations: second.operations,
+      sourceDigest: second.sourceDigest, version: second.version })) as CreativeAssignmentGraphV1;
+    expect(creativeAssignmentHistoryLabelV1(reordered)).toBe('Ask: Pixelated, 69 px blocks');
+    // Any other Keep (an earlier graph, a batch) keeps the summary label.
+    expect(creativeAssignmentHistoryLabelV1(first)).toBe(creativeAssignmentHistoryLabelV1(first));
+    expect(creativeAssignmentHistoryLabelV1(first)).not.toBe('Ask: Pixelated, 69 px blocks');
+    release();
+    expect(creativeAssignmentHistoryLabelV1(second)).toBe(summary);
+  });
+
   it('ranks up to four plain-words changes by visual impact and appends "+N more" without internal op names', () => {
     const baseRegion = creativeAssignmentRegionFixtureV1();
     const bgRegion = { ...baseRegion, regionId: 'bg-region', provenance: 'local-match' as const, source: { ...baseRegion.source } };
