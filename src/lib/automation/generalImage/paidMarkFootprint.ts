@@ -1,6 +1,7 @@
 import type { PixelRect, Source } from './layerProgramTypes';
 import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 export const PAID_MARK_MAX_PROTECTED_CLIP_RATIO = 0.15;
 
@@ -173,6 +174,12 @@ export const REMOVAL_ZONE_MIN_ANCHOR_PX = 24;
 export const REMOVAL_ZONE_ANCHOR_FRACTION = 0.22;
 /** Below the whole-photo coverage threshold (0.9), so a removal zone never turns a regional call into a whole-photo one. */
 export const REMOVAL_ZONE_MAX_FRAME_FRACTION = 0.8;
+/**
+ * The largest enclosed gap in protection that still belongs to the protected objects, as a share of the frame: about
+ * the speck detector's largest crumb (5% of the long edge across). A crumb on a kept plate is a hole in the plate's
+ * mask; the table seen through a mug handle is a far larger opening and stays outside protection.
+ */
+export const PAID_KEEP_HOLE_FRAME_FRACTION = 0.0035;
 
 export interface RemovalZoneInput {
   /** Full working-frame grid that every mask below shares. */
@@ -200,6 +207,29 @@ export interface RemovalZoneInput {
    * those pixels where they really changed. It stays inside the provider crop and never covers protected pixels.
    */
   readonly relightPer1024Px?: number;
+  /** Largest protection hole filled, as a share of the frame (default PAID_KEEP_HOLE_FRAME_FRACTION; 0 fills none). */
+  readonly keepHoleFrameFraction?: number;
+}
+
+/**
+ * Small gaps fully enclosed by protected pixels (or by them and the photo's edge) that hold none of the target: what
+ * lies on a kept object (a crumb on a plate) is part of what the person kept, though its segmenter mask leaves it out.
+ * A gap holding target pixels (a sticker on a kept bag) is the target's and stays writable. Marks `protect` in place.
+ */
+function protectEnclosedKeepHoles(protect: Uint8Array, seed: Uint8Array, width: number, height: number, maxArea: number): void {
+  if (maxArea < 1) return;
+  const open = new Uint8Array(protect.length);
+  let any = false;
+  for (let i = 0; i < protect.length; i++) {
+    if (protect[i]) any = true;
+    else open[i] = 1;
+  }
+  if (!any) return;
+  const { labels, components } = labelComponents(open, width, height, 4);
+  const holes = new Set(components.filter(c => c.pixels <= maxArea).map(c => c.id));
+  if (!holes.size) return;
+  for (let i = 0; i < seed.length; i++) if (seed[i] && labels[i]) holes.delete(labels[i]!);
+  if (holes.size) for (let i = 0; i < protect.length; i++) if (holes.has(labels[i]!)) protect[i] = 255;
 }
 
 /**
@@ -274,9 +304,12 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
   const protect = new Uint8Array(count);
   const zone = new Uint8Array(count);
   let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let i = 0; i < count; i++) if (productCore?.[i] || plaques?.[i] || people?.[i]) protect[i] = 255;
+  protectEnclosedKeepHoles(protect, seed, width, height,
+    Math.floor(Math.max(0, input.keepHoleFrameFraction ?? PAID_KEEP_HOLE_FRAME_FRACTION) * count));
   for (let i = 0; i < count; i++) {
-    if (productCore?.[i] || plaques?.[i] || people?.[i]) protect[i] = 255;
-    else if (grown[i]) {
+    if (protect[i]) continue;
+    if (grown[i]) {
       zone[i] = 255;
       const x = i % width, y = (i - x) / width;
       if (x < minX) minX = x;
