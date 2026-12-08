@@ -19,7 +19,7 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
-import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage } from './cliPlannerRetry';
+import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
@@ -371,13 +371,16 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
           if (admission.error || admission.proposal === null) {
             const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+            // Unparseable text (binding-refused) and parsed JSON without the `{"proposal": ...}` envelope that host wrapping
+            // could not admit share the one JSON-format retry; invalid UTF-8 and tool or permission attempts never retry.
             const cleanBindingRefusalForRetry = error.reason === 'invalid-json'
-              && admission.diagnostic.admission === 'binding-refused'
+              && (admission.diagnostic.admission === 'binding-refused'
+                || (admission.diagnostic.admission === 'proposal-refused' && admission.diagnostic.proposalEnvelope === 'missing'))
               && admission.diagnostic.toolCalls === 0
               && admission.diagnostic.permissionRequests === 0;
             if (cleanBindingRefusalForRetry && invalidJsonRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               invalidJsonRetries += 1;
-              const retryMessage = formatInvalidJsonRetryMessage(request.role);
+              const retryMessage = formatInvalidJsonRetryMessage(request.role, formatSchemaTopLevelReminder(projected.schemaText));
               currentPromptBlocks = Object.freeze([
                 ...projected.promptBlocks,
                 Object.freeze({ type: 'text' as const, text: retryMessage }),

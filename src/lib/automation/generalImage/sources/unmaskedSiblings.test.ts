@@ -281,3 +281,53 @@ describe('detectUnmaskedSiblings', () => {
     expect(result.clusters.length).toBe(6);
   });
 });
+
+/** FNV-1a over the result's JSON, so a pinned digest proves byte-identical output. */
+function digest(result: UnmaskedSiblingsResult): string {
+  const text = JSON.stringify(result);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return `${h.toString(16).padStart(8, '0')}:${text.length}`;
+}
+
+function fixtureResults(): Record<string, UnmaskedSiblingsResult> {
+  const out: Record<string, UnmaskedSiblingsResult> = {};
+  for (const [name, surface] of SURFACES) {
+    out[`held-${name}`] = run(plantedCase(surface, true));
+    out[`clean-${name}`] = run(plantedCase(surface, false));
+  }
+  out.clutter = run(plantedCase(clutterStone, true));
+  const removed = SPECKS.filter(s => !s.held);
+  for (const [name, surface] of [['plain', plain], ['wood', wood]] as const) {
+    out[`crumb-product-${name}`] = detectUnmaskedSiblings({
+      before: render(surface, removed, CRUMB_RGB), after: render(surface, [], CRUMB_RGB),
+      removedMatte: mask((x, y) => removed.some(s => Math.hypot(x - s.x, y - s.y) <= s.r + 3)),
+      protectedMask: mask(inProduct),
+    });
+  }
+  const held: Speck[] = [];
+  for (let k = 0; k < 9; k += 1) held.push({ x: 20 + k * 20, y: 255, r: 3, strength: 1, held: true });
+  out.cap = detectUnmaskedSiblings({
+    before: render(plain, [...removed, ...held]), after: render(plain, held),
+    removedMatte: mask((x, y) => removed.some(s => Math.hypot(x - s.x, y - s.y) <= s.r + 3)),
+    protectedMask: mask(inProduct),
+  });
+  return out;
+}
+
+/** Digests of main's output (before the search box and the null guards) on every fixture above. */
+const MAIN_DIGESTS: Record<string, string> = {
+  'held-plain': 'e540253f:681', 'clean-plain': '7df0bde8:295', 'held-wood': '0b862fbd:595', 'clean-wood': 'd06b2392:297',
+  'held-fabric': '665a704c:680', 'clean-fabric': 'fe9ad39e:294', 'held-speckled-stone': 'a0b5ca8b:682',
+  'clean-speckled-stone': '0203f8fa:295', clutter: 'd06db4d6:317', 'crumb-product-plain': '7df0bde8:295',
+  'crumb-product-wood': 'd06b2392:297', cap: '590a8fc7:861',
+};
+
+describe('detectUnmaskedSiblings without a search box', () => {
+  it('is byte-identical to main on every existing fixture', () => {
+    const results = fixtureResults();
+    const digests = Object.fromEntries(Object.entries(results).map(([k, r]) => [k, digest(r)]));
+    console.log(`[unmaskedSiblings] digests ${JSON.stringify(digests)}`);
+    expect(digests).toEqual(MAIN_DIGESTS);
+  });
+});

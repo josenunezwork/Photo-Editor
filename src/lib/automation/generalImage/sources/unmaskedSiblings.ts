@@ -16,9 +16,18 @@ import { labPlanes, type LabPlanes } from './removalWitnessKernel';
  * Not wired into any flow. The intended call (wave 4) runs on the removal working grid (<= ~1024 px long side),
  * with full-frame masks on that grid:
  *
- *   detectUnmaskedSiblings({ before, after: draft, removedMatte: fullFrameAlpha(matte), protectedMask, surfaceMask })
+ *   const removedMatte = fullFrameAlpha(matte);
+ *   detectUnmaskedSiblings({ before, after: draft, removedMatte, protectedMask, surfaceMask,
+ *     searchBox: unmaskedSiblingsSearchBox(removedMatte, before.width, before.height) })
  *
  * `clusters[].box` is on the 0..10000 frame grid (x0, y0, x1, y1), ready for critic crops and repair findings.
+ *
+ * Local search (optional): pass `searchBox: unmaskedSiblingsSearchBox(matte, width, height)` and every plane is
+ * computed on that box grown by a context margin (`unmaskedSiblingsContextPx`), not on the whole frame. Tiles stay on
+ * the frame's tile lattice, so every whole tile inside the window has exactly the full-frame median, and the margin
+ * covers the chain of tile lookups (background, centre, spread); the result then equals the full-frame result
+ * restricted to the box: only components wholly inside the box are reported, and the clutter guard's areas are the
+ * box's.
  */
 
 export type UnmaskedSiblingsRefusal =
@@ -26,7 +35,9 @@ export type UnmaskedSiblingsRefusal =
   | 'no-removed-instances'
   | 'single-instance'
   | 'empty-surface'
-  | 'clutter';
+  | 'clutter'
+  /** The search box does not contain the whole removal matte. */
+  | 'search-box';
 
 export interface UnmaskedSiblingsInput {
   readonly before: Raster;
@@ -40,6 +51,13 @@ export interface UnmaskedSiblingsInput {
   readonly surfaceMask?: Uint8Array | null;
   /** At most 6. */
   readonly maxFindings?: number;
+  /**
+   * Optional local search, frame pixels [x0, y0, x1, y1) (see `unmaskedSiblingsSearchBox`); must contain the matte.
+   * Null = the whole frame (byte-identical to the frame-wide detector).
+   */
+  readonly searchBox?: readonly [number, number, number, number] | null;
+  /** Test reference only: with a search box, still compute every plane on the whole frame (default true = crop). */
+  readonly cropToSearchBox?: boolean;
 }
 
 export interface UnmaskedSiblingSignature {
@@ -98,6 +116,22 @@ const EXCLUSION_DILATE = 2;
 const FRAME_EDGE_PX = 48;
 const PRODUCT_EDGE_PX = 32;
 const SPREAD_FLOOR = 0.6;
+const FIRST_TILE = 24;
+const MIN_TILE = 12;
+const MAX_TILE = 64;
+/**
+ * Context margin of a cropped run, in tiles of the run's tile. A tile-field value at a pixel interpolates the two tiles
+ * whose centres bracket it, so it reads pixels up to 1.5 tiles away, and tiles on the frame lattice that lie wholly
+ * inside the window are exactly the full-frame tiles. The spread reads the centre, the centre reads the smoothed
+ * residual, the residual reads the AFTER background: three chained fields, 4.5 tiles, plus one tile so hole tiles
+ * (filled from their 8 neighbours) one tile deep at any level still read only whole in-window tiles.
+ */
+const CONTEXT_TILES = 5.5;
+
+/** The tile a run picks for instances of core radius `radius` (about 8 radii, so one instance is < 5% of a tile). */
+function instanceTile(radius: number): number {
+  return Math.max(MIN_TILE, Math.min(MAX_TILE, Math.round(8 * radius)));
+}
 
 function refused(reason: UnmaskedSiblingsRefusal, signature: UnmaskedSiblingSignature | null = null, densityRatio: number | null = null): UnmaskedSiblingsResult {
   return { status: 'refused', reason, signature, missedSiblingCount: 0, clusters: [], coverageGapFraction: 0, densityRatio };
@@ -168,8 +202,19 @@ function components(select: Uint8Array, width: number, height: number): { labels
   return { labels, count };
 }
 
+/** The computing window: its size and its origin in frame pixels (0, 0 for a frame-wide run). */
+interface Grid {
+  readonly width: number;
+  readonly height: number;
+  readonly ox: number;
+  readonly oy: number;
+}
+
 interface TileField {
   readonly tile: number;
+  /** Frame-lattice index of the window's first tile column and row. */
+  readonly tx0: number;
+  readonly ty0: number;
   readonly nx: number;
   readonly ny: number;
   /** Per-tile value per channel (NaN where the tile had too few voters before filling). */
@@ -180,15 +225,20 @@ interface TileField {
  * Per-tile median of each channel over `voters`, holes filled from the nearest valid tiles. Border tiles only see
  * in-frame pixels and tiles at the product only see surface pixels: the median there is one-sided by construction.
  */
-function tileMedians(channels: readonly Float32Array[], voters: Uint8Array, width: number, height: number, tile: number): TileField | null {
-  const nx = Math.ceil(width / tile), ny = Math.ceil(height / tile);
+function tileMedians(channels: readonly Float32Array[], voters: Uint8Array, grid: Grid, tile: number): TileField | null {
+  const { width, height, ox, oy } = grid;
+  // Tiles sit on the frame's lattice (multiples of `tile` in frame pixels); a window clips its first and last tiles.
+  const tx0 = Math.floor(ox / tile), ty0 = Math.floor(oy / tile);
+  const nx = Math.floor((ox + width - 1) / tile) - tx0 + 1, ny = Math.floor((oy + height - 1) / tile) - ty0 + 1;
   const values = channels.map(() => new Float32Array(nx * ny).fill(Number.NaN));
   const scratch = new Float32Array(tile * tile);
-  const minVoters = Math.max(8, Math.floor(tile * tile * 0.15));
   let any = false;
   for (let ty = 0; ty < ny; ty += 1) {
     for (let tx = 0; tx < nx; tx += 1) {
-      const x0 = tx * tile, y0 = ty * tile, x1 = Math.min(width, x0 + tile), y1 = Math.min(height, y0 + tile);
+      const x0 = Math.max(0, (tx0 + tx) * tile - ox), y0 = Math.max(0, (ty0 + ty) * tile - oy);
+      const x1 = Math.min(width, (tx0 + tx + 1) * tile - ox), y1 = Math.min(height, (ty0 + ty + 1) * tile - oy);
+      // 15% of the tile's in-window area (a whole tile: 15% of tile^2, as before), at least 8.
+      const minVoters = Math.max(8, Math.floor((x1 - x0) * (y1 - y0) * 0.15));
       channels.forEach((plane, c) => {
         let k = 0;
         for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
@@ -221,20 +271,24 @@ function tileMedians(channels: readonly Float32Array[], voters: Uint8Array, widt
     }
     if (!missing) break;
   }
-  return { tile, nx, ny, values };
+  return { tile, tx0, ty0, nx, ny, values };
 }
 
 /** Bilinear interpolation of a tile field between tile centres, clamped (not mirrored) at the frame. */
-function interpolate(field: TileField, channel: number, width: number, height: number): Float32Array {
-  const { tile, nx, ny } = field;
+function interpolate(field: TileField, channel: number, grid: Grid): Float32Array {
+  const { tile, tx0, ty0, nx, ny } = field;
+  const { width, height, ox, oy } = grid;
   const v = field.values[channel]!;
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
-    const fy = Math.min(ny - 1, Math.max(0, (y + 0.5) / tile - 0.5));
-    const y0 = Math.floor(fy), y1 = Math.min(ny - 1, y0 + 1), wy = fy - y0;
+    // Positions in frame-lattice units, so a window and the full frame use the same weights at the same pixel.
+    const fy = Math.min(ty0 + ny - 1, Math.max(ty0, (oy + y + 0.5) / tile - 0.5));
+    const fy0 = Math.floor(fy), wy = fy - fy0;
+    const y0 = fy0 - ty0, y1 = Math.min(ny - 1, y0 + 1);
     for (let x = 0; x < width; x += 1) {
-      const fx = Math.min(nx - 1, Math.max(0, (x + 0.5) / tile - 0.5));
-      const x0 = Math.floor(fx), x1 = Math.min(nx - 1, x0 + 1), wx = fx - x0;
+      const fx = Math.min(tx0 + nx - 1, Math.max(tx0, (ox + x + 0.5) / tile - 0.5));
+      const fx0 = Math.floor(fx), wx = fx - fx0;
+      const x0 = fx0 - tx0, x1 = Math.min(nx - 1, x0 + 1);
       const top = v[y0 * nx + x0]! * (1 - wx) + v[y0 * nx + x1]! * wx;
       const bottom = v[y1 * nx + x0]! * (1 - wx) + v[y1 * nx + x1]! * wx;
       out[y * width + x] = top * (1 - wy) + bottom * wy;
@@ -243,10 +297,10 @@ function interpolate(field: TileField, channel: number, width: number, height: n
   return out;
 }
 
-function background(lab: LabPlanes, voters: Uint8Array, width: number, height: number, tile: number): LabPlanes | null {
-  const field = tileMedians([lab.l, lab.a, lab.b], voters, width, height, tile);
+function background(lab: LabPlanes, voters: Uint8Array, grid: Grid, tile: number): LabPlanes | null {
+  const field = tileMedians([lab.l, lab.a, lab.b], voters, grid, tile);
   if (!field) return null;
-  return { l: interpolate(field, 0, width, height), a: interpolate(field, 1, width, height), b: interpolate(field, 2, width, height) };
+  return { l: interpolate(field, 0, grid), a: interpolate(field, 1, grid), b: interpolate(field, 2, grid) };
 }
 
 interface Instance { readonly dL: number; readonly da: number; readonly db: number; readonly radius: number }
@@ -304,44 +358,170 @@ function distanceTo(source: Uint8Array, width: number, height: number): Float32A
   return Float32Array.from(d, v => v / 3);
 }
 
+type PixelBox = readonly [number, number, number, number];
+
+/** Matte bounding box [x0, y0, x1, y1) and the largest 8-connected component's equivalent-disc radius. */
+function matteExtent(matte: Uint8Array, width: number, height: number): { readonly box: PixelBox; readonly radius: number } | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (!matte[y * width + x]) continue;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    y1 = y;
+  }
+  if (x1 < 0) return null;
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const crop = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (matte[(y0 + y) * width + x0 + x]) crop[y * w + x] = 1;
+  const { labels, count } = components(crop, w, h);
+  const area = new Int32Array(count + 1);
+  for (let i = 0; i < labels.length; i += 1) area[labels[i]!] += 1;
+  let largest = 0;
+  for (let k = 1; k <= count; k += 1) largest = Math.max(largest, area[k]!);
+  return { box: [x0, y0, x1 + 1, y1 + 1], radius: Math.sqrt(largest / Math.PI) };
+}
+
+/**
+ * Reach of the default search box beyond the matte's bounding box, for instances up to `instanceRadius`: the
+ * exclusion dilation, one tile at that instance scale, and the largest match radius the scale gate admits.
+ */
+export function unmaskedSiblingsReachPx(instanceRadius: number): number {
+  return EXCLUSION_DILATE + instanceTile(instanceRadius) + Math.ceil(SCALE_HI * instanceRadius);
+}
+
+/**
+ * Context a cropped run computes around the part it must reproduce exactly, for a run whose tile is `tile`:
+ * `CONTEXT_TILES` tiles, or the product-edge distance plus the largest admitted match when that is wider, plus the
+ * exclusion dilation and the 3x3 smoothing and component rings.
+ */
+export function unmaskedSiblingsContextPx(tile: number, maxMatchRadius: number): number {
+  return Math.max(Math.ceil(CONTEXT_TILES * tile), PRODUCT_EDGE_PX + Math.ceil(maxMatchRadius) + 1) + EXCLUSION_DILATE + 2;
+}
+
+/**
+ * The default search box for a removal matte: its bounding box grown by `unmaskedSiblingsReachPx` of its largest
+ * component's radius, clipped to the frame; null when the matte is empty or the wrong size.
+ */
+export function unmaskedSiblingsSearchBox(removedMatte: Uint8Array, width: number, height: number): PixelBox | null {
+  if (removedMatte.length !== width * height) return null;
+  const extent = matteExtent(removedMatte, width, height);
+  if (!extent) return null;
+  const reach = unmaskedSiblingsReachPx(extent.radius);
+  const [x0, y0, x1, y1] = extent.box;
+  return [Math.max(0, x0 - reach), Math.max(0, y0 - reach), Math.min(width, x1 + reach), Math.min(height, y1 + reach)];
+}
+
+/** `box` grown by `margin`, clipped to the frame, as a computing window. */
+function windowAround(box: PixelBox, margin: number, width: number, height: number): Grid {
+  const x0 = Math.max(0, box[0] - margin), y0 = Math.max(0, box[1] - margin);
+  const x1 = Math.min(width, box[2] + margin), y1 = Math.min(height, box[3] + margin);
+  return { width: x1 - x0, height: y1 - y0, ox: x0, oy: y0 };
+}
+
+function isFrame(grid: Grid, width: number, height: number): boolean {
+  return grid.ox === 0 && grid.oy === 0 && grid.width === width && grid.height === height;
+}
+
+function cropRaster(raster: Raster, grid: Grid): Raster {
+  if (isFrame(grid, raster.width, raster.height)) return raster;
+  const data = new Uint8Array(grid.width * grid.height * 4);
+  for (let y = 0; y < grid.height; y += 1) {
+    const from = ((grid.oy + y) * raster.width + grid.ox) * 4;
+    data.set(raster.data.subarray(from, from + grid.width * 4), y * grid.width * 4);
+  }
+  return { width: grid.width, height: grid.height, data };
+}
+
+/** Binary (0/1) copy of a frame mask on the window; an absent mask stays null. */
+function cropMask(mask: Uint8Array | null | undefined, grid: Grid, frameWidth: number): Uint8Array | null {
+  if (!mask) return null;
+  const out = new Uint8Array(grid.width * grid.height);
+  for (let y = 0; y < grid.height; y += 1) for (let x = 0; x < grid.width; x += 1) {
+    if (mask[(grid.oy + y) * frameWidth + grid.ox + x]) out[y * grid.width + x] = 1;
+  }
+  return out;
+}
+
+interface WindowMasks {
+  readonly grid: Grid;
+  readonly matte: Uint8Array;
+  readonly protectedRaw: Uint8Array;
+  readonly protectedWide: Uint8Array;
+  readonly matteWide: Uint8Array;
+  /** Cropped surface mask (1 = surface); null = the whole window. */
+  readonly surface: Uint8Array | null;
+}
+
+function windowMasks(input: UnmaskedSiblingsInput, grid: Grid, frameWidth: number): WindowMasks {
+  const { width, height } = grid;
+  const matte = cropMask(input.removedMatte, grid, frameWidth)!;
+  const protectedRaw = cropMask(input.protectedMask, grid, frameWidth) ?? new Uint8Array(width * height);
+  return {
+    grid,
+    matte,
+    protectedRaw,
+    protectedWide: dilate(protectedRaw, width, height, EXCLUSION_DILATE),
+    matteWide: dilate(matte, width, height, EXCLUSION_DILATE),
+    surface: cropMask(input.surfaceMask, grid, frameWidth),
+  };
+}
+
 export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSiblingsResult {
   const { before, after, removedMatte } = input;
-  const width = before.width, height = before.height, n = width * height;
-  const sized = (m: Uint8Array | null | undefined) => !m || m.length === n;
-  if (after.width !== width || after.height !== height || removedMatte.length !== n
-    || !sized(input.protectedMask) || !sized(input.surfaceMask) || before.data.length !== n * 4 || after.data.length !== n * 4) {
+  const frameWidth = before.width, frameHeight = before.height, frameN = frameWidth * frameHeight;
+  const sized = (m: Uint8Array | null | undefined) => !m || m.length === frameN;
+  if (after.width !== frameWidth || after.height !== frameHeight || removedMatte.length !== frameN
+    || !sized(input.protectedMask) || !sized(input.surfaceMask) || before.data.length !== frameN * 4 || after.data.length !== frameN * 4) {
     return refused('size-mismatch');
   }
   const maxFindings = Math.max(0, Math.min(UNMASKED_SIBLINGS_MAX_FINDINGS, Math.floor(input.maxFindings ?? UNMASKED_SIBLINGS_MAX_FINDINGS)));
 
-  const matte = new Uint8Array(n);
+  // The box findings are reported for (frame pixels; the whole frame without one) and the windows planes are computed on.
+  const frame: Grid = { width: frameWidth, height: frameHeight, ox: 0, oy: 0 };
+  let box: PixelBox = [0, 0, frameWidth, frameHeight];
+  let signatureGrid = frame;
+  const boxed = Boolean(input.searchBox);
+  if (input.searchBox) {
+    const [bx0, by0, bx1, by1] = input.searchBox;
+    if (![bx0, by0, bx1, by1].every(Number.isInteger) || bx0 < 0 || by0 < 0 || bx1 > frameWidth || by1 > frameHeight
+      || bx0 >= bx1 || by0 >= by1) return refused('search-box');
+    const extent = matteExtent(removedMatte, frameWidth, frameHeight);
+    if (!extent) return refused('no-removed-instances');
+    const [mx0, my0, mx1, my1] = extent.box;
+    if (mx0 < bx0 || my0 < by0 || mx1 > bx1 || my1 > by1) return refused('search-box');
+    box = [bx0, by0, bx1, by1];
+    // The signature reads BEFORE only around the matte, at the first tile and at the instance tile (core radius <=
+    // the largest component's radius, so `instanceTile(extent.radius)` bounds the tile the run picks).
+    if (input.cropToSearchBox !== false) {
+      const tileBound = Math.max(FIRST_TILE, instanceTile(extent.radius));
+      signatureGrid = windowAround(extent.box, unmaskedSiblingsContextPx(tileBound, 0), frameWidth, frameHeight);
+    }
+  }
+
+  const sm = windowMasks(input, signatureGrid, frameWidth);
   let mattePixels = 0;
-  for (let i = 0; i < n; i += 1) if (removedMatte[i]) { matte[i] = 1; mattePixels += 1; }
+  for (let i = 0; i < sm.matte.length; i += 1) if (sm.matte[i]) mattePixels += 1;
   if (!mattePixels) return refused('no-removed-instances');
 
-  const protectedRaw = new Uint8Array(n);
-  if (input.protectedMask) for (let i = 0; i < n; i += 1) if (input.protectedMask[i]) protectedRaw[i] = 1;
-  const protectedWide = dilate(protectedRaw, width, height, EXCLUSION_DILATE);
-  const matteWide = dilate(matte, width, height, EXCLUSION_DILATE);
-  const surface = (i: number) => !input.surfaceMask || input.surfaceMask[i] !== 0;
-
   // 1) Signature from BEFORE: the surround votes, the matte and the product do not.
-  const beforeLab = labPlanes(before);
+  const n = signatureGrid.width * signatureGrid.height;
+  const beforeLab = labPlanes(cropRaster(before, signatureGrid));
   const signatureVoters = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (surface(i) && !matteWide[i] && !protectedWide[i]) signatureVoters[i] = 1;
-  const FIRST_TILE = 24;
-  const firstBg = background(beforeLab, signatureVoters, width, height, FIRST_TILE);
+  for (let i = 0; i < n; i += 1) if ((!sm.surface || sm.surface[i]) && !sm.matteWide[i] && !sm.protectedWide[i]) signatureVoters[i] = 1;
+  const firstBg = background(beforeLab, signatureVoters, signatureGrid, FIRST_TILE);
   if (!firstBg) return refused('empty-surface');
-  const firstPass = learnInstances(beforeLab, firstBg, matte, width, height);
+  const firstPass = learnInstances(beforeLab, firstBg, sm.matte, signatureGrid.width, signatureGrid.height);
   if (!firstPass.length) return refused('no-removed-instances');
-  // Re-learn with a tile matched to the instance scale (about 8 radii, so one instance is < 5% of a tile).
-  const tile = Math.max(12, Math.min(64, Math.round(8 * Math.max(...firstPass.map(k => k.radius)))));
-  const beforeBg = tile === FIRST_TILE ? firstBg : background(beforeLab, signatureVoters, width, height, tile)!;
-  const instances = tile === FIRST_TILE ? firstPass : learnInstances(beforeLab, beforeBg, matte, width, height);
+  // Re-learn with a tile matched to the instance scale.
+  const tile = instanceTile(Math.max(...firstPass.map(k => k.radius)));
+  const beforeBg = tile === FIRST_TILE ? firstBg : background(beforeLab, signatureVoters, signatureGrid, tile);
+  // A thin frame can leave no tile at the instance scale with enough voters.
+  if (!beforeBg) return refused('empty-surface');
+  const instances = tile === FIRST_TILE ? firstPass : learnInstances(beforeLab, beforeBg, sm.matte, signatureGrid.width, signatureGrid.height);
   if (!instances.length) return refused('no-removed-instances');
   if (instances.length < MIN_INSTANCES) return refused('single-instance');
   const sig = { dL: medianList(instances.map(k => k.dL)), da: medianList(instances.map(k => k.da)), db: medianList(instances.map(k => k.db)) };
-  const sigNorm = Math.hypot(sig.dL, sig.da, sig.db);
   const radii = instances.map(k => k.radius);
   const signature: UnmaskedSiblingSignature = {
     instances: instances.length,
@@ -349,21 +529,45 @@ export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSi
     dL: sig.dL, da: sig.da, db: sig.db,
     radiusMin: Math.min(...radii), radiusMax: Math.max(...radii),
   };
-  if (sigNorm < MIN_STEP_DE) return refused('no-removed-instances', signature);
+  if (Math.hypot(sig.dL, sig.da, sig.db) < MIN_STEP_DE) return refused('no-removed-instances', signature);
+  const searchGrid = boxed && input.cropToSearchBox !== false
+    ? windowAround(box, unmaskedSiblingsContextPx(tile, SCALE_HI * signature.radiusMax), frameWidth, frameHeight)
+    : frame;
+  const masks = searchGrid === signatureGrid ? sm : windowMasks(input, searchGrid, frameWidth);
+  return searchSiblings(input, masks, box, boxed, frame, tile, signature, instances.length, maxFindings);
+}
+
+function searchSiblings(
+  input: UnmaskedSiblingsInput, masks: WindowMasks, box: PixelBox, boxed: boolean, frame: Grid,
+  tile: number, signature: UnmaskedSiblingSignature, instanceCount: number, maxFindings: number,
+): UnmaskedSiblingsResult {
+  const { grid, protectedRaw, protectedWide, matteWide } = masks;
+  const { width, height, ox, oy } = grid;
+  const n = width * height;
+  const sig = { dL: signature.dL, da: signature.da, db: signature.db };
+  const sigNorm = Math.hypot(sig.dL, sig.da, sig.db);
   const ux = sig.dL / sigNorm, uy = sig.da / sigNorm, uz = sig.db / sigNorm;
   const sigChroma = Math.hypot(sig.da, sig.db);
+  // The search box on the window; findings and the clutter guard's areas count only inside it.
+  const bx0 = box[0] - ox, by0 = box[1] - oy, bx1 = box[2] - ox, by1 = box[3] - oy;
+  const inBox = (i: number) => {
+    if (!boxed) return true;
+    const x = i % width, y = (i - x) / width;
+    return x >= bx0 && x < bx1 && y >= by0 && y < by1;
+  };
 
   // 2) Local-median residual on AFTER over surface \ (matte ∪ protected), projected on the signature step.
   const search = new Uint8Array(n);
   let searchArea = 0, surfaceArea = 0;
   for (let i = 0; i < n; i += 1) {
-    if (!surface(i) || protectedRaw[i]) continue;
-    surfaceArea += 1;
-    if (!matteWide[i] && !protectedWide[i]) { search[i] = 1; searchArea += 1; }
+    if ((masks.surface && !masks.surface[i]) || protectedRaw[i]) continue;
+    const counted = inBox(i);
+    if (counted) surfaceArea += 1;
+    if (!matteWide[i] && !protectedWide[i]) { search[i] = 1; if (counted) searchArea += 1; }
   }
   if (!searchArea) return refused('empty-surface', signature);
-  const afterLab = labPlanes(after);
-  const afterBg = background(afterLab, search, width, height, tile);
+  const afterLab = labPlanes(cropRaster(input.after, grid));
+  const afterBg = background(afterLab, search, grid, tile);
   if (!afterBg) return refused('empty-surface', signature);
   const proj = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -385,12 +589,14 @@ export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSi
     smooth[i] = sum / k;
   }
   // Local robust spread of the smoothed projection (tile MAD), so grain and weave raise their own threshold.
-  const centreField = tileMedians([smooth], search, width, height, tile);
+  const centreField = tileMedians([smooth], search, grid, tile);
   if (!centreField) return refused('empty-surface', signature);
-  const centre = interpolate(centreField, 0, width, height);
+  const centre = interpolate(centreField, 0, grid);
   const absDev = new Float32Array(n);
   for (let i = 0; i < n; i += 1) if (search[i]) absDev[i] = Math.abs(smooth[i]! - centre[i]!);
-  const spread = interpolate(tileMedians([absDev], search, width, height, tile)!, 0, width, height);
+  const spreadField = tileMedians([absDev], search, grid, tile);
+  if (!spreadField) return refused('empty-surface', signature);
+  const spread = interpolate(spreadField, 0, grid);
   const z = new Float32Array(n);
   const candidate = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) {
@@ -429,9 +635,12 @@ export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSi
   const rLo = Math.max(1, SCALE_LO * signature.radiusMin);
   const rHi = SCALE_HI * signature.radiusMax;
   const distProduct = input.protectedMask ? distanceTo(protectedRaw, width, height) : null;
+  const frameWidth = frame.width, frameHeight = frame.height;
   const matches: (UnmaskedSiblingCluster & { readonly score: number })[] = [];
   for (const s of stats) {
     if (!s.core) continue;
+    // Only components wholly inside the search box (always, without one): a window's margin is context, not search.
+    if (boxed && (s.x0 < bx0 || s.y0 < by0 || s.x1 >= bx1 || s.y1 >= by1)) continue;
     const radius = Math.sqrt(s.core / Math.PI);
     if (radius < rLo || radius > rHi || s.peakZ < Z_PEAK) continue;
     const mL = s.dL / s.core, ma = s.da / s.core, mb = s.db / s.core;
@@ -449,12 +658,13 @@ export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSi
     const root = Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy);
     const major = (cxx + cyy) / 2 + root, minor = Math.max(1e-6, (cxx + cyy) / 2 - root);
     if (Math.sqrt(major / minor) > MAX_ELONGATION) continue;
-    const frameDist = Math.min(s.x0, s.y0, width - 1 - s.x1, height - 1 - s.y1);
+    const fx0 = s.x0 + ox, fy0 = s.y0 + oy, fx1 = s.x1 + ox, fy1 = s.y1 + oy;
+    const frameDist = Math.min(fx0, fy0, frameWidth - 1 - fx1, frameHeight - 1 - fy1);
     const productDist = distProduct ? distProduct[Math.round(my) * width + Math.round(mx)]! - radius : Infinity;
     matches.push({
       box: [
-        Math.floor((s.x0 * 10000) / width), Math.floor((s.y0 * 10000) / height),
-        Math.ceil(((s.x1 + 1) * 10000) / width), Math.ceil(((s.y1 + 1) * 10000) / height),
+        Math.floor((fx0 * 10000) / frameWidth), Math.floor((fy0 * 10000) / frameHeight),
+        Math.ceil(((fx1 + 1) * 10000) / frameWidth), Math.ceil(((fy1 + 1) * 10000) / frameHeight),
       ],
       areaPx: s.area,
       contrastDe: Math.round(contrast * 10) / 10,
@@ -465,7 +675,7 @@ export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSi
   }
 
   // 4) Self-calibrating clutter guard: matches per untouched pixel vs removed instances per surface pixel.
-  const densityRatio = (matches.length / searchArea) / (instances.length / Math.max(1, surfaceArea));
+  const densityRatio = (matches.length / searchArea) / (instanceCount / Math.max(1, surfaceArea));
   if (densityRatio > CLUTTER_DENSITY_MULTIPLE) return refused('clutter', signature, densityRatio);
   matches.sort((p, q) => q.score - p.score);
   const clusters = matches.slice(0, maxFindings).map(({ score: _score, ...cluster }) => cluster);
@@ -475,7 +685,7 @@ export function detectUnmaskedSiblings(input: UnmaskedSiblingsInput): UnmaskedSi
     signature,
     missedSiblingCount: matches.length,
     clusters,
-    coverageGapFraction: matches.length / (matches.length + instances.length),
+    coverageGapFraction: matches.length / (matches.length + instanceCount),
     densityRatio,
   };
 }
