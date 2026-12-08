@@ -65,6 +65,8 @@ export interface PromptCandidateStats {
   readonly contains: number;
   /** How many of the four frame edges the candidate touches. */
   readonly edges: number;
+  /** Share of the candidate that lies inside candidate 0 (1 for candidate 0). Absent reads as 1. */
+  readonly insideFirst?: number;
 }
 
 function checkDecode(decode: PromptDecode): void {
@@ -86,10 +88,11 @@ function planeIndex(point: PromptPoint, width: number, height: number): number {
 export function promptCandidateStats(decode: PromptDecode, probes: readonly PromptPoint[], width: number, height: number): PromptCandidateStats[] {
   checkDecode(decode);
   const stats: PromptCandidateStats[] = [];
+  const first = candidatePlane(decode, 0);
   for (let k = 0; k < PROMPT_OBJECT_CANDIDATES; k++) {
     const plane = candidatePlane(decode, k);
-    let area = 0;
-    for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) area++;
+    let area = 0, shared = 0;
+    for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { area++; if (first[i]! > 0) shared++; }
     let top = false, bottom = false, left = false, right = false;
     for (let i = 0; i < M; i++) {
       top ||= plane[i]! > 0; bottom ||= plane[(M - 1) * M + i]! > 0;
@@ -102,15 +105,36 @@ export function promptCandidateStats(decode: PromptDecode, probes: readonly Prom
       coverage: area / PLANE,
       contains: probes.length ? inside / probes.length : 0,
       edges: Number(top) + Number(bottom) + Number(left) + Number(right),
+      insideFirst: area ? shared / area : 1,
     });
   }
   return stats;
 }
 
+/** A smaller candidate this confident... */
+export const PROMPT_MASK_ON_SURFACE_IOU = 0.65;
+/** ...with less than this share of it inside candidate 0 means candidate 0 is the surface it lies on. */
+export const PROMPT_MASK_ON_SURFACE_INSIDE = 0.75;
+
+/**
+ * A thin thing lying on a surface (a spoon on its saucer, a chain on the linen it encloses, a bag's strap against the
+ * backdrop between it and the bag): candidate 0 holds the click only because the thing is one or two 256-plane cells
+ * wide, and is the surface beside it. The thing itself is a smaller candidate the model is confident about, and most
+ * of it lies outside candidate 0 (0.39 to 0.68 inside, measured). A part of candidate 0's object (a teapot's handle,
+ * a pendant) lies inside it (0.92 or more on 24 photos, thinselect 2026-12-08), so c0-first keeps those. Returns that candidate, the
+ * largest when two qualify, or null.
+ */
+function candidateOnSurface(stats: readonly PromptCandidateStats[], first: PromptCandidateStats): number | null {
+  const on = stats.filter((s) => s.index !== 0 && s.contains > 0 && s.iou >= PROMPT_MASK_ON_SURFACE_IOU
+    && (s.insideFirst ?? 1) < PROMPT_MASK_ON_SURFACE_INSIDE && s.coverage >= PROMPT_MASK_MIN_COVERAGE
+    && s.coverage < first.coverage && s.edges < PROMPT_MASK_BACKGROUND_EDGES);
+  return on.length ? on.reduce((a, b) => (b.coverage > a.coverage ? b : a)).index : null;
+}
+
 /** The click rule over candidate stats measured at the click; null means "no object here". */
 export function pickClickCandidate(stats: readonly PromptCandidateStats[]): number | null {
   const first = stats.find((s) => s.index === 0);
-  if (first && first.contains > 0 && first.coverage <= PROMPT_MASK_MAX_COVERAGE) return 0;
+  if (first && first.contains > 0 && first.coverage <= PROMPT_MASK_MAX_COVERAGE) return candidateOnSurface(stats, first) ?? 0;
   const maxIou = Math.max(...stats.map((s) => s.iou));
   const floor = Math.max(PROMPT_MASK_IOU_FLOOR, maxIou - PROMPT_MASK_IOU_MARGIN);
   const valid = stats.filter((s) => s.contains > 0 && s.coverage >= PROMPT_MASK_MIN_COVERAGE && s.coverage <= PROMPT_MASK_MAX_COVERAGE
