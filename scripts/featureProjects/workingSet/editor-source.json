@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2d9a4b044faf9035b9e8555966a5c08bb05f6d33",
-  "editorRevision": "2d9a4b044faf9035b9e8555966a5c08bb05f6d33",
+  "qualifiedBase": "e7da272a40baf3d40953918dcd756e5da08f3113",
+  "editorRevision": "e7da272a40baf3d40953918dcd756e5da08f3113",
   "files": [
     {
       "path": "index.html",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "60f0325fe044a848e16bf2fcde9b1a199668723f5714bb296b09b5ad40738d15",
-      "bytes": 301634
+      "sha256": "8ad434fe14d278240c300f9bee447bc89437d0e51678f8d56eb8fbeb056bf521",
+      "bytes": 302491
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6476,8 +6476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/paidPatchCompetition.ts",
-      "sha256": "810a8a3366fca25eef455a106f17c3b81c4102b4721815f2bdc776521de2c85e",
-      "bytes": 11954
+      "sha256": "42a86cdda3d06ee2762a725aea42e384fa13214dc15b7641692aacb010b57c2b",
+      "bytes": 12574
     },
     {
       "path": "src/lib/automation/generalImage/sources/railExtrusion.ts",
