@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c04984be904a197790539e8ba9547ab3bfa105f4",
-  "editorRevision": "c04984be904a197790539e8ba9547ab3bfa105f4",
+  "qualifiedBase": "8312b29d2e1b8e403b5dbf64d558fffaeef411d8",
+  "editorRevision": "8312b29d2e1b8e403b5dbf64d558fffaeef411d8",
   "files": [
     {
       "path": "index.html",
@@ -5811,7 +5811,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "c4f21e70cf725b2b1e57f8970a7a22f123f0494e104786122b111ce3f661b572",
+      "sha256": "5d53f88ff4d520f1a3f1b100e56057458975849f7a4193ce01ea20d2d1370ad1",
       "bytes": 14613
     },
     {
@@ -5851,18 +5851,18 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "b8c657c1aa882715dffb3e69a0afa2bbec9c4a7a2922bfe3d019a254637e3ba3",
-      "bytes": 109585
+      "sha256": "7c2daabefeb67c201ffd7050ddbfacd1098e44fc8f83f8b7aaf73e31d323c4b1",
+      "bytes": 110007
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "6bedd562724b2b12a0072f1a6cdd6d75429723a7562f4e64bc3af8fcb3b1e24e",
-      "bytes": 28155
+      "sha256": "4602f48eee2fba1b9e5d1131fb2fc2f49dcf1b3ffe2bd091bad87f73ff5eeb50",
+      "bytes": 28874
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "c3e390e6e836ac746cb345c56d02b20956e8178381efcd39ac380822888824c7",
-      "bytes": 84205
+      "sha256": "a09c6cf646a7cf9800f213c73368bf0c45e8efd8556469e35ad3397da9b2a1e5",
+      "bytes": 93319
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",

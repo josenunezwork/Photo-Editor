@@ -1,16 +1,16 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 6,
+  "epoch": 7,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "b8c657c1aa882715dffb3e69a0afa2bbec9c4a7a2922bfe3d019a254637e3ba3",
-      "accepted": "b8c657c1aa882715dffb3e69a0afa2bbec9c4a7a2922bfe3d019a254637e3ba3"
+      "row": "7c2daabefeb67c201ffd7050ddbfacd1098e44fc8f83f8b7aaf73e31d323c4b1",
+      "accepted": "7c2daabefeb67c201ffd7050ddbfacd1098e44fc8f83f8b7aaf73e31d323c4b1"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "row": "c5d36c2c1a9b787b5ceb1db453ac64ae6a25ed50623cc4abeb05a847d9d25161",
-      "accepted": "c3e390e6e836ac746cb345c56d02b20956e8178381efcd39ac380822888824c7"
+      "row": "a09c6cf646a7cf9800f213c73368bf0c45e8efd8556469e35ad3397da9b2a1e5",
+      "accepted": "a09c6cf646a7cf9800f213c73368bf0c45e8efd8556469e35ad3397da9b2a1e5"
     },
     {
       "file": "src/lib/automation/generalImage/methodBrandMarks.ts",
@@ -19,8 +19,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "row": "6bedd562724b2b12a0072f1a6cdd6d75429723a7562f4e64bc3af8fcb3b1e24e",
-      "accepted": "6bedd562724b2b12a0072f1a6cdd6d75429723a7562f4e64bc3af8fcb3b1e24e"
+      "row": "4602f48eee2fba1b9e5d1131fb2fc2f49dcf1b3ffe2bd091bad87f73ff5eeb50",
+      "accepted": "4602f48eee2fba1b9e5d1131fb2fc2f49dcf1b3ffe2bd091bad87f73ff5eeb50"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -294,7 +294,7 @@
     },
     {
       "file": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-      "row": "e18ad43254fb51b08fef90a2b3360e0e5e9bf97baf7bdcadd6bcaef3c330d9d1",
+      "row": "e339905b43f047d887dcae22d087b43abe2287ff0d6648f91d5b76af1843c5d4",
       "accepted": "e339905b43f047d887dcae22d087b43abe2287ff0d6648f91d5b76af1843c5d4"
     },
     {
@@ -304,7 +304,7 @@
     },
     {
       "file": "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
-      "row": "d91774d92a94550e518c5dfdf5838e3eb14eb88806c62357dc7d15735edcfc0f",
+      "row": "9f5574ee85b86289fe020413d906399b33a4f00a4dc3869cb36f43eeba4b91f4",
       "accepted": "9f5574ee85b86289fe020413d906399b33a4f00a4dc3869cb36f43eeba4b91f4"
     },
     {
@@ -479,12 +479,12 @@
     },
     {
       "file": "scripts/catalogue/localMethod.ts",
-      "row": "f76d261866003a8ceeca3c2ce58463ede215aab7e9d21b175584a96e85ff1734",
-      "accepted": "f76d261866003a8ceeca3c2ce58463ede215aab7e9d21b175584a96e85ff1734"
+      "row": "33ba65397adb99d87ef1eed7bfc457c49a615d53cba65cf37d60297ca9dd1293",
+      "accepted": "33ba65397adb99d87ef1eed7bfc457c49a615d53cba65cf37d60297ca9dd1293"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "a8ced772defa1ed1e6e39ada89b06741c087ae76fe6df5aa843bd614d2821a66",
+      "row": "e421fdb8f267d995337af35381a716a994b5443cddae49856a473dbe2004570e",
       "accepted": "e421fdb8f267d995337af35381a716a994b5443cddae49856a473dbe2004570e"
     },
     {
@@ -499,8 +499,8 @@
     },
     {
       "file": "scripts/catalogue/methodWorker.ts",
-      "row": "d9fa945bc24ce13224bb3623f73dcb8cdf37436bb605c27b40119ed2e67e8df5",
-      "accepted": "633c170d8290d5abab77507e734fa91dd42f83a83b01d1278c4039f121bb307e"
+      "row": "6c503fbeee8562283d338a6a9ac95cdaccc322242e11c50212d034a3d9590a64",
+      "accepted": "6c503fbeee8562283d338a6a9ac95cdaccc322242e11c50212d034a3d9590a64"
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
@@ -579,7 +579,7 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "fbb7ff4a392de51d7c6d50c07eb2dea31d5a44b32cbd9511e565b2b066157e9e",
+      "row": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7",
       "accepted": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7"
     },
     {
@@ -589,7 +589,7 @@
     },
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
-      "row": "24270566eacd7b24c24749d4d8cfd2cd4ab4db5643018cde8ca3bed1515c234a",
+      "row": "89df317fc2e93e8afafe38ba3260794c5eeceb2bd1aa8b3d344dfc0caaceaea9",
       "accepted": "89df317fc2e93e8afafe38ba3260794c5eeceb2bd1aa8b3d344dfc0caaceaea9"
     },
     {
