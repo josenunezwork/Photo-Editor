@@ -363,6 +363,47 @@ describe('useDocumentIO', () => {
     expect(OPEN_BATCH_NOTICE_POLICY.ending).toEqual({ kind: 'timed', delayMs: 8000 });
   });
 
+  it('folds a smaller-copy open into the one batch notice, beside any failures', async () => {
+    const showToast = vi.fn();
+    const huge = new File(['png'], 'huge.png', { type: 'image/png' });
+    const good = new File(['png'], 'good.png', { type: 'image/png' });
+    const damaged = new File([], 'damaged.png', { type: 'image/png' });
+    const openImage = vi.fn(async (file: File, _mode?: unknown, options?: { onOpenFailure?: (error: unknown) => void; onOpenedSmallerCopy?: (name: string) => void }) => {
+      if (file === huge) options?.onOpenedSmallerCopy?.(file.name);
+      if (file !== damaged) return true;
+      options?.onOpenFailure?.(new Error('decode failed'));
+      return false;
+    });
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    await result.current.handleCanvasDrop([huge, damaged, good], []);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      '1 file was not opened: damaged.png (empty or damaged). 1 opened as a smaller copy: huge.png. Your open work is unchanged.',
+      'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
+    );
+
+    showToast.mockClear();
+    await result.current.handleCanvasDrop([huge, good], []);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith('1 opened as a smaller copy: huge.png.', 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+  });
+
+  it('names a stalled decode in a batch as something to try again', () => {
+    expect(openBatchFailureMessage([{ name: 'big.png', reason: 'stalled' }])).toBe(
+      '1 file was not opened: big.png (stopped responding, try again). Your open work is unchanged.',
+    );
+    expect(openBatchFailureMessage([], ['a.png', 'b.png'])).toBe('2 opened as smaller copies: a.png, b.png.');
+  });
+
   it('caps a batch failure notice at three names', () => {
     const failures = ['a.jpg', 'b.jpg', 'c.jpg', 'd.txt', 'e.txt'].map((name) => ({ name, reason: name.endsWith('.txt') ? 'unsupported' as const : 'damaged' as const }));
     expect(openBatchFailureMessage(failures)).toBe(
