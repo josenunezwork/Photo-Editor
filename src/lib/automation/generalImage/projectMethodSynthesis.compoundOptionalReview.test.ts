@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFallbackCataloguePorts, runRoleProgramPhoto, type StagedCataloguePorts } from './catalogueLayerRunner';
+import { createFallbackCataloguePorts, type StagedCataloguePorts } from './catalogueLayerRunner';
 import type { PartAtlas, Raster, Rgb } from './layerProgramTypes';
 import { prepareProjectRoleSample, runProjectRoleMethodPhoto, synthesizeProjectRoleMethod } from './projectMethodSynthesis';
 import { buildCatalogueFramingRoleProgram, compileRoleProgramToLayerProgram } from './roleProgram';
