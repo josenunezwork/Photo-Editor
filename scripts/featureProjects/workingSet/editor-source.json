@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "919807fd594da1a8a065d5fd424c84667183c5ee",
-  "editorRevision": "919807fd594da1a8a065d5fd424c84667183c5ee",
+  "qualifiedBase": "95bd1a41dce519a533e568f919a907c829f7a5be",
+  "editorRevision": "95bd1a41dce519a533e568f919a907c829f7a5be",
   "files": [
     {
       "path": "index.html",
@@ -6496,8 +6496,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "7e722aff4fe0f3170a681224550fe78885bf7aeb1271c74b4b0e75cd53aa03cb",
-      "bytes": 35161
+      "sha256": "0861d4673486abeba4709a40aa607b3b22bca555520e59cbc36b09107a1cbaac",
+      "bytes": 35440
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
