@@ -168,7 +168,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
  * The square edge of the fallback Look when no `--look` is given, from each original's long edge (null when its header
  * could not be read). It is `deriveSetTarget`'s canvas rule, the same one the set audit uses (`folderCanvasEdge`):
  * the largest standard size no longer than the 25th-percentile qualifying source, so a folder of 1000 px originals
- * gets 1000 and not a 2000 px frame every photo would have to be enlarged into. An unknown size keeps 2000.
+ * gets 1000 and not a 2000 px frame every photo would have to be enlarged into. Unreadable headers are ignored when at least one is readable; 2000 only when none is.
  */
 export function releaseFallbackEdge(longEdges: readonly (number | null)[]): number {
   return folderCanvasEdge(longEdges);
