@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "45181eece4ed2612214213b81bba49ff48a8673b",
-  "editorRevision": "45181eece4ed2612214213b81bba49ff48a8673b",
+  "qualifiedBase": "468ecd05ec663c885bf922ea18b2dd42ada7ed32",
+  "editorRevision": "468ecd05ec663c885bf922ea18b2dd42ada7ed32",
   "files": [
     {
       "path": "index.html",
@@ -17736,13 +17736,13 @@
     },
     {
       "path": "src/ui/projects/projectDocumentLinkState.ts",
-      "sha256": "3f8bf97162352227be6c2000dc53e7c0d7f504d2b1708fd2962be7992ee85a4a",
-      "bytes": 4914
+      "sha256": "758bbad8e04443843c8873c34d0a88051227b62cb58389f0f00d1e90501e7ca9",
+      "bytes": 5573
     },
     {
       "path": "src/ui/projects/projectDocumentLinkage.ts",
-      "sha256": "75c03f4fa28c79488c8e920a89215e9436dc6aa26eb7672bdabb49c405f0a052",
-      "bytes": 5426
+      "sha256": "a862c06d909d7f2404a56239f75689576d7b00f1c1c5cdf4b4107bb01f460554",
+      "bytes": 5484
     },
     {
       "path": "src/ui/projects/projectDocumentSelectionInspectorCopy.ts",
@@ -18231,8 +18231,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "0c752575fdac806d566ac078a50791aec93b077a15513149fd5a789aa1016e32",
-      "bytes": 148613
+      "sha256": "4b51e0890b583160ff8fa1561bfc4cfbbd19d86ae4b06b48a71754f03c73948b",
+      "bytes": 148785
     }
   ]
 }
