@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a4cd552549566e2fc3b4f42a9dd36f285d47cab",
-  "editorRevision": "0a4cd552549566e2fc3b4f42a9dd36f285d47cab",
+  "qualifiedBase": "8c0190c8dab373271a9e54bad54dcc76915afb1c",
+  "editorRevision": "8c0190c8dab373271a9e54bad54dcc76915afb1c",
   "files": [
     {
       "path": "index.html",
@@ -4936,8 +4936,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "e3408c8d40b2b8a2239a3192b898174dfff7003591308d63db6220ce8ffa38b3",
-      "bytes": 47076
+      "sha256": "f831c41888f4ce63835a13eb84bf9a1a53334a05b7a6013a2e775f557ebac26d",
+      "bytes": 47097
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
@@ -5621,8 +5621,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
-      "sha256": "dea7f47e891c0a4898153c691a764e6bff1d017ccec2652e3479ac1e2e78142a",
-      "bytes": 13582
+      "sha256": "01732cc1b156f5fd78d7efa47693c9a843a7085b993735bb29ff0603b6ffa4d0",
+      "bytes": 13775
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceTiling.ts",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "aa38d80b42155a76496a9aed4ef834843d94de117b4d9467f0921102a5e74e61",
-      "bytes": 89718
+      "sha256": "0130b46a54bfcfcab268abd2f0f17eda74b2a0b2970e1c59d7013ec7ce338c2c",
+      "bytes": 90880
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
