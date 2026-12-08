@@ -17,11 +17,11 @@
 ### See it in two minutes
 
 <a href="./docs/readme/showcase.mp4">
-  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then Make These Consistent reviews eight supplier photos on one white look" width="800" />
+  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a saved look reviews eight supplier photos on one white background" width="800" />
 </a>
 
 **[Watch the full showcase video (2:12, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on one
-messy photo, Make These Consistent on an eight-photo catalogue, and the layered editor. It is a real,
+messy photo, one look applied to an eight-photo catalogue, and the layered editor. It is a real,
 unstaged recording: the image engine planned with Gemini 4 Hydrogen through the Antigravity CLI (`agy`), and
 waits are sped up as labelled. Every photo was generated for the video with paid image generation, so no real
 products or brands appear.
@@ -88,19 +88,19 @@ walk the whole flow first.
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds, ready for Make These Consistent" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds, ready for one look" width="800" />
 </a>
 
 ### Project methods: one edit for a whole catalogue
 
 <a href="./docs/readme/readme-make-consistent.jpg">
-  <img src="./docs/readme/readme-make-consistent.jpg" alt="Make These Consistent reviewing results: before and after pairs on a white background, with Keep and Hold for each photo and the Ready and Need a check tabs" width="800" />
+  <img src="./docs/readme/readme-make-consistent.jpg" alt="Reviewing a look’s results: before and after pairs on a white background, with Keep and Hold for each photo and the Ready and Need a check tabs" width="800" />
 </a>
 
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-- In a project, **Make These Consistent** lets you choose samples and save a *look*: canvas size,
+- In a project, **Looks…** in the header lets you open saved looks or choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
   each result, choose **Keep**, and export the kept photos. While a look runs, the project page is
   the progress display: each tile shows whether its photo is waiting, working, ready or needs a

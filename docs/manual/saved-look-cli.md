@@ -1,7 +1,7 @@
 # Apply a saved look from the command line
 
 Run these commands from the GIMPshop Web checkout with its npm dependencies installed.
-Use **Make These Consistent → Saved Looks → More → Save Look to a File…** to get a
+Use **Looks… → Saved Looks → More → Save Look to a File…** to get a
 `.look.json` from the current editor. To create an on-device look directly from the
 command line, choose a new look file and pass the settings you want to use.
 
