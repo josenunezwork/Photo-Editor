@@ -49,7 +49,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAs
 import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
-import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
+import type { CreativePartnerNativeKeepPortsV1, CreativePartnerNativeKeepResultV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
 import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
@@ -792,7 +792,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return historyCommand;
   }
 
-  const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
+  const nativeKeepPorts: CreativePartnerNativeKeepPortsV1 = { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
       return c.publicationContext ? c.publicationContext.withPublication(action) : action();
@@ -930,7 +930,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       anchorModel = creativePartnerDocumentModelV1(publication.published);
       source = Object.freeze({ ...source, revision: publication.published.revision, historyEpoch: source.historyEpoch + 1, sourceDigest: c.proof!.nativeDigest ?? source.sourceDigest });
     },
-  });
+  };
+  // The native Keep is Keep-only, so it loads with the lazy `agent-ask-draft` chunk. The fetch comes before the
+  // ticket is claimed or the draft released: a failed fetch refuses with the draft and document untouched.
+  const executeKeep = async (ticket: CreativePartnerKeepTicketV1): Promise<CreativePartnerNativeKeepResultV1> => {
+    let nativeKeep: typeof import('@/lib/automation/agent/creative/creativePartnerNativeKeep');
+    try { nativeKeep = await import('@/lib/automation/agent/creative/creativePartnerNativeKeep'); }
+    catch { return { code: 'refused', reason: 'publication-refused' }; }
+    return nativeKeep.createCreativePartnerNativeKeepV1(nativeKeepPorts)(ticket);
+  };
   // ── 5. Host Routes and Masks ───────────────────────────────────────────────
 
   function capturePixels(document: Document, edge: number) {
