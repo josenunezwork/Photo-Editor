@@ -8,7 +8,8 @@ import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/a
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
-import { clampCropToMatte, SourceUnavailableError } from './types';
+import { clampCropToMatte, describeSourceKind, SourceUnavailableError } from './types';
+import { workerRefusalBehaviour } from './workerRefusalReasons';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { fillMatchRing } from './fillSource';
 import { runDeviceDonorInpaint } from './inpaintSource';
@@ -203,12 +204,15 @@ function isRemovalSource(source: Source): boolean {
 }
 
 /**
- * The donor search and the measured mark removal refuse for what the region is (no verified repeat; an opaque mark
- * only LaMa may fill). The original mask is the same region less its fitted rim, so a second solve there repeats the
- * refusal: across 153 saved live timelines, 59 such retries (23 donor, 36 mark removal) all refused again, at 2-7 s each.
+ * A refusal the worker table lists (`region` or `context`) is a property of the request, so it is not sent again on the
+ * original mask or on the edge-less matte: that is the same region less its fitted rim. Across 153 saved live timelines,
+ * 59 such retries (23 donor, 36 mark removal) all refused again, at 2-7 s each. The wider-crop retry for `context` lives
+ * in the worker-sources wrapper. An unlisted reason (sandbox, timeout, transport) is retried once where the path retries.
  */
-function refusesForTheRegion(source: Source): boolean {
-  return ('inpaint' in source && source.inpaint === 'donor') || ('op' in source && source.op === 'remove-mark');
+function retriesAfterRefusal(source: Source, error: unknown): boolean {
+  if (!(error instanceof SourceUnavailableError)) return false;
+  return !workerRefusalBehaviour(describeSourceKind(source), error.message)
+    && !workerRefusalBehaviour(error.sourceKind, error.message);
 }
 
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
@@ -387,7 +391,7 @@ export async function renderLayerSource(
             ? { kind: 'device-donor' }
             : undefined;
       } catch (error) {
-        if (!(error instanceof SourceUnavailableError)) throw error;
+        if (!retriesAfterRefusal(source, error)) throw error;
         return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
       }
     } else {
@@ -432,7 +436,7 @@ export async function renderLayerSource(
         try {
           raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !retriesOriginal || refusesForTheRegion(source)) throw error;
+          if (!retriesOriginal || !retriesAfterRefusal(source, error)) throw error;
           return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
         let fallback = raw;
