@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0cda7d6f914cab021acb6ff7eca3125b0228ccb9",
-  "editorRevision": "0cda7d6f914cab021acb6ff7eca3125b0228ccb9",
+  "qualifiedBase": "ce686f2e1d9fc2cb18ca2207ea93219a49d8bbed",
+  "editorRevision": "ce686f2e1d9fc2cb18ca2207ea93219a49d8bbed",
   "files": [
     {
       "path": "index.html",
@@ -6011,8 +6011,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/objectShadowGrounding.ts",
-      "sha256": "5ab97eb2ba05e1c42a2c36110341d4891d19a2432ae5464090fcc8c39d6f49aa",
-      "bytes": 27938
+      "sha256": "51cfa599f01040acfb7a91f3f6420502139cb3d45ea109f22bb3c524f4b6e081",
+      "bytes": 33524
     },
     {
       "path": "src/lib/automation/generalImage/operationDeviceSkill.ts",
