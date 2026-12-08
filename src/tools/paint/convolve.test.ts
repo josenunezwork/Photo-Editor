@@ -20,18 +20,21 @@ function referenceConvolve(
       const amount = Math.min(1, Math.max(0, coverage[y * width + x] ?? 0));
       if (amount <= 0) continue;
       const target = (y * width + x) * 4;
+      if (source[target + 3] === 0) continue;
       for (let channel = 0; channel < 3; channel += 1) {
-        let sum = source[target + channel]! * center;
+        const original = source[target + channel]!;
+        let sum = original * center;
         for (let oy = -1; oy <= 1; oy += 1) {
           const sy = Math.min(height - 1, Math.max(0, y + oy));
           for (let ox = -1; ox <= 1; ox += 1) {
             if (ox === 0 && oy === 0) continue;
             const sx = Math.min(width - 1, Math.max(0, x + ox));
-            sum += source[(sy * width + sx) * 4 + channel]!;
+            const tap = (sy * width + sx) * 4;
+            // Each neighbour counts as far as it is visible (see convolve.hiddenColour.test.ts).
+            sum += original + (source[tap + channel]! - original) * (source[tap + 3]! / 255);
           }
         }
         const filtered = Math.min(255, Math.max(0, sum / divisor));
-        const original = source[target + channel]!;
         output[target + channel] = Math.round(original + (filtered - original) * amount);
       }
     }
@@ -83,8 +86,8 @@ describe('Convolve paint', () => {
 
   it('normalizes the 3x3 kernel, clamps edges, and preserves alpha', () => {
     const source = new Uint8Array([
-      0, 0, 0, 10, 90, 90, 90, 20,
-      180, 180, 180, 30, 255, 255, 255, 40,
+      0, 0, 0, 10, 90, 90, 90, 255,
+      180, 180, 180, 255, 255, 255, 255, 255,
     ]);
     const coverage = new Float32Array([1, 0, 0, 0]);
     const output = convolveStroke(source, 2, 2, coverage, { x: 0, y: 0, w: 1, h: 1 }, 'blur', 100);

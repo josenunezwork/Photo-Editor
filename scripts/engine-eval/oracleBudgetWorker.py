@@ -56,10 +56,11 @@ def instrument(namespace, params, trace):
                 finally:
                     in_unmix = False
 
-            def fit(luma, strokes, *, directional=False):
+            # Extra keywords (the worker's fit cache) pass through to the real fit and are unused by the supplied one.
+            def fit(luma, strokes, *, directional=False, **options):
                 nonlocal first_fit
                 if in_unmix and not first_fit:
-                    return original_fit(luma, strokes, directional=directional)
+                    return original_fit(luma, strokes, directional=directional, **options)
                 first_fit = False
                 trace["castSubstitutions"] += 1
                 if model is None or not strokes.any():

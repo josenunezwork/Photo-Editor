@@ -95,6 +95,8 @@ export interface StartSectionProps {
   onOpenSampleTour: (item: EmptyCanvasSampleTourItem) => void;
   /** Jump to the Projects section (its empty state carries the create flow). */
   onOpenProjects: () => void;
+  /** Show Projects just before the drawn sample project is requested there. */
+  onSampleProject?: () => void;
 }
 
 const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
@@ -115,6 +117,7 @@ export function StartSection({
   onCreateNewDocument,
   onOpenSampleTour,
   onOpenProjects,
+  onSampleProject,
 }: StartSectionProps) {
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
@@ -131,7 +134,7 @@ export function StartSection({
       <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
-        <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
+        <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
         <HubSamplePhotos />
         <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button">
           <Sparkles aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>

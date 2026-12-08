@@ -38,6 +38,7 @@ export {
   TOOL_SHORTCUTS,
   currentPlatformLabel,
   shortcutDisplayLabel,
+  shortcutGlyphLabel,
   shortcutPlatform,
   type ShortcutPlatform,
 } from './shortcutLabels';
@@ -48,6 +49,7 @@ export {
   filterShortcutSections,
   shortcutAccessibleLabel,
   shortcutSearchEmptyState,
+  shortcutSectionsForContext,
   type ShortcutHelpRow,
   type ShortcutHelpSection,
   type ShortcutSearchEmptyState,

@@ -1,6 +1,7 @@
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
+import { auditHardwareInventory } from '@/lib/automation/generalImage/throughInkHardware';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
@@ -259,6 +260,45 @@ function misaligned(check: string, values: Readonly<Record<string, number>>, mes
   return new ImageServiceFailure('invalid', 'sent', `${message} [check ${check}: ${measured}]`, undefined, 'misaligned-candidate');
 }
 
+/**
+ * Hardware must never be invented or deleted by a paid removal. Audits the locked result against the target source
+ * inside the write scope (auditHardwareInventory, summary mode: bounded at any size, fails closed when it cannot run)
+ * and refuses with the named check `hardware-inventory`. The whole write scope is treated as occluded for the
+ * through-ink and clone checks (the mark's extent is not known here), and as visible for repeated hardware unless a
+ * soft-zone core names the mark. A lattice site under a cover the source never showed may still be left plain.
+ */
+export function refuseChangedHardware(
+  targetSource: Uint8Array,
+  result: Uint8Array,
+  lockMask: Uint8Array,
+  width: number,
+  height: number,
+  context: Readonly<{ frame: Uint8Array; frameWidth: number; frameHeight: number; focus: GeminiFocusWindow | null; core: Uint8Array | null }>,
+): Record<string, number> {
+  const pixels = width * height;
+  const scope = new Uint8Array(pixels);
+  for (let i = 0; i < pixels; i++) if (lockMask[i * 4 + 3]! > 0) scope[i] = 255;
+  const audit = auditHardwareInventory({
+    source: { width, height, data: targetSource },
+    draft: { width, height, data: result },
+    authorizedWriteMask: scope,
+    overlayMask: scope,
+    markCore: context.core ?? new Uint8Array(pixels),
+    retainRasters: false,
+    ...(context.focus ? { fullFrameContext: { raster: { width: context.frameWidth, height: context.frameHeight, data: context.frame }, x: context.focus.x, y: context.focus.y } } : {}),
+  });
+  const { stats } = audit;
+  const values = {
+    unaudited: stats.unaudited, erased: stats.erasedCount, duplicated: stats.duplicatedCount, invented: stats.hallucinatedCount,
+    latticeRemoved: stats.latticeRemoved, latticeAdded: stats.latticeAdded,
+  };
+  if (Object.values(values).some(value => value > 0)) {
+    const measured = Object.entries(values).filter(([, value]) => value > 0).map(([key, value]) => `${key}=${value}`).join(', ');
+    throw new ImageServiceFailure('invalid', 'sent', `The result changed the product's hardware in the marked area. [check hardware-inventory: ${measured}]`, undefined, 'overlay-structure-changed');
+  }
+  return { hardwareInventoryChecked: 1, hardwareInventoryTiles: stats.tiles, ...(stats.latticeFitted ? { hardwareLatticeFitted: 1 } : {}) };
+}
+
 function rgbStepAt(data: Uint8Array, first: number, second: number): number {
   return Math.max(
     Math.abs(data[first]! - data[second]!),
@@ -359,6 +399,58 @@ function maskedBoxMean(values: Float32Array, on: Uint8Array, width: number, heig
   return out;
 }
 
+const SOFT_ZONE_RIM_FULL_PX = 2;
+const SOFT_ZONE_RIM_FADE_PX = 6;
+/**
+ * Weight that carries the generated surface across the core's own rim: 1 within SOFT_ZONE_RIM_FULL_PX (Chebyshev) of
+ * the core, smoothstep down to 0 at SOFT_ZONE_RIM_FADE_PX. The mark's anti-aliased edge and contact shadow sit there
+ * below the noise ramp, and a sub-threshold carrier offset would otherwise step exactly on the mark's outline.
+ */
+function coreRimWeights(core: Uint8Array, inZone: Uint8Array, width: number, height: number): Float32Array {
+  const weights = new Float32Array(core.length);
+  let ring: Uint8Array = Uint8Array.from(core, value => value ? 1 : 0);
+  for (let d = 1; d <= SOFT_ZONE_RIM_FADE_PX; d++) {
+    const next = dilateSquare(ring, width, height, 1);
+    const t = d <= SOFT_ZONE_RIM_FULL_PX ? 1 : 1 - (d - SOFT_ZONE_RIM_FULL_PX) / (SOFT_ZONE_RIM_FADE_PX - SOFT_ZONE_RIM_FULL_PX);
+    const w = t * t * (3 - 2 * t);
+    for (let i = 0; i < core.length; i++) if (next[i] && !ring[i] && inZone[i]) weights[i] = w;
+    // Grow only through the zone so the rim never jumps a protected part or the zone edge.
+    ring = Uint8Array.from(next, (value, i) => value && (inZone[i] || ring[i]) ? 1 : 0);
+  }
+  return weights;
+}
+
+/** Radius of the local carrier offset read where the generated and kept source surfaces meet. */
+const SOFT_ZONE_OFFSET_PER_1024 = 32;
+const SOFT_ZONE_OFFSET_MIN_PX = 12;
+/** Below this share of agreeing samples in the offset window the offset fades out (a large core's interior). */
+const SOFT_ZONE_OFFSET_MIN_SHARE = 0.05;
+
+/**
+ * Local carrier offset (signed, per channel, 3 values per pixel) read on the surface where the generated pixels and the
+ * kept source agree within noise: kept soft-zone pixels and the agreeing part of the ring outside the zone. A global drift fitted on
+ * the outer ring can lift a dark part of the crop by several levels; the kept source there is not lifted, so the
+ * written path (a removed cable) read as a lighter band (live check 10). Fades out where too few samples are near.
+ */
+function meetingBandOffset(source: Uint8Array, generated: Uint8Array, weights: Float32Array, inZone: Uint8Array, ring: Uint8Array, width: number, height: number, radius: number): Float32Array {
+  const pixels = width * height, on = new Float32Array(pixels);
+  const diff = [new Float32Array(pixels), new Float32Array(pixels), new Float32Array(pixels)] as const;
+  for (let i = 0; i < pixels; i++) {
+    if (!(inZone[i] && weights[i]! <= 0) && !ring[i]) continue;
+    on[i] = 1;
+    for (let c = 0; c < 3; c++) diff[c][i] = source[i * 4 + c]! - generated[i * 4 + c]!;
+  }
+  const share = boxMeanPlane(on, width, height, radius);
+  const fields = diff.map(plane => boxMeanPlane(plane, width, height, radius));
+  const offset = new Float32Array(pixels * 3);
+  for (let i = 0; i < pixels; i++) {
+    if (!inZone[i] || share[i]! <= 0) continue;
+    const confidence = Math.min(1, share[i]! / SOFT_ZONE_OFFSET_MIN_SHARE);
+    for (let c = 0; c < 3; c++) offset[i * 3 + c] = confidence * fields[c]![i]! / share[i]!;
+  }
+  return offset;
+}
+
 /**
  * Soft-zone weighting. Inside zone minus core, each pixel's departure of the generated pixel from the source (signed,
  * averaged over a 2 px radius inside the soft zone) is read against the ring noise sigma (the same averaged residual on
@@ -402,23 +494,46 @@ export function weightGenerativeSoftZone(source: Uint8Array, generated: Uint8Arr
   const sigma = Math.max(SOFT_ZONE_SIGMA_FLOOR, 1.4826 * median);
   const low = SOFT_ZONE_WEIGHT_LOW_SIGMA * sigma, high = SOFT_ZONE_WEIGHT_HIGH_SIGMA * sigma;
   const write = new Uint8Array(pixels), weighted = generated.slice();
-  let kept = 0, takenCount = 0, coreCount = 0;
+  const rimWeight = coreRimWeights(core, inZone, width, height);
+  const weights = new Float32Array(pixels);
   for (let i = 0; i < pixels; i++) {
     if (!inZone[i]) continue;
-    if (core[i]) { write[i] = 255; coreCount++; continue; }
+    if (core[i]) { weights[i] = 1; continue; }
     const t = Math.min(1, Math.max(0, (departure[i]! - low) / (high - low)));
-    const weight = trusted ? t * t * (3 - 2 * t) : 0;
+    weights[i] = trusted ? Math.max(t * t * (3 - 2 * t), rimWeight[i]!) : 0;
+  }
+  // Only ring pixels where the carrier agrees with the source within the ramp's low end: a shadow running out of the
+  // zone differs there by design and would drag the offset dark.
+  const agreeingRing = Uint8Array.from(ring, (value, i) => value && ringResidual[i]! <= low ? 1 : 0);
+  const offset = meetingBandOffset(source, generated, weights, inZone, agreeingRing, width, height, Math.max(SOFT_ZONE_OFFSET_MIN_PX, Math.round(SOFT_ZONE_OFFSET_PER_1024 * Math.max(width, height) / 1024)));
+  let kept = 0, takenCount = 0, coreCount = 0, offsetSum = 0;
+  for (let i = 0; i < pixels; i++) {
+    if (!inZone[i]) continue;
+    const weight = weights[i]!;
     if (weight <= 0) { kept++; continue; }
     write[i] = 255;
-    takenCount++;
-    if (weight < 1) {
-      for (let c = 0; c < 3; c++) {
-        const p = i * 4 + c;
-        weighted[p] = Math.round(linearToSrgbChannel((1 - weight) * SRGB_TO_LINEAR[source[p]!]! + weight * SRGB_TO_LINEAR[generated[p]!]!) * 255);
-      }
+    if (core[i]) coreCount++; else takenCount++;
+    offsetSum += Math.abs(offset[i * 3]!) + Math.abs(offset[i * 3 + 1]!) + Math.abs(offset[i * 3 + 2]!);
+    for (let c = 0; c < 3; c++) {
+      const p = i * 4 + c;
+      const corrected = Math.min(255, Math.max(0, generated[p]! + offset[i * 3 + c]!));
+      weighted[p] = weight >= 1 ? Math.round(corrected)
+        : Math.round(linearToSrgbChannel((1 - weight) * SRGB_TO_LINEAR[source[p]!]! + weight * srgbToLinearChannel(corrected / 255)) * 255);
     }
   }
-  return { write, generated: weighted, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneSigma: Math.round(sigma * 100) / 100, softZoneRingSamples: residuals.length } };
+  const softZoneOffsetMean = Math.round(offsetSum / Math.max(1, (coreCount + takenCount) * 3) * 100) / 100;
+  return { write, generated: weighted, measurements: { softZoneCore: coreCount, softZoneTaken: takenCount, softZoneKept: kept, softZoneOffsetMean, softZoneSigma: Math.round(sigma * 100) / 100, softZoneRingSamples: residuals.length } };
+}
+
+/**
+ * Mask and per-pixel weight for the exterior-ring grain. Without a soft zone: the write scope and the restoration weight.
+ * With one (`zone` = the whole soft zone, RGBA alpha): the ring statistics are read outside the zone, because kept source
+ * inside it (shadow edges, pores) is no clean exterior, and the weight is zero wherever the scope did not write.
+ */
+export function ringGrainScope(lockMask: Uint8Array, zone: Uint8Array | null, generatedWeight: Float32Array | undefined): { mask: Uint8Array; generatedWeight: Float32Array | undefined } {
+  if (!zone || zone.length !== lockMask.length) return { mask: lockMask, generatedWeight };
+  const weight = Float32Array.from({ length: lockMask.length / 4 }, (_, i) => lockMask[i * 4 + 3]! > 0 ? generatedWeight?.[i] ?? 1 : 0);
+  return { mask: zone, generatedWeight: weight };
 }
 
 function alphaMask(plane: Uint8Array): Uint8Array {
@@ -750,8 +865,12 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       // Run exterior-ring spectral grain after the single inward feather with `inwardFeatherPx: 0` so feathering
       // neither re-blends erased pigment nor variance-damps boundary grain along thin masks.
       if (restored.grainEligible) {
-        const grain = applyGenerativeRingGrain(target.source, locked.pixels, lockMask, target.width, target.height, {
-          generatedWeight: restored.generatedWeight,
+        // A soft zone's write scope runs through kept source (shadow edges, grain), which is no clean exterior: the ring
+        // statistics come from outside the whole zone and the grain lands only where the scope wrote (live check 10:
+        // quilted shadow-edge stipple over the cable photo's dresser).
+        const { mask: grainMask, generatedWeight } = ringGrainScope(lockMask, softZone ? target.mask : null, restored.generatedWeight);
+        const grain = applyGenerativeRingGrain(target.source, locked.pixels, grainMask, target.width, target.height, {
+          generatedWeight,
           physics: physics ?? undefined,
           exposureShift: intent === 'relight' || restored.generatedWeight !== undefined,
         });
@@ -772,6 +891,13 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         if (report.hallucinationFlagged) {
           if (trace) trace.rejectedCheck = 'hallucination';
           throw new ImageServiceFailure('invalid', 'sent', 'The result adds unsupported detail in the marked area.', undefined, 'protected-product-check-failed');
+        }
+        try {
+          Object.assign(lockMeasurements, refuseChangedHardware(target.source, locked.pixels, lockMask, width, height,
+            { frame: source, frameWidth: input.width, frameHeight: input.height, focus, core: softZone?.core ?? null }));
+        } catch (error) {
+          if (trace) trace.rejectedCheck = 'hardware-inventory';
+          throw error;
         }
       }
       output = focus ? pasteGeminiFocusWindow(locked.pixels, source, mask!, focus, 0) : locked.pixels;

@@ -398,6 +398,7 @@ import {
   wholeLayerPixelOpPublicationIsExact,
   WholeLayerPixelOpIntegrityError,
 } from './pixelOps/wholeLayerPixelOpTransaction';
+import { stageWholeLayerReadbackForWorker, type StagedWholeLayerReadback } from './pixelOps/wholeLayerReadbackStaging';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
@@ -7530,10 +7531,7 @@ export function CanvasView() {
 
       let noOpReason: string | null = null;
       let cancelledBeforeAdmission = false;
-      const staged: { copy: Uint8ClampedArray | null; original: ReadbackPixels | null } = {
-        copy: null,
-        original: null,
-      };
+      const staged: { original: StagedWholeLayerReadback | null } = { original: null };
 
       const readbackAbort = new AbortController();
       const abortReadback = () => { readbackAbort.abort(); };
@@ -7578,7 +7576,7 @@ export function CanvasView() {
           // frame before this callback runs. `cancel()` on an idle host records nothing except the
           // generation bump, so this comparison against the pre-yield identity is the only thing
           // that sees such a click — and seeing it here is what saves the operator the full-layer
-          // GPU readback and copy below. `run`'s own stale-identity refusal remains the backstop.
+          // GPU readback below. `run`'s own stale-identity refusal remains the backstop.
           if (workerHost.generation !== identity.generation) {
             cancelledBeforeAdmission = true;
             return;
@@ -7611,11 +7609,9 @@ export function CanvasView() {
             noOpReason = 'Could not read the active layer.';
             return;
           }
-          // The original readback stays on this thread: it is the rollback oracle the transaction
-          // verifies against, and it must not be detached by the transfer. Only this dedicated
-          // copy's buffer crosses.
-          staged.original = sourcePixels;
-          staged.copy = new Uint8ClampedArray(sourcePixels.data.buffer.slice(0));
+          // The readback's own buffer crosses to the worker; nothing here reads it again. Rollback
+          // is verified on the GPU against the backup (`verifyRollback`), so no CPU copy is kept.
+          staged.original = stageWholeLayerReadbackForWorker(sourcePixels);
         });
 
         if (cancelledBeforeAdmission) {
@@ -7628,8 +7624,7 @@ export function CanvasView() {
         }
 
         const sourcePixels = staged.original;
-        const copy = staged.copy;
-        if (noOpReason || !sourcePixels || !copy) {
+        if (noOpReason || !sourcePixels) {
           const reason = noOpReason ?? 'Could not read the active layer.';
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
@@ -7642,7 +7637,7 @@ export function CanvasView() {
           // Resolved here, against the authoritative descriptor table, so the worker carries no
           // copy of it and only the closed scalar vocabulary crosses.
           params: resolveWholeLayerFilterParams(method, params),
-          pixels: copy,
+          pixels: sourcePixels.pixels,
           width: sourcePixels.width,
         }, options?.signal);
 
@@ -7652,7 +7647,7 @@ export function CanvasView() {
         }
         if (outcome.width !== sourcePixels.width
           || outcome.height !== sourcePixels.height
-          || outcome.data.byteLength !== sourcePixels.data.byteLength) {
+          || outcome.data.byteLength !== sourcePixels.byteLength) {
           const reason = 'Could not verify the whole-layer operation output.';
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
@@ -7708,7 +7703,7 @@ export function CanvasView() {
               layerId: layer.id,
               expectedDocumentId: currentDocument.id,
               expectedRevision: currentDocument.revision + 1,
-              original: sourcePixels,
+              original: null,
               expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
               copyLayer: (sourceId, targetId) => (
                 preparedUpload && sourceId === layer.id && targetId === finalId
@@ -7938,7 +7933,7 @@ export function CanvasView() {
     let noOpReason: string | null = null;
     let cancelledBeforeAdmission = false;
     const staged: {
-      original: ReadbackPixels | null;
+      original: StagedWholeLayerReadback | null;
       targetCopy: Uint8ClampedArray | null;
       refCopy: Uint8ClampedArray | null;
       refWidth: number;
@@ -8021,9 +8016,10 @@ export function CanvasView() {
           noOpReason = 'Could not read the layers.';
           return;
         }
-        staged.original = targetPixels;
-        staged.targetCopy = new Uint8ClampedArray(targetPixels.data.buffer.slice(0));
-        staged.refCopy = new Uint8ClampedArray(refPixels.data.buffer.slice(0));
+        // Both readbacks' own buffers cross to the worker; neither is read here again.
+        staged.original = stageWholeLayerReadbackForWorker(targetPixels);
+        staged.targetCopy = staged.original.pixels;
+        staged.refCopy = stageWholeLayerReadbackForWorker(refPixels).pixels;
         staged.refWidth = refPixels.width;
         staged.refHeight = refPixels.height;
       });
@@ -8059,7 +8055,7 @@ export function CanvasView() {
       }
       if (outcome.width !== targetPixels.width
         || outcome.height !== targetPixels.height
-        || outcome.data.byteLength !== targetPixels.data.byteLength) {
+        || outcome.data.byteLength !== targetPixels.byteLength) {
         const reason = 'Could not verify the whole-layer operation output.';
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
@@ -8110,7 +8106,7 @@ export function CanvasView() {
             layerId: layer.id,
             expectedDocumentId: currentDocument.id,
             expectedRevision: currentDocument.revision + 1,
-            original: targetPixels,
+            original: null,
             expected: { width: targetPixels.width, height: targetPixels.height, data: output },
             copyLayer: (sourceId, targetId) => (
               preparedUpload && sourceId === layer.id && targetId === finalId
@@ -10270,7 +10266,8 @@ export function CanvasView() {
           </div>
         )
       ) : null}
-      {dragActive ? (
+      {/* On the Hub, its own whole-window overlay says what a drop does. */}
+      {dragActive && !hubOpen ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
           className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}

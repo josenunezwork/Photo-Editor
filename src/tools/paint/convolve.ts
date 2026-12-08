@@ -50,8 +50,10 @@ export function convolveSourceRect(rect: StrokeDirtyRect, width: number, height:
  *
  * `coverage` is rect-packed (`rect.w` wide). `source` must contain
  * {@link convolveSourceRect}. RGB is convolved in 8-bit sRGB with GIMP's
- * blur/sharpen matrix; alpha is copied unchanged, and uncovered pixels are
- * copied from the source. `out` is reused when large enough; the returned view
+ * blur/sharpen matrix, each neighbour weighted by its alpha so the colour
+ * stored under transparent texels never reaches a visible edge; alpha is
+ * copied unchanged, and uncovered or fully transparent pixels are copied from
+ * the source. `out` is reused when large enough; the returned view
  * is exactly `rect.w * rect.h * 4` bytes, which the region upload requires.
  */
 export function convolveRegion(
@@ -84,6 +86,8 @@ export function convolveRegion(
   const divisor = center + 8;
   const maxX = width - 1;
   const maxY = height - 1;
+  const taps = new Int32Array(8);
+  const tapAlpha = new Float64Array(8);
 
   for (let row = 0; row < rh; row += 1) {
     const y = ry + row;
@@ -104,21 +108,45 @@ export function convolveRegion(
         output[target + 3] = src[self + 3]!;
         continue;
       }
+      if (src[self + 3] === 0) {
+        // Nothing of this texel is visible; its stored colour is not image content.
+        output[target] = src[self]!;
+        output[target + 1] = src[self + 1]!;
+        output[target + 2] = src[self + 2]!;
+        output[target + 3] = 0;
+        continue;
+      }
       const xLeft = ((x > 0 ? x - 1 : 0) - source.x) * 4;
       const xRight = ((x < maxX ? x + 1 : maxX) - source.x) * 4;
+      // The taps keep the order the whole-stroke reference used, so a region
+      // frame and `convolveStroke` round to the same byte.
+      taps[0] = rowAbove + xLeft;
+      taps[1] = rowAbove + xCenter;
+      taps[2] = rowAbove + xRight;
+      taps[3] = rowCenter + xLeft;
+      taps[4] = rowCenter + xRight;
+      taps[5] = rowBelow + xLeft;
+      taps[6] = rowBelow + xCenter;
+      taps[7] = rowBelow + xRight;
+      let opaque = true;
+      for (let tap = 0; tap < 8; tap += 1) {
+        const alpha = src[taps[tap]! + 3]!;
+        tapAlpha[tap] = alpha / 255;
+        if (alpha !== 255) opaque = false;
+      }
       for (let channel = 0; channel < 3; channel += 1) {
         const original = src[self + channel]!;
-        // The taps are summed in the order the whole-stroke reference used, so a
-        // region frame and `convolveStroke` round to the same byte.
         let sum = original * center;
-        sum += src[rowAbove + xLeft + channel]!;
-        sum += src[rowAbove + xCenter + channel]!;
-        sum += src[rowAbove + xRight + channel]!;
-        sum += src[rowCenter + xLeft + channel]!;
-        sum += src[rowCenter + xRight + channel]!;
-        sum += src[rowBelow + xLeft + channel]!;
-        sum += src[rowBelow + xCenter + channel]!;
-        sum += src[rowBelow + xRight + channel]!;
+        if (opaque) {
+          for (let tap = 0; tap < 8; tap += 1) sum += src[taps[tap]! + channel]!;
+        } else {
+          // A neighbour counts as far as it is visible: the stored colour under
+          // alpha 0 is not part of the picture, so the rest of the tap is the
+          // pixel's own colour, which leaves the kernel's weight unchanged.
+          for (let tap = 0; tap < 8; tap += 1) {
+            sum += original + (src[taps[tap]! + channel]! - original) * tapAlpha[tap]!;
+          }
+        }
         const filtered = Math.min(255, Math.max(0, sum / divisor));
         output[target + channel] = Math.round(original + (filtered - original) * amount);
       }

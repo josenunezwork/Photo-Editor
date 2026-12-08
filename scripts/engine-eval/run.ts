@@ -8,9 +8,7 @@ import {
   type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
 import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
-import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import type { Layer, LayerProgram, PartAtlas, ResolvedMatte, ResolveMatteFn, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, LayerProgram, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { generalImageUpscaleRequestForSource, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
@@ -19,10 +17,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { deflateSync } from 'node:zlib';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -99,6 +96,12 @@ import { isRemovalSource, RemovalMaskReceipts } from './removalMaskReceipts';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { summarizeBoundedVerifierScore } from './boundedVerifierScore';
 import { assertDevPath } from './calibrationData';
+import {
+  createFrozenReplayRecorder,
+  expandRoiMaskToFullFrame,
+  parseCompetitionRankInstructions,
+  serializeFrozenAtlasMeta,
+} from './frozenCapture';
 import { auditCatalogueReceipts } from './catalogueJudgeComparability';
 import {
   CANARY_CONFIRM_TAG, canaryTaskIds, readEmbeddedHeldoutBaseline, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
@@ -153,7 +156,6 @@ import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, isSupple
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { compareFollowupMeasures, scoreEvalMeasures, type EvalMeasureResult } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
-import { FROZEN_ATLAS_MASK_LIMITS } from './types';
 import type {
   BudgetLedgerSnapshot,
   EvalBox,
@@ -163,17 +165,11 @@ import type {
   EvalTaskSet,
   OutsideChangeReport,
   RecordedCandidate,
-  RecordedCompetitionRankPick,
   RecordedDeliveryGateCall,
   RecordedExperimentCall,
-  RecordedFrozenReplayCapture,
-  RecordedFrozenAtlasMeta,
-  RecordedFrozenAtlasMask,
   RecordedImageEditCall,
   RecordedImagePricingBasis,
-  RecordedLayerMatteCapture,
   RecordedLayerProgramSummary,
-  RecordedLayerProgramTurnCapture,
   RecordedLayerProgramVerdict,
   RecordedPlannerTurn,
   RecordedProviderUsageSummary,
@@ -566,90 +562,7 @@ export function summarizePaidRescueTraceForReceipt(
   return { paidRescueTrace, paidRescueApplicabilitySummary: hasRemoval ? 'removal-not-member' : 'no-removal-layers' };
 }
 
-const SAFE_CAPTURE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
-
-/** Parses layer ID and candidate label -> sourceKind mappings from a competition ranking prompt. */
-export function parseCompetitionRankInstructions(instructions: string | null | undefined): Readonly<{
-  layerId: string | null;
-  candidateSourceKinds: Readonly<Record<string, string>>;
-}> {
-  if (!instructions) return { layerId: null, candidateSourceKinds: {} };
-  const layerId = /Layer \[([^\]]+)\] intent:/.exec(instructions)?.[1] ?? null;
-  const candidateSourceKinds: Record<string, string> = {};
-  for (const match of instructions.matchAll(/^-\s+([A-Z])\s+\(([^,)\n]+)/gm)) {
-    if (match[1] && match[2]) candidateSourceKinds[match[1]] = match[2].trim();
-  }
-  return { layerId, candidateSourceKinds };
-}
-
-function assertCaptureFileInsideRunDir(runDir: string, subdir: 'programs' | 'mattes' | 'scene', filename: string): string {
-  if (!SAFE_CAPTURE_SEGMENT.test(filename) || filename === '.' || filename === '..' || filename.includes('..')) {
-    throw new Error(`Invalid replay capture filename: ${filename}`);
-  }
-  const resolvedRunDir = resolve(runDir);
-  assertDevPath(resolvedRunDir);
-  const target = resolve(resolvedRunDir, subdir, filename);
-  assertDevPath(target);
-  const rel = relative(resolvedRunDir, target);
-  if (!rel || rel.startsWith('..') || rel.includes(`..${sep}`) || isAbsolute(rel)) {
-    throw new Error(`Replay capture path escaped receipt directory: ${target}`);
-  }
-  return target;
-}
-
-export function expandRoiMaskToFullFrame(
-  width: number,
-  height: number,
-  roi: EvalBox,
-  alpha: Uint8Array,
-): Uint8Array {
-  if (alpha.length === width * height) return alpha.slice();
-  const full = new Uint8Array(width * height);
-  for (let row = 0; row < roi.height; row += 1) {
-    const dy = roi.y + row;
-    if (dy < 0 || dy >= height) continue;
-    for (let col = 0; col < roi.width; col += 1) {
-      const dx = roi.x + col;
-      if (dx < 0 || dx >= width) continue;
-      full[dy * width + dx] = alpha[row * roi.width + col] ?? 0;
-    }
-  }
-  return full;
-}
-
-/** Preserve actual working-grid protections; omitted masks stay explicitly unknown. */
-export function serializeFrozenAtlasMeta(atlas: PartAtlas): RecordedFrozenAtlasMeta {
-  const listPartMeta = [...(atlas.listPartMeta?.() ?? [])];
-  const listEdgeProtectedParts = [...(atlas.listEdgeProtectedParts?.() ?? [])];
-  const partMasks: Record<string, RecordedFrozenAtlasMask> = Object.create(null);
-  const omittedMaskPartIds: string[] = [];
-  const ids = new Set([...listEdgeProtectedParts,
-    ...listPartMeta.filter(part => part.kind === 'product' || part.kind === 'product-subpart').map(part => part.id)]);
-  let total = 0;
-  for (const id of ids) {
-    if (Object.keys(partMasks).length >= FROZEN_ATLAS_MASK_LIMITS.maxParts) {
-      omittedMaskPartIds.push(id);
-      continue;
-    }
-    const mask = atlas.getMask({ part: id }, 'working');
-    if (!mask || mask.length !== atlas.workingSize.width * atlas.workingSize.height) {
-      omittedMaskPartIds.push(id);
-      continue;
-    }
-    const compressed = deflateSync(mask);
-    if (compressed.byteLength > FROZEN_ATLAS_MASK_LIMITS.maxCompressedBytesPerPart
-      || total + compressed.byteLength > FROZEN_ATLAS_MASK_LIMITS.maxTotalCompressedBytes) {
-      omittedMaskPartIds.push(id);
-      continue;
-    }
-    total += compressed.byteLength;
-    partMasks[id] = { encoding: 'deflate-alpha8-base64', ...atlas.workingSize,
-      byteLength: compressed.byteLength, data: compressed.toString('base64') };
-  }
-  return { schemaVersion: 1, workingSize: atlas.workingSize, listPartMeta, listEdgeProtectedParts,
-    partMasks, omittedMaskPartIds };
-}
-
+export { expandRoiMaskToFullFrame, parseCompetitionRankInstructions, serializeFrozenAtlasMeta };
 export { resizeAlpha8Bilinear } from './imageIo';
 
 export interface CliOptions {
@@ -1917,14 +1830,10 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     ? downsampleWholePhotoRgba(nativeSource.data, nativeSource.width, nativeSource.height, workingWidth, workingHeight)
     : nativeSource.data;
   const workingSourceSha256 = createHash('sha256').update(workingRgba).digest('hex');
-  const captureFrozenReplay = evalTaskSplit(task) === 'dev';
-  const capturedPrograms = new Map<number, { mode: 'plan' | 'repair' | 'diff' | 'final'; program: LayerProgram }>();
-  const capturedRankPicks: RecordedCompetitionRankPick[] = [];
-  let observedWorkingAtlas = null as PartAtlas | null;
-  const observedWorkingMattes = new Map<string, ResolvedMatte>();
-  let pendingProgramTurn = null as { turnIndex: number; mode: 'plan' | 'repair' | 'diff' } | null;
-  let lastObservedProgram = null as LayerProgram | null;
-  let lastRetainedFrame = null as GeneralImageRetainedFrame | null;
+  // Development tasks only: the recorder is the one the live task uses, so both leave the same capture.
+  const replayRecorder = evalTaskSplit(task) === 'dev'
+    ? createFrozenReplayRecorder({ runKey, workingWidth, workingHeight, workingSourceSha256 })
+    : null;
 
   if (workingWidth * workingHeight > GENERAL_IMAGE_LIMITS.maxPixels) {
     throw new Error(`Source image ${sourcePhotoPath} exceeds worker pixel limit.`);
@@ -2048,47 +1957,8 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
             const routeProvider = turn.receipt.provider
               ?? status.modelRouting[request.routing.route].provider
               ?? status.provider;
-            let capturedTurnProgramFile: string | undefined;
-            if (captureFrozenReplay) {
-              if (p.kind === 'layer-program-plan') {
-                const candidateProgram = parseLayerProgram({
-                  programId: `turn-${turnIndex}`,
-                  sourceSha256: workingSourceSha256,
-                  steerEpoch: 0,
-                  intent: p.intent,
-                  queries: p.queries,
-                  pre: p.pre,
-                  reframe: p.reframe,
-                  post: p.post,
-                  attempts: [],
-                });
-                if (candidateProgram) {
-                  capturedPrograms.set(turnIndex, { mode: 'plan', program: candidateProgram });
-                  capturedTurnProgramFile = `runs/${runKey}/programs/${turnIndex}.json`;
-                }
-                pendingProgramTurn = { turnIndex, mode: 'plan' };
-              } else if (p.kind === 'layer-program-repair' || p.kind === 'layer-program-repair-findings' || p.kind === 'layer-program-diff') {
-                const mode = p.kind === 'layer-program-diff' ? 'diff' as const : 'repair' as const;
-                pendingProgramTurn = { turnIndex, mode };
-                const baseProgram = request.layerProgram?.currentProgram ? parseLayerProgram(request.layerProgram.currentProgram) : null;
-                if (baseProgram) {
-                  capturedPrograms.set(turnIndex, { mode, program: baseProgram });
-                  capturedTurnProgramFile = `runs/${runKey}/programs/${turnIndex}.json`;
-                }
-              } else if (p.kind === 'layer-program-rank') {
-                const parsedInstructions = parseCompetitionRankInstructions(request.layerProgram?.review?.instructions);
-                capturedRankPicks.push({
-                  turnIndex,
-                  layerId: parsedInstructions.layerId,
-                  winner: p.decision.winner,
-                  winnerSourceKind: parsedInstructions.candidateSourceKinds[p.decision.winner] ?? null,
-                  ranking: [...p.decision.ranking],
-                  candidateLabels: request.layerProgram?.review?.candidateLabels ? [...request.layerProgram.review.candidateLabels] : [],
-                  candidateSourceKinds: parsedInstructions.candidateSourceKinds,
-                  reason: p.decision.reason,
-                });
-              }
-            }
+            const capturedTurnProgramFile = replayRecorder?.observeProposal(turnIndex, request, p)
+              ? `runs/${runKey}/programs/${turnIndex}.json` : undefined;
             for (const diagnostic of turn.receipt.proposalDiagnostics ?? []) {
               process.stderr.write(`[eval] ${runKey} model-proposal-repaired ${formatGeneralImageProposalDiagnostic(diagnostic)}\n`);
             }
@@ -2656,18 +2526,6 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   let keepingLayerProgram: GeneralImageCandidate | null = null;
   let keptLayerProgramImage: RgbaImage | null = null;
   const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
-  const observingResolveMatte: ResolveMatteFn = (where, protect, atlas, grid, confirmation) => {
-    const resolved = resolveMatte(where, protect, atlas, grid, confirmation);
-    if (captureFrozenReplay && grid === 'working') {
-      if (atlas.workingSize.width === workingWidth && atlas.workingSize.height === workingHeight) observedWorkingAtlas = atlas;
-      observedWorkingMattes.set(JSON.stringify([where, protect ?? null]), {
-        ...resolved,
-        alpha: resolved.alpha.slice(),
-        band: resolved.band.slice(),
-      });
-    }
-    return resolved;
-  };
   const controller = createGeneralImageTaskController(wrappedWorker, {
     ...canvasStub.port,
     async publish(publication) {
@@ -2709,9 +2567,9 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     taskTimeoutMs: controllerTaskTimeoutMs,
     onRetainedFrame: (pixels, frame) => {
       framed.set(pixels, frame);
-      if (captureFrozenReplay) lastRetainedFrame = frame;
+      replayRecorder?.onRetainedFrame(pixels, frame);
     },
-    ...(captureFrozenReplay ? { layerProgramHooks: { resolveMatte: observingResolveMatte } } : {}),
+    ...(replayRecorder ? { layerProgramHooks: { resolveMatte: replayRecorder.resolveMatte } } : {}),
     ...(!dryRun ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
@@ -2810,16 +2668,11 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   let firstDraftKind: EvalTaskRunRecord['firstDraftKind'] = null;
   const unsub = controller.subscribe(() => {
     const view = controller.getSnapshot();
-    if (captureFrozenReplay && view.layerProgram && view.layerProgram !== lastObservedProgram) {
-      lastObservedProgram = view.layerProgram;
-      const parsed = parseLayerProgram(view.layerProgram);
-      if (parsed && pendingProgramTurn) {
-        const turnIndex = pendingProgramTurn.turnIndex;
-        capturedPrograms.set(turnIndex, { mode: pendingProgramTurn.mode, program: parsed });
-        const idx = plannerTurns.findIndex(turn => turn.turnIndex === turnIndex);
-        if (idx >= 0 && !plannerTurns[idx]!.layerProgramFile) {
-          plannerTurns[idx] = { ...plannerTurns[idx]!, layerProgramFile: `runs/${runKey}/programs/${turnIndex}.json` };
-        }
+    const boundTurnIndex = replayRecorder?.observeView(view) ?? null;
+    if (boundTurnIndex !== null) {
+      const idx = plannerTurns.findIndex(turn => turn.turnIndex === boundTurnIndex);
+      if (idx >= 0 && !plannerTurns[idx]!.layerProgramFile) {
+        plannerTurns[idx] = { ...plannerTurns[idx]!, layerProgramFile: `runs/${runKey}/programs/${boundTurnIndex}.json` };
       }
     }
     const round = view.roundTrajectory?.rounds.at(-1);
@@ -2956,141 +2809,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   const totalMs = relMs();
   if (removalMasks) await removalMasks.save(join(masksDir, 'removal'));
 
-  let capturedReplay: RecordedFrozenReplayCapture | undefined;
-  if (captureFrozenReplay) {
-    let programTurnIndex = 0;
-    let atlasMetaFile: string | undefined;
-    const recordedPrograms: RecordedLayerProgramTurnCapture[] = [];
-    const recordedMattes: RecordedLayerMatteCapture[] = [];
-    if (capturedPrograms.size > 0 || view.layerProgram) {
-      const programsDir = join(runDir, 'programs');
-      assertDevPath(programsDir);
-      await mkdir(programsDir, { recursive: true });
-      let lastSerialized: string | null = null;
-      for (const [turnIndex, entry] of [...capturedPrograms.entries()].sort((a, b) => a[0] - b[0])) {
-        const validated = parseLayerProgram(entry.program);
-        if (!validated) continue;
-        const target = assertCaptureFileInsideRunDir(runDir, 'programs', `${turnIndex}.json`);
-        const serialized = `${JSON.stringify(validated, null, 2)}\n`;
-        await writeFile(target, serialized, 'utf8');
-        lastSerialized = serialized;
-        programTurnIndex = turnIndex;
-        recordedPrograms.push({
-          turnIndex,
-          mode: entry.mode,
-          file: `runs/${runKey}/programs/${turnIndex}.json`,
-        });
-      }
-      if (view.layerProgram) {
-        const validatedFinal = parseLayerProgram(view.layerProgram);
-        if (validatedFinal) {
-          const serializedFinal = `${JSON.stringify(validatedFinal, null, 2)}\n`;
-          if (serializedFinal !== lastSerialized) {
-            const target = assertCaptureFileInsideRunDir(runDir, 'programs', 'final.json');
-            await writeFile(target, serializedFinal, 'utf8');
-            recordedPrograms.push({
-              turnIndex: pendingProgramTurn?.turnIndex ?? programTurnIndex,
-              mode: 'final',
-              file: `runs/${runKey}/programs/final.json`,
-            });
-          }
-        }
-      }
-    }
-    programTurnIndex = pendingProgramTurn?.turnIndex ?? programTurnIndex;
-    const finalProgram = view.layerProgram;
-    if (finalProgram) {
-      const mattesDir = join(runDir, 'mattes');
-      assertDevPath(mattesDir);
-      const retainedFrame = (selected ? framed.get(selected.pixels) : undefined) ?? lastRetainedFrame;
-      const steps = retainedFrame?.operationRaster?.programSteps ?? [];
-      let patchCursor = 0;
-      const layers: readonly { readonly section: 'pre' | 'post'; readonly layer: Layer }[] = [
-        ...finalProgram.pre.map(layer => ({ section: 'pre' as const, layer })),
-        ...finalProgram.post.map(layer => ({ section: 'post' as const, layer })),
-      ];
-      const reservedMatteFiles = new Set(layers.map(({ layer }) => `${layer.id}.png`.toLowerCase()));
-      for (const { section, layer } of layers) {
-        const observed = observedWorkingMattes.get(JSON.stringify([layer.where, layer.protect ?? null]));
-        let fullAlpha: Uint8Array | null = null;
-        let roi: EvalBox | null = null;
-        let reliable = observed?.reliable ?? true;
-        let edge = observed?.edge;
-        if (layer.kind === 'adjust') {
-          const adjustStep = steps.find(
-            (step): step is Extract<typeof steps[number], { kind: 'adjust' }> =>
-              step.kind === 'adjust' && step.adjustment.id === layer.id,
-          );
-          if (adjustStep?.adjustment.mask) {
-            const { mask, maskSize } = adjustStep.adjustment;
-            fullAlpha = maskSize.width === workingWidth && maskSize.height === workingHeight
-              ? mask.slice()
-              : resizeAlpha8Bilinear(mask, maskSize.width, maskSize.height, workingWidth, workingHeight);
-            roi = adjustStep.adjustment.roi ?? observed?.roi ?? { x: 0, y: 0, width: workingWidth, height: workingHeight };
-          }
-        } else {
-          const patchSteps = steps.filter(
-            (step): step is Extract<typeof steps[number], { kind: 'masked-patch' }> => step.kind === 'masked-patch',
-          );
-          const patchStep = patchSteps[patchCursor];
-          if (patchStep) patchCursor += 1;
-          // A recolour's retained mask can already encode the worker's hardware decisions.
-          // Rehearse both solvers against the authored matte when it is available.
-          const useObserved = observed && 'op' in layer.source && layer.source.op === 'recolor-surface';
-          if (!useObserved && patchStep?.patch.mask && patchStep.patch.sourceSize.width === workingWidth && patchStep.patch.sourceSize.height === workingHeight) {
-            const stepRoi = patchStep.patch.roi ?? { x: 0, y: 0, width: workingWidth, height: workingHeight };
-            fullAlpha = expandRoiMaskToFullFrame(workingWidth, workingHeight, stepRoi, patchStep.patch.mask);
-            roi = stepRoi;
-          }
-        }
-        if (!fullAlpha && observed) {
-          fullAlpha = expandRoiMaskToFullFrame(workingWidth, workingHeight, observed.roi, observed.alpha);
-          roi = observed.roi;
-          reliable = observed.reliable;
-          edge = observed.edge;
-        }
-        if (!fullAlpha || !roi) continue;
-        await mkdir(mattesDir, { recursive: true });
-        const target = assertCaptureFileInsideRunDir(runDir, 'mattes', `${layer.id}.png`);
-        await writePngRgba(target, alpha8ToRgba(workingWidth, workingHeight, fullAlpha));
-        let authoredFile: string | undefined;
-        if (observed) {
-          let filename = `${layer.id}.authored.png`;
-          while (reservedMatteFiles.has(filename.toLowerCase())) filename = `${filename.slice(0, -4)}.authored.png`;
-          reservedMatteFiles.add(filename.toLowerCase());
-          authoredFile = `runs/${runKey}/mattes/${filename}`;
-          const authoredTarget = assertCaptureFileInsideRunDir(runDir, 'mattes', filename);
-          await writePngRgba(authoredTarget, alpha8ToRgba(workingWidth, workingHeight,
-            expandRoiMaskToFullFrame(workingWidth, workingHeight, observed.roi, observed.alpha)));
-        }
-        recordedMattes.push({
-          ...(observed && authoredFile ? { authoredFile, authoredRoi: observed.roi } : {}),
-          layerId: layer.id,
-          section,
-          file: `runs/${runKey}/mattes/${layer.id}.png`,
-          roi,
-          workingSize: { width: workingWidth, height: workingHeight },
-          reliable,
-          ...(edge ? { edge } : {}),
-        });
-      }
-    }
-    if (observedWorkingAtlas) {
-      const target = assertCaptureFileInsideRunDir(runDir, 'scene', 'atlas-meta.json');
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, `${JSON.stringify(serializeFrozenAtlasMeta(observedWorkingAtlas), null, 2)}\n`, 'utf8');
-      atlasMetaFile = `runs/${runKey}/scene/atlas-meta.json`;
-    }
-    if (recordedPrograms.length > 0 || recordedMattes.length > 0 || capturedRankPicks.length > 0) {
-      capturedReplay = {
-        programTurnIndex,
-        ...(atlasMetaFile ? { atlasMetaFile } : {}),
-        programs: recordedPrograms,
-        mattes: recordedMattes,
-        rankPicks: capturedRankPicks,
-      };
-    }
-  }
+  const capturedReplay = await replayRecorder?.write(runDir, view, selected?.pixels);
 
   // Save all candidates and reconstruct full-size result if whole-photo scaling applied.
   const recordedCandidates: RecordedCandidate[] = [];

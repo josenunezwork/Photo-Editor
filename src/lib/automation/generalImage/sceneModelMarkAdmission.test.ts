@@ -60,7 +60,7 @@ describe('mark and person protection', () => {
   it('records face protection when a person query misses', async () => {
     const image = fixture();
     const face = image.region(rect(110, 115, 40, 50), [190, 115, 85, 255], 0.75);
-    const scene = image.scene(detect({ face }));
+    const scene = image.scene(detect({ 'human face': face }));
     expect((await scene.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
     expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
   });

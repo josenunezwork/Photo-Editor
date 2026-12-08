@@ -206,6 +206,8 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
             ring: surround,
             inpaintQualified: params.inpaintQualified !== false,
             ventGuard: params.ventGuard === true,
+            // Set by compete.ts only when the same competition runs a separate inpaint:lama candidate.
+            ...(params.lamaCompetes === true ? { lamaCompetes: true } : {}),
           });
         }
         throw new SourceUnavailableError('op:remove-mark', 'Paired local worker mark-removal solver is unavailable for textured regions.');

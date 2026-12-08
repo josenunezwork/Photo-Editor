@@ -16,11 +16,11 @@ import {
   type GeminiSelectedReferenceContext,
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
-import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreGate, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
+import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
 import { requestTargetRects } from './targetBoxes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINISH_REASONS, type GeneralImageImageResponseDiagnostic, type GeneralImageResponseFinishReason } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -1156,7 +1156,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           const focus = fullPlan ? fullPlan.focus : null;
           const mapping = fullPlan ? fullPlan.mapping : null;
           const editBrief = usesPaidPatch
-            ? paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: canvas.width, height: canvas.height })
+            ? paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: canvas.width, height: canvas.height,
+              ...(cropOnly && focus && mask ? { frameEdges: focusWindowFrameCutSides(mask, width, height, focus) } : {}) })
             : mapping
               ? geminiFullFrameInstruction(canvas.width, canvas.height, focus !== null, request.prompt)
               : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}`;
@@ -1222,14 +1223,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         const regionalJpeg = cropOnly && usesPaidPatch ? geminiRegionalSourceJpeg(preparedSource, canvas.width, canvas.height) : null;
         const context = [...selectedReferenceParts];
         // A donor or reference image keeps the mask so the edit target stays unambiguous among several images.
-        // With a soft zone the gate reads its core (the defect), not the relight-fattened zone the mask image carries.
-        const coreGate = softZone ? geminiRegionalCoreGate(resolvedPatchKind, softZone.core, softZone.protectedPixels ?? null, target.width, target.height) : null;
-        const maskFreeBrief = !(cropOnly && usesPaidPatch && preparedMask && regionalMaskImage === 'auto' && context.length === 0) ? null
-          : coreGate
-            ? (!coreGate.maskImageNeeded && coreGate.box ? geminiMaskFreeBrief(editBrief, coreGate.box, target.width, target.height) : null)
-            : !geminiRegionalMaskImageNeeded(resolvedPatchKind, preparedMask, canvas.width, canvas.height, 0)
-              ? (() => { const box = geminiRegionalMaskTarget(preparedMask, canvas.width, canvas.height, 0).box; return box ? geminiMaskFreeBrief(editBrief, box, canvas.width, canvas.height) : null; })()
-              : null;
+        // The gate reads the mask that would be sent; with a soft zone its core only places the brief's location word.
+        const maskFreeBrief = !(cropOnly && usesPaidPatch && preparedMask && regionalMaskImage === 'auto' && context.length === 0)
+          || geminiRegionalMaskImageNeeded(resolvedPatchKind, preparedMask, canvas.width, canvas.height, 0) ? null
+          : (() => {
+            const coreBox = softZone ? geminiRegionalCoreBox(softZone.core, target.width, target.height) : null;
+            if (coreBox) return geminiMaskFreeBrief(editBrief, coreBox, target.width, target.height);
+            const box = geminiRegionalMaskTarget(preparedMask, canvas.width, canvas.height, 0).box;
+            return box ? geminiMaskFreeBrief(editBrief, box, canvas.width, canvas.height) : null;
+          })();
         const sourceImage = regionalJpeg ?? Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedSource })).toString('base64');
         const maskPngBase64 = preparedMask && maskFreeBrief === null
           ? Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedMask })).toString('base64')
