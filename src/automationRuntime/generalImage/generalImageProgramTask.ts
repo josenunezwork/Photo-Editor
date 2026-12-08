@@ -23,7 +23,6 @@ import { hasMeasuredMarkCollar } from '@/lib/automation/generalImage/markCollarR
 import {
   createLayerRenderCache,
   executeLayerProgram,
-  LayerSourceRefusedError,
   resolveGenerativeProgramRegion,
   type LayerProgramExecutionResult,
 } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -33,7 +32,6 @@ import {
   canSteerProgramStrength,
   collectExecutedAssetPlacements,
   isAssetGeometrySteerEdit,
-  isAssetSteerEdit,
   steeredAssetBoxOf,
   steerProgramParam,
   steerProgramStrengthFromBase,
@@ -209,6 +207,7 @@ async function readNativeWindow(
   return data;
 }
 
+type SteerNativeRead = Readonly<{ signal: AbortSignal; live: () => boolean }>;
 type PaidRemovalTarget = Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['allowPaidRemoval']>>[0];
 type FeasibilityApproval = PaidRemovalTarget & Readonly<{ imageBoundMicros: number; recipient: string }>;
 
@@ -252,6 +251,8 @@ export interface GeneralImageProgramSession {
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
   drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string>; recolorGoals?: ReadonlyMap<string, string>; assetPlacements?: AssetPlacementMap }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
+  /** Abandons the one steer render in flight, if any, and puts back the program it replaced. */
+  abortSteer?: () => void;
 }
 
 /** Review is advisory to Keep, but a finished review outranks a pending one when retaining a draft. */
@@ -1257,6 +1258,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     }
 
     const activeSession = session;
+    // A follow-up must build on the drawn draft, not on a steer still rendering.
+    activeSession.abortSteer?.();
     const feasibilityOverride = activeSession.feasibilityOverride;
     activeSession.feasibilityHold = undefined;
     activeSession.feasibilityOverride = undefined;
@@ -1575,6 +1578,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     const upscaleReframe = resolveProgramUpscaler(options.upscale);
     // Bound once the native reader exists below; a Source run before then reads no native pixels.
     let readNativeSourceRoi = null as ((roi: PixelRect) => Promise<Uint8Array | null>) | null;
+    // Set only while a steer render is in flight.
+    let steerNativeRead = null as SteerNativeRead | null;
     const runSourceFn = options.layerProgramHooks?.runSource ?? createGeneralImageProgramWorkerSources(worker, {
       source,
       workingBytes,
@@ -1832,8 +1837,20 @@ export function createGeneralImageProgramTask<RequestToken>(
             },
           } : {}),
         } : undefined;
-    if (nativeMarkRead && nativeMarkRead.size.width === nativeSize.width && nativeMarkRead.size.height === nativeSize.height) {
-      readNativeSourceRoi = roi => readNativeWindow(nativeMarkRead, roi, signal);
+    if (nativeMarkRead && binding && readOperationCrop
+      && nativeMarkRead.size.width === nativeSize.width && nativeMarkRead.size.height === nativeSize.height) {
+      // A steer may outlive this run's deadline: its Sources read under the steer's own liveness and signal.
+      const steerRead = (steer: SteerNativeRead): NativeMarkRead => ({
+        ...nativeMarkRead,
+        read: async (roi, readSignal) => {
+          if (!steer.live() || readSignal.aborted) return null;
+          const rgba = await readOperationCrop(binding, roi, readSignal);
+          return steer.live() && !readSignal.aborted ? rgba : null;
+        },
+      });
+      readNativeSourceRoi = roi => steerNativeRead
+        ? readNativeWindow(steerRead(steerNativeRead), roi, steerNativeRead.signal)
+        : readNativeWindow(nativeMarkRead, roi, signal);
     }
     const groundQueryFn: PartQueryResolver = options.layerProgramHooks?.groundQuery
       ?? (activeSession.sceneModel
@@ -2175,6 +2192,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         ? strengthBase ? steerProgramStrengthFromBase(strengthBase, activeSession.steerEpoch, edit.factor) : null
         : steerProgramParam(previousProgram, edit, { assetPlacements: selectedDraft?.assetPlacements });
       if (!steered) return false;
+      // One live steer render: abandon the previous one before this steer replaces its program.
+      activeSession.abortSteer?.();
       if (selected) ports.rejectReplayedProgram(selected.id);
       // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
       const priorReviewDoubts = Object.freeze(
@@ -2190,180 +2209,206 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.abortWorker();
       }
       const steerAbort = new AbortController();
-      const retainedGoals = selectedDraft ? selectedDraft.recolorGoals : activeSession.recolorGoals;
-      const recolorGoal = (id: string) => retainedGoals?.get(id) ?? captured.goal;
+      let staged = false;
+      const restorePrevious = () => {
+        activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+      };
+      // A newer steer, a follow-up run, Stop and dispose abandon this render; its undrawn program never stays behind.
+      const abandon = () => {
+        steerAbort.abort();
+        if (!staged && activeSession.program === steered) restorePrevious();
+      };
+      activeSession.abortSteer = abandon;
+      const lifecycleSignal = ports.lifecycle.abort?.signal;
+      lifecycleSignal?.addEventListener('abort', abandon, { once: true });
       const steerIsCurrent = () => !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
         && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
-      const localSteerSource: typeof runSourceFn = Object.assign(
-        (...args: Parameters<typeof runSourceFn>) => {
-          const [source, crop, alpha, ring] = args;
-          if (!('generative' in source)) return runSourceFn(...args);
-          if (!paidMarkSourceScope(source) || !paidPatchCache.isAccepted(source)) {
-            throw new SourceUnavailableError('source:generative', 'The generated draft is no longer cached.');
-          }
-          return paidPatchCache.run({ sourceSha256, recipient: paidPatchRecipient, source, crop, alpha, ring, isCurrent: steerIsCurrent });
-        },
-        { cacheKey: runSourceFn.cacheKey, workerDonorAvailable: runSourceFn.workerDonorAvailable },
-      );
-      let execution: LayerProgramExecutionResult;
+      // The steer's Sources read native pixels while this render is live, past the run's own deadline.
+      const nativeRead: SteerNativeRead = { signal: steerAbort.signal, live: () => steerIsCurrent() && !steerAbort.signal.aborted };
+      steerNativeRead = nativeRead;
       try {
-        execution = await executeLayerProgram({
-          program: steered,
-          bevelRimExclusion: resolveBevelRimExclusion(steered, activeSession.scene, activeSession.atlas, resolveSessionPersonMask(), undefined),
-          atlas: activeSession.atlas,
-          cache: activeSession.cache,
-          target: 'preview',
-          goal: captured.goal,
-          recolorGoal,
-          workingSource: workingRaster,
-          resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
-          runSource: localSteerSource,
-          readToneReference,
-          userPermissionMask,
-          writePermissionMask,
-          retainedReframe,
-          upscaleReframe,
-          signal: steerAbort.signal,
-          isSteerEpochCurrent: ep => ep === steerEpochAtStart && steerIsCurrent(),
-        });
-      } catch (error) {
-        // A placed graphic the fitter cannot place where the person moved it keeps the previous draft.
-        const assetRefused = error instanceof LayerSourceRefusedError && isAssetSteerEdit(edit) && error.layerId === edit.layerId;
-        if (!(error instanceof LayerSourceRefusedError) || (error.sourceKind !== 'source:generative' && !assetRefused)) throw error;
-        if (steerIsCurrent()) activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
-        return false;
-      }
-      if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
-        || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
-        return false;
-      }
-      // The first draft carries the local witness repair of each removal layer; a nudge must not drop it.
-      const steerSurgery = await repairLayerProgramDraft(steered, execution, activeSession.atlas,
-        [writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []), resolveSessionPersonMask);
-      if (steerSurgery) execution = steerSurgery.execution;
-      if (ports.disposed() || ports.lifecycle.epoch !== lifecycleEpochAtStart
-        || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured) {
-        return false;
-      }
-      if (isAssetGeometrySteerEdit(edit)) {
-        // The obstacle fitter may nudge a graphic near its box; one it had to move elsewhere did not go where asked.
-        const requested = steeredAssetBoxOf(steered, edit.layerId);
-        const placed = collectExecutedAssetPlacements(execution.retainedPatches)[edit.layerId];
-        if (!requested || !assetPlacementHonoursBox(requested, placed)) {
-          activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+        const retainedGoals = selectedDraft ? selectedDraft.recolorGoals : activeSession.recolorGoals;
+        const recolorGoal = (id: string) => retainedGoals?.get(id) ?? captured.goal;
+        const localSteerSource: typeof runSourceFn = Object.assign(
+          (...args: Parameters<typeof runSourceFn>) => {
+            const [source, crop, alpha, ring, stage, renderSignal] = args;
+            // The preview path passes no signal; the steer's worker calls still end with this render.
+            if (!('generative' in source)) return runSourceFn(source, crop, alpha, ring, stage, renderSignal ?? steerAbort.signal);
+            if (!paidMarkSourceScope(source) || !paidPatchCache.isAccepted(source)) {
+              throw new SourceUnavailableError('source:generative', 'The generated draft is no longer cached.');
+            }
+            return paidPatchCache.run({ sourceSha256, recipient: paidPatchRecipient, source, crop, alpha, ring, isCurrent: steerIsCurrent });
+          },
+          { cacheKey: runSourceFn.cacheKey, workerDonorAvailable: runSourceFn.workerDonorAvailable },
+        );
+        let execution: LayerProgramExecutionResult;
+        try {
+          execution = await executeLayerProgram({
+            program: steered,
+            bevelRimExclusion: resolveBevelRimExclusion(steered, activeSession.scene, activeSession.atlas, resolveSessionPersonMask(), undefined),
+            atlas: activeSession.atlas,
+            cache: activeSession.cache,
+            target: 'preview',
+            goal: captured.goal,
+            recolorGoal,
+            workingSource: workingRaster,
+            resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
+            runSource: localSteerSource,
+            readToneReference,
+            userPermissionMask,
+            writePermissionMask,
+            retainedReframe,
+            upscaleReframe,
+            signal: steerAbort.signal,
+            isSteerEpochCurrent: ep => {
+              if (ep === steerEpochAtStart && steerIsCurrent() && !ports.lifecycle.keeping) return true;
+              steerAbort.abort();
+              return false;
+            },
+          });
+        } catch {
+          // A refused Source, a worker failure or this render's own abort keeps the previous draft.
           return false;
         }
-      }
-      const { measured } = measureLayerProgramExecution({
-        program: steered,
-        goal: captured.goal,
-        recolorGoal,
-        execution,
-        workingSource: workingRaster,
-        scene: activeSession.scene,
-        atlas: activeSession.atlas,
-        resolveMatte: resolveMatteFn,
-        userPermissionMask,
-        writePermissionMask,
-        personMask: resolveSessionPersonMask(),
-      });
-      const steerCurrent = () =>
-        !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
-        && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
-      const rawVerdict = synthesizeVerdict({
-        measuredDoubts: measured.doubts,
-        reviewDoubts: priorReviewDoubts,
-        cannotMeet: measured.fastFailed || measured.doubts.some(doubt => doubt.gating),
-      });
-      const verdict = withProductReviewConcerns(
-        rawVerdict.state === 'look' || rawVerdict.doubts.length > 0
-          ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
-              describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
-          : rawVerdict,
-        measured.productFacts,
-      );
-      if ((measured.measurements.outsideMatte?.violatedPixels ?? 0) > 0
-        || (measured.measurements.personProtection?.violatedPixels ?? 0) > 0) {
-        // Keep the last safe draft and advance the epoch so an abandoned review cannot publish its result.
-        const safeProgram = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
-        activeSession.program = safeProgram;
-        ports.set({
-          phase: 'partial',
-          summary: measured.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook,
-          unmet: Object.freeze(measured.doubts.map(doubt => doubt.note)),
-          layerProgram: safeProgram,
-          layerProgramVerdict: verdict,
-          steerEpoch: steerEpochAtStart,
-          partialPreview: null,
-        });
-        return true;
-      }
-      const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
-      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0,
-        steerCurrent, verdict, undefined, undefined, undefined, edit.kind === 'program-strength' ? edit.factor : undefined);
-      if (!candidate) return false;
-      if (strengthBase) strengthBaseByPixels.set(candidate.pixels, strengthBase);
-      checkedProgram = steered;
-      if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
-        ports.memoryDrafts.delete(candidate.pixels);
-      }
-      if (ports.deliveryGate) {
-        const rawGate = ports.gateOf(candidate);
-        const settled = rawGate instanceof Promise ? await rawGate : rawGate;
-        if (!steerCurrent()) return false;
-        const disposition = ports.deliveryGateDisposition(candidate, settled);
-        if (disposition === 'hold-people-unchecked') {
-          ports.memoryDrafts.delete(candidate.pixels);
-          ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current: steerCurrent });
-          return true;
+        if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
+          || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
+          return false;
         }
-        if (disposition === 'fail') {
-          ports.memoryDrafts.delete(candidate.pixels);
-          const vetoSummary = generalImageDeliveryGateVetoCopy(settled);
-          const vetoVerdict = verdict.state === 'clean'
-            ? Object.freeze({ state: 'partial' as const, doubts: verdict.doubts })
-            : verdict;
-          const reviewed = ports.updateCandidate(candidate, 'revise', vetoSummary, []);
+        // The first draft carries the local witness repair of each removal layer; a nudge must not drop it.
+        const steerSurgery = await repairLayerProgramDraft(steered, execution, activeSession.atlas,
+          [writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []), resolveSessionPersonMask);
+        if (steerSurgery) execution = steerSurgery.execution;
+        if (ports.disposed() || ports.lifecycle.epoch !== lifecycleEpochAtStart
+          || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured) {
+          return false;
+        }
+        if (isAssetGeometrySteerEdit(edit)) {
+          // The obstacle fitter may nudge a graphic near its box; one it had to move elsewhere did not go where asked.
+          const requested = steeredAssetBoxOf(steered, edit.layerId);
+          const placed = collectExecutedAssetPlacements(execution.retainedPatches)[edit.layerId];
+          if (!requested || !assetPlacementHonoursBox(requested, placed)) {
+            activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+            return false;
+          }
+        }
+        const { measured } = measureLayerProgramExecution({
+          program: steered,
+          goal: captured.goal,
+          recolorGoal,
+          execution,
+          workingSource: workingRaster,
+          scene: activeSession.scene,
+          atlas: activeSession.atlas,
+          resolveMatte: resolveMatteFn,
+          userPermissionMask,
+          writePermissionMask,
+          personMask: resolveSessionPersonMask(),
+        });
+        const steerCurrent = () =>
+          !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
+          && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
+        const rawVerdict = synthesizeVerdict({
+          measuredDoubts: measured.doubts,
+          reviewDoubts: priorReviewDoubts,
+          cannotMeet: measured.fastFailed || measured.doubts.some(doubt => doubt.gating),
+        });
+        const verdict = withProductReviewConcerns(
+          rawVerdict.state === 'look' || rawVerdict.doubts.length > 0
+            ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
+                describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
+            : rawVerdict,
+          measured.productFacts,
+        );
+        if ((measured.measurements.outsideMatte?.violatedPixels ?? 0) > 0
+          || (measured.measurements.personProtection?.violatedPixels ?? 0) > 0) {
+          // Keep the last safe draft and advance the epoch so an abandoned review cannot publish its result.
+          const safeProgram = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+          activeSession.program = safeProgram;
           ports.set({
             phase: 'partial',
-            terminalReason: 'planner-complete',
-            summary: vetoSummary,
-            unmet: Object.freeze([...settled.failures]),
-            layerProgram: steered,
-            layerProgramVerdict: vetoVerdict,
+            summary: measured.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook,
+            unmet: Object.freeze(measured.doubts.map(doubt => doubt.note)),
+            layerProgram: safeProgram,
+            layerProgramVerdict: verdict,
             steerEpoch: steerEpochAtStart,
             partialPreview: null,
-            delivery: null,
-            requirements: ports.candidateRequirements([], reviewed.id),
-            selectedCandidateId: reviewed.id,
           });
           return true;
         }
+        const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
+        const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0,
+          steerCurrent, verdict, undefined, undefined, undefined, edit.kind === 'program-strength' ? edit.factor : undefined);
+        if (!candidate) return false;
+        staged = true;
+        if (strengthBase) strengthBaseByPixels.set(candidate.pixels, strengthBase);
+        checkedProgram = steered;
+        if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
+          ports.memoryDrafts.delete(candidate.pixels);
+        }
+        if (ports.deliveryGate) {
+          const rawGate = ports.gateOf(candidate);
+          const settled = rawGate instanceof Promise ? await rawGate : rawGate;
+          if (!steerCurrent()) return false;
+          const disposition = ports.deliveryGateDisposition(candidate, settled);
+          if (disposition === 'hold-people-unchecked') {
+            ports.memoryDrafts.delete(candidate.pixels);
+            ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current: steerCurrent });
+            return true;
+          }
+          if (disposition === 'fail') {
+            ports.memoryDrafts.delete(candidate.pixels);
+            const vetoSummary = generalImageDeliveryGateVetoCopy(settled);
+            const vetoVerdict = verdict.state === 'clean'
+              ? Object.freeze({ state: 'partial' as const, doubts: verdict.doubts })
+              : verdict;
+            const reviewed = ports.updateCandidate(candidate, 'revise', vetoSummary, []);
+            ports.set({
+              phase: 'partial',
+              terminalReason: 'planner-complete',
+              summary: vetoSummary,
+              unmet: Object.freeze([...settled.failures]),
+              layerProgram: steered,
+              layerProgramVerdict: vetoVerdict,
+              steerEpoch: steerEpochAtStart,
+              partialPreview: null,
+              delivery: null,
+              requirements: ports.candidateRequirements([], reviewed.id),
+              selectedCandidateId: reviewed.id,
+            });
+            return true;
+          }
+        }
+        const isClean = verdict.state === 'clean' && verdict.doubts.length === 0;
+        const headline = isClean
+          ? (verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
+          : (verdict.state === 'look' && verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
+              ? LAYER_PROGRAM_COPY.verdictLook : verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+        const metIds = isClean ? steered.intent.map(item => item.id) : [];
+        const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
+        ports.set({
+          phase: isClean ? 'ready' : 'partial',
+          terminalReason: isClean ? 'accepted' : 'budget-minor',
+          summary: headline,
+          unmet: Object.freeze(verdict.doubts.map(d => d.note)),
+          layerProgram: steered,
+          layerProgramVerdict: verdict,
+          steerEpoch: steerEpochAtStart,
+          partialPreview: null,
+          requirements: ports.candidateRequirements(metIds, reviewed.id),
+          delivery: ports.deliveryOf(reviewed, isClean ? 'accepted' : 'minor', isClean ? null : 'look', {
+            gate: ports.settledGate(reviewed),
+            rank: [],
+          }),
+          selectedCandidateId: reviewed.id,
+        });
+        return true;
+      } finally {
+        lifecycleSignal?.removeEventListener('abort', abandon);
+        if (activeSession.abortSteer === abandon) activeSession.abortSteer = undefined;
+        if (steerNativeRead === nativeRead) steerNativeRead = null;
+        // Every exit that staged no draft leaves the program as it was, unless something newer replaced it.
+        if (!staged && steerIsCurrent() && activeSession.program === steered) restorePrevious();
       }
-      const isClean = verdict.state === 'clean' && verdict.doubts.length === 0;
-      const headline = isClean
-        ? (verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
-        : (verdict.state === 'look' && verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
-            ? LAYER_PROGRAM_COPY.verdictLook : verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
-      const metIds = isClean ? steered.intent.map(item => item.id) : [];
-      const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
-      ports.set({
-        phase: isClean ? 'ready' : 'partial',
-        terminalReason: isClean ? 'accepted' : 'budget-minor',
-        summary: headline,
-        unmet: Object.freeze(verdict.doubts.map(d => d.note)),
-        layerProgram: steered,
-        layerProgramVerdict: verdict,
-        steerEpoch: steerEpochAtStart,
-        partialPreview: null,
-        requirements: ports.candidateRequirements(metIds, reviewed.id),
-        delivery: ports.deliveryOf(reviewed, isClean ? 'accepted' : 'minor', isClean ? null : 'look', {
-          gate: ports.settledGate(reviewed),
-          rank: [],
-        }),
-        selectedCandidateId: reviewed.id,
-      });
-      return true;
     };
 
     const deliverRetainedDraft = async (
