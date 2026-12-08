@@ -11,7 +11,7 @@ import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTran
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
-import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GeneralImageLayerSourceTransportError } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { renderNativeLayerRoi } from '@/lib/automation/generalImage/layerProgramRunner';
 import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
@@ -1981,5 +1981,105 @@ describe('deterministic removal finalist choice', () => {
     const fixture = texturedMarkFixture();
     const result = await compete(fixture[a], fixture[b], noisyRanker(a === 'ghosted' ? 0 : 1));
     expect(result.winner.proposal.id).toBe(proposals[a === 'textured' ? 0 : 1]!.id);
+  });
+});
+
+describe('a candidate whose worker connection drops', () => {
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+  const interrupted = () => new GeneralImageLayerSourceTransportError('The local fill connection was interrupted.');
+  const inverted: RunSourceFn = async (_source, crop) =>
+    ({ ...crop, data: crop.data.map((value, index) => index % 4 === 3 ? value : 255 - value) });
+  const compete = (runSource: RunSourceFn, extra: Partial<RunLayerCompetitionInput> = {}) => {
+    const { marked, matte } = makePeriodicStripedRaster(120, 96);
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: false, inpaintLamaAvailable: true, markRemovalAvailable: false });
+    expect(proposals.map(proposal => proposal.sourceKind)).toEqual(['fill:match-ring', 'inpaint:lama']);
+    return { proposals, pending: runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource, proposals, sharePreviews: false, ...extra,
+    }) };
+  };
+  const summary = (result: Awaited<ReturnType<typeof runLayerCompetition>>) => ({
+    winner: result?.winner.proposal.id,
+    candidates: result?.candidates.map(candidate => candidate.proposal.id),
+    refused: result?.refused.map(({ proposal, sourceKind, reason }) => [proposal.id, sourceKind, reason]),
+  });
+
+  it('records it as refused and keeps the candidate that rendered', async () => {
+    const render = vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
+      if ('inpaint' in source) throw interrupted();
+      return runSource(source, crop, alpha, ring);
+    });
+    const { proposals, pending } = compete(render);
+    expect(summary(await pending)).toEqual({
+      winner: proposals[0]!.id,
+      candidates: [proposals[0]!.id],
+      refused: [[proposals[1]!.id, 'inpaint:lama', 'The image worker connection was interrupted for this candidate.']],
+    });
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+
+  it('still throws when no candidate rendered', async () => {
+    const error = interrupted();
+    await expect(compete(async () => { throw error; }).pending).rejects.toBe(error);
+    const refusedAndInterrupted: RunSourceFn = async source => {
+      if ('inpaint' in source) throw error;
+      throw new SourceUnavailableError('fill:match-ring', 'Surround-matched fill requires unmasked pixels around the target.');
+    };
+    await expect(compete(refusedAndInterrupted).pending).rejects.toBe(error);
+  });
+
+  it('lets any other error through as before', async () => {
+    const bug = new TypeError('broken');
+    await expect(compete(async (source, crop, alpha, ring) => {
+      if ('inpaint' in source) throw bug;
+      return runSource(source, crop, alpha, ring);
+    }).pending).rejects.toBe(bug);
+  });
+
+  it('stays an abort when the signal was aborted', async () => {
+    const controller = new AbortController();
+    const { pending } = compete(async () => { controller.abort(); throw interrupted(); }, { signal: controller.signal });
+    await expect(pending).resolves.toBeNull();
+  });
+
+  it('keeps worker refusals and clean competitions unchanged', async () => {
+    const refusing: RunSourceFn = async (source, crop, alpha, ring) => {
+      if ('inpaint' in source) throw new SourceUnavailableError('inpaint:lama', 'No worker.');
+      return runSource(source, crop, alpha, ring);
+    };
+    const refused = compete(refusing);
+    expect(summary(await refused.pending)).toEqual({
+      winner: refused.proposals[0]!.id,
+      candidates: [refused.proposals[0]!.id],
+      refused: [[refused.proposals[1]!.id, 'inpaint:lama', 'No worker.']],
+    });
+    const clean = compete(async (source, crop, alpha, ring) =>
+      'inpaint' in source ? inverted(source, crop, alpha, ring) : runSource(source, crop, alpha, ring));
+    const result = await clean.pending;
+    expect(summary(result)).toEqual({
+      winner: clean.proposals[0]!.id,
+      candidates: clean.proposals.map(proposal => proposal.id),
+      refused: [],
+    });
+  });
+
+  it('still renders the queued candidates after a sibling failed with concurrency above one', async () => {
+    const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
+    const removal = { ...layer, source: { op: 'remove-mark', params: {} } } as const;
+    const proposals = proposeLayerCandidates(removal, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    const render = vi.fn<RunSourceFn>(async (_source, crop) => {
+      if (render.mock.calls.length === 1) throw interrupted();
+      await Promise.resolve();
+      return { ...crop, data: truth.data.slice() };
+    });
+    const result = await runLayerCompetition({
+      layer: removal, intent: 'Remove the mark.', baseRaster: marked, matte, runSource: render,
+      proposals, sharePreviews: false, sandboxConcurrency: 2,
+    });
+    expect(render).toHaveBeenCalledTimes(4);
+    expect(result?.candidates.map(candidate => candidate.proposal.id)).toEqual(proposals.slice(1).map(proposal => proposal.id));
+    expect(result?.refused.map(entry => entry.proposal.id)).toEqual([proposals[0]!.id]);
   });
 });

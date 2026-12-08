@@ -2,6 +2,7 @@ import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { describeLayerProgramRejection, parseGeneralImageLayerProgramContext, parseLayerProgram, generalImageLayerProgramReplyAllowed } from './layerProgramContract';
 import {
+  GeneralImageLayerSourceTransportError as LayerSourceTransportError,
   parseGeneralImageLayerSourceRequest,
   parseGeneralImageLayerSourceResult,
 } from './layerSourceProtocol';
@@ -66,7 +67,6 @@ const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
 const MAX_BUSY_RETRIES = 6;
 const REQUEST_ID_HEADER = 'X-Gimpshop-Request-Id';
-class LayerSourceTransportError extends Error {}
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
 
