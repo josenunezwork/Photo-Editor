@@ -58,7 +58,7 @@ export function GeneralImageProgress({ view, worker, now, onStop }: Readonly<Pro
   const elapsed = view.startedAt === null ? null : COPY.elapsed(current - view.startedAt);
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
-  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'border-l-2 border-ask bg-ask-muted px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : 'border-l-2 border-ask pl-2'}`}>
+  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'rounded bg-panel-raised px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : ''}`}>
     {stage ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span role="status" data-general-image-now className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] leading-4 text-primary">
         <EnergyMark view={askEnergyForPanelStage(stage)} />

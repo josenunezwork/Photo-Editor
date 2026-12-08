@@ -41,6 +41,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --energy-track:          rgba(255, 255, 255, 0.24);  /* the unfilled part of known progress */
 --energy-veil:           rgba(0, 0, 0, 0.6);         /* dark track under the light inside a photo */
 --energy-width:          3px;
+--energy-bloom:          12px;                       /* the wider, fainter band around the travelling light */
+--energy-drain:          560ms;                      /* the one flight to History after Keep */
 --energy-reach:          22px;
 --energy-turn:           3200ms;
 --energy-settle:         240ms;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ENERGY_MIN_CONTRAST, energyContrast, energyIsLit, energyLuminance, energySample, energySampleBase64Rgba, energyTints, energyView } from './energy';
+import { ENERGY_MIN_CONTRAST, energyContrast, energyIsLit, energyLuminance, energyOutline, energySample, energySampleBase64Rgba, energyTints, energyView } from './energy';
 import { energyArc, energyEdgeStyle } from './energyEdge';
 
 const fill = (count: number, rgba: readonly [number, number, number, number]) => Uint8Array.from({ length: count * 4 }, (_, i) => rgba[i % 4]!);
@@ -90,5 +90,31 @@ describe('sampling base64 RGBA without decoding it all', () => {
     expect(energySampleBase64Rgba({ width: 2, height: 2, rgbaBase64: btoa('x'.repeat(16)) }, { x: 5, y: 5, width: 2, height: 2 })).toHaveLength(0);
     expect(energySampleBase64Rgba({ width: 2, height: 2, rgbaBase64: '!!!!not base64!!' })).toHaveLength(0);
     expect(energyTints(energySampleBase64Rgba({ width: 2, height: 2, rgbaBase64: '' }))).toBeNull();
+  });
+});
+
+describe('a marked shape\'s outline', () => {
+  const mask = (width: number, height: number, inside: (x: number, y: number) => boolean) =>
+    Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 && inside((i >> 2) % width, Math.floor((i >> 2) / width)) ? 255 : 0);
+
+  it('draws white just inside the edge, near-black just outside it, and nothing anywhere else', () => {
+    const outline = energyOutline(mask(12, 12, (x, y) => x >= 3 && x <= 8 && y >= 3 && y <= 8), 12, 12)!;
+    const cell = (x: number, y: number) => [...outline.data.subarray((y * 12 + x) * 4, (y * 12 + x) * 4 + 4)];
+    expect([outline.width, outline.height]).toEqual([12, 12]);
+    expect(cell(3, 5)).toEqual([255, 255, 255, 255]);
+    expect(cell(4, 5)).toEqual([255, 255, 255, 255]);
+    expect(cell(2, 5)).toEqual([17, 17, 17, 255]);
+    expect(cell(5, 5)[3]).toBe(0);
+    expect(cell(0, 0)[3]).toBe(0);
+    expect(cell(1, 5)[3]).toBe(0);
+  });
+
+  it('works on a reduced grid for a large mask and refuses an empty or malformed one', () => {
+    const big = energyOutline(mask(2000, 1000, (x, y) => (x - 1000) ** 2 + (y - 500) ** 2 < 300 ** 2), 2000, 1000)!;
+    expect([big.width, big.height]).toEqual([640, 320]);
+    expect(big.data.some((value, index) => index % 4 === 3 && value === 255)).toBe(true);
+    expect(energyOutline(mask(8, 8, () => false), 8, 8)).toBeNull();
+    expect(energyOutline(new Uint8Array(4), 8, 8)).toBeNull();
+    expect(energyOutline(new Uint8Array(0), 0, 0)).toBeNull();
   });
 });
