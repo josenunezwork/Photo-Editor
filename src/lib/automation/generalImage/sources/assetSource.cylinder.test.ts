@@ -6,9 +6,9 @@ import {
   cylinderWrapBounds,
   detectCylindricalSurface,
   fitArtworkOnCylinder,
-} from '../cylinderSurface';
-import type { RgbCrop } from '../layerProgramTypes';
-import { paintBrandMark } from '../logoPlacement';
+} from '@/lib/automation/generalImage/cylinderSurface';
+import type { RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import { paintBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import { executeMarkReplaceSandwich, replayLocalMarkReplaceCrop } from './assetSource';
 
 const WIDTH = 220, HEIGHT = 240, CX = 110, TOP = 40, RADIUS = 70, LENGTH = 150;
