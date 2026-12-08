@@ -280,6 +280,8 @@ export interface SceneModelTools {
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly resolvePersonSelection?: (regionKey: string, signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
   readonly resolveCapabilityMask?: (capabilityId: string, signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
+  /** The device outline of the object an Ask mark points at for a removal (`GeneralImageRemovalSeed`). */
+  readonly resolveRemovalSeed?: (signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
 }
 
 export type ScenePartQuery =
