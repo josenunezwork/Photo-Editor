@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ab10143ce3069c505c0a1e4264301df16ad262e1",
-  "editorRevision": "ab10143ce3069c505c0a1e4264301df16ad262e1",
+  "qualifiedBase": "564a2b686742d1d24fa0544830b8bc39ffcd1a4d",
+  "editorRevision": "564a2b686742d1d24fa0544830b8bc39ffcd1a4d",
   "files": [
     {
       "path": "index.html",
@@ -1531,8 +1531,8 @@
     },
     {
       "path": "scripts/generalImageWorker/generativeDetailRestoration.ts",
-      "sha256": "ff91843fa43657ad5e356beab04ea9c879e3b25c4d308b5e27c17069c52e9f88",
-      "bytes": 31886
+      "sha256": "6dc60173112762d098eff3019e05a27d93ce0092f91b8447f05e2ddfc473670c",
+      "bytes": 32361
     },
     {
       "path": "scripts/generalImageWorker/generativeDriftCorrection.ts",
@@ -2921,8 +2921,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "1ad23ee7ebfaea3d4ce7f1304e61bb3a2e07045cf4e022bd5e3bcc9d8c256787",
-      "bytes": 301365
+      "sha256": "60f0325fe044a848e16bf2fcde9b1a199668723f5714bb296b09b5ad40738d15",
+      "bytes": 301634
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -5391,8 +5391,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/detailTransfer.ts",
-      "sha256": "654995a9b97fda9ebe8758f4ed4bcee3383a31a3b603b027bcf668a9675fbb6d",
-      "bytes": 63851
+      "sha256": "72458b1bfecad7fa4c3a109a7c8b90028b222f259f391084a9ed1e083daa2b00",
+      "bytes": 64429
     },
     {
       "path": "src/lib/automation/generalImage/diagnosticCandidateProtocol.ts",
