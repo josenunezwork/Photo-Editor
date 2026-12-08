@@ -55,6 +55,13 @@ export interface GuidedPatchFillResult {
   readonly validSources: number;
   /** Whether the screened Poisson seam correction ran. */
   readonly seamBlended: boolean;
+  /**
+   * The window held an excluded or transparent pixel, so the shading blur, drift measure and texture search gave
+   * excluded and clamped pixels no weight.
+   */
+  readonly contextMasked: boolean;
+  /** The hole touched an excluded pixel and was aligned to the unprotected ring by a median linear-light offset. */
+  readonly seamAligned: boolean;
   /** Amplification applied to the voted grain (1 = none). */
   readonly grainGain: number;
 }
@@ -73,6 +80,34 @@ function gaussianKernel(sigma: number): Float32Array {
     sum += weight;
   }
   return kernel.map(weight => weight / sum);
+}
+
+/**
+ * Normalised (masked) Gaussian: blur(plane x weight) / blur(weight), so zero-weight pixels never shape the result. A
+ * pixel with no weighted neighbour keeps its own value. Returns the blur for one weight map.
+ */
+function maskedBlur(weight: Float32Array, width: number, height: number, kernel: Float32Array) {
+  const den = blur(weight, width, height, kernel);
+  return (plane: Float32Array): Float32Array => {
+    const num = blur(plane.map((v, i) => v * weight[i]!), width, height, kernel);
+    return num.map((v, i) => (den[i]! > 1e-4 ? v / den[i]! : plane[i]!));
+  };
+}
+
+const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+});
+
+function linearToSrgbByte(linear: number): number {
+  const c = Math.max(0, Math.min(1, linear));
+  return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+}
+
+function median(values: number[]): number {
+  values.sort((a, b) => a - b);
+  const mid = values.length >> 1;
+  return values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2;
 }
 
 /** Separable Gaussian with clamped edges. */
@@ -237,8 +272,16 @@ export function guidedPatchFill(
     if (guideTextureRatio >= settings.maxGuideTextureRatio) return decline('The guide already keeps the surround grain.');
   }
 
+  // Beside a protected part or a transparent edge, excluded and clamped pixels get no weight in the shading split, so a
+  // dark strap or a white rim never bleeds into the fill. A window without an excluded pixel keeps the plain blur.
+  let contextMasked = false;
+  for (let i = 0; i < count && !contextMasked; i++) if (excluded[i]) contextMasked = true;
+  const lowOf = contextMasked
+    ? maskedBlur(Float32Array.from(excluded, (e, i) => (e || clamp[i] ? 0 : 1)), ww, wh, kernel)
+    : (plane: Float32Array) => blur(plane, ww, wh, kernel);
+
   // Grain image: frame minus its shading, offset to mid-grey, so the search matches texture whatever the lighting.
-  const compLow = compRgb.map(plane => blur(plane, ww, wh, kernel));
+  const compLow = compRgb.map(lowOf);
   const detail = new Uint8ClampedArray(count * 4);
   for (let i = 0; i < count; i++) {
     for (let c = 0; c < 3; c++) detail[i * 4 + c] = Math.round(compRgb[c]![i]! - compLow[c]![i]! + 128);
@@ -249,6 +292,7 @@ export function guidedPatchFill(
   const small = Math.max(right - left + 1, bottom - top + 1) <= 24;
   const { image, validSources } = inpaintDetailed({ width: ww, height: wh, data: detail }, inHole, {
     patchSize: small ? 5 : 7, iterations: small ? 5 : 6, seed: options.seed ?? 1, excludeSourceMask: sourceExclusion,
+    ...(contextMasked ? { ignoreExcludedContext: true } : {}),
   });
   if (validSources < settings.minSourcePatches) return decline('No clean textured source patch is near the hole.');
 
@@ -285,7 +329,9 @@ export function guidedPatchFill(
   }
   let fused = draftData;
   let seamBlended = false;
-  if (!touchesExcluded) {
+  let seamAligned = false;
+  if (touchesExcluded) seamAligned = alignToUnprotectedRing(draftData, inHole, (i: number) => !inHole[i] && !excluded[i] && !clamp[i], ww, wh);
+  else {
     try {
       const seam = screenedPoissonBlend({ width: ww, height: wh, data: draftData }, inHole.map(v => v ? 255 : 0));
       if (seam.raster.data !== draftData) {
@@ -300,8 +346,8 @@ export function guidedPatchFill(
   const fusedRgb = planes(fused, count);
   const fillTextureRatio = surroundGrain > 0
     ? grain(luma(fusedRgb, count), ww, wh, kernel, i => inHole[i] === 1) / surroundGrain : 0;
-  const guideLow = planes(guideData, count).map(plane => blur(plane, ww, wh, kernel));
-  const fusedLow = fusedRgb.map(plane => blur(plane, ww, wh, kernel));
+  const guideLow = planes(guideData, count).map(lowOf);
+  const fusedLow = fusedRgb.map(lowOf);
   let drift = 0;
   for (let i = 0; i < count; i++) {
     if (!inHole[i]) continue;
@@ -330,7 +376,45 @@ export function guidedPatchFill(
     result: Object.freeze({
       crop: Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: out }),
       holePixels, surroundGrain, guideTextureRatio, fillTextureRatio, shadingDrift, clampedSourcePixels, validSources,
-      seamBlended, grainGain: gain,
+      seamBlended, contextMasked, seamAligned, grainGain: gain,
     }),
   };
+}
+
+/** Fewest unprotected ring pixels a seam alignment trusts. */
+const MIN_ALIGNMENT_RING = 8;
+
+/**
+ * With the seam solve skipped (it would pull an excluded neighbour's colour in), shifts the whole fill by the median
+ * linear-light step between the unprotected ring pixels and the hole pixels they touch. Edits `draft` in place; false
+ * when too few ring pixels are unprotected to measure the step.
+ */
+function alignToUnprotectedRing(
+  draft: Uint8Array, inHole: Uint8Array, unprotected: (i: number) => boolean, width: number, height: number,
+): boolean {
+  const steps: [number[], number[], number[]] = [[], [], []];
+  for (let i = 0; i < inHole.length; i++) {
+    if (!unprotected(i)) continue;
+    const x = i % width, y = Math.floor(i / width);
+    let n = 0;
+    const sum = [0, 0, 0];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height || !inHole[ny * width + nx]) continue;
+        const j = ny * width + nx;
+        for (let c = 0; c < 3; c++) sum[c] += SRGB_TO_LINEAR[draft[j * 4 + c]!]!;
+        n++;
+      }
+    }
+    if (!n) continue;
+    for (let c = 0; c < 3; c++) steps[c]!.push(SRGB_TO_LINEAR[draft[i * 4 + c]!]! - sum[c]! / n);
+  }
+  if (steps[0].length < MIN_ALIGNMENT_RING) return false;
+  const offset = steps.map(median);
+  for (let i = 0; i < inHole.length; i++) {
+    if (!inHole[i]) continue;
+    for (let c = 0; c < 3; c++) draft[i * 4 + c] = linearToSrgbByte(SRGB_TO_LINEAR[draft[i * 4 + c]!]! + offset[c]!);
+  }
+  return true;
 }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
@@ -5,7 +6,7 @@ import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operatio
 import { GUIDED_PATCH_FILL, guidedPatchFill } from './guidedPatchFill';
 import { proposeLayerCandidates, runLayerCompetition, runSource } from './index';
 
-const calls = vi.hoisted(() => ({ fill: 0, accepted: 0, disabled: false }));
+const calls = vi.hoisted(() => ({ fill: 0, accepted: 0, disabled: false, log: [] as string[] }));
 vi.mock('./guidedPatchFill', async importOriginal => {
   const original = await importOriginal<typeof import('./guidedPatchFill')>();
   return {
@@ -15,10 +16,36 @@ vi.mock('./guidedPatchFill', async importOriginal => {
       if (calls.disabled) return { ok: false, declined: 'disabled by test' };
       const outcome = original.guidedPatchFill(...args);
       if (outcome.ok) calls.accepted++;
+      calls.log.push(`${expect.getState().currentTestName ?? ''} | excluded=${excludedInWindow(...args)} | ${outcomeDigest(outcome)}`);
       return outcome;
     },
   };
 });
+
+/** Whether the fill's surround window holds an excluded or transparent non-hole pixel (mirrors its window rule). */
+function excludedInWindow(...[frame, , roi, hole, options]: Parameters<typeof guidedPatchFill>): boolean {
+  let left = roi.width, top = roi.height, right = -1, bottom = -1;
+  for (let i = 0; i < hole.length; i++) {
+    if (!hole[i]) continue;
+    const x = i % roi.width, y = Math.floor(i / roi.width);
+    left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
+  }
+  if (right < 0) return false;
+  const pad = Math.min(64, Math.max(16, Math.round(0.75 * Math.max(right - left + 1, bottom - top + 1))));
+  for (let fy = Math.max(0, roi.y + top - pad); fy < Math.min(frame.height, roi.y + bottom + 1 + pad); fy++) {
+    for (let fx = Math.max(0, roi.x + left - pad); fx < Math.min(frame.width, roi.x + right + 1 + pad); fx++) {
+      const rx = fx - roi.x, ry = fy - roi.y, f = fy * frame.width + fx;
+      if (rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && hole[ry * roi.width + rx]) continue;
+      if (options?.excludedFrame?.[f] || frame.data[f * 4 + 3]! < 240) return true;
+    }
+  }
+  return false;
+}
+
+function outcomeDigest(outcome: ReturnType<typeof guidedPatchFill>): string {
+  if (!outcome.ok) return `declined: ${outcome.declined}`;
+  return createHash('sha256').update(outcome.result.crop.data).digest('hex').slice(0, 16);
+}
 
 const width = 160, height = 120;
 
@@ -332,6 +359,8 @@ describe('guided-patch competition candidate', () => {
       if (r! > 200 && g! < 60 && b! > 200) magenta++;
     }
     expect(magenta).toBe(0);
+    const personError = truthError(truth, guided!.raster.data, alpha);
+    console.info(`[compete.guidedPatch] person neighbour guided truth total/lo/hi=${personError.total.toFixed(2)}/${personError.lo.toFixed(2)}/${personError.hi.toFixed(2)}`);
     const native = { width: width * 2, height: height * 2, data: new Uint8Array(width * height * 16) };
     const base = plant(truth, alpha);
     for (let y = 0; y < native.height; y++) {
@@ -355,3 +384,29 @@ describe('guided-patch competition candidate', () => {
     expect(written).toBeGreaterThan(0);
   });
 });
+
+describe('guidedPatchFill byte identity', () => {
+  it('reproduces main on every fixture call above whose window holds no excluded pixel', () => {
+    console.info(`[guidedPatchFill.identity]\n${calls.log.join('\n')}`);
+    expect(calls.log).toEqual(MAIN_FIXTURE_DIGESTS);
+  });
+});
+
+/** Every guidedPatchFill call made above, measured on main (8b14e4dd7). Only a call whose window holds an excluded pixel may move. */
+const MAIN_FIXTURE_DIGESTS: readonly string[] = [
+  'guidedPatchFill > restores wood grain over a smoothed guide, keeps its shading and writes only hole pixels | excluded=false | 339951f459a26b92',
+  'guidedPatchFill > restores cardboard grain over a smoothed guide, keeps its shading and writes only hole pixels | excluded=false | e0fed0641609c927',
+  'guidedPatchFill > restores fabric grain over a smoothed guide, keeps its shading and writes only hole pixels | excluded=false | e02c0e1eeb937543',
+  'guidedPatchFill > reports truth error against a membrane guide that never saw the hidden pixels | excluded=false | 04d762f01a8d4834',
+  'guidedPatchFill > reports truth error against a membrane guide that never saw the hidden pixels | excluded=false | ad82fcd56f6ad94b',
+  'guidedPatchFill > reports truth error against a membrane guide that never saw the hidden pixels | excluded=false | 91291668df985ed4',
+  'guidedPatchFill > never copies an adjacent screw head or label edge into the fill | excluded=false | e1b4115ae15e43ad',
+  'guidedPatchFill > never copies an adjacent screw head or label edge into the fill | excluded=false | e1b4115ae15e43ad',
+  'guidedPatchFill > declines on a plain surround and on a guide that already keeps the grain | excluded=false | declined: The surround is plain; the guide needs no grain.',
+  'guidedPatchFill > declines on a plain surround and on a guide that already keeps the grain | excluded=false | declined: The guide already keeps the surround grain.',
+  'guided-patch competition candidate > competes beside LaMa on wood and lowers the winner truth error | excluded=false | 339951f459a26b92',
+  'guided-patch competition candidate > competes beside LaMa on cardboard and lowers the winner truth error | excluded=false | e0fed0641609c927',
+  'guided-patch competition candidate > competes beside LaMa on fabric and lowers the winner truth error | excluded=false | e02c0e1eeb937543',
+  'guided-patch competition candidate > adds nothing over a plain surround, so the competition is unchanged there | excluded=false | declined: The surround is plain; the guide needs no grain.',
+  'guided-patch competition candidate > never copies a person touching the mark and keeps native Keep inside the mark | excluded=true | ac6a7c1533a4862a', // main ddec4b2e47ebd21b; truth total/lo/hi 10.72/3.71/8.68 -> 9.28/2.40/7.85
+];
