@@ -53,7 +53,9 @@ export function readSubjectBackgroundRequest(
   options?: Readonly<{ studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
 ): readonly SubjectBackgroundRequest[] | null {
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
-  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  // “The background behind it” is the background: the subject it sits behind is the subject or the marked area.
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text)
+    .replace(/\b(background|backdrop) (?:behind|around) (?:it|this|that|them)\b/u, '$1');
   const recolor = readSubjectRecolor(text);
   if (recolor) return Object.freeze([{ target: 'subject', operations: [], recolor }]);
   // Face words name the face target below; "the face" is not the whole subject.

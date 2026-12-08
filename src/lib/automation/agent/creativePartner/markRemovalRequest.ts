@@ -44,7 +44,7 @@ const COLOUR_WORD = /^(?:orange|yellow|green|blue|purple|pink|brown|black|white|
 const NAME_WORD = /^[\p{L}\p{N}](?:[\p{L}\p{N}'-]|\.(?=[\p{L}\p{N}]))*[™®]?$/u;
 const SCOPE_WORD = /^(?:of|the|a|an|this|that|these|those|with|without|for|to|by|from|in|on|at|off|near|over|under|around|behind|above|below|inside|outside|across|between|its|all|every|each|both|any|some|other|another|it|them|not|no|only|just|top|bottom|upper|lower|left|right|part|half|edge|rest|product|item|subject|door|front|back|side|panel|body|lid|box|package|packaging|locker|mailbox|cabinet|unit|case|wall|handle|logo|logos|badge|badges|emblem|emblems|text|watermark|watermarks)$/u;
 
-const MARKED_AREA_REMOVAL = /^(?:remove|erase|delete|get rid of|wipe out) (?:(?:this|that|it)|(?:(?:the|this|that) )?(?:(?:marked|brushed|small|red) )*(?<noun>mark|stamp|label|sticker|note|writing|caption|logo|watermark|text|lettering|words|area))(?: here| (?:in|from) (?:this|the marked|the brushed) area)?$/u;
+const MARKED_AREA_REMOVAL = /^(?:remove|erase|delete|get rid of|wipe out) (?:(?:this|that|it)|(?:(?:the|this|that) )?(?:(?:marked|brushed|small|red) )*(?<noun>mark|stamp|label|sticker|note|writing|caption|logo|watermark|text|lettering|words|area|dust|specks?|spots?|scratch(?:es)?|smudges?|stains?|blemish(?:es)?|crumbs?|hairs?|lint|dirt|object|thing))(?: here| (?:in|from) (?:this|the marked|the brushed) area)?$/u;
 
 export function readMarkRemovalRequest(words: string, context: MarkRemovalReadingContext = {}): MarkRemovalRequest | null {
   // The repair already proves the complement of its footprint, so a keep-the-rest clause, or one trailing keep
