@@ -48,6 +48,13 @@ describe('smoothBackdropCutout', () => {
     expect(cut.alpha[250 * W + 330]).toBe(0);
   });
 
+  it('refuses a hard-edged cast shadow slab beside the foot instead of releasing it as product', () => {
+    // A crisp, slightly warmer shadow lying to the right of the product's foot: it has an edge, so the outline takes it in.
+    const slab: Paint = (x, y, rgb) => { if (x > 240 && x < 345 && y > 247 && y < 265) { rgb[0] *= 0.87; rgb[1] *= 0.83; rgb[2] *= 0.79; } };
+    const cut = smoothBackdropCutout(render((x, y, rgb) => { slab(x, y, rgb); product(x, y, rgb); }));
+    expect('refusal' in cut && cut.refusal).toBe('ambiguous-shadow');
+  });
+
   it('reads through flat letterbox bars', () => {
     const cut = smoothBackdropCutout(render(product, 60));
     if ('refusal' in cut) throw new Error(cut.refusal);

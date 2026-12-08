@@ -55,6 +55,10 @@ export const SMOOTH_BACKDROP = Object.freeze({
   shadowRegionShare: 0.3,
   /** Shadow: every channel between these multiples of the backdrop beside it, and within this spread of each other. */
   shadowMinimumRatio: 0.4, shadowMaximumRatio: 0.97, shadowMaximumSpread: 0.08,
+  /** A low part up to this share of the product's height thick, and at least this share of its pixels, may be a cast shadow slab. */
+  shadowSlabHeight: 0.08, shadowSlabShare: 0.003,
+  /** A slab's channels may sit this far apart: a shadow on a warm backdrop is also more saturated (0.082 on the lamp). */
+  shadowSlabSpread: 0.12,
   /** Matte pieces below this share of the frame are dropped. */
   minimumPieceShare: 0.0005,
   /** Share of a border row or column that must hold the bar colour, and the least step that ends a bar. */
@@ -327,7 +331,7 @@ export function smoothBackdropCutout(source: PixelBuffer): SmoothBackdropCutout 
       // either, so it is not guessed.
       const ratios = [0, 1, 2].map(c => (mean[c]! / region.pixels) / Math.max(1, beside[c]! / besideCount));
       const low = Math.min(...ratios), high = Math.max(...ratios);
-      if (high <= limits.shadowMaximumRatio && low >= limits.shadowMinimumRatio && high - low <= limits.shadowMaximumSpread) {
+      if (high <= limits.shadowMaximumRatio && low >= limits.shadowMinimumRatio && high - low <= limits.shadowSlabSpread) {
         return { quietBackdrop, refusal: 'ambiguous-shadow', measures: { low, high, level, borderEdgeShare } };
       }
     }
@@ -407,6 +411,37 @@ export function smoothBackdropCutout(source: PixelBuffer): SmoothBackdropCutout 
           const i = y * width + x;
           if (partLabels[i] === part.id) piece[i] = 0;
         }
+      }
+    }
+  }
+
+  // A wider cast shadow is not thin, so it survives the step above as a slab beside the foot (seen on a lamp on beige:
+  // the release carried a hard-edged beige patch). A low part up to `shadowSlabHeight` of the product's height thick
+  // that reads as the backdrop darkened evenly is too big to drop by colour alone, so the photo is refused instead.
+  {
+    let top = height, bottom = -1, productPixels = 0;
+    for (let i = 0; i < n; i += 1) if (piece[i]) { const y = (i - (i % width)) / width; if (y < top) top = y; if (y > bottom) bottom = y; productPixels += 1; }
+    const radius = Math.max(limits.shadowThinRadius + 1, Math.round((bottom - top) * limits.shadowSlabHeight / 2));
+    const thick = dilate(erode(piece, width, height, radius), width, height, radius + 1);
+    const slim = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) slim[i] = piece[i] && !thick[i] ? 1 : 0;
+    const foot = bottom - (bottom - top) * limits.shadowFootShare;
+    const slimParts = labelComponents(slim, width, height), partLabels = slimParts.labels;
+    for (const part of slimParts.components) {
+      const { box } = part;
+      if (part.pixels < productPixels * limits.shadowSlabShare || box.y < foot) continue;
+      const own = [0, 0, 0], near = [0, 0, 0];
+      let nearCount = 0;
+      for (let y = Math.max(0, box.y - 12); y < Math.min(height, box.y + box.height + 12); y += 1) for (let x = Math.max(0, box.x - 12); x < Math.min(width, box.x + box.width + 12); x += 1) {
+        const i = y * width + x;
+        if (partLabels[i] === part.id) { own[0]! += rgb[i * 3]!; own[1]! += rgb[i * 3 + 1]!; own[2]! += rgb[i * 3 + 2]!; }
+        else if (found.backdrop[i]) { near[0]! += rgb[i * 3]!; near[1]! += rgb[i * 3 + 1]!; near[2]! += rgb[i * 3 + 2]!; nearCount += 1; }
+      }
+      if (!nearCount) continue;
+      const ratios = [0, 1, 2].map(c => (own[c]! / part.pixels) / Math.max(1, near[c]! / nearCount));
+      const low = Math.min(...ratios), high = Math.max(...ratios);
+      if (high <= limits.shadowMaximumRatio && low >= limits.shadowMinimumRatio && high - low <= limits.shadowSlabSpread) {
+        return { quietBackdrop, refusal: 'ambiguous-shadow', measures: { low, high, slabShare: part.pixels / productPixels, level, borderEdgeShare } };
       }
     }
   }
