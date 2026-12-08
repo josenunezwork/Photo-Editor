@@ -1,0 +1,6 @@
+{
+  "lane": "tl9-tier0sweep",
+  "files": ["src/lib/automation/generalImage/methodLocalSubject.ts"],
+  "kind": "equivalent",
+  "reason": "deriveClassicalSubject now measures estimateStudioSweepField(working) explicitly and passes it to studioSweepCutout, which previously computed the same default argument itself, and returns that field as a new optional `sweep` result field. Evidence, mattes, working raster and every existing field are unchanged; methodLocalSubject, methodLocalCatalog and subjectBackgroundFill suites pass unedited and sceneModelBuilder.tier0Sweep.test.ts pins main's tier-0 models on six synthetic scenes."
+}
