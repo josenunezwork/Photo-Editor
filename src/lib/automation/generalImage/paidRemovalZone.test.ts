@@ -156,3 +156,25 @@ describe('paid removal zone', () => {
     expect(result.outsideChanged).toBeGreaterThan(0);
   });
 });
+
+describe('relight band near an interior crop side', () => {
+  // Live check 10 (cable photo): the band was cut along the crop line less a margin, so the zone ended in a long straight
+  // side; the plug's shadow ran across it and the removal left a rectangular step there.
+  it('follows the zone shape inward instead of ending in a straight cut along the crop side', () => {
+    const w = 400, h = 400;
+    const core = new Uint8Array(w * h);
+    for (let y = 150; y < 250; y++) for (let x = 150; x < 250; x++) if (Math.hypot(x - 200, y - 200) <= 40) core[y * w + x] = 255;
+    const built = buildRemovalZone({ width: w, height: h, core, haloPx: 4, anchorPx: 24, relightPer1024Px: 400 });
+    expect(built?.relightPx).toBeGreaterThan(24);
+    const z = built!, rw = z.roi.width;
+    // Longest run of zone pixels on any row or column, among the rows/columns within 2 px of the zone's outer extent.
+    let maxY = -1, maxX = -1;
+    for (let i = 0; i < z.zone.length; i++) if (z.zone[i]) { maxY = Math.max(maxY, Math.floor(i / rw)); maxX = Math.max(maxX, i % rw); }
+    const run = (cells: number[]) => { let best = 0, cur = 0; for (const c of cells) { cur = c ? cur + 1 : 0; best = Math.max(best, cur); } return best; };
+    const row = run(Array.from({ length: rw }, (_, x) => z.zone[(maxY - 1) * rw + x]!));
+    const col = run(Array.from({ length: z.roi.height }, (_, y) => z.zone[y * rw + maxX - 1]!));
+    // A round zone's extreme rows are short arcs; the straight cut made them the band's full width (> 100 px).
+    expect(row).toBeLessThan(40);
+    expect(col).toBeLessThan(40);
+  });
+});

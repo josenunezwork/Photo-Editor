@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { composeGenerativeZone, composePaidCarrierResult, weightGenerativeSoftZone } from './composePaidCarrierResult';
+import { composeGenerativeZone, composePaidCarrierResult, ringGrainScope, weightGenerativeSoftZone } from './composePaidCarrierResult';
 
 // Synthetic textured surface: a dark mark in the tight core, a cast-shadow halo ring around it inside the soft zone,
 // and a protected print the generated carrier also changes. softZone is a new input: before it existed the protected
@@ -163,4 +163,19 @@ it('carries the generated surface across the core rim, so a faint dark outline b
   const inside = band(r - 4, r), rim = band(r, r + 2), beyond = band(r + 2, r + 5);
   expect(Math.abs(rim - inside)).toBeLessThan(1.5);
   expect(Math.abs(rim - beyond)).toBeLessThan(1.5);
+});
+
+it('reads ring-grain statistics outside the whole soft zone and grains only where the scope wrote', () => {
+  // Live check 10 (cable photo): with the write scope as the grain mask, its "exterior" was kept source inside the zone
+  // (shadow edges); the grain went to quilt mode and stamped dark stipple over the fill.
+  const n = 16, lock = new Uint8Array(n * 4), zoneRgba = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { if (i >= 4 && i < 8) lock[i * 4 + 3] = 255; if (i >= 2 && i < 12) zoneRgba[i * 4 + 3] = 255; }
+  const restoration = Float32Array.from({ length: n }, () => 0.95);
+  const plain = ringGrainScope(lock, null, restoration);
+  expect(plain.mask).toBe(lock);
+  expect(plain.generatedWeight).toBe(restoration);
+  const soft = ringGrainScope(lock, zoneRgba, restoration);
+  expect(soft.mask).toBe(zoneRgba);
+  expect(Array.from(soft.generatedWeight!).map(v => Math.round(v * 100) / 100)).toEqual(Array.from({ length: n }, (_, i) => i >= 4 && i < 8 ? 0.95 : 0));
+  expect(Array.from(ringGrainScope(lock, zoneRgba, undefined).generatedWeight!)).toEqual(Array.from({ length: n }, (_, i) => i >= 4 && i < 8 ? 1 : 0));
 });
