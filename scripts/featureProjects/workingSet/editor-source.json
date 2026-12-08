@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d5c06ed8c4d6ae66c27f20b26e285380c7c16338",
-  "editorRevision": "d5c06ed8c4d6ae66c27f20b26e285380c7c16338",
+  "qualifiedBase": "9ea8046bb44cad639e39f406d40f6b0d6eadb9c0",
+  "editorRevision": "9ea8046bb44cad639e39f406d40f6b0d6eadb9c0",
   "files": [
     {
       "path": "index.html",
@@ -2966,8 +2966,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "757a0f9025b141ce08071294f9c51f408b03e554a42a400e1e30a890bef4aac9",
-      "bytes": 265679
+      "sha256": "2f9cb7f180a42f2bc91f8d4666d7e5238a882ab1fbe89dbfed7a1b2cbf7a6fe0",
+      "bytes": 266400
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3146,8 +3146,8 @@
     },
     {
       "path": "src/engine/gpuPaint.ts",
-      "sha256": "5dbf4c228e8165aa7173a41d46d53bfa5a9f72f3ede05618813e24352708f9dc",
-      "bytes": 42044
+      "sha256": "37623d8ccc9f2bd200bf9ab8be9e9412c2d7198a903ee84687d364e254dce77d",
+      "bytes": 46443
     },
     {
       "path": "src/engine/groupCompositing.ts",
@@ -10741,8 +10741,8 @@
     },
     {
       "path": "src/state/layerResourceBridge.ts",
-      "sha256": "acc0a82a67d2599065e2953a2e58cc4ffe37320f677549be17bb81ad857fdf66",
-      "bytes": 12032
+      "sha256": "6744f220577795715d09bbd72b4f187799d8188d039e423efeb9c7c2bee97e75",
+      "bytes": 12289
     },
     {
       "path": "src/state/layerStateHelpers.ts",
@@ -10906,8 +10906,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "2218a4657b527744083454fb333ada9d0b5c893993e4319fae3d5d49f0edf35c",
-      "bytes": 52322
+      "sha256": "c9a51b75d14ec74f14cd64da94056cc98b4f5867857aea1d70d31d45771ff255",
+      "bytes": 54952
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -10958,6 +10958,11 @@
       "path": "src/tools/paint/spotHeal.ts",
       "sha256": "191fbb11b1a0d1d458c389007849fbf64c55c0780a6f6ffe8a578fd546fa3b5b",
       "bytes": 14116
+    },
+    {
+      "path": "src/tools/paint/strokeSelectionClip.ts",
+      "sha256": "9b602084b37acd82000aa4c54a7176aac2d976d85fc10de2d651eff5e5128b51",
+      "bytes": 3668
     },
     {
       "path": "src/tools/paint/strokeSmoothing.ts",
@@ -13651,8 +13656,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "b450925e7f1f4b5805a700454bf5b7eddeded55a943221a9dbc8890c2782ab9a",
-      "bytes": 331677
+      "sha256": "88fed7c2b8e834d33675d780d48cfa9b5a25ada1abd95c6292ec7e6db85eebd7",
+      "bytes": 331882
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
