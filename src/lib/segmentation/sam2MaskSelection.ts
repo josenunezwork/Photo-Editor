@@ -10,11 +10,12 @@
 //   best-scoring wall (the spike's argmax fallback let a white backdrop through on a white-on-white sneaker).
 // - Stroke, "rule E": one decode per sampled stroke point, the click rule per point, then the union. A point whose
 //   mask is frame-sized, touches three edges, or covers more than three times the median of the others landed on
-//   the background and is dropped. So is a point whose mask holds under three quarters as many of the stroke's
-//   points as the best one does: a stroke that runs off the object onto a table or floor (the spike's vase; the
-//   Ask proof's mug, 5 points on the mug and 3 on the table) leaves its tail on a neighbour the person did not mean,
-//   and a union would edit it. Dropping a minority part instead only shrinks the mask, and Ask's Brush gate then
-//   keeps the stroke as brushed. A stroke split evenly across two objects keeps both for that gate to judge.
+//   the background and is dropped. The rest vote: masks that overlap (half of the smaller one inside the other)
+//   form one object; the object most points landed on wins, and another survives only if nearly as many points
+//   landed on it (a stroke split evenly across two objects keeps both for Ask's Brush gate to judge). So the tail of
+//   a mug scribble that ran onto the table (5 points on the mug, 3 on the table, measured) is dropped, and so is a
+//   point that fell on the fabric inside a headphone band. Inside an object seen by three or more points, a pixel
+//   needs two of them: one point's loose hull (headphones plus a rim of fabric, measured) adds nothing alone.
 // - Both: holes enclosed by the mask and smaller than 1 % of its area are filled (model speckle in texture; a mug
 //   handle's hole is larger and stays), and loose islands under 1 % that hold no prompt point are removed.
 //
@@ -34,8 +35,10 @@ export const PROMPT_MASK_BACKGROUND_EDGES = 3;
 export const PROMPT_MASK_IOU_FLOOR = 0.65;
 export const PROMPT_MASK_IOU_MARGIN = 0.1;
 export const PROMPT_STROKE_OUTLIER_RATIO = 3;
-/** A stroke point's mask must hold at least this share of the stroke points the best point's mask holds. */
-export const PROMPT_STROKE_MIN_SHARE_RATIO = 0.75;
+/** Two stroke points see one object when this share of the smaller mask lies inside the other. */
+export const PROMPT_STROKE_SAME_OBJECT_OVERLAP = 0.5;
+/** Another object survives only when at least this share of the winning object's point count landed on it. */
+export const PROMPT_STROKE_RUNNER_UP_RATIO = 0.75;
 export const PROMPT_MASK_HOLE_FRACTION = 0.01;
 export const PROMPT_MASK_ISLAND_FRACTION = 0.01;
 
@@ -125,8 +128,7 @@ export interface PromptPointDecode extends PromptDecode {
 }
 
 export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: number, height: number): PromptPlaneChoice | null {
-  const picks: { plane: Float32Array; coverage: number; index: number; share: number }[] = [];
-  const strokePoints = decodes.map((d) => d.point);
+  const picks: { plane: Float32Array; coverage: number; index: number; inside: Uint8Array; area: number }[] = [];
   for (const decode of decodes) {
     const stats = promptCandidateStats(decode, [decode.point], width, height);
     const k = pickClickCandidate(stats);
@@ -134,20 +136,51 @@ export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: 
     const s = stats[k]!;
     if (s.coverage > PROMPT_MASK_MAX_COVERAGE || s.edges >= PROMPT_MASK_BACKGROUND_EDGES) continue;
     const plane = candidatePlane(decode, k);
-    const share = strokePoints.filter((p) => plane[planeIndex(p, width, height)]! > 0).length / strokePoints.length;
-    picks.push({ plane, coverage: s.coverage, index: k, share });
+    const inside = new Uint8Array(PLANE);
+    let area = 0;
+    for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { inside[i] = 1; area++; }
+    picks.push({ plane, coverage: s.coverage, index: k, inside, area });
   }
   if (!picks.length) return null;
   const sorted = picks.map((p) => p.coverage).sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
   const sized = picks.filter((p) => p.coverage <= PROMPT_STROKE_OUTLIER_RATIO * median);
-  const best = Math.max(...sized.map((p) => p.share));
-  const kept = sized.filter((p) => p.share >= PROMPT_STROKE_MIN_SHARE_RATIO * best);
-  // Per-pixel maximum of logits is the union of the thresholded masks and keeps the edges smooth for upsampling.
-  const plane = kept[0]!.plane.slice();
-  for (const p of kept.slice(1)) for (let i = 0; i < PLANE; i++) if (p.plane[i]! > plane[i]!) plane[i] = p.plane[i]!;
-  return { plane, candidates: kept.map((p) => p.index), dropped: decodes.length - kept.length };
+  // Group the points by the object they saw (overlapping masks, transitively), then let the points vote.
+  const group = sized.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let i = 0; i < sized.length; i++) {
+    for (let j = i + 1; j < sized.length; j++) {
+      let shared = 0;
+      const a = sized[i]!.inside, b = sized[j]!.inside;
+      for (let p = 0; p < PLANE; p++) shared += a[p]! & b[p]!;
+      if (shared >= PROMPT_STROKE_SAME_OBJECT_OVERLAP * Math.min(sized[i]!.area, sized[j]!.area)) group[root(i)] = root(j);
+    }
+  }
+  const members = new Map<number, number[]>();
+  sized.forEach((_, i) => members.set(root(i), [...(members.get(root(i)) ?? []), i]));
+  const most = Math.max(...[...members.values()].map((m) => m.length));
+  const plane = new Float32Array(PLANE).fill(-Infinity);
+  let kept = 0;
+  const candidates: number[] = [];
+  for (const ids of members.values()) {
+    if (ids.length < PROMPT_STROKE_RUNNER_UP_RATIO * most) continue;
+    kept += ids.length;
+    const need = ids.length >= 3 ? 2 : 1;
+    for (let p = 0; p < PLANE; p++) {
+      let votes = 0, best = -Infinity, low = -Infinity;
+      for (const id of ids) {
+        const v = sized[id]!.plane[p]!;
+        if (v > 0) { votes++; if (v > best) best = v; } else if (v > low) low = v;
+      }
+      // Per-pixel maximum of logits (the union) where enough points agree; elsewhere the strongest "outside" logit.
+      const value = votes >= need ? best : votes > 0 ? Math.min(low, -1) : low;
+      if (value > plane[p]!) plane[p] = value;
+    }
+    candidates.push(...ids.map((id) => sized[id]!.index));
+  }
+  for (let p = 0; p < PLANE; p++) if (!Number.isFinite(plane[p]!)) plane[p] = -1;
+  return { plane, candidates, dropped: decodes.length - kept };
 }
 
 /**

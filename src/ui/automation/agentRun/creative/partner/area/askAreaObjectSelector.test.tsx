@@ -184,6 +184,27 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     const across = brush([{ x: 20, y: 75 }, { x: 70, y: 75 }, { x: 120, y: 75 }, { x: 180, y: 75 }]);
     await expect(resolveAskAreaBrushObject(across, new AbortController().signal)).resolves.toBeNull();
     expect(runPointObjectWorker).not.toHaveBeenCalled();
+
+    // A thin lamp arm: the stroke follows it, but most of the 22 px ring is wall. The model's lamp holds the stroke's
+    // centre line, so it is the area; the same mask from the quick pick still keeps the stroke (main's rule).
+    const arm = new Float32Array(W * H);
+    for (let y = 20; y < 140; y++) arm.fill(1, y * W + 97, y * W + 103);
+    const armStroke = [{ x: 100, y: 30 }, { x: 100, y: 70 }, { x: 100, y: 110 }, { x: 100, y: 130 }];
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: arm });
+    act(() => resetAskAreaState());
+    await expect(resolveAskAreaBrushObject(brush(armStroke), new AbortController().signal)).resolves.toBe(arm);
+    selectAskObject.mockResolvedValueOnce({ ok: false, reason: 'cpu-only' });
+    runPointObjectWorker.mockResolvedValueOnce({ mask: Float32Array.from(arm), fellBack: false });
+    act(() => resetAskAreaState());
+    await expect(resolveAskAreaBrushObject(brush(armStroke), new AbortController().signal)).resolves.toBeNull();
+
+    // A mug scribble whose tail runs well onto the table (about a third of its length): the model's mug holds most of
+    // the centre line, so the mug is the area, not the stroke.
+    const mug = objectMask();
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: mug });
+    act(() => resetAskAreaState());
+    const tail = brush([{ x: 60, y: 40 }, { x: 100, y: 80 }, { x: 140, y: 110 }, { x: 190, y: 140 }]);
+    await expect(resolveAskAreaBrushObject(tail, new AbortController().signal)).resolves.toBe(mug);
     workspace.remove();
   });
 });

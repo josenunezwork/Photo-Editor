@@ -684,7 +684,7 @@ export function AskAreaCanvasOverlay({
           onFallbackRefused: () => undefined,
           selector: { mode: 'stroke', points: stroke.points },
         });
-      });
+      }, stroke.points);
     }
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {

@@ -4,6 +4,7 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import type { AskAreaPoint } from './askAreaBrushRaster';
 import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
+import { noteAskAreaModelObject } from './askAreaBrushObject';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -104,7 +105,7 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
       points: selector.points, mode: selector.mode, signal: options.signal,
       onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, cancel),
     });
-    return result.ok ? result.mask : null;
+    return result.ok ? noteAskAreaModelObject(result.mask) : null;
   } catch {
     return null;
   } finally {

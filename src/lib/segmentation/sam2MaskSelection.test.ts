@@ -134,6 +134,30 @@ describe('stroke rule (E)', () => {
     expect(area).toBe(80 * 110);
   });
 
+  it('keeps a headphone stroke as tight as a Point pick: one loose hull and one point on the fabric add nothing', () => {
+    // Measured on the headphones demo photo: five points give the headphones, one a hull that also takes a rim of
+    // fabric, one the fabric inside the band (no overlap with the rest).
+    const tight = (cx: number, cy: number): PromptPointDecode => ({ ...decodeOf([[60, 60, 200, 200], null, null], [0.9, 0.5, 0.5]), point: at(cx, cy) });
+    const hull: PromptPointDecode = { ...decodeOf([[40, 40, 220, 220], null, null], [0.4, 0.5, 0.5]), point: at(70, 70) };
+    const fabric: PromptPointDecode = { ...decodeOf([[10, 10, 50, 50], null, null], [0.6, 0.5, 0.5]), point: at(20, 20) };
+    const choice = selectStrokePlane([tight(70, 100), tight(100, 70), tight(150, 70), tight(190, 100), tight(150, 190), hull, fabric], W, H)!;
+    expect(choice.dropped).toBe(1);
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(140 * 140);
+  });
+
+  it('keeps every part of a lamp whose points each saw a different overlapping part', () => {
+    // Measured on the lamp: arm+shade, shade, arm+base, arm+base: each pixel is seen by at least two points.
+    const armShade = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 20, 120, 200], null, null], [0.6, 0.5, 0.5]), point: at(30, cy) });
+    const armBase = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 100, 120, 250], null, null], [0.6, 0.5, 0.5]), point: at(30, cy) });
+    const choice = selectStrokePlane([armShade(30), armShade(60), armBase(150), armBase(200)], W, H)!;
+    expect(choice.dropped).toBe(0);
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(100 * 230);
+  });
+
   it('keeps both objects of a stroke split evenly between them, for the Brush gate to judge', () => {
     const left = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 100, 80, 160], null, null], [0.9, 0.5, 0.5]), point: at(50, cy) });
     const right = (cy: number): PromptPointDecode => ({ ...decodeOf([[150, 100, 210, 160], null, null], [0.9, 0.5, 0.5]), point: at(180, cy) });
