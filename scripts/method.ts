@@ -49,6 +49,7 @@ const usage = [
   '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
   '  --sources PATH,PATH|@FILE.json  Run only these exact paths relative to --in. JSON lists are limited to 1 MB.',
+  '  --witness-sources PATH,PATH|@FILE.json  Learn set marks and captions from these paths (including every --sources path).',
   '  --parameters JSON      Override the look’s bounded scalar parameters.',
   '  --jobs N               Limit worker slots (1–32), for the set scans and for photo work alike. Default: the smaller of the',
   '                         CPU count, 32 and free memory (minus 1 GiB) over each worker\'s share. A finished run resumes with no workers.',
@@ -112,14 +113,14 @@ async function readPortableMethod(path: string): Promise<unknown> {
   return JSON.parse(text);
 }
 
-async function readSources(value: string): Promise<readonly string[]> {
+async function readSources(value: string, flag = '--sources'): Promise<readonly string[]> {
   if (!value.startsWith('@')) return value.split(',');
   const bytes = await readRegularMethodFile(value.slice(1), 1024 * 1024).catch(() => {
-    throw usageError('--sources @FILE requires a regular JSON file of at most 1 MB.');
+    throw usageError(`${flag} @FILE requires a regular JSON file of at most 1 MB.`);
   });
   const sources: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   if (!Array.isArray(sources) || !sources.every(source => typeof source === 'string')) {
-    throw usageError('--sources @FILE requires a JSON array of paths.');
+    throw usageError(`${flag} @FILE requires a JSON array of paths.`);
   }
   return sources;
 }
@@ -270,13 +271,13 @@ async function main() {
   if (subcommand !== 'run') throw usageError('Choose create, margin-marks, run, proof-sheet, package or review-project.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
-    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources',
+    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources', '--witness-sources',
   ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions', '--catalogue-release']);
   if (flags.has('--catalogue-release') && flags.has('--layer-program')) {
     throw usageError('--catalogue-release cannot be combined with --layer-program.');
   }
-  if (flags.has('--sources') && flags.has('--layer-program')) {
-    throw usageError('--sources cannot be combined with --layer-program.');
+  for (const flag of ['--sources', '--witness-sources']) if (flags.has(flag) && flags.has('--layer-program')) {
+    throw usageError(`${flag} cannot be combined with --layer-program.`);
   }
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
@@ -312,6 +313,7 @@ async function main() {
     keepCaptions: flags.has('--keep-captions'),
     catalogueRelease: flags.has('--catalogue-release'),
     ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
+    ...(flags.has('--witness-sources') ? { witnessSources: await readSources(requiredFlag(flags, '--witness-sources'), '--witness-sources') } : {}),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
