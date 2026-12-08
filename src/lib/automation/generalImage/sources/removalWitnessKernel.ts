@@ -83,12 +83,10 @@ function solvePlane(xs: number[], ys: number[], zs: number[], keep: (k: number) 
 /**
  * Least-squares affine plane over the selected pixels, refit once without residuals beyond
  * 2.5 robust std (so another object in the ring does not tilt it). Null below `minSamples`.
- * `origin` places the grid inside a larger one: the fit and `at` then use the larger grid's coordinates, so a caller
- * that measures on a window of its grid gets the plane bit for bit (the sums are not translation-exact in floats).
  */
 export function fitSurroundPlane(
   values: Float32Array, select: (i: number) => boolean, width: number, height: number,
-  candidates?: Int32Array, minSamples = 48, origin: Readonly<{ x: number; y: number }> = { x: 0, y: 0 },
+  candidates?: Int32Array, minSamples = 48,
 ): SurroundPlane | null {
   const total = candidates ? candidates.length : width * height;
   const at = (t: number) => (candidates ? candidates[t]! : t);
@@ -104,7 +102,7 @@ export function fitSurroundPlane(
     if (!select(i)) continue;
     if (seen++ % stride) continue;
     const x = i % width;
-    xs.push(x + origin.x); ys.push((i - x) / width + origin.y); zs.push(values[i]!);
+    xs.push(x); ys.push((i - x) / width); zs.push(values[i]!);
   }
   const first = solvePlane(xs, ys, zs, () => true);
   if (!first) return null;

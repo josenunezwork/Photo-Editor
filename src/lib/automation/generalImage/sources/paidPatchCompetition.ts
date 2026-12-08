@@ -2,7 +2,7 @@ import type { CandidateRankerFn, PixelRect, Raster, ResolvedMatte } from '@/lib/
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
-import { interiorBlotchDominates, measureRemovalDraftDefects, type RemovalDraftDefectWitness } from './removalFloorTrigger';
+import { interiorBlotchDominates, measureRemovalDraftDefects } from './removalFloorTrigger';
 import {
   evaluateGeneratedVsLocalDraft,
   GENERATED_SELECTION_MIN_IMPROVEMENT,
@@ -79,13 +79,6 @@ export interface PaidPatchShowdown {
    * clean. On a quality tie the paid draft then wins: it fixed the defect the call was made for.
    */
   readonly localWitnessDefects?: readonly string[];
-  /**
-   * measureRemovalDraftDefects of `incumbent` and of `paid`, when the caller already has them. Each must be measured on
-   * this showdown's `before`, `matte` (its roi and alpha; the band is not read) and `core`, with or without `advisory`
-   * (it adds no kind and no score). A missing one is measured here, only when it is read.
-   */
-  readonly localWitness?: RemovalDraftDefectWitness;
-  readonly paidWitness?: RemovalDraftDefectWitness;
   /** Ignored: selection is decided at $0 on truth-free signals; kept so existing callers compile. */
   readonly rank?: CandidateRankerFn;
   readonly signal: AbortSignal;
@@ -134,8 +127,8 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
   // the margin of a clean paid patch: the quality score reads the ring, not the interior tone. When the paid draft is not
   // measurably worse and the blotch is the local draft's alone, the paid draft wins.
   if (selection.reason === 'no-measurable-improvement' && selection.improvement >= 0) {
-    const local = input.localWitness ?? measureRemovalDraftDefects({ before, draft: incumbent, matte, core });
-    const kept = input.paidWitness ?? measureRemovalDraftDefects({ before, draft: paid, matte, core });
+    const local = measureRemovalDraftDefects({ before, draft: incumbent, matte, core });
+    const kept = measureRemovalDraftDefects({ before, draft: paid, matte, core });
     if (interiorBlotchDominates(local, kept)) {
       return { winner: 'paid', rankCalls: 0,
         reason: `local-interior-blotch (share ${local.scores.interiorBlotchShare.toFixed(3)}/${kept.scores.interiorBlotchShare.toFixed(3)})` };
