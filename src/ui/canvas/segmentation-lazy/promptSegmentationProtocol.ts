@@ -39,7 +39,13 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'check-cached'; readonly id: number }
   | { readonly kind: 'prepare'; readonly id: number; readonly wasmUrl: string }
   | { readonly kind: 'encode'; readonly id: number; readonly wasmUrl: string; readonly sampleKey: string; readonly frame: PromptFrame }
-  | { readonly kind: 'decode'; readonly id: number; readonly sampleKey: string; readonly points: readonly PromptPoint[]; readonly mode: PromptMode; readonly output: { readonly width: number; readonly height: number } }
+  /**
+   * `source` says the page can answer a `source-request` for this decode: the photo above the encoded frame's size,
+   * read only when a zoom window is about to be encoded (sam2ZoomSelection.ts).
+   */
+  | { readonly kind: 'decode'; readonly id: number; readonly sampleKey: string; readonly points: readonly PromptPoint[]; readonly mode: PromptMode; readonly output: { readonly width: number; readonly height: number }; readonly source?: boolean }
+  /** The answer to a `source-request` of decode `id`: the photo at most `maxEdge` on its long edge, or null. */
+  | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */
   | { readonly kind: 'cancel'; readonly id: number }
   /** Drops the resident photo's embeddings; the compiled models stay until the idle timeout. */
@@ -47,6 +53,8 @@ export type PromptSegmentationRequest =
 
 export type PromptSegmentationReply =
   | { readonly id: number; readonly kind: 'progress'; readonly progress: PromptDownloadProgress }
+  /** Decode `id` asks the page for the photo at most `maxEdge` on its long edge (at most once per resident photo). */
+  | { readonly id: number; readonly kind: 'source-request'; readonly maxEdge: number }
   | { readonly id: number; readonly kind: 'cached'; readonly cached: boolean }
   | { readonly id: number; readonly kind: 'ready' }
   | { readonly id: number; readonly kind: 'encoded'; readonly sampleKey: string; readonly encodeMs: number; readonly reused: boolean }

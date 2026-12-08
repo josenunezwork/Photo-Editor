@@ -139,6 +139,27 @@ export class HealStrokeTiles {
     });
   }
 
+  /**
+   * Before tiles for the next dab. A tile this gesture already changed is still
+   * exactly its latest after (nothing else writes the layer while the gesture
+   * is open), so only tiles the gesture has not changed yet are captured.
+   */
+  before(
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    capture: (rects: readonly { x: number; y: number; width: number; height: number }[]) => RawTextureTileSnapshot[],
+  ): RawTextureTileSnapshot[] {
+    const known = rects.map((rect) => {
+      const after = this.tiles.get(`${rect.x},${rect.y}`)?.after;
+      return after && after.width === rect.width && after.height === rect.height ? after : null;
+    });
+    const missing = rects.filter((_, index) => !known[index]);
+    const captured = missing.length ? capture(missing) : [];
+    // A short capture is the caller's failure to report; never pad it with held tiles.
+    if (captured.length !== missing.length) return [];
+    let next = 0;
+    return known.map((tile) => tile ?? captured[next++]!);
+  }
+
   diff(): RegionTileDiff {
     const pairs = [...this.tiles.values()];
     const { before, after } = pruneIdenticalRawTextureTilePairs(pairs.map((pair) => pair.before), pairs.map((pair) => pair.after));

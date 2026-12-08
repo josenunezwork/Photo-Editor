@@ -241,6 +241,77 @@ describe('the object selector runtime', () => {
     expect(lite.deleted.filter(name => name === 'embedding')).toHaveLength(4);
   });
 
+  it('reads the larger photo once, only when a window is about to be encoded, and cuts windows from it', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath();
+    let plan = false;
+    math.zoomPlan = mode => (plan && mode === 'click' ? [{ window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, prompts: [[{ x: 30, y: 10 }]] }] : []);
+    math.resolveZoom = () => null;
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    const readSource = vi.fn(async (_maxEdge: number) => ({ width: 8, height: 4, rgba: new Uint8Array(128).fill(90) }));
+    await runtime.encode('photo-a', photo);
+
+    // No zoom: the page is never asked.
+    await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
+    expect(readSource).not.toHaveBeenCalled();
+
+    // The 8 x 4 photo's right half is a 4 x 4 crop: output point (30, 10) is its pixel (2, 2), not the 4 x 2 frame's (1, 1).
+    plan = true; math.prompts.length = 0;
+    await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
+    expect(readSource.mock.calls).toEqual([[3072]]);
+    expect(math.prompts).toEqual([[{ x: 10, y: 5 }], [{ x: 2, y: 2 }]]);
+    expect(runtime.stats).toMatchObject({ sourceUpgrades: 1, zoomEncodes: 1 });
+
+    // Asked once per resident photo; a new photo asks again.
+    await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
+    expect(readSource).toHaveBeenCalledTimes(1);
+    await runtime.encode('photo-b', photo);
+    await runtime.decode('photo-b', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
+    expect(readSource).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the encoded frame for windows when the page answers with nothing, a smaller or a differently shaped photo', async () => {
+    for (const answer of [null, { width: 2, height: 1, rgba: new Uint8Array(8) }, { width: 8, height: 8, rgba: new Uint8Array(256) }, { width: 8, height: 4, rgba: new Uint8Array(12) }]) {
+      const lite = fakeLiteRt(); const math = fakeMath();
+      math.zoomPlan = () => [{ window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, prompts: [[{ x: 30, y: 10 }]] }];
+      math.resolveZoom = () => null;
+      const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+      await runtime.encode('photo-a', photo);
+      await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, async () => answer);
+      expect(math.prompts.at(-1)).toEqual([{ x: 1, y: 1 }]);
+      expect(runtime.stats.sourceUpgrades).toBe(0);
+    }
+  });
+
+  it('stops a click whose larger photo is still being read when it is cancelled, and asks again next time', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath();
+    math.zoomPlan = () => [{ window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, prompts: [[{ x: 30, y: 10 }]] }];
+    math.resolveZoom = () => null;
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const abort = new AbortController();
+    const readSource = vi.fn(async () => { abort.abort(); return null; });
+    await expect(runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, abort.signal, readSource)).rejects.toThrow();
+    expect(runtime.stats.zoomEncodes).toBe(0);
+    await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
+    expect(readSource).toHaveBeenCalledTimes(2);
+  });
+
+  it('decodes a step\'s lead first and only the prompts the zoom rules still want after it', async () => {
+    const lite = fakeLiteRt(); const math = fakeMath();
+    const seen: { lead: unknown; prompt: unknown }[] = [];
+    let zoomCount = 0;
+    math.zoomPlan = mode => (mode === 'click' ? [{ window: { x0: 0.5, y0: 0, x1: 1, y1: 1 }, lead: [{ x: 30, y: 10 }], prompts: [[{ x: 25, y: 10 }], [{ x: 35, y: 15 }], [{ x: 39, y: 5 }]] }] : []);
+    math.zoomPromptNeeded = (lead, prompt) => { seen.push({ lead: lead.point, prompt: prompt[0] }); return prompt[0]!.x !== 35; };
+    math.resolveZoom = (_mode, _decodes, zooms) => { zoomCount = zooms.length; return null; };
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const click = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect(math.prompts).toEqual([[{ x: 10, y: 5 }], [{ x: 1, y: 1 }], [{ x: 0.5, y: 1 }], [{ x: 1.9, y: 0.5 }]]);
+    expect(seen.map(s => s.lead)).toEqual([{ x: 30, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 10 }]);
+    expect(zoomCount).toBe(3);
+    expect(click.decodes).toBe(4);
+  });
+
   it('keeps the full-frame answer when the zoom rules decline', async () => {
     const lite = fakeLiteRt(); const math = fakeMath();
     math.zoomPlan = () => [{ window: { x0: 0, y0: 0, x1: 0.5, y1: 1 }, prompts: [[{ x: 5, y: 5 }]] }];

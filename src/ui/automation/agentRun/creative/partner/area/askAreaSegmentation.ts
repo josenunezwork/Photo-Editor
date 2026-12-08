@@ -22,6 +22,8 @@ export interface PickObjectAtPointOptions {
    * when the worker already holds the pixels named by `sampleKey`. The pixels' buffer moves to the worker.
    */
   readonly sample: PixelBuffer | (() => PixelBuffer | null);
+  /** The same photo at most `maxEdge` long; the on-device selector reads it only for a zoom window (askObjectSelector.ts). */
+  readonly sampleAt?: (maxEdge: number) => PixelBuffer | null;
   /** Names the pixels (document, revision, sample size) so later picks on the same photo send none. */
   readonly sampleKey?: string;
   readonly docWidth: number;
@@ -102,6 +104,7 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
     const result = await selectAskObject({
       sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
       read: options.sample, docWidth: options.docWidth, docHeight: options.docHeight,
+      ...(options.sampleAt ? { readAt: options.sampleAt } : {}),
       points: selector.points, mode: selector.mode, signal: options.signal,
       onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, cancel),
     });

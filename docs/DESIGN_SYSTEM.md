@@ -35,6 +35,18 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --ask-action-hover:      #ff9674;
 --on-ask-action:          #2a160e;
 --ask-glow:               rgba(255, 122, 80, 0.22);
+--energy-a:              #ff9674;                    /* energy: light only while Ask works; a photo's own tones replace a and b inline */
+--energy-b:              #ffc27a;
+--energy-key:            rgba(255, 255, 255, 0.85);  /* neutral line under the light when the tones miss 3:1 */
+--energy-track:          rgba(255, 255, 255, 0.24);  /* the unfilled part of known progress */
+--energy-veil:           rgba(0, 0, 0, 0.6);         /* dark track under the light inside a photo */
+--energy-width:          3px;
+--energy-bloom:          12px;                       /* the wider, fainter band around the travelling light */
+--energy-drain:          560ms;                      /* the one flight to History after Keep */
+--energy-reach:          22px;
+--energy-turn:           3200ms;
+--energy-settle:         240ms;
+--energy-reveal:         520ms;
 --action:                #0071e3;
 --action-hover:          #0072e4;
 --action-border:         #54a7ff;
@@ -123,6 +135,11 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
   --ask-glow: rgba(255, 122, 80, 0.22);
+  --energy-a: #a63811;
+  --energy-b: #b45309;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;

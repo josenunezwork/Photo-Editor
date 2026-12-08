@@ -256,7 +256,10 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
           sourceCapture={capture}
         />,
       );
-      expect(workspace.querySelector('[data-general-image-photo-sheen="changed"]')).not.toBeNull();
+      // An area request lights the area's own frame, with the track-and-hairline kind that hazes no neighbouring pixel.
+      const edge = workspace.querySelector<HTMLElement>('[data-general-image-photo-energy="area"] [data-energy-live]')!;
+      expect(edge.dataset.energyOn).toBe('area');
+      expect(edge.style.left).not.toBe('');
       const partialImg = screen.getByAltText(COPY.partialAlt);
       expect(partialImg.parentElement!.style.left).not.toBe('');
       expect(partialImg.style.filter).toBe('');

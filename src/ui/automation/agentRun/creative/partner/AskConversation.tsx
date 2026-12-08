@@ -10,8 +10,9 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { askOperationChangesNothing } from './useAskKeep';
-import { useId, useState, type ReactNode, type Ref } from 'react';
-import { LoaderCircle } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
@@ -134,11 +135,13 @@ export interface AskConversationProps {
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
 }
 
+const ASK_WORKING_ENERGY = energyView('working');
+
 /** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
 export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
   return <div data-ask-working="true" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-pop-in">
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
-      <LoaderCircle data-ask-working-mark="true" className="shrink-0 text-ask motion-safe:animate-spin" size={14} aria-hidden="true" />
+      <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
       <span>{line}</span>
     </p>
     {action}
@@ -146,6 +149,17 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
 }
 
 export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null }: AskConversationProps) {
+  // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
+  // Only a change to `kept` while mounted plays it; reopening Ask on an old receipt does not.
+  const wasKept = useRef(replyKind === 'kept');
+  useEffect(() => {
+    const kept = replyKind === 'kept';
+    if (kept && !wasKept.current) {
+      const photo = document.getElementById('canvas-workspace')?.getBoundingClientRect();
+      if (photo && photo.width > 0) playEnergyDrain({ x: photo.left + photo.width / 2, y: photo.top + photo.height / 2 }, document.querySelector('[data-ask-panel-rail-button="history"]'));
+    }
+    wasKept.current = kept;
+  }, [replyKind]);
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.

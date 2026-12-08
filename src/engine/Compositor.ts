@@ -55,6 +55,7 @@ import {
 import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
+import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
 import { histogramFromPixels } from './histogram';
 import {
   ResourceManager,
@@ -64,6 +65,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
+import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { beginDrawableDifference, drawableDifferenceFragmentShader, type PendingDrawableDifference } from './gl/drawableDifference';
@@ -234,6 +236,7 @@ export class Compositor {
   private readonly paintCoverageProgram: Program;
   private readonly drawableDifferenceProgram: Program;
   private readonly paintImageProgram: Program;
+  private gradientFill: GradientFillPrograms | null = null;
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private readonly ops: OpExecutor;
@@ -343,6 +346,9 @@ export class Compositor {
   private gpuPaint: GpuPaintEvaluator | null = null;
   private gpuPaintLoading: Promise<boolean> | null = null;
   private readonly lazyLayerBackups = new Map<string, LazyBackupEntry>();
+  private readonly residentCheckpoint = new IncrementalResourceCheckpoint();
+  /** What the last completed {@link captureResidentResourceSnapshotAsync} read back; null before the first. */
+  lastResidentCheckpointStats: IncrementalCheckpointStats | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
@@ -1970,6 +1976,7 @@ export class Compositor {
     this.paintCoverageProgram.destroy();
     this.drawableDifferenceProgram.destroy();
     this.gpuPaint?.destroyPrograms();
+    this.gradientFill?.destroy();
     this.paintImageProgram.destroy();
     this.replaceImageProgram.destroy();
     this.resampleProgram.destroy();
@@ -2070,16 +2077,31 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
   }
 
-  /** Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot} for background autosaves. */
+  /**
+   * Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot}
+   * for background autosaves. Incremental: a texture unchanged since the last
+   * call is not read again, and one changed only by region edits has just that
+   * region read. The result shares its pixel arrays with the next call, which
+   * rewrites them in place, so drop an earlier result before calling again.
+   */
   async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
     this.materializeAllLazyBackups();
-    return this.resources.captureSnapshotAsync(maxBytes, { residentOnly: true, signal });
+    const { snapshot, stats } = await this.residentCheckpoint.capture(
+      this.gl,
+      () => this.resources.residentCheckpointTargets(maxBytes),
+      (id) => this.getSourceRevision(id),
+      maxBytes,
+      signal,
+    );
+    this.lastResidentCheckpointStats = stats;
+    return snapshot;
   }
 
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
     this.sourceRevisions.clear();
+    this.residentCheckpoint?.clear();
     this.ops.invalidateAll();
 
     for (const resource of snapshot.resources) {
@@ -2203,6 +2225,7 @@ export class Compositor {
     this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
+    this.residentCheckpoint?.forget(layerId);
     this.ops.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
@@ -2354,6 +2377,7 @@ export class Compositor {
     try {
       this.materializeLazyBackupsForSource(layer.id, 'layer');
       this.sourceRevisions.delete(stageId);
+      this.residentCheckpoint?.forget(stageId);
       this.bumpLayerSourceRevision(layer.id);
       if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
       transferred = true;
@@ -3967,6 +3991,41 @@ export class Compositor {
   }
 
   /**
+   * The Gradient tool's fill, evaluated per fragment instead of uploaded as a
+   * drawable-sized RGBA8 buffer. `selection` is given only when the drawable
+   * maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the CPU fill.
+   */
+  applyGradientToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: NonNullable<Document['selection']>; readonly shiftX: number; readonly shiftY: number } | null,
+  ): boolean {
+    if (this.disposed || this.isContextLost() || spec.stopCount < 2 || spec.stopCount > GRADIENT_FILL_MAX_STOPS) return false;
+    this.materializeLazyBackupsForSource(layerId, kind);
+    const destination = this.drawableTexture(layerId, kind);
+    if (!destination || destination.width !== width || destination.height !== height) return false;
+    const selectionTexture = selection ? this.selectionTextureFor(selection.selection) : null;
+    if (selection && !selectionTexture) return false;
+    const programs = this.gradientFill ??= new GradientFillPrograms(this.gl, fullscreenVertexShader);
+    const temp = this.pool.acquire(width, height);
+    try {
+      temp.bind();
+      programs.draw(this.quad, destination, spec, opacity, kind === 'mask',
+        selection && selectionTexture ? { texture: selectionTexture, shiftX: selection.shiftX, shiftY: selection.shiftY } : null);
+      this.copyTexture(temp.texture, destination);
+    } finally {
+      this.pool.release(temp);
+    }
+    this.bumpLayerSourceRevision(layerId);
+    return true;
+  }
+
+  /**
    * Dirty-rect variant of {@link applyImageToDrawable}, and the prerequisite for
    * byte-bounded undo on the image-buffer tools (blur/sharpen, smudge, region
    * fills). The fullscreen variant rewrites **every** texel of an RGBA16F layer
@@ -4130,6 +4189,7 @@ export class Compositor {
         captureMergedWitness: (document) => this.captureCompositeReadbackWitness(document),
         mergedWitnessMatches: (witness, document) => this.compositeReadbackWitnessMatches(witness, document),
         copyTexture: (source, destination) => this.copyTexture(source, destination),
+        selectionTexture: (selection) => this.selectionTextureFor(selection),
       });
     }
     return this.gpuPaint;
@@ -5971,6 +6031,21 @@ export class Compositor {
     }
   }
 
+  /**
+   * The selection texture, made current for `selection`. `syncSelection` defers the
+   * upload while no effect reads the texture; a GPU paint stroke reads it at once.
+   */
+  private selectionTextureFor(selection: NonNullable<Document['selection']>): Texture | null {
+    if (selection.id !== this.syncedSelectionId) {
+      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+      this.syncedSelectionId = selection.id;
+    }
+    if (this.pendingSelectionSync?.selection?.id === selection.id) {
+      this.pendingSelectionSync = null;
+    }
+    return this.resources.getSelectionTexture();
+  }
+
   private syncSelection(document: Document): void {
     const selection = document.selection;
 
@@ -6101,7 +6176,9 @@ export class Compositor {
    */
   private bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void {
     this.creativeCaptures?.revokeAll();
-    this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+    const revisionBefore = this.sourceRevisions.get(layerId) ?? 0;
+    this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
+    this.sourceRevisions.set(layerId, revisionBefore + 1);
     this.ops.markLayerStale(layerId);
     this.contentGeneration += 1;
 

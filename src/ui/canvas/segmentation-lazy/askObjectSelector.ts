@@ -17,6 +17,12 @@ export interface AskObjectSelectionOptions {
   readonly sampleKey: string;
   /** The photo's merged pixels, or a reader called only when the photo is not encoded yet. */
   readonly read: PixelBuffer | (() => PixelBuffer | null);
+  /**
+   * Reads the photo's merged pixels at most `maxEdge` on the long edge. Called only when a zoom window is about to be
+   * encoded on a photo larger than {@link ASK_OBJECT_SELECTOR_EDGE}, at most once per encoded photo, so a window holds
+   * the photo's own detail rather than the work-size copy enlarged. Without it windows are cut from the work size.
+   */
+  readonly readAt?: (maxEdge: number) => PixelBuffer | null | Promise<PixelBuffer | null>;
   readonly docWidth: number;
   readonly docHeight: number;
   /** In document pixels. A click uses the first; a stroke its whole path. */
@@ -79,6 +85,8 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
     y: Math.min(work.height - 0.001, Math.max(0, p.y * sy)),
   }));
   const client = options.client ?? promptSegmentationClient();
+  const readAt = options.readAt;
+  const larger = readAt && (work.width < docWidth || work.height < docHeight);
   const result = await client.select({
     sampleKey: options.sampleKey,
     frame: () => {
@@ -86,6 +94,14 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
       if (!pixels || !(pixels.width > 0 && pixels.height > 0) || pixels.data.length < pixels.width * pixels.height * 4) throw new Error('no pixels');
       return { width: pixels.width, height: pixels.height, rgba: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.width * pixels.height * 4) };
     },
+    ...(larger ? {
+      source: async (maxEdge: number) => {
+        if (signal.aborted) return null;
+        const pixels = await readAt(maxEdge);
+        if (!pixels || !(pixels.width > 0 && pixels.height > 0) || pixels.data.length < pixels.width * pixels.height * 4) return null;
+        return { width: pixels.width, height: pixels.height, rgba: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.width * pixels.height * 4) };
+      },
+    } : {}),
     points,
     mode: options.mode,
     output: work,

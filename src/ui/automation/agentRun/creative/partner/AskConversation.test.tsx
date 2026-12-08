@@ -252,3 +252,33 @@ it('offers an explicit saved-version route on a kept-result message, including a
   mounted.unmount();
   useLibraryStore.setState({ projects: before });
 });
+
+describe('the light after Keep', () => {
+  const stage = () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace';
+    workspace.getBoundingClientRect = () => ({ left: 100, top: 100, width: 800, height: 600, right: 900, bottom: 700, x: 100, y: 100, toJSON: () => ({}) });
+    const history = document.createElement('button'); history.dataset.askPanelRailButton = 'history';
+    history.getBoundingClientRect = () => ({ left: 1392, top: 185, width: 44, height: 44, right: 1436, bottom: 229, x: 1392, y: 185, toJSON: () => ({}) });
+    document.body.append(workspace, history);
+    return () => { workspace.remove(); history.remove(); document.querySelectorAll('.energy-drain, .energy-landing').forEach(element => element.remove()); };
+  };
+
+  it('leaves the photo for the History button once, when a Keep is seen, and not for a receipt that was already there', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const clear = stage();
+    try {
+      const shown = render(<AskConversation view={view} reply="Warmer, +38 %." replyKind="reply" />);
+      expect(document.querySelector('.energy-drain')).toBeNull();
+      shown.rerender(<AskConversation view={view} reply="Kept." replyKind="kept" />);
+      const flight = document.querySelector<HTMLElement>('.energy-drain')!;
+      expect([flight.style.left, flight.style.top]).toEqual(['500px', '400px']);
+      expect(document.querySelectorAll('.energy-landing')).toHaveLength(1);
+      shown.rerender(<AskConversation view={view} reply="Kept." replyKind="kept" replyDetail="Warmer" />);
+      expect(document.querySelectorAll('.energy-drain')).toHaveLength(1);
+      shown.unmount();
+      document.querySelectorAll('.energy-drain, .energy-landing').forEach(element => element.remove());
+      render(<AskConversation view={view} reply="Kept." replyKind="kept" />);
+      expect(document.querySelector('.energy-drain')).toBeNull();
+    } finally { clear(); }
+  });
+});

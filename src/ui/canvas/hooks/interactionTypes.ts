@@ -5,6 +5,7 @@ import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
@@ -69,6 +70,8 @@ export interface HealSession {
   spacing: HealStrokeSpacing;
   dabs: HealStrokeDabs;
   tiles: HealStrokeTiles;
+  /** Layer pixels read so far in this gesture, kept in step with every checked dab upload. */
+  pixels: HealStrokePixels;
   origin: LocalPoint;
   source: LocalPoint | null;
   options: ToolOptionsState;
