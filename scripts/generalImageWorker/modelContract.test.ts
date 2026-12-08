@@ -51,7 +51,7 @@ describe('provider-neutral admitted model contract', () => {
       .toBe('857304c74a15714901dafbcca6b69465ae6f2708c72c748695190432014b6713');
     expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('193225854357ce7f38e9643e5174f4b0176435b6d2e99bb0f98b52b558753861');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12641);
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12643);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);

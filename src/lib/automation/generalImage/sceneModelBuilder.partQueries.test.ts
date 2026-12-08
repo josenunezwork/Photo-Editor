@@ -268,7 +268,7 @@ describe('the crumbs find route after moving onto findSmallDefects', () => {
     const table = Uint8Array.from(rect(0, 60, width, height), (v, i) => (v && !mug[i] ? 255 : 0));
     const scene = model(data, { segmentText: async noun => (noun === 'table' ? [raw(table)] : noun === 'mug' ? [raw(mug)] : []) });
     const result = await scene.groundPartQuery('crumbs', { kind: 'find', noun: 'crumbs on the table', count: 'all', ...(near ? { near } : {}) },
-      undefined, { goal: 'Remove the crumbs, keep the mug.', primaryTarget: true, removalTarget: true });
+      undefined, { goal: 'Remove the crumbs, keep the mug.' });
     expect(result.status).toBe('resolved');
     const got = scene.getPart('crumbs')!.mask.resolveWorkingMask();
     const hash = createHash('sha256').update(got).digest('hex');
