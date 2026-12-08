@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "95bd1a41dce519a533e568f919a907c829f7a5be",
-  "editorRevision": "95bd1a41dce519a533e568f919a907c829f7a5be",
+  "qualifiedBase": "3a4e48a3f21198f0d8233c5e1453e024ad0b355c",
+  "editorRevision": "3a4e48a3f21198f0d8233c5e1453e024ad0b355c",
   "files": [
     {
       "path": "index.html",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "c8abb1de3f810ade76bfcd77e37bcd88ffb5c485749c1a0a236695bc3895ce11",
-      "bytes": 68993
+      "sha256": "05545ec5a8adb3318bcfe1a6e280f3a541e09b1d78b6a305cd5e2cc19f858512",
+      "bytes": 69305
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -6511,8 +6511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/paidPatchCompetition.ts",
-      "sha256": "42a86cdda3d06ee2762a725aea42e384fa13214dc15b7641692aacb010b57c2b",
-      "bytes": 12574
+      "sha256": "0e150d95e45d9de2c59c238890a4459342d8c53ca37f96d0449be0c9b585b12e",
+      "bytes": 13098
     },
     {
       "path": "src/lib/automation/generalImage/sources/physicalDraftFeatures.ts",
@@ -6531,13 +6531,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
-      "sha256": "f92d3d4cd205125179641134dbc3212b487cf87eaa60488f27b95ef14fb5fd22",
-      "bytes": 74844
+      "sha256": "cce3166f18536da60828bcb47747da8fb62384e303a2c06cc86df7fb873b2381",
+      "bytes": 79580
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalWitnessKernel.ts",
-      "sha256": "5f50c91e81f6ea6ca1a99d1f5d9782ca70cbbd5aff289b0d278953238cf31797",
-      "bytes": 19590
+      "sha256": "aecea88614921548e57f263577366197c1612f06c30fbf92fcb0ca2ae68c64e6",
+      "bytes": 19907
     },
     {
       "path": "src/lib/automation/generalImage/sources/runSource.ts",
