@@ -15,6 +15,7 @@ import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
 import { createGeminiFullFrameImageService, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
+import type { GeminiRegionalMaskMode } from './geminiHardMask';
 import { createOpenAIImageService } from './openAIImageService';
 import { withPaidResponseArchive } from './paidResponseArchive';
 import { createGeneralImageHybridBackend } from './hybridBackend';
@@ -67,6 +68,8 @@ export interface GeneralImageLauncherBackendConfiguration {
    * higher in every run (5.0-7.3 vs 3.9-4.5 MAE against 2.1), so Lite stays opt-in until a prompt or blend change closes that gap.
    */
   readonly geminiImageModel?: 'lite-first' | 'nano-banana-3' | 'nano-banana-2.1';
+  /** Nano Banana 3 regional request shape (see GeminiImageServiceOptions.regionalMask); omitted = the service default. */
+  readonly geminiRegionalMask?: GeminiRegionalMaskMode;
   readonly model?: string;
   readonly operationPlanEffort?: 'low' | 'medium';
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
@@ -151,6 +154,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   for (const retired of ['--image-best-of', '--image-original-reference']) if (args.includes(retired)) throw new Error(retired + ' was retired; the Gemini image service no longer supports it.');
   const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-3';
   if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-3' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-3, nano-banana-2.1 or lite-first.');
+  const geminiRegionalMask = stringArgument('--gemini-regional-mask');
+  if (geminiRegionalMask !== null && geminiRegionalMask !== 'envelope' && geminiRegionalMask !== 'hard-mask' && geminiRegionalMask !== 'auto') throw new Error('Invalid --gemini-regional-mask value; select envelope, hard-mask or auto.');
   const operationPlanEffort = stringArgument('--operation-plan-reasoning-effort');
   if (operationPlanEffort !== null && (plannerProvider !== 'codex-cli' || operationPlanEffort !== 'low' && operationPlanEffort !== 'medium')) {
     throw new Error('Operation plan effort requires a Codex CLI planner and low or medium effort.');
@@ -192,6 +197,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     ...(imageProviders ? { imageProviders } : {}),
     imageCost,
     ...(geminiImageModel === 'lite-first' || geminiImageModel === 'nano-banana-2.1' ? { geminiImageModel } : {}),
+    ...(geminiRegionalMask === null ? {} : { geminiRegionalMask }),
     model: selectedModel,
     maxRepairCallsPerTask,
     maxConcurrentModelCalls,
@@ -408,7 +414,8 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       return { status: unavailable, imageEdit: unavailable };
     }
     const structuralModel = configuration.geminiImageModel === 'nano-banana-2.1' ? { model: GEMINI_IMAGE_NANO_BANANA_2_1_MODEL } : {};
-    const base = archive(createGeminiFullFrameImageService({ ...common, ...structuralModel, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
+    const regionalMask = configuration.geminiRegionalMask ? { regionalMask: configuration.geminiRegionalMask } : {};
+    const base = archive(createGeminiFullFrameImageService({ ...common, ...structuralModel, ...regionalMask, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
     // Opt-in Lite-first routing keeps the default's identity and ceiling; a ceiling below Lite's floor keeps every call on the default.
     if (configuration.geminiImageModel !== 'lite-first' || imageCost < GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS) return base;
     const routine = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, model: GEMINI_IMAGE_LITE_MODEL, imageSize: '1K', focusWindow: 'auto', allowApprovedReference: false }));

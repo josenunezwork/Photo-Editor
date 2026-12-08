@@ -28,30 +28,51 @@ export const GEMINI_BATCH_WINDOW_MS = 48 * 3_600_000;
 export const GEMINI_BATCH_DEFAULT_WAIT_MS = 20 * 60_000;
 const API = 'https://generativelanguage.googleapis.com';
 
-type RequestPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+type RequestPart = { text: string }
+  | { inlineData: { mimeType: string; data: string }; imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' } };
 export interface BatchGenerateContentRequest {
   readonly contents: readonly { readonly role: 'user'; readonly parts: readonly RequestPart[] }[];
   readonly generationConfig: {
     readonly responseModalities: readonly ['IMAGE'];
-    readonly maxOutputTokens: number;
-    readonly imageConfig: { readonly aspectRatio: string; readonly imageSize: '1K' | '2K' };
+    /** Absent for Nano Banana 3, which rejects an output cap. */
+    readonly maxOutputTokens?: number;
+    /** A hard-mask body has no aspect ratio (the reply keeps the base's size) and asks for an opaque background. */
+    readonly imageConfig: { readonly aspectRatio?: string; readonly imageSize: '1K' | '2K'; readonly background?: 'OPAQUE' };
     readonly thinkingConfig: { readonly thinkingLevel: 'minimal' | 'medium' };
   };
 }
 
 export function buildBatchGenerateContentRequest(payload: SingleCallPayload): BatchGenerateContentRequest {
   // The synchronous builder owns content, ordering and reference admission; it throws on an unadmitted reference.
-  const sync = JSON.parse(buildGeminiInteractionsRequestBody(payload)) as {
-    input: { type: string; text?: string; mime_type?: string; data?: string }[];
-    generation_config: { max_output_tokens: number; thinking_level: 'minimal' | 'medium' };
-    response_format: { aspect_ratio: string; image_size: '1K' | '2K' };
+  return batchRequestFromInteractionsBody(buildGeminiInteractionsRequestBody(payload));
+}
+
+/**
+ * Maps one Interactions body onto generateContent. The Nano Banana 3 hard-mask tags map to `imageMetadata.referenceType`
+ * BASE_IMAGE / MASK and `background: 'opaque'` to `imageConfig.background: 'OPAQUE'` (generateContent variant of
+ * https://aistudio.google.com/docs/image-generation, read 2026-12-08). That variant names no output MIME field, so a batch
+ * reply may come back as JPEG; parseBatchResponse admits both.
+ */
+export function batchRequestFromInteractionsBody(body: string): BatchGenerateContentRequest {
+  const sync = JSON.parse(body) as {
+    input: { type: string; text?: string; mime_type?: string; data?: string; annotations?: { type: string; reference_type?: string }[] }[];
+    generation_config: { max_output_tokens?: number; thinking_level: 'minimal' | 'medium' };
+    response_format: { aspect_ratio?: string; image_size: '1K' | '2K'; background?: string };
   };
-  const parts = sync.input.map((part): RequestPart => part.type === 'image'
-    ? { inlineData: { mimeType: part.mime_type ?? 'image/png', data: part.data ?? '' } } : { text: part.text ?? '' });
+  const parts = sync.input.map((part): RequestPart => {
+    if (part.type !== 'image') return { text: part.text ?? '' };
+    const reference = part.annotations?.find(note => note.type === 'image_metadata')?.reference_type;
+    if (reference !== undefined && reference !== 'base_image' && reference !== 'mask') throw new Error('Unknown image reference type.');
+    return { inlineData: { mimeType: part.mime_type ?? 'image/png', data: part.data ?? '' },
+      ...(reference ? { imageMetadata: { referenceType: reference === 'mask' ? 'MASK' as const : 'BASE_IMAGE' as const } } : {}) };
+  });
+  if (sync.response_format.background !== undefined && sync.response_format.background !== 'opaque') throw new Error('Unknown image background.');
   return {
     contents: [{ role: 'user', parts }],
-    generationConfig: { responseModalities: ['IMAGE'], maxOutputTokens: sync.generation_config.max_output_tokens,
-      imageConfig: { aspectRatio: sync.response_format.aspect_ratio, imageSize: sync.response_format.image_size },
+    generationConfig: { responseModalities: ['IMAGE'],
+      ...(sync.generation_config.max_output_tokens === undefined ? {} : { maxOutputTokens: sync.generation_config.max_output_tokens }),
+      imageConfig: { ...(sync.response_format.aspect_ratio === undefined ? {} : { aspectRatio: sync.response_format.aspect_ratio }),
+        imageSize: sync.response_format.image_size, ...(sync.response_format.background ? { background: 'OPAQUE' as const } : {}) },
       thinkingConfig: { thinkingLevel: sync.generation_config.thinking_level } },
   };
 }
