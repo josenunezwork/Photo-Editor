@@ -506,7 +506,8 @@ export function coverReviewChanges(
  * `coverReviewChanges` plus the changed regions no crop shows at 1:1: when a capped coverage tile dropped changed
  * pixels and crop slots are spare, further windows (strongest summed delta first) are appended after the usual
  * crops; `uncovered` lists what is still only visible in the overviews (bounding box and changed-pixel count per
- * capped tile, empty when nothing was dropped), for the caller to name in the review text.
+ * capped tile, empty when nothing was dropped), for the caller to name in the review text. The re-tile branch (ranked
+ * crops leave no room for full coverage) has no spare slot, so it only reports what its capped tiles dropped.
  */
 export function coverReviewChangesWithRemainder(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
@@ -532,7 +533,11 @@ export function coverReviewChangesWithRemainder(
   const control = ranked.find(crop => crop.reason === 'control');
   if (control && limit - reserved.length > 1) reserved.push(control);
   const tiles = occupiedChangeTiles(before, after, reserved, limit - reserved.length);
-  return { crops: [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)], uncovered: [] };
+  const retiled = [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)];
+  // A re-tiled box over MAX_TILE was cut to its densest window: report the changed pixels it left out (no spare slots).
+  const capped = tiles.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE);
+  if (capped.length === 0) return { crops: retiled, uncovered: [] };
+  return { crops: retiled, uncovered: spareWindows(before, after, capped, retiled, 0, layerId, 0).uncovered };
 }
 
 /** Changed pixels a capped coverage tile left out of every crop. */
