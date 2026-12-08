@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2c246985fd627356ec4be66a20e6ee873375a68d",
-  "editorRevision": "2c246985fd627356ec4be66a20e6ee873375a68d",
+  "qualifiedBase": "fa0d80a326a9f02a8c9374f14900069b6836dde6",
+  "editorRevision": "fa0d80a326a9f02a8c9374f14900069b6836dde6",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "e0d186153406c3c8a129b5b18d8b46787d4536021ed7a1698d32546a615d640f",
-      "bytes": 299592
+      "sha256": "bbe226023f750eaea6393979621fdc9ca7dc4f15a42355c62d270dcb5b6530e0",
+      "bytes": 300559
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -5480,6 +5480,11 @@
       "bytes": 12067
     },
     {
+      "path": "src/lib/automation/generalImage/glareRepair.ts",
+      "sha256": "42b2235f99776fa61760e3ca280d41480c918faec202c46c69b87edde4dfc44d",
+      "bytes": 22927
+    },
+    {
       "path": "src/lib/automation/generalImage/glassContentsIntent.ts",
       "sha256": "bdd1609547f81dc4538f8e1b60b2f49af0903eb40c0dc135a7d75d7b17d69815",
       "bytes": 1940
@@ -5581,8 +5586,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "16239af6b350986efbed8b19b4269b15d100bb7efef161b3e8a2768d4c0e408b",
-      "bytes": 28433
+      "sha256": "e0bb7af5e0b94fb21ffc6ef08d20c0199510d107b01978e513c4f6f064871da3",
+      "bytes": 28725
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5676,8 +5681,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "3377f82f70ad3a9397e91cdf3b42e14d3720f690df5de370af5443359ac2eaf2",
-      "bytes": 50805
+      "sha256": "abab7f8003055944e31357135a7fa154b9fd399b43e355f9755955c29d0e7684",
+      "bytes": 50866
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -5691,8 +5696,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "c204d65ee067a6001210674d873197bac32f9aa95067ce952bc09e1a5bc1b889",
-      "bytes": 92443
+      "sha256": "05913df477d915916a799e884d437b1860f7659d1c1e1937f61cd6845091e6a6",
+      "bytes": 92743
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
@@ -6006,8 +6011,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationRegistry.ts",
-      "sha256": "d756d1f6a0b81a7c2ae2981d53643c042d2b991fe63e0180171a4b2bd4f1b74a",
-      "bytes": 32476
+      "sha256": "afe6810ba974f20a7bcf013895a6e1b8e636f5a57c4fabf858ab23d6d2eeced8",
+      "bytes": 33036
     },
     {
       "path": "src/lib/automation/generalImage/operationRemoval.ts",
@@ -6446,13 +6451,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "6e83ed8cf37428397ec05193ea63b330521bd4ffe3a48b7e14e2b4d85ef08801",
-      "bytes": 30005
+      "sha256": "8060d495e11c1f0ef8e6703ee6973dec79cfa605562dbc8ea96da424acb6629c",
+      "bytes": 31474
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
-      "sha256": "c4a60acefa218e79912ebf057bb8e2599cf5f197b0fbc6f019e60c040ec142bf",
-      "bytes": 15581
+      "sha256": "37b8a7bc64bf2e1cd8ff792a43b883d196faa35183e33599359516f9ab3abab4",
+      "bytes": 15945
     },
     {
       "path": "src/lib/automation/generalImage/sources/outerMarkInk.ts",
