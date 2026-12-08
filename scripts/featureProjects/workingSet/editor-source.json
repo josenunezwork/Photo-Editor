@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a5313b12b454ca5b0607927f219df2109c4956d3",
-  "editorRevision": "a5313b12b454ca5b0607927f219df2109c4956d3",
+  "qualifiedBase": "988126d7c4a997921123af6a0a0e84e92bd7da3e",
+  "editorRevision": "988126d7c4a997921123af6a0a0e84e92bd7da3e",
   "files": [
     {
       "path": "index.html",
@@ -1826,8 +1826,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "dbe8ed8c8bb58e1d4a978f8085fb99eb140247667d6b849388f2bb97cd15c046",
-      "bytes": 253403
+      "sha256": "eec31e4954793de22ef599abc2ba3f602c0ed401d512a692c49d1b58b81951e9",
+      "bytes": 253805
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -5536,8 +5536,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "4983792f88a493bdf0bf5a3353638704d0af84963726c5eaccb83a37a4e0c853",
-      "bytes": 137925
+      "sha256": "401ec0fd6db1b154de53467329a7f1257ed3757c241ba827ab2dbbf901789cb9",
+      "bytes": 138077
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
