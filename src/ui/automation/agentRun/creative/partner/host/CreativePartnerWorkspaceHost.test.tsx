@@ -1566,8 +1566,11 @@ describe('Ask production workspace host', () => {
       const composerA = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       fireEvent.change(composerA, { target: { value: 'Make it warmer' } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-      const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
-      await waitFor(() => expect((keep as HTMLButtonElement).disabled).toBe(false));
+      const keep = await waitFor(() => {
+        const button = screen.getByRole<HTMLButtonElement>('button', { name: ASK_COPY.keep });
+        expect(button.disabled).toBe(false);
+        return button;
+      });
       await act(async () => { fireEvent.click(keep); });
       const savedA = useEditorStore.getState().captureDocumentSession();
       sessionB = { ...sessionB, history: { ...sessionB.history, undoStack: [], redoStack: [], estimatedMemoryBytes: 0 } };
