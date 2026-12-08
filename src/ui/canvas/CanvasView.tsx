@@ -5434,9 +5434,9 @@ export function CanvasView() {
 
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
 
-      // The raw GPU checkpoint is by far the most expensive part of an autosave —
-      // a float32 readback of every live resource *and* every retained history
-      // backup, 16 B/px. The context-restore path refuses any checkpoint whose
+      // The raw GPU checkpoint is the most expensive part of an autosave: float32
+      // readback, 16 B/px, of whatever changed among the live resources and
+      // retained history backups. The context-restore path refuses any checkpoint whose
       // signature no longer matches the live tabs, so a checkpoint already held
       // under this exact signature is precisely as restorable as a fresh one:
       // re-reading it would burn the readback to produce an interchangeable
@@ -5451,6 +5451,10 @@ export function CanvasView() {
           return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
         }
         try {
+          // The incremental capture rewrites the pixel arrays of the checkpoint it
+          // returned last time, so that one stops being restorable the moment the
+          // next capture starts. Its signature is already stale, so nothing is lost.
+          resourceCheckpointRef.current = null;
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
