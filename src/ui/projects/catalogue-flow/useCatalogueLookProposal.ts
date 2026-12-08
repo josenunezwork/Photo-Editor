@@ -3,7 +3,7 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { LibraryProject } from '@/lib/library/types';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { handBuiltSettingsOf } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { handBuiltSettingsOf, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
@@ -189,6 +189,12 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
   const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
   const undoChange = () => { if (canAdjust) chips.undo(); };
+  // Settings changed in the dialog and left unsaved: only the four the chips show are taken, so the dialog's own
+  // derived choices (logos, tone) never start a try on their own.
+  const adoptSettings = (next: HandBuiltMethodSettings) => {
+    if (committing || !version) return;
+    chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size, margin: next.margin, background: next.background, shadow: next.shadow });
+  };
   const applyToAll = async () => {
     if (!ready) return;
     setCommitting(true);
@@ -227,6 +233,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     canAdjust,
     adjust,
     undoChange,
+    adoptSettings,
   };
 }
 

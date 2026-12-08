@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES,
   type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import { applyLookChip, lookChipView, lookSnapshot, restoreLookSnapshot, steppedMargin, type LookSettingsForm } from './catalogueLookChips';
+import { applyLookChip, lookChipView, otherSizeCount, lookSnapshot, restoreLookSnapshot, steppedMargin, type LookSettingsForm } from './catalogueLookChips';
 
 const photoSize = { width: 4000, height: 3000 };
 const settings: HandBuiltMethodSettings = { name: '', request: '', margin: 0.2, background: '#ffffff', shadow: 'keep', size: photoSize };
@@ -71,4 +71,13 @@ it('puts a snapshot back through the same calls, following the photos\' size aga
   const later = form({ ...settings, size: HAND_BUILT_SIZES['square-2000'] });
   restoreLookSnapshot(later, fixed);
   expect(later.usePhotoSize).not.toHaveBeenCalled();
+});
+
+it('mentions photos of another size only when the look keeps the photos\' own size', () => {
+  const view = (size: HandBuiltMethodSettings['size']) => lookChipView({ ...settings, size }, photoSize);
+  expect(otherSizeCount(view(photoSize), 4)).toBe(4);
+  // A preset or a custom size fits every photo to it, so nothing is left at its own size.
+  expect(otherSizeCount(view(HAND_BUILT_SIZES['square-2000']), 4)).toBe(0);
+  expect(otherSizeCount(view({ width: 900, height: 700 }), 4)).toBe(0);
+  expect(otherSizeCount(view(photoSize), 0)).toBe(0);
 });

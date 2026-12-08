@@ -167,3 +167,24 @@ it('a chip change takes the button away until the same samples pass with the new
   expect(mocks.authoring.retryWithSizingFix).not.toHaveBeenCalled();
   expect(mocks.authoring.trySubstitute).not.toHaveBeenCalled();
 });
+
+it('takes the chip-visible settings left in the dialog, tries them, and leaves a look it already shows alone', async () => {
+  const settings = { name: '', request: '', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 4000, height: 3000 }, logos: { policy: 'keep' } };
+  const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn() }));
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  authoring({ trialProgress: 0, settings }); rerender();
+  authoring({ trialProgress: null, version: { ...version, settings }, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+
+  authoring({ updateSettings: vi.fn(next => { authoring({ settings: next }); }), tryOnSamples: vi.fn(async () => undefined) });
+  // The dialog also holds its own derived choices (here a different logo policy); only the four the chips show are taken.
+  const fromDialog = { ...settings, margin: 0.3, background: '#f2f2f2', shadow: 'add', logos: { policy: 'remove' }, name: 'x' };
+  act(() => { result.current.adoptSettings(fromDialog as never); });
+  rerender();
+  expect(mocks.authoring.updateSettings).toHaveBeenCalledWith({ ...settings, margin: 0.3, background: '#f2f2f2', shadow: 'add' });
+  expect(result.current.chips.adjusted).toBe(true);
+  await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+  // The same settings again change nothing.
+  act(() => { result.current.adoptSettings(fromDialog as never); });
+  expect(mocks.authoring.updateSettings).toHaveBeenCalledTimes(1);
+});

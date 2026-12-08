@@ -121,3 +121,56 @@ it('Undo Change steps back through the changes made here and tries each step', a
   act(() => tries[3]!.finish());
   await waitFor(() => expect(result.current.chips.busy).toBe(false));
 });
+
+it('counts clicks coalesced into one try as one undo step', async () => {
+  const { result, tries } = renderChips();
+  act(() => { result.current.chips.choose({ kind: 'background', value: '#f2f2f2' }); });
+  act(() => { result.current.chips.choose({ kind: 'room', direction: 1 }); });
+  act(() => { result.current.chips.choose({ kind: 'size', value: 'square-2000' }); });
+  await waitFor(() => expect(tries).toHaveLength(1));
+  act(() => tries[0]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+  // One press returns to the last tried look, the one from before the three clicks.
+  act(() => result.current.chips.undo());
+  expect(result.current.settings).toMatchObject({ background: '#ffffff', margin: 0.1, size: photoSize });
+  expect(result.current.chips.canUndo).toBe(false);
+  await waitFor(() => expect(tries).toHaveLength(2));
+  act(() => tries[1]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+});
+
+it('a click made while a try runs starts a new undo step that returns to the look being tried', async () => {
+  const { result, tries } = renderChips();
+  act(() => { result.current.chips.choose({ kind: 'room', direction: 1 }); });
+  await waitFor(() => expect(tries).toHaveLength(1));
+  act(() => { result.current.chips.choose({ kind: 'background', value: '#f2f2f2' }); });
+  act(() => { result.current.chips.choose({ kind: 'shadow', on: true }); });
+  await waitFor(() => expect(tries[0]!.signal.aborted).toBe(true));
+  act(() => tries[0]!.finish());
+  await waitFor(() => expect(tries).toHaveLength(2));
+  act(() => tries[1]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+  act(() => result.current.chips.undo());
+  // The two later clicks are one step; the first click's look (more room) is what comes back.
+  expect(result.current.settings).toMatchObject({ margin: 0.15, background: '#ffffff', shadow: 'keep' });
+  expect(result.current.chips.canUndo).toBe(true);
+  await waitFor(() => expect(tries).toHaveLength(3));
+  act(() => tries[2]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+});
+
+it('adopts settings changed elsewhere as one undoable change and tries them', async () => {
+  const { result, tries } = renderChips();
+  act(() => { result.current.chips.adopt({ ...initial, margin: 0.3, background: '#f2f2f2' }); });
+  expect(result.current.settings).toMatchObject({ margin: 0.3, background: '#f2f2f2' });
+  expect(result.current.chips.busy).toBe(true);
+  await waitFor(() => expect(tries).toHaveLength(1));
+  expect(tries[0]!.settings).toMatchObject({ margin: 0.3, background: '#f2f2f2' });
+  act(() => tries[0]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+  expect(result.current.chips.canUndo).toBe(true);
+  // Settings already shown are not adopted again: no change, no try.
+  act(() => { result.current.chips.adopt(result.current.settings); });
+  expect(result.current.chips.busy).toBe(false);
+  expect(tries).toHaveLength(1);
+});
