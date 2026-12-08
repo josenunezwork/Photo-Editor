@@ -232,6 +232,13 @@ import {
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import {
   aspectRatioPresetValue,
+  cancelledCropDragRect,
+  isZoomClick,
+  lassoPressIsClick,
+  pressMovesSelection,
+  selectionMoveDelta,
+  translateSelectionMask,
+  wheelSidewaysPan,
   guideCoordinate,
   joinMagneticSegments,
   layersAtDocumentPoint,
@@ -1898,6 +1905,13 @@ interface BrushFlushState {
 }
 // ── 6. Gesture transaction coordinator ───────────────────────────────────────
 
+/**
+ * How long a move or transform drag must rest before its preview is published
+ * to the store (panels then show the live position). While the pointer keeps
+ * moving only the canvas draws the preview.
+ */
+const DRAG_PREVIEW_REST_PUBLISH_MS = 120;
+
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
     activeEditTarget,
@@ -2008,6 +2022,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     layerPicker,
     liquifyRef,
     moveRef,
+    selectionMoveRef,
+    dragPreviewDocumentRef,
     panRef,
     pinchRef,
     quickMaskStrokeRef,
@@ -2060,6 +2076,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     vertices: readonly PointShape[] | null;
   } | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
+  const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  /** The pointer rests where a selection-tool press would carry the outline. */
+  const [selectionMoveHover, setSelectionMoveHover] = useState(false);
   const modifierKeysRef = useRef<SelectionModifierKeys>({ shiftKey: false, altKey: false });
   const [modifierKeys, setModifierKeys] = useState<SelectionModifierKeys>({ shiftKey: false, altKey: false });
 
@@ -2154,10 +2173,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }), [activeEditTarget, document]));
   const activeDrawableHidden = useMemo(() => documentDrawableIsHidden(document), [document]);
 
-  // Move and transform drags publish a preview document per pointermove, and
-  // each publish re-renders every document subscriber. Pointer events outrun
-  // the display — a high-rate pointer delivers well past 60 events/s — so the
-  // per-move publishes merge onto a single trailing animation frame.
+  // Move and transform drags produce a preview document per pointermove, and
+  // each store publish re-renders every document subscriber (tens of ms). So
+  // the per-move previews merge onto one animation frame, and that frame only
+  // hands the preview to the canvas (`dragPreviewDocumentRef`, drawn by the
+  // render loop). The store gets it when the pointer rests, and always before
+  // a commit reads the document back.
   //
   // Three entry points, and the distinction is load-bearing:
   //  - `schedulePreviewDocument` is for per-pointermove previews only.
@@ -2176,10 +2197,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }> | null>(null);
   const previewFrameRef = useRef<number | null>(null);
 
+  const previewRestTimerRef = useRef<number | null>(null);
+
   const cancelPreviewFrame = useCallback(() => {
     if (previewFrameRef.current !== null) {
       cancelAnimationFrame(previewFrameRef.current);
       previewFrameRef.current = null;
+    }
+    if (previewRestTimerRef.current !== null) {
+      window.clearTimeout(previewRestTimerRef.current);
+      previewRestTimerRef.current = null;
     }
   }, []);
 
@@ -2187,8 +2214,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cancelPreviewFrame();
     pendingPreviewRef.current = null;
     dragPreviewLineageRef.current = null;
+    // A terminal publish must also drop the canvas-only preview: after an
+    // Escape the store may still hold the very object that preview overrides.
+    dragPreviewDocumentRef.current = null;
+    dirtyRef.current = true;
     previewDocument(next);
-  }, [cancelPreviewFrame, previewDocument]);
+  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, previewDocument]);
 
   const publishOwnedDragPreview = useCallback((pending: Readonly<{
     before: EditorDocument;
@@ -2226,7 +2257,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     pendingPreviewRef.current = null;
 
     publishOwnedDragPreview(pending);
-  }, [cancelPreviewFrame, publishOwnedDragPreview]);
+    if (dragPreviewDocumentRef.current) {
+      dragPreviewDocumentRef.current = null;
+      dirtyRef.current = true;
+    }
+  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, publishOwnedDragPreview]);
 
   const schedulePreviewDocument = useCallback((before: EditorDocument, next: EditorDocument) => {
     pendingPreviewRef.current = { before, next };
@@ -2238,17 +2273,32 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     previewFrameRef.current = requestAnimationFrame(() => {
       previewFrameRef.current = null;
       const pending = pendingPreviewRef.current;
-      pendingPreviewRef.current = null;
-
-      publishOwnedDragPreview(pending);
+      if (!pending) return;
+      // The canvas override names the exact store object this gesture may
+      // replace (same ownership rule as `publishOwnedDragPreview`), so a
+      // History, automation or tab change wins without any clean-up here.
+      const lineage = dragPreviewLineageRef.current;
+      dragPreviewDocumentRef.current = {
+        before: lineage?.before === pending.before ? lineage.current : pending.before,
+        preview: pending.next,
+      };
+      dirtyRef.current = true;
+      if (previewRestTimerRef.current !== null) window.clearTimeout(previewRestTimerRef.current);
+      previewRestTimerRef.current = window.setTimeout(() => {
+        previewRestTimerRef.current = null;
+        const resting = pendingPreviewRef.current;
+        pendingPreviewRef.current = null;
+        publishOwnedDragPreview(resting);
+      }, DRAG_PREVIEW_REST_PUBLISH_MS);
     });
-  }, [publishOwnedDragPreview]);
+  }, [dirtyRef, dragPreviewDocumentRef, publishOwnedDragPreview]);
 
   useEffect(() => () => {
     cancelPreviewFrame();
     pendingPreviewRef.current = null;
     dragPreviewLineageRef.current = null;
-  }, [cancelPreviewFrame]);
+    dragPreviewDocumentRef.current = null;
+  }, [cancelPreviewFrame, dragPreviewDocumentRef]);
 
   const copyTarget = useCallback(
     (target: DrawableTarget, backupId: string) => {
@@ -5213,6 +5263,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const restoreDragStartDocument = useCallback((before: EditorDocument): boolean => {
     cancelPreviewFrame();
     pendingPreviewRef.current = null;
+    // The canvas-only preview goes too: the store may still hold `before`
+    // itself, and the render loop would keep drawing the abandoned drag.
+    dragPreviewDocumentRef.current = null;
+    dirtyRef.current = true;
     const live = useEditorStore.getState().document;
     const lineage = dragPreviewLineageRef.current;
     dragPreviewLineageRef.current = null;
@@ -5226,7 +5280,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     previewDocument(before);
     return true;
-  }, [cancelPreviewFrame, previewDocument]);
+  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, previewDocument]);
 
   const commitQuadTransform = useCallback(
     (draft: TransformInteraction) => {
@@ -5728,11 +5782,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (zoomRegionGesture && activeTool === 'zoom' && event.button === 0 && event.shiftKey && !event.altKey
+    // A Zoom tool press with a mouse or pen may become a framing drag, so its
+    // click zoom waits for the release (endPointer); Alt-click zooms out at once.
+    zoomPressRef.current = null;
+    if (zoomRegionGesture && activeTool === 'zoom' && event.button === 0 && !event.altKey
       && (event.pointerType === 'mouse' || event.pointerType === 'pen')) {
-      zoomRegionGesture.begin(event, docPoint, viewport);
-      event.preventDefault();
-      return;
+      if (zoomRegionGesture.begin(event, docPoint, viewport)) {
+        zoomPressRef.current = { pointerId: event.pointerId, x: point.x, y: point.y };
+        event.preventDefault();
+        return;
+      }
+      if (event.shiftKey) {
+        event.preventDefault();
+        return;
+      }
     }
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
@@ -6144,6 +6207,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // A plain press inside the selection with the tool that draws it carries
+    // the outline (never pixels). Add, subtract and intersect, by modifier or
+    // by the tool's mode, still start a new shape below.
+    if ((activeTool === 'marquee' || (activeTool === 'lasso' && toolOptions.lassoMode !== 'polygon' && !circleItRingRef.current?.armed))
+      && event.button === 0 && document.selection
+      && pressMovesSelection({ selection: document.selection, point: docPoint, shiftKey: event.shiftKey, altKey: event.altKey, mode: toolOptions.selectionMode })) {
+      selectionMoveRef.current = {
+        pointerId: event.pointerId, document: currentDocument ?? document, selection: document.selection,
+        start: docPoint, delta: { x: 0, y: 0 },
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
     if (activeTool === 'marquee' && toolOptions.marqueeStyle === 'fixed-size') {
       // Fixed Size: skip drag-resize math and drop an exact-size rect anchored at
       // the click point, clamped into the document. A 'move' drag lets the user
@@ -6437,6 +6515,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     updateCursor(point);
+    const selectionMove = selectionMoveRef.current;
+    if (selectionMove?.pointerId === event.pointerId) {
+      // The overlay reads this delta each frame; no document or React state per move.
+      selectionMove.delta = selectionMoveDelta(selectionMove.selection, selectionMove.start, docPoint);
+      event.preventDefault();
+      return;
+    }
+    const overSelection = !interaction && event.buttons === 0 && Boolean(document?.selection)
+      && (activeTool === 'marquee' || (activeTool === 'lasso' && toolOptions.lassoMode !== 'polygon'))
+      && pressMovesSelection({ selection: document?.selection ?? null, point: docPoint, shiftKey: event.shiftKey, altKey: event.altKey, mode: toolOptions.selectionMode });
+    setSelectionMoveHover((current) => (current === overSelection ? current : overSelection));
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
@@ -6850,6 +6939,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    const zoomPress = zoomPressRef.current;
+    if (zoomPress?.pointerId === event.pointerId) {
+      zoomPressRef.current = null;
+      const released = getLocalPoint(event.clientX, event.clientY);
+      // A press that never left its spot is a click: retire the frame and zoom
+      // in as a click always has. A frame Escape already retired stays retired.
+      if (event.type === 'pointerup' && isZoomClick(zoomPress, released) && zoomRegionGesture?.cancel(event.pointerId)) {
+        zoomRegionGesture.end(event, screenToDocument(released), false);
+        const nextZoom = useEditorStore.getState().viewport.zoom * 1.25;
+        zoomAtPoint(zoomPress.x, zoomPress.y, nextZoom);
+        showZoomReadout(useEditorStore.getState().viewport.zoom);
+        event.preventDefault();
+        return;
+      }
+    }
     if (zoomRegionGesture?.end(event, screenToDocument(getLocalPoint(event.clientX, event.clientY)),
       event.pointerType === 'touch' && touchGesturePointerIdsRef.current.has(event.pointerId))) {
       if (event.pointerType === 'touch') touchPointersRef.current.delete(event.pointerId);
@@ -6946,6 +7050,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const hidden = event.type !== 'pointercancel' && (cancelledBecauseHidden || drawableStrokeIsHidden(event.pointerId));
     const cancelled = event.type === 'pointercancel' || hidden;
+    const selectionMove = selectionMoveRef.current;
+    if (selectionMove?.pointerId === event.pointerId) {
+      selectionMoveRef.current = null;
+      const store = useEditorStore.getState();
+      // The release supplies the endpoint if the browser skipped the last move.
+      const delta = event.type === 'pointerup'
+        ? selectionMoveDelta(selectionMove.selection, selectionMove.start, screenToDocument(getLocalPoint(event.clientX, event.clientY)))
+        : selectionMove.delta;
+      // One History step, and only if the press's document and selection are
+      // still the live ones. A press that never moved commits nothing.
+      if (!cancelled && (delta.x !== 0 || delta.y !== 0) && store.document === selectionMove.document
+        && store.document.selection === selectionMove.selection) {
+        store.setSelectionDirect(translateSelectionMask(selectionMove.selection, delta), 'Move selection');
+      }
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const live = interactionRef.current;
     if (live?.type === 'gradient') {
       if (live.pointerId !== event.pointerId) return;
@@ -7138,6 +7260,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           combineMode,
           'Marquee select',
         );
+      } else if (!cancelled && combineMode === 'replace' && document.selection?.bounds) {
+        // A plain click that drew nothing lets go of the selection.
+        useEditorStore.getState().selectNone();
       }
 
       setInteraction(null);
@@ -7165,7 +7290,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         toolOptions.selectionMode,
       );
       lassoGestureRef.current = null;
-      if (interaction.points.length >= 3) {
+      if (lassoPressIsClick(interaction.points, viewport.zoom)) {
+        // A plain click lets go of the selection; a combining click changes nothing.
+        if (!cancelled && combineMode === 'replace' && document.selection?.bounds) useEditorStore.getState().selectNone();
+      } else if (interaction.points.length >= 3) {
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
         applySelection(
           applyFeatherRadius(selection, toolOptions.featherRadius, true),
@@ -7415,6 +7543,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      const liveSelectionMove = selectionMoveRef.current;
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveSelectionMove) {
+        selectionMoveRef.current = null;
+        const moveContainer = containerRef.current;
+        if (moveContainer?.hasPointerCapture(liveSelectionMove.pointerId)) moveContainer.releasePointerCapture(liveSelectionMove.pointerId);
+        event.preventDefault();
+        return;
+      }
+
       // A layer drag in flight: Escape puts the layer back and the release
       // that follows finds no drag to commit.
       const liveMove = moveRef.current;
@@ -7424,6 +7561,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const moveContainer = containerRef.current;
         if (moveContainer?.hasPointerCapture(liveMove.pointerId)) moveContainer.releasePointerCapture(liveMove.pointerId);
         dirtyRef.current = true;
+        event.preventDefault();
+        return;
+      }
+
+      // A crop drag in flight: Escape undoes that drag only and the box it
+      // started from stays. A second Escape (no drag) discards the box below.
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
+        && interaction?.type === 'crop' && interaction.drag) {
+        const cropContainer = containerRef.current;
+        if (cropContainer?.hasPointerCapture(interaction.drag.pointerId)) cropContainer.releasePointerCapture(interaction.drag.pointerId);
+        const restored = cancelledCropDragRect(interaction.drag);
+        const next = restored ? { ...interaction, current: rectCenter(restored), rect: restored, drag: undefined } : null;
+        interactionRef.current = next;
+        setInteraction(next);
         event.preventDefault();
         return;
       }
@@ -7650,7 +7801,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, interaction, interactionRef, layerPicker, moveGuide, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
@@ -7659,6 +7810,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     event.preventDefault();
     if (!zoomsPhoto || (event.ctrlKey && event.deltaY === 0)) return;
     zoomRegionGesture?.cancel();
+    const sidewaysPan = wheelSidewaysPan(event);
+    if (sidewaysPan !== null) {
+      // Shift+wheel and a sideways wheel or trackpad swipe slide the view;
+      // a plain up/down wheel and a pinch keep zooming at the pointer below.
+      if (sidewaysPan !== 0) setViewport({ panX: useEditorStore.getState().viewport.panX - sidewaysPan });
+      return;
+    }
     const point = getLocalPoint(event.clientX, event.clientY);
     const factor = event.ctrlKey ? pinchWheelFactor(event.deltaY) : Math.exp(-event.deltaY * 0.0015);
     // More wheel events can arrive before React commits the new viewport.
@@ -7699,6 +7857,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     marqueeGesture: marqueeGestureRef.current,
     lassoGesture: lassoGestureRef.current,
   });
+  // Inside the selection a plain press with its own tool carries the outline.
+  const selectionMoveShowsCursor = selectionMoveHover && !interaction && Boolean(document?.selection?.bounds)
+    && (activeTool === 'marquee' || activeTool === 'lasso') && toolOptions.selectionMode === 'replace'
+    && !modifierKeys.shiftKey && !modifierKeys.altKey;
   const cursorClass = guideDraft
     ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
     : isPanning
@@ -7707,6 +7869,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ? activeSelectionCursorClass
         : activeTool === 'hand' || spacePanning
           ? 'cursor-grab'
+          : selectionMoveShowsCursor
+          ? 'cursor-crop-move'
           : activeHandleCursorClass
             ? activeHandleCursorClass
             : activeSelectionCursorClass
@@ -7714,7 +7878,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               : activeTool === 'move' || activeTool === 'transform'
                 ? 'cursor-move'
                 : activeTool === 'zoom'
-                  ? 'cursor-zoom-tool'
+                  ? modifierKeys.altKey ? 'cursor-zoom-tool-out' : 'cursor-zoom-tool'
                   : activeTool === 'picker'
                     ? 'cursor-picker-tool'
                     : activeTool === 'text'
@@ -7729,6 +7893,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lastCursorRef.current = null;
     setCropHoverTarget(null);
     setTransformHoverCursor(null);
+    setSelectionMoveHover(false);
     setCursor(null);
     hideWandPreview();
   }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
