@@ -58,7 +58,7 @@ export function DocumentSizeDialog({
               <button
                 aria-pressed={active}
                 className={[
-                  'focus-ring flex min-h-12 flex-col items-start justify-center rounded border px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
+                  'group focus-ring flex min-h-12 flex-col items-start justify-center rounded border px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
                   active
                     ? 'border-accent-muted bg-accent-muted text-primary'
                     : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary',
@@ -71,7 +71,7 @@ export function DocumentSizeDialog({
                 type="button"
               >
                 <span className="text-[12px] font-medium leading-4">{preset.label}</span>
-                <span className="numeric text-[10px] leading-3 text-muted">{presetSizeLabel(preset)}</span>
+                <span className="numeric text-[10px] leading-3 text-muted group-hover:text-primary">{presetSizeLabel(preset)}</span>
               </button>
             );
           })}

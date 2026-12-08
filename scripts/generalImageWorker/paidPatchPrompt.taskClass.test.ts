@@ -43,4 +43,21 @@ describe('task-class paid prompts', () => {
       expect(prompt).not.toMatch(/residue|smear|lama|inpaint|stippl|blotch|patched|no trace/iu);
     }
   });
+
+  // Live check 10: the flow's removal detail names the grounded target only inside "no trace of ...". Stripping that clause
+  // as draft prose left "remove what is marked"; mask-free, the image model then kept the cable on 3 of 3 calls.
+  it.each([
+    ['surrounding surface texture with no trace of the white charging cable and plugs', 'the white charging cable and plugs'],
+    ['surrounding surface texture with no trace of the red SALE sticker', 'the red SALE sticker'],
+  ])('keeps the named target of a removal detail, worded positively: %s', (detail, target) => {
+    const prompt = paidPatchPrompt(detail, { kind: 'remove', ...SIZE });
+    expect(prompt).toContain(`with surrounding surface texture continuing unbroken where ${target} was.`);
+    expect(prompt).not.toMatch(/no trace/iu);
+    expect(paidPatchPrompt(prompt, { width: 1152, height: 928 })).toBe(paidPatchPrompt(detail, { kind: 'remove', width: 1152, height: 928 }));
+  });
+
+  it('drops a finding sentence in the target slot rather than pasting it as a noun', () => {
+    const prompt = paidPatchPrompt('surrounding surface texture with no trace of The white cable is still visible near the bowl', { kind: 'remove', ...SIZE });
+    expect(prompt).not.toMatch(/cable|visible|no trace/iu);
+  });
 });

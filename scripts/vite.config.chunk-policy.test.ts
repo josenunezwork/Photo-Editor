@@ -995,6 +995,16 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(output.manualChunks('/project/node_modules/fflate-extra/index.js', context)).toBe('vendor');
   });
 
+  it('leaves the dynamically imported HEIC decoder out of the boot vendor chunk', () => {
+    if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
+    const resolved = config({ command: 'build', mode: 'production' });
+    if (resolved instanceof Promise) throw new Error('Expected a synchronous Vite config');
+    const output = resolved.build?.rollupOptions?.output;
+    if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
+    const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
+    expect(output.manualChunks('/project/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs', context)).toBeUndefined();
+  });
+
   // A resolver-only test cannot prove the inline Vite closure uses it. Keep
   // this source-level assertion independent of the pin registry so a future
   // per-root arm or a second resolver call cannot silently change precedence.
@@ -1458,6 +1468,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePartialMask.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImagePartialProgress.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePerformanceCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePerformanceSummary.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePlainNotes.ts': ['agent-image-task', 'agent-run'],

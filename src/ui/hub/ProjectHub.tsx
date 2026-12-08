@@ -43,6 +43,8 @@ import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
+import { HubDropOverlay } from './HubDropOverlay';
+import { noteLibraryHydrated } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
@@ -105,7 +107,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject'>,
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject'>,
     Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
@@ -232,6 +234,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
   const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
+  // Arms the one first-run hint on a device that starts with no projects at all.
+  useEffect(() => { if (hydrated && hydrationStatus !== 'error') noteLibraryHydrated(allProjects.length); }, [allProjects.length, hydrated, hydrationStatus]);
   const hubSection = useLibraryStore((state) => state.hubSection);
   useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -623,6 +627,19 @@ export function ProjectHub(props: ProjectHubProps) {
     guardExportDeparture(() => setHubSection(section));
   };
 
+  // Choosing Projects again from a project page goes up to all projects, as Back and Escape do;
+  // setHubSection alone keeps hubProjectId, so the click would otherwise do nothing.
+  const chooseRailSection = (section: HubSection) => {
+    if (section === 'projects' && hubSection === 'projects' && hubProjectId !== null) {
+      guardExportDeparture(() => {
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
+        selectHubProject(null);
+      });
+      return;
+    }
+    navigate(section);
+  };
+
   const importFolderAsProject = () => {
     if (!actions) return;
     void pickFolderAsProject({
@@ -672,7 +689,7 @@ export function ProjectHub(props: ProjectHubProps) {
           data-hub-nav={compact ? undefined : meta.section}
           data-hub-section-focus={meta.section}
           key={meta.section}
-          onClick={() => navigate(meta.section)}
+          onClick={() => chooseRailSection(meta.section)}
           ref={(node) => {
             refs.current.set(meta.section, node);
           }}
@@ -738,6 +755,7 @@ export function ProjectHub(props: ProjectHubProps) {
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy} />
       {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
@@ -1077,6 +1095,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
                 onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
+                onSampleProject={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
                 openMeta={props.openMeta}

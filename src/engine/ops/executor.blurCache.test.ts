@@ -47,6 +47,8 @@ function createHarness() {
     release: vi.fn((fb: MockFramebuffer) => {
       released.push(fb.texture.tag);
     }),
+    detach: vi.fn(),
+    adopt: vi.fn(),
   };
 
   const programStub = {
@@ -57,6 +59,8 @@ function createHarness() {
   const applyGaussianBlur = vi.fn((_source: MockTexture, w: number, h: number, sx: number, sy: number) =>
     makeFb(w, h, `blur-${String(sx)}x${String(sy)}-${String(++seq)}`, destroyed),
   );
+
+  const copyInto = vi.fn();
 
   const rawExecutor = Object.assign(Object.create(OpExecutor.prototype) as object, {
     gl: { UNSIGNED_BYTE: 0x1401 },
@@ -70,7 +74,7 @@ function createHarness() {
     docCoordFrame: null,
     exactSpatialOps: false,
     program: vi.fn(() => programStub),
-    copyInto: vi.fn(),
+    copyInto,
     createFramebuffer: vi.fn((w: number, h: number) => makeFb(w, h, `owned-${String(++seq)}`, destroyed)),
     applyGaussianBlur,
   });
@@ -83,6 +87,7 @@ function createHarness() {
     peekCachedBlur: () => rawExecutor.cachedIntermediateBlur,
     source,
     pool,
+    copyInto,
     destroyed,
     released,
   };
@@ -235,5 +240,33 @@ describe('OpExecutor intermediate Gaussian blur cache', () => {
     const directRes = h.executor.applyEffects(sourceTex, [unsharpA], 1200, 800);
     h.executor.release(directRes);
     expect(h.peekCachedBlur()).toBeNull();
+  });
+});
+
+describe('OpExecutor intermediate blur checkpoint keeps the blur pass instead of copying it', () => {
+  it('a radius drag retains each new blur as the checkpoint and returns the old one to the pool', () => {
+    const h = createHarness();
+    const sourceTex = h.source as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];
+    const unsharp = (stdDev: number): AdjustmentNode => ({
+      id: 'u1', type: 'unsharp-mask', enabled: true, params: { stdDev, scale: 0.5, threshold: 0 },
+    });
+
+    h.executor.applyLayerEffects('layer-1', sourceTex, [unsharp(4)], 1);
+    const first = h.peekCachedBlur()!.framebuffer;
+    expect(first.texture.tag).toMatch(/^blur-4x4-/);
+
+    h.executor.applyLayerEffects('layer-1', sourceTex, [unsharp(6)], 1);
+    const second = h.peekCachedBlur()!.framebuffer;
+    expect(second.texture.tag).toMatch(/^blur-6x6-/);
+
+    // Per radius tick: the blur and the unsharp mix only. No copy into the checkpoint,
+    // no copy into the layer cache, and no framebuffer made for either.
+    expect(h.copyInto).not.toHaveBeenCalled();
+    expect((h.executor as unknown as { createFramebuffer: ReturnType<typeof vi.fn> }).createFramebuffer).not.toHaveBeenCalled();
+    expect(h.pool.detach).toHaveBeenCalledWith(first);
+    expect(h.pool.detach).toHaveBeenCalledWith(second);
+    expect(h.pool.adopt).toHaveBeenCalledWith(first);
+    expect(h.released).not.toContain(second.texture.tag);
+    expect(h.destroyed).toEqual([]);
   });
 });

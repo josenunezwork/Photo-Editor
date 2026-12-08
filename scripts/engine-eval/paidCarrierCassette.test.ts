@@ -166,3 +166,12 @@ it('the CLI replays an archive root and refuses held-out paths', async () => {
   expect(log.mock.calls.map(args => String(args[0])).join('\n')).toMatch(/full recorded=accepted replay=accepted verdict-same checkDeltas=0 pixelsChanged=0/);
   await expect(main([join(root, 'heldout')])).rejects.toThrow('held-out');
 });
+
+it('the replay CLI runs when started by vite-node, which drops the script path from argv', async () => {
+  const { isDirectRun } = await import('./replayPaidCarrierCassette');
+  const self = '/repo/scripts/engine-eval/replayPaidCarrierCassette.ts';
+  expect(isDirectRun(['/bin/node', '/repo/node_modules/.bin/vite-node', '/tmp/calls'], self)).toBe(true);
+  expect(isDirectRun(['/bin/node', self, '/tmp/calls'], self)).toBe(true);
+  expect(isDirectRun(['/bin/node', '/repo/node_modules/vitest/vitest.mjs'], self)).toBe(false);
+  expect(isDirectRun(['/bin/node'], self)).toBe(false);
+});

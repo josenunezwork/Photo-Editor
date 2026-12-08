@@ -1,15 +1,16 @@
 import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { projectItemCount } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
   openProject: (name: string) => `Open project: ${name}`,
   edited: (time: string) => `Edited ${sentenceFragment(time)}`,
-  itemCount: (count: number, allPhotos: boolean) => countNoun(count, allPhotos ? 'photo' : 'document'),
+  itemCount: projectItemCount,
   /** The card's one Meta line: "9 photos · Edited just now". */
   cardMeta: (count: number, allPhotos: boolean, time: string) =>
-    `${countNoun(count, allPhotos ? 'photo' : 'document')} · Edited ${sentenceFragment(time)}`,
+    `${projectItemCount(count, allPhotos)} · Edited ${sentenceFragment(time)}`,
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,

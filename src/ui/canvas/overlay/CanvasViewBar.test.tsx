@@ -117,6 +117,7 @@ describe('canvas view bar', () => {
 
     expect(rulers.getAttribute('aria-pressed')).toBe('true');
     expect(rulers.classList.contains('!bg-accent-surface')).toBe(true);
+    // The focus ring is an outline (index.css), so dropping the pressed shadow cannot erase it.
     expect(rulers.classList.contains('!shadow-none')).toBe(true);
     // An unpressed toggle stays a plain ghost icon.
     expect(grid.getAttribute('aria-pressed')).toBe('false');

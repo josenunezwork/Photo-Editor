@@ -1,5 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import {
   PROJECT_SOURCE_DISCOVERY_COPY, PROJECT_SAVED_SOURCE_LABELS, PROJECT_SNAPSHOT_STRUCTURE_LABELS,
   PROJECT_RECORDED_VERSION_LABELS,
@@ -28,6 +28,14 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   removeRejectsHelp: 'For removal limited to the shown set, enter selection mode, Clear Selection, Select Shown, then Remove Selected.',
   exportShown: 'Export shown', exportPicks: 'Export picks',
 } as const;
+
+/** A title search alone names what found nothing; any other filter keeps the general sentence. */
+export function projectPhotoQueryEmptyMessage(query: ProjectPhotoQuery, photosOnly: boolean): string {
+  const noun = photosOnly ? 'photos' : 'documents';
+  const title = query.title.trim();
+  const titleOnly = title !== '' && !projectPhotoQueryActive({ ...query, title: '' });
+  return titleOnly ? `No ${noun} match “${title}”.` : `No ${noun} match these filters.`;
+}
 
 export function projectPhotoShownCount(shown: number, total: number): string {
   return shown < total ? `${shown.toString()} of ${total.toString()} shown` : '';

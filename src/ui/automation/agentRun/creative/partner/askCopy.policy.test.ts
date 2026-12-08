@@ -2,7 +2,7 @@ import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePar
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
 import {
-  ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS,
+  ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_MORE_MOODS,
   ASK_STARTERS, ASK_SUBJECT_STARTERS, askCanvasStatusLine, askStageCopy,
 } from './askCopy';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -36,7 +36,9 @@ describe('Ask first-run copy policy', () => {
     }
     // An image starter leaves the cursor where the person finishes the sentence.
     for (const starter of ASK_IMAGE_STARTERS) expect(starter.text.endsWith(' ')).toBe(true);
-    expect(ASK_IMAGE_STARTERS.map(starter => starter.label)).toEqual(['Place in a Scene…', 'Remove…']);
+    expect(ASK_IMAGE_STARTERS.map(starter => starter.label)).toEqual(['Remove…']);
+    // Scene staging is shelved: no starter may advertise it.
+    expect(JSON.stringify([...ASK_IMAGE_STARTERS, ...Object.values(ASK_IMAGE_ROUTE_BLOCKED_COPY)])).not.toMatch(/scene/i);
   });
 
   it('offers only on-device starters the on-device interpreter fully serves', () => {

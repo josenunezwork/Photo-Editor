@@ -27,7 +27,15 @@ export interface PaidPatchPromptOptions {
   readonly height?: number;
   readonly detail?: string;
   readonly defectKind?: string;
+  /**
+   * Sides where the regional crop is clamped to the photo frame and the edit zone runs into it (see
+   * focusWindowFrameCutSides): a neighbour cut there cannot be framed whole or left out, so removal briefs name it.
+   */
+  readonly frameEdges?: readonly PaidFrameEdge[];
 }
+
+export const PAID_FRAME_EDGES = ['top', 'right', 'bottom', 'left'] as const;
+export type PaidFrameEdge = (typeof PAID_FRAME_EDGES)[number];
 
 export class PaidPatchSubjectError extends Error {
   constructor() {
@@ -78,6 +86,23 @@ const INTERNAL_SLUG_RE = new RegExp(
   'giu',
 );
 const DEFAULT_DEFECT = 'the damaged surface, crossing edges, and seams';
+
+/** Removal kinds whose carriers were measured completing, enlarging or erasing an object the frame cuts beside the zone. */
+const FRAME_EDGE_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate']);
+const FRAME_EDGE_RE = / Leave anything cut off by the ((?:top|right|bottom|left)(?:(?:, | and )(?:top|right|bottom|left))*) edges? as it is\.$/u;
+
+function frameEdgeSentence(edges: readonly PaidFrameEdge[] | undefined): string {
+  const sides = PAID_FRAME_EDGES.filter(side => edges?.includes(side));
+  if (sides.length === 0) return '';
+  const list = sides.length === 1 ? sides[0]! : `${sides.slice(0, -1).join(', ')} and ${sides.at(-1)!}`;
+  return ` Leave anything cut off by the ${list} edge${sides.length > 1 ? 's' : ''} as it is.`;
+}
+
+function readFrameEdges(text: string): Readonly<{ body: string; edges: readonly PaidFrameEdge[] }> {
+  const found = FRAME_EDGE_RE.exec(text);
+  if (!found) return { body: text, edges: [] };
+  return { body: text.slice(0, found.index), edges: PAID_FRAME_EDGES.filter(side => found[1]!.includes(side)) };
+}
 
 const TONE_ANCHOR = 'Match the unmasked surround’s brightness, contrast, and white balance.';
 const FRAME_LOCK = 'Keep framing, scale, perspective, and everything else identical.';
@@ -231,17 +256,18 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
   const lead = OUTPUT_LEAD_RE.exec(text);
   if (!lead) return parseLegacyPaidPatchPrompt(text);
 
-  const body = text.slice(lead[0].length);
+  const { body, edges } = readFrameEdges(text.slice(lead[0].length));
+  const frameEdges = edges.length > 0 ? { frameEdges: edges } : {};
   for (const kind of PAID_PATCH_KINDS) {
     for (const { target, slot, match, preserve } of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
       const ending = `. ${match} ${preserve}`;
       if (!body.endsWith(ending)) continue;
       const clause = body.slice(0, -ending.length);
       const dims = promptDimensions(lead);
-      if (clause === target) return { kind, ...dims };
+      if (clause === target) return { kind, ...dims, ...frameEdges };
       if (slot && clause.startsWith(target + slot.before) && clause.endsWith(slot.after)) {
         const detail = clause.slice(target.length + slot.before.length, clause.length - slot.after.length);
-        return { kind, ...dims, detail };
+        return { kind, ...dims, detail, ...frameEdges };
       }
     }
   }
@@ -278,10 +304,31 @@ export function stripDraftDefectProse(raw: string): string {
   return kept.join(' ').trim();
 }
 
+/** "<surface> with no trace of <target>": the flow's removal detail, which carries the only name of the target. */
+const NAMED_TARGET_RE = /^(.*?)[\s,]*(?:with\s+)?no\s+trace\s+of\s+(.+?)[\s.!?]*$/iu;
+/** A finding sentence ("the cable is still visible ...") rather than a target noun phrase. */
+const NOT_A_NOUN_PHRASE_RE = /\b(?:is|are|was|were|remains?|still|visible|appears?|shows?|left|can|has|have)\b/iu;
+const NAMED_TARGET_MAX_WORDS = 10;
+
+function surfaceOf(text: string): string {
+  return cleanSlot(firstClause(stripDraftDefectProse(text)).replace(/^(?:continue|match|preserve|extend)\s+/iu, ''));
+}
+
+/**
+ * The named target, turned positive: "<surface> continuing unbroken where <target> was" (the task-class wording). Stripping
+ * "no trace of <target>" as draft prose dropped the cable's name and left the model only "what is marked"; mask-free, it
+ * then removed nothing (live check 10). Draft-defect or sentence-shaped targets still drop out.
+ */
+function namedTargetHint(text: string): string | null {
+  const named = NAMED_TARGET_RE.exec(normalizeText(text));
+  const target = named ? cleanSlot(named[2]!) : '';
+  if (!target || DRAFT_DEFECT_RE.test(target) || NOT_A_NOUN_PHRASE_RE.test(target) || target.split(' ').length > NAMED_TARGET_MAX_WORDS) return null;
+  return `${surfaceOf(named![1]!) || 'surrounding surface'} continuing unbroken where ${target} was`;
+}
+
 function surfaceHint(text: string): string {
-  return cleanSlot(firstClause(stripDraftDefectProse(sanitizePositiveDetail(text))).replace(
-    /^(?:continue|match|preserve|extend)\s+/iu, '',
-  ));
+  const sanitized = sanitizePositiveDetail(text);
+  return namedTargetHint(sanitized) ?? surfaceOf(sanitized);
 }
 
 function boundSlot(text: string, available: number): string {
@@ -343,7 +390,7 @@ export function paidPatchPrompt(
   const lead = `Edit Image 1 in place to return the ${dims}photograph.`;
   const { target, slot, match, preserve } = TEMPLATES[kind];
   const prefix = `${lead} ${target}`;
-  const suffix = `. ${match} ${preserve}`;
+  const suffix = `. ${match} ${preserve}${FRAME_EDGE_KINDS.has(kind) ? frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges) : ''}`;
   if (!slot) return prefix + suffix;
 
   const parsedDetail = parsed?.kind === kind && parsed.detail ? cleanSlot(parsed.detail) : undefined;
