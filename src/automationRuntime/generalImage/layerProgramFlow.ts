@@ -65,6 +65,7 @@ import {
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
+import { buildRepairFailureBrief, type FailureBriefTraceEvent } from '@/lib/automation/generalImage/failureBrief';
 import {
   applyPointDisambiguation,
   applyProtectGroundingRepair,
@@ -1698,6 +1699,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const locatesTargetByNearbyContent = /\b(?:behind|beside|in front of|next to|around|under|above|near)\s+(?:the|a|an)\b/iu.test(goal);
   const requireGenerativeProtection = removesContent && (namesSomethingToKeep || locatesTargetByNearbyContent);
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
+  // Refused paid dispatch gates this task, for the repair turn's failure brief (failureBrief.ts reads admitted and gate only).
+  const refusedPaidGates: FailureBriefTraceEvent[] = [];
+  const traceRegionalRepair = (event: RegionalRepairTraceEvent) => {
+    if (!event.admitted && event.gate !== null) refusedPaidGates.push(Object.freeze({ admitted: false, gate: event.gate }));
+    input.onRegionalRepairTrace?.(event);
+  };
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
   // A confident cast shadow measured attached to a removal target joins its local removal matte (see
   // `withAttachedShadowUnion`). Confidence is measured once per shadow mask the scene hands back.
@@ -2838,7 +2845,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     draft: LayerProgramExecutionResult | null, pass1Read?: RemovalWitnessRead | null,
   ): Promise<boolean> => {
     const trace = (gate: RegionalRepairGate | null, reason: string) => {
-      input.onRegionalRepairTrace?.(Object.freeze({ route, layerId, admitted: gate === null, gate, reason }));
+      traceRegionalRepair(Object.freeze({ route, layerId, admitted: gate === null, gate, reason }));
       return gate === null;
     };
     const refusal = regionalRepairRefusal(active, layerId, draft);
@@ -5492,7 +5499,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         reason: refusal?.[1] ?? 'Paid image service is unavailable or outside consent/allowance.',
         costMicros: 0,
       });
-      if (refusal) input.onRegionalRepairTrace?.(Object.freeze({ route: 'review-finding' as const, layerId: step.layerId, admitted: false, gate: refusal[0], reason: refusal[1] }));
+      if (refusal) traceRegionalRepair(Object.freeze({ route: 'review-finding' as const, layerId: step.layerId, admitted: false, gate: refusal[0], reason: refusal[1] }));
       onProgram?.(program);
       continue;
     }
@@ -5534,6 +5541,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const freeAttemptMade = [...findings.tried(repairDoubt)].some(rung => rung !== step.rung && !isPaidRepairRung(rung));
     const regionalOffered = !assessTogether && freeAttemptMade
       && regionalRepairOffered(currentProgram, [step.layerId], repairDraft);
+    // What already failed on this task; empty (and omitted) until an attempt or paid gate has failed.
+    const failureBrief = buildRepairFailureBrief(currentProgram.attempts, refusedPaidGates, openDoubts(verdict, currentProgram));
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,
@@ -5548,6 +5557,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ...(input.repairFindingFeasibility !== false && repairDoubt.findingId ? { openFindingId: repairDoubt.findingId } : {}),
         frozenLayerIds: partition.frozenLayerIds,
         replayLayerIds: partition.replayLayerIds,
+        ...(failureBrief.length ? { failureBrief } : {}),
       }),
     });
 
