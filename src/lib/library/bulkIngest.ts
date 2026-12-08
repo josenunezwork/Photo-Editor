@@ -439,7 +439,7 @@ async function ingestAsHandle(
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker);
+  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -473,7 +473,7 @@ async function ingestAsSnapshot(
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind, decodeWorker);
+  const snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
 
   if (!snap.composite) {
     return 'no composite preview';
@@ -557,7 +557,7 @@ export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnap
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
   const sourceByteHash = await computeSourceByteHash(file);
-  const snap = await readSnapshot(file, kind);
+  const snap = await readSnapshot(file, kind, undefined, sourceByteHash);
   if (!snap.composite) throw new Error('no composite preview');
   const thumbnail = pixelsToLibraryThumbnail(snap.composite);
   const receipt = await saveProjectDocumentSnapshotAtIdV1({

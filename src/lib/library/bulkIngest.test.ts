@@ -180,7 +180,12 @@ describe('handle vs snapshot strategy', () => {
     expect(ref.storageBytes).toBeUndefined();
     expect(ref.revisionAtAdd).toBeUndefined();
     // Decoded at the thumbnail edge, not full-res.
-    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), { maxTextureSize: 256, decodeWorker: expect.any(Function) });
+    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), {
+      maxTextureSize: 256,
+      decodeWorker: expect.any(Function),
+      // The ingest's own hash of the file, so the open does not hash it again.
+      sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
   });
 
   it('retains a smaller bounded thumbnail when the initial project preview is detailed', async () => {

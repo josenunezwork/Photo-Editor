@@ -101,6 +101,11 @@ export interface OpenImageOptions {
    */
   progressive?: boolean;
   uploadPreviewToLayer?: ScaledLayerUploader;
+  /**
+   * SHA-256 (lowercase hex) of the picked file's bytes when the caller has already hashed them, as bulk
+   * ingest does to find duplicates. The source provenance reuses it instead of hashing the file again.
+   */
+  sourceSha256?: string;
   /** Callers already rendering off-thread can decode in place using the bytes read for import. */
   decodeSurface?: (request: ImageDecodeRequest, bytes: Uint8Array) => Promise<DecodedImageSurface>;
 }
@@ -180,8 +185,8 @@ async function openImageFileInternal(
   // the resize is already surfaced as its own warning.
   const dpi = extractImageDensityFromBytes(sourceBytes);
   // Provenance names the file the person chose (HEIC), not the PNG it was converted to.
-  const sourceProvenancePromise = pickedFile === file
-    ? createRasterSourceProvenance(file, sourceImportMode, content)
+  const sourceProvenancePromise = pickedFile === file || options.sourceSha256
+    ? createRasterSourceProvenance(pickedFile, sourceImportMode, pickedFile === file ? content : undefined, options.sourceSha256)
     : pickedFile.arrayBuffer().then(original => createRasterSourceProvenance(pickedFile, sourceImportMode, original));
   // Observed below; this keeps an early decode failure from leaving it unhandled.
   sourceProvenancePromise.catch(() => undefined);

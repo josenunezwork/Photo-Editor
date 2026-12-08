@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createRasterSourceProvenance,
@@ -35,6 +35,22 @@ describe('raster source provenance', () => {
     const fingerprint = provenance.original.fingerprint;
     expect(fingerprint.value).toMatch(fingerprint.algorithm === 'sha-256' ? /^[a-f0-9]{64}$/ : /^[a-f0-9]{8}$/);
     expect(await createRasterSourceProvenance(file, 'place')).toEqual(provenance);
+  });
+
+  it('takes a caller\'s SHA-256 of the file instead of reading and hashing it again, and ignores a malformed one', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const known = 'ab'.repeat(32);
+
+    const reused = await createRasterSourceProvenance(file, 'open', undefined, known);
+    expect(reused.original.fingerprint).toEqual({ algorithm: 'sha-256', value: known });
+    expect(read).not.toHaveBeenCalled();
+
+    const hashed = await createRasterSourceProvenance(file, 'open', undefined, 'not-a-digest');
+    expect(hashed.original.fingerprint).toEqual({
+      algorithm: 'sha-256', value: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+    });
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('infers a useful media type when the browser did not provide one', async () => {

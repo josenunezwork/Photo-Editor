@@ -13,8 +13,10 @@ export async function createRasterSourceProvenance(
   file: File,
   importMode: RasterSourceImportMode,
   content?: ArrayBuffer,
+  /** SHA-256 of `file`'s bytes, lowercase hex, when the caller has already hashed them. */
+  knownSha256?: string,
 ): Promise<RasterSourceProvenance> {
-  const sourceBytes = content ?? await file.arrayBuffer();
+  const known = knownSha256 !== undefined && SHA_256_HEX_PATTERN.test(knownSha256) ? knownSha256 : null;
 
   return {
     version: 1,
@@ -24,7 +26,7 @@ export async function createRasterSourceProvenance(
       type: sourceMediaType(file),
       byteSize: file.size,
       lastModified: validTimestamp(file.lastModified) ? file.lastModified : null,
-      fingerprint: await fingerprintBytes(sourceBytes),
+      fingerprint: known ? { algorithm: 'sha-256', value: known } : await fingerprintBytes(content ?? await file.arrayBuffer()),
     },
     capabilities: {
       pixelStorage: 'embedded',
