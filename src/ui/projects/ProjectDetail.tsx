@@ -5,7 +5,7 @@ import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments } from './projectDeliverableDocuments';
-import { catalogueStage } from './catalogue-flow/catalogueStage';
+import { catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueStage } from './catalogue-flow/catalogueStage';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
@@ -2171,6 +2171,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }).catch(() => {});
   };
   const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
+  // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from Make These Consistent, and the
+  // header's Export Photos… steps into the options menu while the band offers an export.
+  const bandOffersExport = catalogueBandOffersExport(stageModel);
+  // The suggested look's Use button is the page's next step while it is on show, so it takes the primary too, but only once it has reported itself available: until then the header keeps it.
+  const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && lookProposalAvailable === true && methodsOpen === null);
   const projectOptionActions: ProjectOptionsAction[] = [
     {
       key: 'match-product-list',
@@ -2181,6 +2186,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
     },
+    ...(hasPhotos && bandOffersExport ? [{
+      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
+      refused: working || !actions || exportableProjectDocuments.length === 0,
+      onSelect: () => beginProjectExportReview(),
+    }] : []),
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
@@ -2531,7 +2541,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               aria-disabled={openSessionBlocked}
               className={`${HEADER_SECONDARY} aria-disabled:opacity-40${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
               onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
-            {hasPhotos ? (
+            {hasPhotos && !bandOffersExport ? (
               <button
                 className={HEADER_SECONDARY}
                 data-project-export-photos="true"
@@ -2552,7 +2562,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
                 aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-                className={HEADER_PRIMARY}
+                className={bandFillsPrimary ? HEADER_SECONDARY : HEADER_PRIMARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
                 onBlur={() => { methodsHintAfterClose.current = false; }}

@@ -3,7 +3,7 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
-import { catalogueBandShown, catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+import { catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
 const base: CatalogueStageInputs = {
   photoCount: 14,
@@ -186,5 +186,26 @@ describe('catalogueStage: the suggested look', () => {
   it('is read only in the no-look stage', () => {
     expect(catalogueStage({ ...base, waiting: live, proposal: 'dismissed' }).primary?.kind).toBe('waiting');
     expect(catalogueStage({ ...base, canChooseLook: false, proposal: 'showing' }).headline).toBe(COPY.noLook(14));
+  });
+});
+
+describe('catalogueStage: one filled primary per page', () => {
+  const cases: [string, Partial<CatalogueStageInputs>, { fills: boolean; export: boolean }][] = [
+    ['settled, first export', { withLook: 14 }, { fills: true, export: true }],
+    ['changed since export', { withLook: 14, delivery: { ...current, changed: 2 } }, { fills: true, export: true }],
+    ['delivered, export again', { withLook: 14, delivery: current }, { fills: true, export: true }],
+    ['export problem', { withLook: 14, exportRun: { pending: false, stopping: false, label: 'x', problem: true } }, { fills: true, export: true }],
+    ['keep all ready', { waiting: { ...ready, readyCount: 8 }, canKeepReady: true }, { fills: true, export: false }],
+    ['review ready', { waiting: ready }, { fills: false, export: false }],
+    ['no look', {}, { fills: false, export: false }],
+    ['suggestion put away', { proposal: 'dismissed' }, { fills: false, export: false }],
+    ['exporting', { exportRun: { pending: true, stopping: false, label: 'x', problem: false } }, { fills: false, export: false }],
+    ['importing', { importing: { label: 'x', stopping: false, stopTitle: 't' } }, { fills: false, export: false }],
+    ['no photos', { photoCount: 0 }, { fills: false, export: false }],
+  ];
+  it.each(cases)('%s', (_name, inputs, expected) => {
+    const stage = catalogueStage({ ...base, ...inputs });
+    expect(catalogueBandFillsPrimary(stage)).toBe(expected.fills);
+    expect(catalogueBandOffersExport(stage)).toBe(expected.export);
   });
 });
