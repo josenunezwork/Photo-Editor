@@ -139,6 +139,14 @@ describe('repair packet after failed attempts', () => {
     expect(text.metadata).not.toContain('generative editing is unavailable');
   });
 
+  it('keeps a refused model reply on the wire: its admission reason is what the next reply must fix', () => {
+    const rejected = attempt('model:repair-layer', 'refused', 'query kind mark-stroke is not offered on this turn');
+    const program = { ...historyProgram, attempts: [...failedAttempts, rejected] };
+    const kept = metadataOf(singleTurn(program, true)).currentProgram.attempts;
+    expect(kept.map(entry => [entry.sourceKind, entry.outcome])).toEqual([['source:inpaint:lama', 'applied'], ['model:repair-layer', 'refused']]);
+    expect(kept[1]!.reason).toBe(rejected.reason);
+  });
+
   it('is byte-identical to main on a first repair turn with no failed attempt', () => {
     const applied = { ...baseProgram, attempts: [attempt('source:inpaint:lama', 'applied')] };
     for (const context of [singleTurn(applied, true), findingsTurn(applied, true)]) {
