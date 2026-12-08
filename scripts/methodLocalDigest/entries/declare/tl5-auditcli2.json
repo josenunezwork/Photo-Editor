@@ -1,0 +1,6 @@
+{
+  "lane": "tl5-auditcli2",
+  "files": ["scripts/catalogue/auditSet.ts", "scripts/catalogue/args.ts", "scripts/catalogue/cli.ts", "scripts/catalogue/release.ts"],
+  "kind": "identity-change",
+  "reason": "The default release Look for a folder where some originals have unreadable headers now sizes its canvas from the readable ones (was 2000 px whenever any header was unreadable); 2000 stays only when none is readable. No other saved-Look behaviour can move: the audit, help, usage and advice changes are CLI text and a new read-only command, and a folder with all headers readable or none readable gets the same edge as before."
+}
