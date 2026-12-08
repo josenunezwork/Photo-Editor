@@ -21,7 +21,8 @@ A verified retained logo must be native size with the original corner, inset and
 ink to release. Rerun the same command to verify and resume; keep originals and
 Look unchanged. Exit 0 means all released, 2 means completed with holds to review,
 and 1 means an invalid or incomplete run. Start with
-npm run catalogue:release -- --help. The default is a 2000 px square on white;
+npm run catalogue:release -- --help. The default is a white square, 1000 to 2000 px from the
+folder's original sizes (2000 when no size can be read);
 a supplied on-device Look must use logos: remove. Advanced listing/spec jobs can
 still run Prepare and the held-source Method handoff separately.
 

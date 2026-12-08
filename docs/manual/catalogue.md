@@ -39,8 +39,10 @@ quality 95 for Prepare, and its square size comes from the folder: the largest o
 1600 or 2000 px that is no longer than the 25th-percentile long edge of the originals (read from
 headers; originals under 800 px count only when none reach it). A folder of 1000 px originals
 gets a 1000 px frame, so Method is not asked to enlarge every photo. The fixed 2000 px size
-applies only when that edge is 2000 or more, or when any original's size cannot be read from its
-header. `audit-set` (below) prints the same size. The quickstart below is a separate, hand-written
+applies only when that edge is 2000 or more, or when no original's size can be read from its
+header. An original whose header cannot be read is left out of the count; the readable ones
+decide. `audit-set` (below) derives its target with the same rule, so a folder shows the same
+size in both. The quickstart below is a separate, hand-written
 2000 px example. Method writes PNGs and editable projects. A supplied Look's size,
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
 The Look must use `logos: remove`. Neither stage calls a provider.
@@ -182,24 +184,31 @@ nothing unless `--out` is given.
 npm run catalogue:prepare -- audit-set --in /absolute/path/to/product-photos --out /private/work/audit
 ```
 
+The same command also runs as `npm --silent run method -- audit-set ...`. `audit-set --help` prints
+its usage and exits 0.
+
 `--limit N` (3 to 500, default 48) caps how many photos are decoded and measured, spread evenly across
 the folder; every header is still read for size drift. The table goes to stderr, the JSON to stdout, and
 `--out` also saves it as `set-audit.json`. A made-up table looks like this:
 
 ```text
-Set audit: 120 photos, 48 measured, 2 drifting.
+Set audit: 120 photos, 48 measured, 3 drifting.
 Target: 1600x1600, margin 0.08, background #f4f2ee, shadow contact, small sources keep-size.
 Set: backdrop #f4f2ee, shadow contact.
 
 Photo | Why | $0 unlock
 img-017.jpg | backdrop differs from the set backdrop | Recolour the backdrop to the set backdrop (local backdrop match).
-img-093.jpg | source long edge 600 px needs more than 1.25x to fill 1600 px | Keep the native size (whenTooSmall: keep-size) or fit a 1000 px canvas.
+img-093.jpg | source long edge 600 px needs more than 1.25x to fill 1600 px | Needs a cleaner original (at least 800 px on the long edge for the smallest frame, 1000 px), or keep the native size (whenTooSmall: keep-size).
+img-101.jpg | source long edge 1300 px needs more than 1.25x to fill 1600 px | Keep the native size (whenTooSmall: keep-size) or fit a 1600 px canvas.
 ```
 
 Read the table by row. Photo is the file name; Why lists what differs from the set median (backdrop
-colour, each margin, ground line, shadow style, strength or direction) or that the source is too small
-for the target canvas; $0 unlock is the local change that would fix it (re-frame, recolour the backdrop,
-match the shadow, keep native size or use a smaller canvas). Photos that match the set do not appear.
+colour, each margin, ground line, shadow style, strength, direction or edge softness) or that the
+source is too small for the target canvas; $0 unlock is the local change that would fix it (re-frame,
+recolour the backdrop, match the shadow, keep native size or use a smaller canvas). A smaller canvas
+is offered only when the source can fill it within the 1.25x enlargement limit; a source below that
+for the smallest (1000 px) canvas is told it needs a cleaner original. Photos that match the set do
+not appear.
 The JSON `drift` rows carry the measured value, set median and limit for each reason. `Target` needs at
 least three measured photos; fewer print a note instead. Unreadable files are listed as `Unreadable:`.
 
