@@ -45,7 +45,7 @@ import {
 import { describeSourceKind, SourceUnavailableError } from './types';
 import { shouldSkipSource, type SourcePriorFeatures, type SourcePriorTable } from './sourcePriorTable';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
-import { componentLocalFill, planComponentClusters } from './componentLocalFill';
+import { componentLocalFill, componentLocalMaxPx, planComponentClusters } from './componentLocalFill';
 import { guidedPatchFill } from './guidedPatchFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
@@ -1022,15 +1022,50 @@ function competeGuidedPatch(
 }
 
 /**
- * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more speck-sized
- * components gets this candidate; every other mask competes exactly as before.
+ * ROI pixels whose nearest mask component (8-connected distance, ties to the first reached) is one of `left`: the
+ * pixels a partial component-local fill hands to another candidate, its feather band included.
+ */
+function nearestLeftRegion(alpha: Uint8Array, left: Uint8Array, width: number, height: number): Uint8Array {
+  const owner = new Int8Array(alpha.length).fill(-1);
+  let frontier: number[] = [];
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    owner[i] = left[i] ? 1 : 0;
+    frontier.push(i);
+  }
+  while (frontier.length > 0) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % width, y = (i - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
+          if (owner[j] !== -1) continue;
+          owner[j] = owner[i]!;
+          next.push(j);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return Uint8Array.from(owner, value => value === 1 ? 1 : 0);
+}
+
+/**
+ * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more components with
+ * at least one speck-sized gets this candidate; every other mask competes exactly as before. The speck limit follows
+ * the speck detector's frame-relative size. Components larger than that keep the best passing other candidate's pixels
+ * (its feather band included); with no such candidate this one declines.
  */
 async function competeComponentLocalFill(
-  input: RunLayerCompetitionInput, crop: RgbCrop,
+  input: RunLayerCompetitionInput, crop: RgbCrop, rendered: readonly RenderedLayerCandidate[],
 ): Promise<RenderedLayerCandidate | undefined> {
   const { layer, baseRaster, signal } = input;
   const roi = input.matte.roi;
-  if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height)) return;
+  const reach = { maxComponentPx: componentLocalMaxPx(baseRaster.width, baseRaster.height), partial: true } as const;
+  if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height, 1, reach)) return;
   const source = { fill: 'match-ring' } as const;
   const removal = input.localRemovalScope?.(source);
   const limit = removal ? removal.limit : input.writeLimit?.(source);
@@ -1040,15 +1075,44 @@ async function competeComponentLocalFill(
   if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
   const excludedFrame = removalSourceExclusion(input);
   if (!excludedFrame) return;
-  const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame });
+  const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame, ...reach });
   if (!fill || signal?.aborted) return;
-  const composited = await renderLayerSource(source, crop, matte, undefined, () => fill.crop, baseRaster, 'none');
+  // Large components: the best passing other candidate's pixels, or no candidate.
+  const other = fill.left ? [...rendered]
+    .filter(c => c.score.passedHardChecks && !c.nativeRoi && c.crop.width === roi.width && c.crop.height === roi.height
+      && c.alpha.length === roi.width * roi.height)
+    .sort((a, b) => b.score.compositeScore - a.score.compositeScore)[0] : undefined;
+  if (fill.left && !other) return;
+  const healMatte = fill.left ? { ...matte, alpha: matte.alpha.map((a, i) => fill.left![i] ? 0 : a) } : matte;
+  const composited = await renderLayerSource(source, crop, healMatte, undefined, () => fill.crop, baseRaster, 'none');
   if (signal?.aborted) return;
-  const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
+  let alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
   const constrained = limit ? constrainMatteWrites(baseRaster, composited.raster, roi, alpha) : composited.raster;
-  const raster = layer.blend ? applyLayerBlend(baseRaster, constrained, roi, alpha, layer.blend, limit) : constrained;
+  let raster = layer.blend ? applyLayerBlend(baseRaster, constrained, roi, alpha, layer.blend, limit) : constrained;
+  let patch = composited.patch;
+  let nativeReplay = composited.nativeReplay;
+  let scoreMatte: ResolvedMatte = matte;
+  if (fill.left && other) {
+    const region = nearestLeftRegion(matte.alpha, fill.left, roi.width, roi.height);
+    const data = raster.data.slice(), patchData = patch.data.slice();
+    alpha = alpha.slice();
+    for (let i = 0; i < region.length; i++) {
+      if (!region[i]) continue;
+      const f = ((roi.y + Math.floor(i / roi.width)) * baseRaster.width + roi.x + i % roi.width) * 4;
+      for (let c = 0; c < 4; c++) {
+        data[f + c] = other.raster.data[f + c]!;
+        patchData[i * 4 + c] = other.crop.data[i * 4 + c]!;
+      }
+      alpha[i] = other.alpha[i]!;
+    }
+    raster = { ...raster, data };
+    // No replay marker: Keep resamples this mixed patch, as it does for guided-patch fills.
+    patch = Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: patchData });
+    nativeReplay = undefined;
+    scoreMatte = layerSourceVerificationMatte(other.proposal.source, matte, null);
+  }
   const score = scoreLayerCandidate({
-    kind: 'removal', before: baseRaster, after: raster, matte,
+    kind: 'removal', before: baseRaster, after: raster, matte: scoreMatte,
     groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
     personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
   });
@@ -1058,11 +1122,50 @@ async function competeComponentLocalFill(
       id: `${layer.id}:component-local`,
       label: CANDIDATE_LABELS[Math.min(input.proposals.length, CANDIDATE_LABELS.length - 1)]!,
       source, detail: 'none', sourceKind: describeSourceKind(source),
-      rationale: `Heal ${fill.components} scattered specks in ${fill.clusters} clusters, each from its own clean surround.`,
+      rationale: `Heal ${fill.components} scattered specks in ${fill.clusters} clusters, each from its own clean surround.`
+        + (other ? ` ${fill.leftComponents} larger mark(s) keep ${other.proposal.sourceKind}.` : ''),
     }),
-    raster, crop: composited.patch, alpha, nativeReplay: composited.nativeReplay, score,
+    raster, crop: patch, alpha, nativeReplay, score,
     writeScope: { matte, limit },
   });
+}
+
+/**
+ * Candidates competed in beside the proposals (component-local, guided patch, structural and smooth recoveries) each
+ * take the first label no proposal holds (rendered or refused) and no earlier extra took. With all four taken, the
+ * weakest unpinned candidate (failing hard checks first, then lowest composite score, then latest) leaves the list and
+ * frees its label. Returns null when every candidate already has a label of its own.
+ */
+export function uniqueCandidateLabels(
+  rendered: readonly RenderedLayerCandidate[], proposals: readonly ProposedLayerCandidate[],
+  refused: readonly RefusedLayerCandidate[], pinned: ReadonlySet<RenderedLayerCandidate>,
+): Readonly<{ kept: readonly RenderedLayerCandidate[]; labels: ReadonlyMap<RenderedLayerCandidate, CandidateLabel> }> | null {
+  const proposalIds = new Set(proposals.map(p => p.id));
+  const isExtra = (c: RenderedLayerCandidate) => !proposalIds.has(c.proposal.id);
+  const labels = new Map<RenderedLayerCandidate, CandidateLabel>();
+  for (const c of rendered) if (!isExtra(c)) labels.set(c, c.proposal.label);
+  const kept = [...rendered];
+  const weakness = (c: RenderedLayerCandidate) => (c.score.passedHardChecks ? 0 : 1);
+  for (const extra of rendered.filter(isExtra)) {
+    const taken = new Set<string>([...refused.map(r => r.proposal.label), ...labels.values()]);
+    let label = CANDIDATE_LABELS.find(l => !taken.has(l));
+    if (!label) {
+      const pool = kept.filter(c => !pinned.has(c) && (c === extra || labels.has(c)));
+      let weakest = undefined as RenderedLayerCandidate | undefined;
+      for (const c of pool) {
+        if (!weakest || weakness(c) > weakness(weakest)
+          || (weakness(c) === weakness(weakest) && c.score.compositeScore <= weakest.score.compositeScore)) weakest = c;
+      }
+      if (!weakest) continue;
+      kept.splice(kept.indexOf(weakest), 1);
+      if (weakest === extra) continue;
+      label = labels.get(weakest)!;
+      labels.delete(weakest);
+    }
+    labels.set(extra, label);
+  }
+  const changed = kept.length !== rendered.length || kept.some(c => labels.has(c) && labels.get(c) !== c.proposal.label);
+  return changed ? Object.freeze({ kept: Object.freeze(kept), labels }) : null;
 }
 
 interface PhysicalCandidate {
@@ -1388,7 +1491,7 @@ export async function runLayerCompetition(
 
   // A donor phase refusal limits every fill to verified flat surfaces, so no synthesis competes there.
   if (kind === 'removal' && !fastPathTaken && !phaseConflict) {
-    const local = await competeComponentLocalFill(input, rgbCrop);
+    const local = await competeComponentLocalFill(input, rgbCrop, rendered);
     if (input.signal?.aborted) return null;
     if (local) rendered.push(local);
     const guided = competeGuidedPatch(input, rendered, bevelQualityMatte);
@@ -1425,21 +1528,36 @@ export async function runLayerCompetition(
       rendered.push(recovery);
     }
   }
-  const frozenCandidates = Object.freeze(rendered);
+  const pinned = new Set([winner, leader?.candidate, challenger?.candidate]
+    .filter((c): c is RenderedLayerCandidate => c !== undefined));
+  const unique = uniqueCandidateLabels(rendered, input.proposals, refused, pinned);
+  const relabelled = new Map<RenderedLayerCandidate, RenderedLayerCandidate>();
+  const withLabel = (candidate: RenderedLayerCandidate, key: RenderedLayerCandidate) => {
+    const label = unique?.labels.get(key);
+    if (!label || label === candidate.proposal.label) return candidate;
+    let out = relabelled.get(candidate);
+    if (!out) {
+      out = Object.freeze({ ...candidate, proposal: Object.freeze({ ...candidate.proposal, label }) });
+      relabelled.set(candidate, out);
+    }
+    return out;
+  };
+  const frozenCandidates = Object.freeze(unique ? unique.kept.map(c => withLabel(c, c)) : rendered);
   const frozenRefused = Object.freeze(refused);
   const buildResult = (
     chosenWinner: RenderedLayerCandidate,
     finalReview: Awaited<ReturnType<typeof reviewFinalists>> | null,
     pendingFinalists?: LayerCompetitionFinalists,
   ): LayerCompetitionResult => {
-    const winner = grainFinishes.get(chosenWinner)?.() ?? chosenWinner;
+    const shownWinner = withLabel(chosenWinner, chosenWinner);
+    const winner = withLabel(grainFinishes.get(chosenWinner)?.() ?? chosenWinner, chosenWinner);
     return Object.freeze({
       layerId: input.layer.id,
       kind,
       fastPathTaken,
       winner,
-      candidates: winner === chosenWinner ? frozenCandidates
-        : Object.freeze(frozenCandidates.map(candidate => candidate === chosenWinner ? winner : candidate)),
+      candidates: winner === shownWinner ? frozenCandidates
+        : Object.freeze(frozenCandidates.map(candidate => candidate === shownWinner ? winner : candidate)),
       refused: frozenRefused,
       usedReviewer: finalReview?.decision != null,
       reviewerCalls: finalReview?.calls ?? 0,
