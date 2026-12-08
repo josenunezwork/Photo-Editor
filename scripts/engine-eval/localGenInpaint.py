@@ -126,21 +126,27 @@ class Sdxl:
 
     def __init__(self, weights, device):
         import torch
-        from diffusers import AutoPipelineForInpainting
+        from diffusers import AutoencoderKL, AutoPipelineForInpainting
         self.torch = torch
         self.device = device
+        # The stock SDXL VAE overflows in fp16 (speckled, washed-out fills; on MPS the pipeline casts it back to fp16
+        # even when upcast), so the fp16-fix VAE (madebyollin/sdxl-vae-fp16-fix, MIT) replaces it.
+        vae = AutoencoderKL.from_pretrained(str(weights / "sdxl-vae-fp16-fix"), torch_dtype=torch.float16, local_files_only=True)
         self.pipe = AutoPipelineForInpainting.from_pretrained(
-            str(weights / "sdxl-inpaint"), torch_dtype=torch.float16, variant="fp16", local_files_only=True).to(device)
+            str(weights / "sdxl-inpaint"), vae=vae, torch_dtype=torch.float16, variant="fp16",
+            local_files_only=True).to(device)
         self.pipe.set_progress_bar_config(disable=True)
 
     def __call__(self, rgb, hole, seed):
         w, h = rgb.size
         generator = self.torch.Generator("cpu").manual_seed(seed)
+        # strength 1 starts from pure noise. At 0.99 the noised photo latents carry the mark back into the fill
+        # (measured: SDXL redrew the red sticker on the opaque and badge cases).
         result = self.pipe(
             prompt="empty clean background, seamless continuation of the surrounding surface",
             negative_prompt="object, text, logo, sticker, label, watermark, person, shadow of an object",
             image=square_resize(rgb, self.size, Image.BICUBIC), mask_image=square_resize(hole, self.size, Image.NEAREST),
-            width=self.size, height=self.size, num_inference_steps=self.steps, guidance_scale=6.0, strength=0.99,
+            width=self.size, height=self.size, num_inference_steps=self.steps, guidance_scale=6.0, strength=1.0,
             generator=generator).images[0]
         return result.resize((w, h), Image.BICUBIC)
 
