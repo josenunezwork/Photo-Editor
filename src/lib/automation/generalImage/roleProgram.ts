@@ -1554,6 +1554,12 @@ export interface RoleProgramCompileContext {
   readonly parameters?: RoleProgramParameters;
 }
 
+/** A compile result that also names the optional layers skipped because their roles are absent (strict mode only). */
+export interface StrictRoleProgramCompileResult extends RoleProgramCompileResult {
+  /** Subset of `skippedOptionalLayerIds`: no ambiguous or incompatible role was met, the roles are simply absent. */
+  readonly absentOptionalLayerIds?: readonly string[];
+}
+
 /**
  * Compiles a reusable `RoleProgram` into a concrete per-photo `LayerProgram` at 0 LLM tokens.
  * Resolves symbolic roles against `atlas` (preserving single-instance vs all selection semantics),
@@ -1563,7 +1569,7 @@ export interface RoleProgramCompileContext {
 export function compileRoleProgramToLayerProgram(
   template: RoleProgram,
   context: RoleProgramCompileContext,
-): RoleProgramCompileResult {
+): StrictRoleProgramCompileResult {
   const availableParts = new Set(context.atlas.listParts());
   const boundRoles: Record<string, PartId> = {};
   const queries: NamedPartQuery[] = [];
@@ -1572,6 +1578,10 @@ export function compileRoleProgramToLayerProgram(
   const ambiguousRoles = new Set<RoleName>();
   const incompatibleParameters: string[] = [];
   const skippedOptionalLayerIds: string[] = [];
+  const absentOptionalLayerIds: string[] = [];
+  // Counts every ambiguous-role hit, including repeats of a role already in `ambiguousRoles`, so each layer can tell
+  // whether its own `where` met an ambiguous role.
+  let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
 
   const ensureQuery = (query: NamedPartQuery) => {
@@ -1691,9 +1701,12 @@ export function compileRoleProgramToLayerProgram(
     }
   }
 
+  // `absentIsClean` is set only for the `where` of an optional layer: a role with no candidate part on this photo
+  // is then a clean absence rather than an incompatible parameter, even in strict project mode.
   const compileExpr = (
     expr: RoleMatteExpr,
     optional: boolean,
+    absentIsClean = false,
   ): { readonly matte: MatteExpr | null; readonly missing: RoleName[] } => {
     if ('part' in expr) {
       if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
@@ -1712,6 +1725,7 @@ export function compileRoleProgramToLayerProgram(
         if (effectiveCorners.length > 1) {
           if (selection === 'one') {
             ambiguousRoles.add('corner-marks');
+            ambiguousHits++;
             return { matte: null, missing: optional ? [] : ['corner-marks'] };
           }
           boundRoles['corner-marks'] = effectiveCorners[0]!;
@@ -1727,6 +1741,7 @@ export function compileRoleProgramToLayerProgram(
           // Never widen a single picked margin caption into a union of all captions unless explicitly marked `selection: 'all'`.
           if (selection !== 'all') {
             ambiguousRoles.add('margin-text');
+            ambiguousHits++;
             return { matte: null, missing: optional ? [] : ['margin-text'] };
           }
           boundRoles['margin-text'] = effectiveMargins[0]!;
@@ -1735,13 +1750,13 @@ export function compileRoleProgramToLayerProgram(
       }
       const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);
       if (!bound) {
-        if (context.strictRoleBinding) incompatibleParameters.push(expr.role);
+        if (context.strictRoleBinding && !absentIsClean) incompatibleParameters.push(expr.role);
         return { matte: null, missing: optional ? [] : [expr.role] };
       }
       return { matte: { part: bound }, missing: [] };
     }
     if ('union' in expr) {
-      const compiled = expr.union.map(item => compileExpr(item, optional));
+      const compiled = expr.union.map(item => compileExpr(item, optional, absentIsClean));
       const present = compiled.map(c => c.matte).filter((m): m is MatteExpr => m !== null);
       if (present.length === 0) {
         return { matte: null, missing: compiled.flatMap(c => c.missing) };
@@ -1752,28 +1767,28 @@ export function compileRoleProgramToLayerProgram(
       };
     }
     if ('intersect' in expr) {
-      const compiled = expr.intersect.map(item => compileExpr(item, optional));
+      const compiled = expr.intersect.map(item => compileExpr(item, optional, absentIsClean));
       const missing = compiled.flatMap(c => c.missing);
       if (compiled.some(c => c.matte === null)) return { matte: null, missing };
       const list = compiled.map(c => c.matte!);
       return { matte: list.length === 1 ? list[0]! : { intersect: list }, missing: [] };
     }
     if ('minus' in expr) {
-      const left = compileExpr(expr.minus[0], optional);
+      const left = compileExpr(expr.minus[0], optional, absentIsClean);
       if (!left.matte) return left;
-      const right = compileExpr(expr.minus[1], true);
+      const right = compileExpr(expr.minus[1], true, absentIsClean);
       if (!right.matte) return { matte: left.matte, missing: [] };
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
     if ('ring' in expr) {
-      const inner = compileExpr(expr.ring, optional);
+      const inner = compileExpr(expr.ring, optional, absentIsClean);
       return inner.matte ? { matte: { ring: inner.matte, px: expr.px }, missing: [] } : inner;
     }
     if ('holesOf' in expr) {
-      const inner = compileExpr(expr.holesOf, optional);
+      const inner = compileExpr(expr.holesOf, optional, absentIsClean);
       return inner.matte ? { matte: { holesOf: inner.matte }, missing: [] } : inner;
     }
-    const inner = compileExpr(expr.not, optional);
+    const inner = compileExpr(expr.not, optional, absentIsClean);
     return inner.matte ? { matte: { not: inner.matte }, missing: [] } : inner;
   };
 
@@ -1782,10 +1797,17 @@ export function compileRoleProgramToLayerProgram(
     const intents: LayerIntent[] = [];
     for (const roleLayer of roleLayers) {
       const optional = roleLayer.optional === true;
-      const whereCompiled = compileExpr(roleLayer.where, optional);
+      const strictOptional = optional && context.strictRoleBinding === true;
+      const incompatibleBefore = incompatibleParameters.length;
+      const ambiguousBefore = ambiguousHits;
+      const whereCompiled = compileExpr(roleLayer.where, optional, strictOptional);
       if (!whereCompiled.matte) {
         if (optional) {
           skippedOptionalLayerIds.push(roleLayer.id);
+          // Nothing ambiguous or incompatible was met: every role the layer names is simply absent on this photo.
+          if (strictOptional && incompatibleParameters.length === incompatibleBefore && ambiguousHits === ambiguousBefore) {
+            absentOptionalLayerIds.push(roleLayer.id);
+          }
         } else {
           for (const missing of whereCompiled.missing) missingRequiredRoles.add(missing);
         }
@@ -1982,6 +2004,7 @@ export function compileRoleProgramToLayerProgram(
     program,
     boundRoles,
     skippedOptionalLayerIds,
+    ...(absentOptionalLayerIds.length > 0 ? { absentOptionalLayerIds } : {}),
     missingRequiredRoles: [...missingRequiredRoles],
     ...(ambiguousRoles.size > 0 ? { ambiguousRoles: [...ambiguousRoles] } : {}),
     ...(incompatibleParameters.length > 0 ? { incompatibleParameters } : {}),

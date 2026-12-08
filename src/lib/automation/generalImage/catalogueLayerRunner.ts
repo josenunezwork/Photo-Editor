@@ -48,6 +48,7 @@ import { buildTier0SceneModel } from './sceneModelBuilder';
 import {
   compileRoleProgramToLayerProgram,
   digestRoleProgram,
+  partToSymbolicRole,
 } from './roleProgram';
 import {
   detectCatalogueOutliers,
@@ -63,6 +64,7 @@ import type {
   CataloguePhotoRunResult,
   CatalogueSetSummary,
   LayerProgramCataloguePorts,
+  RoleMatteExpr,
   RoleProgram,
   RoleProgramParameters,
   RoleProgramReplacementAsset,
@@ -840,8 +842,19 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     });
   }
   if (input.strictProjectMethod) {
+    // An optional layer whose roles are simply absent is a clean no-op, unless a mark was detected on this photo
+    // and still did not bind to the layer that names it.
+    // A mark counts as detected for any mark part the role binder or the mark renderer recognises, or when a learned
+    // brand mark was found but not rasterised into the atlas (`logos: 'remove'` methods pass no mask).
+    const markDetected = Boolean(input.learnedBrandMark) || atlas.listParts().some(id => {
+      const role = partToSymbolicRole(id, atlas.getPartMeta?.({ part: id })?.kind);
+      return role === 'corner-marks' || role === 'learned-brand-marks' || isCatalogueMarkPart(id, atlas);
+    });
+    const absent = new Set(compiled.absentOptionalLayerIds ?? []);
+    const cleanlySkipped = (layerId: string) => absent.has(layerId) && !(markDetected
+      && [...input.template.pre, ...input.template.post].some(layer => layer.id === layerId && roleWhereNamesMark(layer.where)));
     const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
-      ...compiled.skippedOptionalLayerIds];
+      ...compiled.skippedOptionalLayerIds.filter(layerId => !cleanlySkipped(layerId))];
     for (const layer of personDetected ? [] : [...compiled.program.pre, ...compiled.program.post]) {
       const matte = ports.resolveMatte(layer.where, layer.protect, atlas, 'native-roi');
       if (!matte.reliable || !matte.alpha.some(value => value > 0)) unavailable.push(layer.id);
@@ -870,8 +883,10 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   }
 
   // A strict compound method is checked per stage: `pre` on the source grid, `post` on the output grid.
+  // Decided from the saved template, not the compiled program, so cleanly skipped optional layers do not turn a
+  // compound method into a single-stage one on clean photos.
   const compound = input.strictProjectMethod === true && compiled.program.reframe !== null
-    && compiled.program.pre.length + compiled.program.post.length > 0;
+    && input.template.pre.length + input.template.post.length > 0;
   let stageDeltas = compound ? { pre: 0, post: 0 } : null;
 
   // Fail-closed person protection: hold before mutating pixels when a person is detected.
@@ -948,6 +963,17 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     providerCalls: 0,
     ...(stageDeltas ? { outsideMatteStageDeltas: Object.freeze(stageDeltas) } : {}),
   };
+}
+
+function roleWhereNamesMark(where: RoleMatteExpr): boolean {
+  if ('role' in where) return where.role === 'corner-marks' || where.role === 'learned-brand-marks';
+  if ('part' in where) return false;
+  if ('union' in where) return where.union.some(roleWhereNamesMark);
+  if ('intersect' in where) return where.intersect.some(roleWhereNamesMark);
+  if ('minus' in where) return roleWhereNamesMark(where.minus[0]);
+  if ('ring' in where) return roleWhereNamesMark(where.ring);
+  if ('holesOf' in where) return roleWhereNamesMark(where.holesOf);
+  return roleWhereNamesMark(where.not);
 }
 
 /** Channel delta reported when a stage cannot be measured; any value above 0 holds the photo. */
