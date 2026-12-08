@@ -29,6 +29,14 @@ export const LAMA_EMPTY_TARGET_MASK = 'LaMa requires a nonempty target mask.';
 export const LAMA_NO_UNMASKED_CONTEXT = 'LaMa requires visible unmasked context around the target mask.';
 export const LAMA_UNCHANGED_TARGET = 'LaMa did not change the target pixels.';
 
+/**
+ * The refusal the worker sends when the sandbox ran out of memory on a request. Deliberately not a table row: it is a
+ * property of the request's size, not of the backdrop, so it has no `region` or `context` behaviour. It is exported
+ * here so the runner, the worker-sources wrapper and the composite compare one string.
+ */
+export const WORKER_SANDBOX_MEMORY_REFUSAL =
+  'The local image worker ran out of memory. Try selecting a smaller area or editing the photo in sections.';
+
 /** The worker file each reason is copied from, relative to the repository root. */
 export type WorkerRefusalSite =
   | 'scripts/generalImageWorker/measuredMarkRemoval.py'

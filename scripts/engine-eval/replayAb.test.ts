@@ -246,6 +246,73 @@ it('a mutant arm is reached, reported as worse, and measured with no model or pa
   expect(report).toMatchObject({ judgeCalls: 0, modelCalls: 0, paidCalls: 0, memory: '512m', ranking: 'source' });
 }, 240_000);
 
+/** Both arms run the recorded remove-mark identically; only the lama competitor, which the program never named, differs. */
+function competitorArm(name: string, revision: string, betterLama: boolean, outDir: string, ranking: 'source' | 'compete') {
+  const calls: string[] = [];
+  const runLayerSource: NonNullable<GeneralImageWorkerPort['runLayerSource']> = async request => {
+    calls.push(request.kind);
+    if (request.kind !== 'remove-mark' && request.kind !== 'lama') return { kind: 'refused', sourceKind: `inpaint:${request.kind}`, reason: 'Not in the fixture.' };
+    const data = decodeGeneralImagePixels(request.crop)!;
+    const alpha = Buffer.from(request.alpha8Base64, 'base64');
+    const fill = request.kind === 'remove-mark' ? [110, 118, 100] : betterLama ? SURFACE : [200, 60, 60];
+    for (let i = 0; i < alpha.length; i += 1) if (alpha[i]) data.set([...fill, 255], i * 4);
+    return { kind: 'pixels', pixels: encodeGeneralImagePixels(request.crop.width, request.crop.height, data)!, summary: 'Filled.', measurements: {} };
+  };
+  const { worker: base } = fixtureWorker(false);
+  const worker: GeneralImageWorkerPort = { ...base, runLayerSource };
+  const arm: ReplayAbArm = {
+    revision, imageId: 'sha256:fixture',
+    run: captures => replayCapturesInProcess({
+      captures, worker, outDir: join(outDir, `arm-${name}`), dockerImageId: 'sha256:fixture', memory: '512m',
+      signal: new AbortController().signal, ranking,
+    }),
+  };
+  return { arm, calls };
+}
+
+it.each(['source', 'compete'] as const)('a change inside a competitor the program did not record, ranking %s', async ranking => {
+  const captures = await loadCaptureBank(await writeBank([{ id: 'competitor', behaviour: 'same', truth: true, engineRevision: 'abc1234' }]));
+  const out = join(await tempDir(), 'out');
+  const A = competitorArm('A', BASE, false, out, ranking);
+  const B = competitorArm('B', LANE, true, out, ranking);
+  const report = await runReplayAb({
+    captures, arms: { A: A.arm, B: B.arm }, outDir: out, memory: '512m', workers: 1, staleAfterLandings: 30, evaluatorRevision: BASE,
+    landingsBehind: async () => 3, ranking,
+  });
+  const lines = renderReplayAbMarkdown(report).split('\n');
+  if (ranking === 'source') {
+    // The recorded source is replayed as it stands: the competitor is never asked, so the bank cannot see the change.
+    expect(A.calls.concat(B.calls)).not.toContain('lama');
+    expect(report.reach).toBe('no-evidence');
+    expect(lines.slice(0, 2)).toEqual(['changed drafts 0 of 1; improved 0, worse 0, sign-test p=1.000; stale 0', REPLAY_AB_NO_EVIDENCE]);
+    return;
+  }
+  expect(A.calls).toContain('lama');
+  expect(report.competitionsRun).toEqual({ A: 1, B: 1 });
+  expect(report.reach).toBe('reached');
+  expect(report.totals).toMatchObject({ captures: 1, changed: 1, improved: 1 });
+  expect(lines[0]).toBe('ranking compete, competitions A 1, B 1; changed drafts 1 of 1; improved 1, worse 0, sign-test p=0.500; stale 0');
+  expect(replayAbExitCode(report, { requireReach: true })).toBe(0);
+}, 240_000);
+
+it('refuses compete ranking in an arm whose solver predates it instead of silently running another mode', async () => {
+  vi.resetModules();
+  vi.doMock('./rehearseFrozenSolver', async importOriginal => ({
+    ...await importOriginal<typeof import('./rehearseFrozenSolver')>(), FROZEN_SOLVER_RANKING_MODES: ['source', 'captured', 'off'],
+  }));
+  try {
+    const { replayCapturesInProcess: olderArm } = await import('./replayAb');
+    const captures = await loadCaptureBank(await writeBank([{ id: 'one', behaviour: 'same' }]));
+    const input = { captures, worker: fixtureWorker(false).worker, outDir: join(await tempDir(), 'out'), dockerImageId: 'sha256:fixture',
+      memory: '512m', signal: new AbortController().signal };
+    await expect(olderArm({ ...input, ranking: 'compete' })).rejects.toThrow(/predates --ranking compete/);
+    expect((await olderArm(input)).get('one')?.status).toBe('ok');
+  } finally {
+    vi.doUnmock('./rehearseFrozenSolver');
+    vi.resetModules();
+  }
+}, 240_000);
+
 it('aborts when one arm crashes on every capture instead of calling that a result', async () => {
   const captures = (await loadCaptureBank(await writeBank())).slice(0, 3);
   const out = join(await tempDir(), 'out');
@@ -352,8 +419,10 @@ it('parses the command line and insists on two arms, a bank, a private out and a
   const base = ['--arm', 'A=origin/main', '--arm', 'B=HEAD', '--bank', '/bank', '--out', '/out', '--docker-image', 'build'];
   expect(parseReplayAbArgs(['--', ...base])).toEqual({
     arms: { A: 'origin/main', B: 'HEAD' }, bank: '/bank', out: '/out', split: 'all', only: null, dockerImage: 'build',
-    dockerContext: 'default', workers: 2, staleAfterLandings: 30, requireReach: false, keepArms: false,
+    dockerContext: 'default', workers: 2, staleAfterLandings: 30, requireReach: false, keepArms: false, ranking: 'source',
   });
+  expect(parseReplayAbArgs([...base, '--ranking', 'compete']).ranking).toBe('compete');
+  expect(() => parseReplayAbArgs([...base, '--ranking', 'off'])).toThrow(/--ranking/);
   expect(parseReplayAbArgs([...base, '--split', 'tune', '--only', 'a, b', '--workers', '4', '--require-reach', '--stale-after', '10']))
     .toMatchObject({ split: 'tune', only: ['a', 'b'], workers: 4, requireReach: true, staleAfterLandings: 10 });
   expect(() => parseReplayAbArgs(base.slice(2))).toThrow(/exactly --arm A/);

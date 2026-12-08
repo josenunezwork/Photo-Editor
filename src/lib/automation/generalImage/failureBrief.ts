@@ -207,15 +207,17 @@ export function buildFailureBrief(
 }
 
 /**
- * The brief a repair turn carries: empty until something has failed (a non-applied attempt or a refused paid gate), so
- * a first repair turn, whose open findings only restate `repair.doubt`, is unchanged.
+ * The brief a repair turn carries: empty until an attempt or a refused paid gate maps to a code, so a first repair
+ * turn, whose open findings only restate `repair.doubt`, is unchanged. `review` entries alone never switch it on (a
+ * non-applied attempt whose reason the table does not know counts as nothing). The caller scopes the inputs to the
+ * layers the turn repairs and drops paid gates when the turn offers no generative source (layerProgramFlow.ts).
  */
 export function buildRepairFailureBrief(
   attempts: readonly Attempt[],
   trace: readonly FailureBriefTraceEvent[],
   findings: readonly FailureBriefFinding[],
 ): readonly FailureBriefEntry[] {
-  const failed = attempts.some(entry => entry.outcome !== 'applied') || trace.some(event => traceCode(event) !== null);
+  const failed = attempts.some(entry => attemptEntry(entry) !== null) || trace.some(event => traceCode(event) !== null);
   return failed ? buildFailureBrief(attempts, trace, findings) : Object.freeze([]);
 }
 

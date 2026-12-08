@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { GeneralImageLayerSourceRequest } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
@@ -7,8 +5,9 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources';
 import {
-  MARK_REMOVAL_NO_SUPPORTED_REMOVAL, MARK_REMOVAL_TOO_LITTLE_CONTEXT,
+  MARK_REMOVAL_NO_SUPPORTED_REMOVAL, MARK_REMOVAL_TOO_LITTLE_CONTEXT, WORKER_SANDBOX_MEMORY_REFUSAL as WORKER_SANDBOX_MEMORY_REASON,
 } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
+import { IMAGE_SANDBOX_MEMORY_MESSAGE } from '@/../scripts/generalImageWorker/dockerRunner';
 import { createGeneralImageProgramWorkerSources, WORKER_SANDBOX_MEMORY_REFUSAL } from './generalImageProgramWorkerSources';
 
 type Dispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
@@ -67,9 +66,9 @@ function refusingWorker(reason: string) {
 }
 
 describe('a mark removal that ran the worker out of memory', () => {
-  it('pins the reason to the worker copy it is compared against', () => {
-    const runner = readFileSync(resolve(process.cwd(), 'scripts/generalImageWorker/dockerRunner.ts'), 'utf8');
-    expect(runner).toContain(`export const IMAGE_SANDBOX_MEMORY_MESSAGE = '${WORKER_SANDBOX_MEMORY_REFUSAL}';`);
+  it('holds one string at all three import sites', () => {
+    expect(WORKER_SANDBOX_MEMORY_REFUSAL).toBe(WORKER_SANDBOX_MEMORY_REASON);
+    expect(IMAGE_SANDBOX_MEMORY_MESSAGE).toBe(WORKER_SANDBOX_MEMORY_REASON);
   });
 
   it('is sent once, not again on a crop the size of the photo', async () => {

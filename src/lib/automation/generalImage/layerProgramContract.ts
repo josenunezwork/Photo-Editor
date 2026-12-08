@@ -2152,7 +2152,21 @@ function mergedDiffSectionsAdmitted(pre: readonly Layer[], post: readonly Layer[
   if (pre.some(layer => dangling(layer, preIds)) || post.some(layer => dangling(layer, allIds))) {
     return reject('layer.over must reference a layer that survives the diff');
   }
+  // The plan rule, on the merged order: an in-place upsert can point at a later kept layer and close a cycle.
+  const seen = new Set<string>();
+  for (const layer of [...pre, ...post]) {
+    if (layer.kind === 'patch' && layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
+    seen.add(layer.id);
+  }
   return true;
+}
+
+// The order applyLayerProgramDiff produces: upserts replace their layer in place, new ids go last, removed ids go.
+function mergedDiffSection(existing: readonly Layer[], upserts: readonly Layer[], removed: readonly string[]): readonly Layer[] {
+  const upsertById = new Map(upserts.map(layer => [layer.id, layer]));
+  const kept = existing.filter(layer => !removed.includes(layer.id));
+  const keptIds = new Set(kept.map(layer => layer.id));
+  return [...kept.map(layer => upsertById.get(layer.id) ?? layer), ...upserts.filter(layer => !keptIds.has(layer.id))];
 }
 
 function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null): ReadonlySet<PartId> {
@@ -2401,10 +2415,11 @@ export function generalImageLayerProgramReplyAllowed(
     if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
     if (!layersOffered([...reply.pre, ...reply.post], offer, onRejection)) return false;
-    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer.ops)) return false;
+    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
-    if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
-    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer.ops)) return false;
+    if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
+    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer.ops,
+      onRejection)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
     if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
     return true;
@@ -2447,13 +2462,15 @@ export function generalImageLayerProgramReplyAllowed(
       && sameBlendSpec(replacement.blend, target.blend)) return reject('replacement is identical to the current layer');
     const effectiveFrame = reply.reframe ?? repairProgram.reframe;
     if (effectiveFrame?.kind === 'perspective') return reject('perspective reframe cannot be modified or retained in repair');
-    if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) {
+    const pre = repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]);
+    if (effectiveFrame && pre.some(isReferenceLookLayer)) {
       return reject('match-reference-look cannot be combined with a reframe');
     }
     const post = reframeTarget ? [...repairProgram.post, ...reply.replacementLayers]
       : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
     if (post.length > LIMIT.maxPostLayers) return reject(`post layers exceed limit of ${LIMIT.maxPostLayers}`);
-    if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)) return false;
+    if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)
+      || !groundCompositeFrameAdmitted([...pre, ...post], effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
     if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
@@ -2475,13 +2492,13 @@ export function generalImageLayerProgramReplyAllowed(
     const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
     const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
     if (!layersOffered([...reply.upsertPre, ...reply.upsertPost], offer, onRejection)) return false;
-    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer.ops)) return false;
+    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer.ops, onRejection)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
       || reply.upsertPre.some(isReferenceLookLayer))) return false;
-    const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
-    const effectivePre = [...existingPre.filter(layer => !upsertPreIds.has(layer.id)), ...reply.upsertPre];
+    const effectivePre = mergedDiffSection(baseProgram.pre, reply.upsertPre, reply.removeLayerIds);
+    const effectivePost = mergedDiffSection(baseProgram.post, reply.upsertPost, reply.removeLayerIds);
     if (!mergedDiffSectionsAdmitted(effectivePre, effectivePost, onRejection)
       || !groundCompositeFrameAdmitted([...effectivePre, ...effectivePost], effectiveReframe, onRejection)) return false;
     if (context.mode === 'diff' && reply.keepReframe && effectiveReframe?.kind === 'perspective' && !context.scene.perspectiveCompound) {
@@ -2490,9 +2507,10 @@ export function generalImageLayerProgramReplyAllowed(
         queries: [...baseProgram.queries, ...reply.queries] })) return false;
     } else if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) return false;
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
-    if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
+    if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
-    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed, offer.ops)) return false;
+    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
+      offer.ops, onRejection)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.

@@ -66,7 +66,11 @@ import {
   type GeneratedVsLocalSelection,
 } from './generatedDraftSelection';
 import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals } from './removalDraftSignals';
-import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import {
+  GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
+  GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
+  GeneralImageLayerSourceTransportError,
+} from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -645,8 +649,11 @@ type CandidateRender =
       localRemoval: boolean;
       targetLab: RecolorTarget['lab'] | undefined;
     }
-  | { refused: RefusedLayerCandidate }
+  | { refused: RefusedLayerCandidate; interrupted?: GeneralImageLayerSourceTransportError }
   | { error: unknown };
+
+/** Closed reason for a candidate whose worker connection dropped; the failure brief has no code for it. */
+const CANDIDATE_CONNECTION_INTERRUPTED = 'The image worker connection was interrupted for this candidate.';
 
 type CompletedCandidateRender = Extract<CandidateRender, { composited: CompositedLayerSource }>;
 
@@ -756,6 +763,13 @@ async function renderCompetingSources(
             sourceKind: error.sourceKind,
             reason: error.message,
           }) };
+        } else if (error instanceof GeneralImageLayerSourceTransportError && !input.signal?.aborted) {
+          // Only the client's closed transport class is a candidate's own failure; anything else is a bug and stops the competition.
+          results[index] = { refused: Object.freeze({
+            proposal,
+            sourceKind: proposal.sourceKind,
+            reason: CANDIDATE_CONNECTION_INTERRUPTED,
+          }), interrupted: error };
         } else {
           results[index] = { error };
           failed = true;
@@ -1543,6 +1557,10 @@ export async function runLayerCompetition(
   const phaseConflict = kind === 'removal' && results.some(result =>
     'refused' in result && result.refused.sourceKind === 'inpaint:donor'
     && result.refused.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+  // A dropped connection is rethrown only when no candidate rendered, so a worker outage still surfaces as one.
+  let interrupted = null as GeneralImageLayerSourceTransportError | null;
+  for (const result of results) if ('refused' in result) interrupted ??= result.interrupted ?? null;
+  if (interrupted && !results.some(result => 'composited' in result || 'error' in result)) throw interrupted;
   for (const result of results) {
     if (input.signal?.aborted) return null;
     if ('error' in result) throw result.error;

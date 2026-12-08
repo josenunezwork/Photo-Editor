@@ -15,6 +15,10 @@ const SCRIPT = resolve(import.meta.dirname, 'lamaNative.py');
 const REGION_ROOT = resolve(import.meta.dirname, '..', '..', 'runtime', 'general-image-worker');
 const STARTUP_TIMEOUT_MS = 120_000;
 const TILE_TIMEOUT_MS = 60_000;
+/** Same back-off as the SAM runner (sam31Runner.ts): one delay per consecutive failure, then unavailable for good. */
+const RESTART_DELAYS_MS = [1_000, 3_000, 8_000];
+/** A child that stayed ready this long clears the failure count. */
+const HEALTHY_UPTIME_MS = 5 * 60_000;
 const MAX_LINE_BYTES = 96 * 1024 * 1024;
 
 export type LamaRunnerMode = 'native' | 'docker';
@@ -38,7 +42,7 @@ export interface LamaNativeRunnerOptions {
 }
 
 export interface LamaNativeStats {
-  readonly state: 'idle' | 'starting' | 'ready' | 'unavailable';
+  readonly state: 'idle' | 'starting' | 'ready' | 'backoff' | 'unavailable';
   readonly nativeTiles: number;
   readonly refusedTiles: number;
   readonly failures: number;
@@ -49,13 +53,21 @@ export interface LamaNativeStats {
 
 interface Pending { readonly id: string; resolve(value: NativeLamaTileResult): void }
 
-/** One warm child, one tile at a time. It never restarts: after a failure every tile goes to Docker. */
+/**
+ * One warm child, one tile at a time. After a failure tiles go to Docker during a back-off (1 s, 3 s, 8 s); the next
+ * tile after it starts a new child. A third failure in a row, with no five healthy minutes between, ends it for good.
+ */
 export class LamaNativeRunner implements NativeLamaInpainter {
   private readonly spawn: LamaNativeSpawn;
   private child: ChildProcessWithoutNullStreams | null = null;
   private starting: Promise<boolean> | null = null;
   private ready: ((ok: boolean) => void) | null = null;
   private unavailable = false;
+  /** Set when the delays are spent or close() was called; never cleared. */
+  private permanent = false;
+  private failureCount = 0;
+  private readyAt: number | null = null;
+  private restartAt = 0;
   private isReady = false;
   /** Replies still owed for tiles whose caller cancelled; they are read and dropped, the warm model stays. */
   private readonly staleIds = new Set<string>();
@@ -75,7 +87,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
   }
 
   stats(): LamaNativeStats {
-    const state = this.unavailable ? 'unavailable' : this.isReady ? 'ready' : this.starting ? 'starting' : 'idle';
+    const state = this.permanent ? 'unavailable' : this.unavailable ? 'backoff' : this.isReady ? 'ready' : this.starting ? 'starting' : 'idle';
     return { state, nativeTiles: this.nativeTiles, refusedTiles: this.refusedTiles, failures: this.failures, nativeMs: Math.round(this.nativeMs), peakRssBytes: this.peakRssBytes };
   }
 
@@ -84,15 +96,21 @@ export class LamaNativeRunner implements NativeLamaInpainter {
 
   async inpaintTile(rgba: Uint8Array, mask: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<NativeLamaTileResult> {
     if (rgba.length !== width * height * 4 || mask.length !== width * height) return { kind: 'refused', reason: 'Invalid native LaMa tile.' };
+    if (signal.aborted) return { kind: 'unavailable', reason: 'Native LaMa tile cancelled.' };
     const run = this.queue.then(() => this.runTile(rgba, mask, width, height, signal));
     this.queue = run.catch(() => undefined);
-    return run;
+    // An abort while queued behind other tiles or a model load answers at once; the queued work then no-ops.
+    return Promise.race([run, new Promise<NativeLamaTileResult>(resolveAbort => {
+      const abort = () => resolveAbort({ kind: 'unavailable', reason: 'Native LaMa tile cancelled.' });
+      signal.addEventListener('abort', abort, { once: true });
+      void run.then(() => signal.removeEventListener('abort', abort), () => signal.removeEventListener('abort', abort));
+    })]);
   }
 
   private async runTile(rgba: Uint8Array, mask: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<NativeLamaTileResult> {
-    signal.throwIfAborted();
+    if (signal.aborted) return { kind: 'unavailable', reason: 'Native LaMa tile cancelled.' };
     if (!await this.start() || !this.child) return { kind: 'unavailable', reason: 'Native LaMa is unavailable.' };
-    signal.throwIfAborted();
+    if (signal.aborted) return { kind: 'unavailable', reason: 'Native LaMa tile cancelled.' };
     const id = `t${++this.sequence}`;
     const line = JSON.stringify({ id, width, height, rgbaBase64: Buffer.from(rgba).toString('base64'), maskBase64: Buffer.from(mask).toString('base64') }) + '\n';
     const result = await new Promise<NativeLamaTileResult>(resolveTile => {
@@ -107,30 +125,36 @@ export class LamaNativeRunner implements NativeLamaInpainter {
       this.pending = { id, resolve: value => { clearTimeout(timer); signal.removeEventListener('abort', abort); resolveTile(value); } };
       this.child!.stdin.write(line, error => { if (error) this.fail('input-failed'); });
     });
-    signal.throwIfAborted();
     if (result.kind === 'pixels') { this.nativeTiles++; this.nativeMs += result.elapsedMs; }
     else if (result.kind === 'refused') this.refusedTiles++;
     return result;
   }
 
   private start(): Promise<boolean> {
-    if (this.unavailable) return Promise.resolve(false);
+    if (this.unavailable) {
+      // During the back-off a tile never waits for the restart; once it has passed, the next tile starts a new child.
+      if (this.permanent || Date.now() < this.restartAt) return Promise.resolve(false);
+      this.unavailable = false; this.starting = null;
+    }
     this.starting ??= (async () => {
       try {
         await (this.options.verifyRuntime ? this.options.verifyRuntime() : Promise.all([access(this.options.python), access(this.options.weights), access(SCRIPT), access(resolve(REGION_ROOT, 'lama_region.py'))]));
         const child = this.spawn(this.options.python, ['-I', SCRIPT, '--weights', this.options.weights, '--region-root', REGION_ROOT], { env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
         this.child = child;
-        child.stdout.on('data', (chunk: Buffer) => this.receive(chunk));
+        // Events from a replaced child are ignored, so a late close never fails its successor.
+        const current = () => this.child === child;
+        child.stdout.on('data', (chunk: Buffer) => { if (current()) this.receive(chunk); });
         child.stderr.resume();
-        child.once('close', () => this.fail('child-closed'));
-        child.once('error', () => this.fail('child-failed'));
-        child.stdin.on('error', () => this.fail('input-failed'));
+        child.once('close', () => { if (current()) this.fail('child-closed'); });
+        child.once('error', () => { if (current()) this.fail('child-failed'); });
+        child.stdin.on('error', () => { if (current()) this.fail('input-failed'); });
         if (child.pid !== undefined) this.options.onChildStarted?.(child.pid);
         const ok = await new Promise<boolean>(resolveReady => {
           const timer = setTimeout(() => this.fail('startup-timeout'), STARTUP_TIMEOUT_MS);
           this.ready = value => { clearTimeout(timer); resolveReady(value); };
         });
         this.isReady = ok && !this.unavailable;
+        if (this.isReady) this.readyAt = Date.now();
         return this.isReady;
       } catch {
         this.fail('startup-failed');
@@ -152,7 +176,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
       if (this.ready) {
         const ok = value.kind === 'ready' && value.version === LAMA_NATIVE_VERSION && value.modelId === LAMA_NATIVE_MODEL_ID
           && value.weightsSha256 === LAMA_NATIVE_WEIGHTS_SHA256 && value.backend === 'mps';
-        if (!ok) { this.fail('not-ready'); return; }
+        if (!ok) { this.fail('not-ready'); this.permanent = true; return; } // other weights or backend: a restart cannot fix it
         const ready = this.ready; this.ready = null; ready(true); continue;
       }
       if (typeof value.id === 'string' && this.staleIds.delete(value.id)) continue;
@@ -171,7 +195,14 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     if (this.unavailable) return;
     this.unavailable = true;
     this.isReady = false;
-    if (counted) this.failures++;
+    this.buffer = ''; this.staleIds.clear();
+    if (counted) {
+      this.failures++;
+      if (this.readyAt !== null && Date.now() - this.readyAt >= HEALTHY_UPTIME_MS) this.failureCount = 0;
+      const delayMs = RESTART_DELAYS_MS[this.failureCount++];
+      if (delayMs === undefined) this.permanent = true; else this.restartAt = Date.now() + delayMs;
+    } else this.permanent = true;
+    this.readyAt = null;
     const ready = this.ready; this.ready = null; ready?.(false);
     const pending = this.pending; this.pending = null;
     pending?.resolve({ kind: 'unavailable', reason: `Native LaMa ${reason}.` });

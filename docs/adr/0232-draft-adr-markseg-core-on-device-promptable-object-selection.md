@@ -1,4 +1,4 @@
-# Draft ADR (markseg-core): on-device promptable object selection for Ask marks
+# ADR 0232 — Draft ADR (markseg-core): on-device promptable object selection for Ask marks
 
 Status: draft, decided by the lane under the owner's delegation of product and architecture choices (2026-11-14).
 The integrator numbers it.

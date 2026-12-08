@@ -429,7 +429,11 @@ const QUERY_COPY = Object.freeze({
   shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
   colorRegionNone: 'Couldn\u2019t find that colour there.',
   colorRegionFlood: 'That colour fills most of the box, so it is the surface, not a mark on it.',
+  detectorSilent: (noun: string) =>
+    `The object detector isn\u2019t answering, so I couldn\u2019t locate the ${noun} and left the photo unchanged.`,
 });
+/** `askTextUnion` got no reply: the detector is missing, threw, timed out or said it is unavailable. */
+const NO_DETECTOR_ANSWER = 'no-answer';
 /** DeltaE00 tolerance of a `color-region` query that names none. */
 const COLOR_REGION_DEFAULT_TOLERANCE = 10;
 /** A `color-region` match larger than this share of its padded box is the surface, not a mark on it. */
@@ -1834,6 +1838,7 @@ class SceneModelImpl implements SceneModel {
     const surfaceAlpha = surfacePart?.mask.resolveWorkingMask() ?? null;
     const surface = surfaceAlpha ? Uint8Array.from(surfaceAlpha, v => (v >= 128 ? 1 : 0)) : null;
     const protect = await this.scatteredProtection(noun => this.askTextUnion(noun, signal), context, surfacePart?.name);
+    if (typeof protect === 'string') return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(protect) });
     const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
     const bound = nearBox ? new Uint8Array(n) : null;
     if (bound && nearBox) {
@@ -2038,7 +2043,8 @@ class SceneModelImpl implements SceneModel {
     this.attachedShadows.delete(id);
     if (result.status !== 'resolved' || !result.parts.length) return result;
     const part = result.parts[0]!;
-    if (part.name !== id || part.unreliable) return result;
+    // Scattered specks have no one attached shadow; `growRemovalFringe` leaves them alone too.
+    if (part.name !== id || part.unreliable || part.metadata?.scatteredSpecks !== undefined) return result;
     const { width, height } = this.workingSize;
     const bound = part.writeScope ? part.writeScope('working', { x: 0, y: 0, width, height }, this.workingSize) : null;
     const shadow = detectAttachedObjectShadow({
@@ -2201,9 +2207,12 @@ class SceneModelImpl implements SceneModel {
     const n = width * height;
     const ask = (noun: string) => this.askTextUnion(noun, signal);
     const surface = route.surface ? await ask(route.surface) : null;
+    // Without the surface the search would widen to the whole photo; without a kept noun it would go unprotected.
+    if (surface === NO_DETECTOR_ANSWER) return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(route.surface!) });
     const within = withinPart?.mask.resolveWorkingMask();
     const scope = writeScope?.('working', { x: 0, y: 0, width, height }, this.workingSize);
     const protect = await this.scatteredProtection(ask, context);
+    if (typeof protect === 'string') return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(protect) });
     const bound = within || scope ? new Uint8Array(n) : null;
     if (bound) for (let i = 0; i < n; i++) bound[i] = (within && within[i]! < 128) || (scope && scope[i]! < 128) ? 0 : 255;
     const found = findSmallDefects({
@@ -2229,15 +2238,18 @@ class SceneModelImpl implements SceneModel {
 
   /**
    * What a speck search keeps clear: objects the goal says to keep (asked by name), people, products, labels and the
-   * like (0/1). `except` names a part that is the surface being cleaned, never its own protection.
+   * like (0/1). `except` names a part that is the surface being cleaned, never its own protection. A kept noun the
+   * detector gave no answer for is returned by name instead: its pixels cannot be kept clear.
    */
   private async scatteredProtection(
-    ask: (noun: string) => Promise<Uint8Array | null>, context?: FindGroundingContext, except?: ScenePartName,
-  ): Promise<Uint8Array> {
+    ask: (noun: string) => Promise<Uint8Array | null | typeof NO_DETECTOR_ANSWER>, context?: FindGroundingContext,
+    except?: ScenePartName,
+  ): Promise<Uint8Array | string> {
     const n = this.workingSize.width * this.workingSize.height;
     const protect = new Uint8Array(n);
     for (const noun of protectedNounsFromGoal(context?.goal ?? context?.intent ?? '')) {
       const kept = await ask(noun);
+      if (kept === NO_DETECTOR_ANSWER) return noun;
       if (kept) for (let i = 0; i < n; i++) protect[i] ||= kept[i]!;
     }
     for (const part of this.parts.values()) {
@@ -2249,14 +2261,19 @@ class SceneModelImpl implements SceneModel {
     return protect;
   }
 
-  /** Text-detector union of one noun's admitted masks on the working grid (0/1), or null when none was found. */
-  private async askTextUnion(noun: string, signal: AbortSignal): Promise<Uint8Array | null> {
+  /**
+   * Text-detector union of one noun's admitted masks on the working grid (0/1), null when the detector answered and
+   * found none, or `NO_DETECTOR_ANSWER` when it gave no answer (no tool, a throw, or a null reply, which is how the
+   * worker reports unavailable, timed-out and failed queries). An abort still throws.
+   */
+  private async askTextUnion(noun: string, signal: AbortSignal): Promise<Uint8Array | null | typeof NO_DETECTOR_ANSWER> {
     const { width, height } = this.workingSize;
     const n = width * height;
     const masks = await this.tools.segmentText?.(noun, signal).catch(() => null);
     signal.throwIfAborted();
+    if (!masks) return NO_DETECTOR_ANSWER;
     let union: Uint8Array | null = null;
-    for (const raw of masks ?? []) {
+    for (const raw of masks) {
       if (!isAdmittedTextMask(raw)) continue;
       const alpha = raw.width === width && raw.height === height
         ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);

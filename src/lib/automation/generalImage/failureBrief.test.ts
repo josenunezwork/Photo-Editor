@@ -194,11 +194,19 @@ describe('failure brief tables', () => {
     expect([FAILURE_BRIEF_SHARED_REASONS.size, pinned]).toEqual([14, 19]);
   });
 
-  it('builds a repair brief only once something has failed', () => {
+  it('builds a repair brief only once an attempt or paid gate maps to a code', () => {
     const applied = [attempt('source:inpaint:lama', 'applied')];
     expect(buildRepairFailureBrief(applied, [{ admitted: false, gate: null }], [review('surface', 'what')])).toEqual([]);
+    // A failed attempt no code maps leaves only `review` entries, which restate repair.doubt: no brief (tl8-briefscope).
     expect(buildRepairFailureBrief([...applied, attempt('source:op:remove-mark', 'refused', 'unmapped')], [], [review('surface', 'what')]))
-      .toEqual([{ source: 'review', code: 'surface-off', count: 1, avoid: FAILURE_BRIEF_AVOID['surface-off'] }]);
+      .toEqual([]);
+    expect(buildRepairFailureBrief([attempt('model:repair-layer', 'refused', 'unknown part foo')], [], [review('edit-effect', 'where')]))
+      .toEqual([]);
+    expect(buildRepairFailureBrief([attempt('source:op:remove-mark', 'refused', 'unmapped'),
+      attempt('source:inpaint:donor', 'refused', GENERAL_IMAGE_DONOR_PHASE_REFUSAL)], [], [review('surface', 'what')])).toEqual([
+      { source: 'inpaint:donor', code: 'no-same-photo-donor', count: 1, avoid: FAILURE_BRIEF_AVOID['no-same-photo-donor'] },
+      { source: 'review', code: 'surface-off', count: 1, avoid: FAILURE_BRIEF_AVOID['surface-off'] },
+    ]);
     expect(buildRepairFailureBrief(applied, [{ admitted: false, gate: 'spent' }], [])).toEqual([
       { source: 'generative', code: 'paid-cap-reached', count: 1, avoid: FAILURE_BRIEF_AVOID['paid-cap-reached'] },
     ]);
