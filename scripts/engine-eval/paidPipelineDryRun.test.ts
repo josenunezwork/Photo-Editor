@@ -7,6 +7,7 @@ import { runPaidPipelineDryRunCheck } from './runtimeGateChecks';
 //   geminiImageService mask gate read on the soft-zone core (w2-maskgate)            -> every cable-* sends a mask image its own geometry does not need
 //   weightGenerativeSoftZone without the 2 px core rim weight (w1-softzone rim)       -> cable-clean refused (hardware-inventory reads the kept ring)
 //   alignment-outside-mask + textured-residual + exterior-residual disabled          -> cable-reframed accepted
+//   PAID_REMOVAL_RELIGHT_PER_1024_PX back to 64 (live check w6, cable shadow step)    -> long-shadow-clean leaves 27% of the shadow
 describe('paid pipeline dry run', () => {
   let report: PaidPipelineDryRunReport;
   const processFetch = vi.fn<typeof fetch>(async () => { throw new Error('no network in the paid dry run'); });
@@ -26,7 +27,7 @@ describe('paid pipeline dry run', () => {
 
   it('sends the short lead mask-free, naming the cable exactly once; two separate marks keep the mask image', () => {
     const byName = new Map(report.scenarios.map(item => [item.name, item]));
-    for (const name of ['cable-clean', 'cable-dark-lift', 'cable-no-trace-brief', 'cable-reframed']) {
+    for (const name of ['cable-clean', 'cable-dark-lift', 'cable-no-trace-brief', 'cable-reframed', 'long-shadow-clean']) {
       expect(byName.get(name)?.sentImages, name).toBe(1);
       expect(byName.get(name)?.targetMentions, name).toBe(1);
     }
@@ -46,6 +47,12 @@ describe('paid pipeline dry run', () => {
       expect(item.outcome, item.name).toBe('accepted');
       expect(item.metrics.outsideZoneChanged, item.name).toBe(0);
     }
+  });
+
+  it('takes a long cast shadow whole when the reply removes it with the lead (no step at the zone edge)', () => {
+    const item = report.scenarios.find(scenario => scenario.name === 'long-shadow-clean');
+    expect(item?.outcome).toBe('accepted');
+    expect(item?.metrics.shadowLeft).toBe(0);
   });
 });
 

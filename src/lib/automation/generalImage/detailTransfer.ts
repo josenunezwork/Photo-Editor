@@ -364,6 +364,11 @@ export interface ExteriorGrainInput {
   readonly exposureShift?: boolean;
   /** Optional native noise estimate so subtle 12-24 MP camera grain clears the flat-surface floor. */
   readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>;
+  /**
+   * With `physics.sigmaFlat`: no grain when the ring's high-band sigma (in code steps) exceeds this multiple of it. Such
+   * a ring is surface texture, not camera noise, and synthesizing it speckles a smooth fill. Unset = no ceiling.
+   */
+  readonly maxRingToFlatSigma?: number;
 }
 
 export interface ExteriorGrainResult {
@@ -846,6 +851,9 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
   const donorLuma = clean.reduce((sum, window) => sum + window.luma, 0) / clean.length;
   // Shot-noise variance grows with luminance when the restoration carried an exposure change.
   const ringEnergy = donorEnergy * (input.exposureShift ? material / Math.max(donorLuma, LUMA_EPS) : 1);
+  // A near-zero sigmaFlat means the profile found no flat surface to measure: no ceiling then.
+  if (input.maxRingToFlatSigma !== undefined && typeof sigmaFlat === 'number' && sigmaFlat >= 0.25
+    && Math.sqrt(ringEnergy) / codeStep > input.maxRingToFlatSigma * sigmaFlat) return result;
   // Measure interior grain on flat same-surface samples so a crossing rail or seam cannot masquerade as grain.
   let maxCleanSlope = 0;
   for (const window of clean) if (window.slope > maxCleanSlope) maxCleanSlope = window.slope;
