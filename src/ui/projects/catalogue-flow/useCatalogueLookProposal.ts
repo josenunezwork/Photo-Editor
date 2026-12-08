@@ -108,7 +108,10 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     canTry,
     samplesChecked: authoring.allChosenChecked,
     brandMarksReady: authoring.brandMarksReady,
-    tooFewPassed: authoring.tooFewPassed,
+    // With no usable sample at all the dialog's own flag never fires (it needs a checked sample), so the panel
+    // would say "Choosing…" for good; once every photo has been read and none qualified, say so.
+    tooFewPassed: authoring.tooFewPassed
+      || (samples.length === 0 && authoring.currentInventory?.pending.length === 0 && authoring.brandMarksReady),
     tried,
     trying: trialProgress !== null || awaiting !== null,
     sampleCount: samples.length,

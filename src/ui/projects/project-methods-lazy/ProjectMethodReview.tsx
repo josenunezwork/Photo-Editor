@@ -40,7 +40,7 @@ import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubje
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison, type ProjectMethodSectionComparisonView } from './ProjectMethodComparison';
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
-import { beginCatalogueKeepAll, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
+import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
@@ -269,6 +269,8 @@ function stepReadyCard(
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
 function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
+  // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
+  const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
@@ -1930,8 +1932,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </button>
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
-            disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
-            onClick={event => keepAllReady(event.currentTarget)} type="button">{COPY.keepPassing(passing.length)}</button>;
+            disabled={busy || bandKeeping !== null || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
+            onClick={event => keepAllReady(event.currentTarget)} type="button">
+            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(passing.length)}
+          </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
           onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">

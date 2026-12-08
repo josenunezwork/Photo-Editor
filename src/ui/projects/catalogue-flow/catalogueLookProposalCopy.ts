@@ -4,7 +4,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   region: 'Suggested look',
   title: 'A look for these photos',
-  onDevice: 'Tried on this device. Nothing is sent and no photo changes until you use it.',
   /** The one primary: save the look and start it on every photo it covers. */
   applyToAll: (count: number) => `Use This Look on All ${count}`,
   change: 'Change…',
@@ -13,6 +12,8 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   summary: (parts: readonly string[]) => parts.join(' · '),
   background: (name: string) => `${name} background`,
   size: (width: number, height: number) => `${width} × ${height} px`,
+  /** The look keeps the photos' own size: the person reads it as "no resizing", not as a big number. */
+  originalSize: (width: number, height: number) => `Original size (${width} × ${height} px)`,
   margin: (percent: number) => `${percent}% margin`,
   shadowRemoved: 'shadow removed',
   shadowAdded: 'soft shadow',
@@ -34,4 +35,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   before: (name: string) => `${name} before`,
   after: (name: string) => `${name} after`,
   pairsLabel: 'Sample photos before and after',
+  /** One sample's pair opens larger; the name says what it opens and the keyboard reaches it like any button. */
+  enlarge: (name: string) => `Larger view: ${name}`,
+  largeTitle: (name: string) => `${name}, before and after`,
 } as const;
