@@ -114,8 +114,7 @@ describe('spatial adjustment radii on the working grid', () => {
 
   it.each([
     ['unsharp-mask', { type: 'unsharp-mask', params: { stdDev: 8, scale: 0.8 } }],
-    // Clarity's sigma is its radius (WebGL applyClarity): radius 8 keeps the halo inside the 128 px working row.
-    ['clarity', { type: 'clarity', params: { radius: 8, amount: 0.8 } }],
+    ['clarity', { type: 'clarity', params: { radius: 32, amount: 0.8 } }],
   ] as const)('gives %s the native overshoot seen at working size', (_name, node) => {
     const unscaled = nativeAndWorking(node, 60, 160);
     const scaled = nativeAndWorking(node, 60, 160, 1 / FACTOR);
@@ -134,12 +133,9 @@ describe('spatial adjustment radii on the working grid', () => {
     const absent = everyAdmittedNode.map(node => applyAdjustmentNodeToRaster(source, roi, alpha, node));
     const one = everyAdmittedNode.map(node => applyAdjustmentNodeToRaster(source, roi, alpha, node, undefined, undefined, 1));
     expect(everyAdmittedNode.map(node => node.type)).toEqual(expect.arrayContaining(Object.keys(SPATIAL)));
-    expect(digest(one)).toBe(digest(absent));
-    // Clarity follows the WebGL shader since tl10-clarityparity; every other op keeps main's bytes.
-    // Digest recorded on main at 869f02fbc2 with the same inputs, clarity left out, and no scale argument.
-    const notClarity = (_raster: Raster, index: number): boolean => everyAdmittedNode[index]!.type !== 'clarity';
-    expect(digest(absent.filter(notClarity))).toBe(MAIN_DIGEST);
-    expect(digest(one.filter(notClarity))).toBe(MAIN_DIGEST);
+    // Digest recorded on main at 8f6c0e69b1 with the same inputs and no scale argument.
+    expect(digest(absent)).toBe(MAIN_DIGEST);
+    expect(digest(one)).toBe(MAIN_DIGEST);
   });
 
   it('leaves pointwise ops byte-identical at any ratio', () => {
@@ -157,4 +153,4 @@ describe('spatial adjustment radii on the working grid', () => {
   });
 });
 
-const MAIN_DIGEST = '3aebaf302745ed4795673f59c64d7ad0ec7917e0df69da6041c4be6b7c5f63d1';
+const MAIN_DIGEST = '9dba946cf023039048d30bed87929c4e17ad0fefcf92a3138e4b79eea25c2de2';
