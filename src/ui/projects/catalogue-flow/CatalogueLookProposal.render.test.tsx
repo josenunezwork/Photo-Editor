@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -20,7 +20,7 @@ function setup(change: { readonly settings?: HandBuiltMethodSettings; readonly o
   const adoptSettings = vi.fn();
   mocks.proposal = {
     availability: 'available', ready: true, committing: false, starting: null, note: null, message: null, runCount: 14,
-    step: { kind: 'ready' }, canAdjust: true, adjust: vi.fn(), undoChange: vi.fn(), applyToAll: vi.fn(), handoff: {}, adoptSettings,
+    step: { kind: 'ready' }, canAdjust: true, adjust: vi.fn(), undoChange: vi.fn(), reviseByWords: vi.fn(), applyToAll: vi.fn(), handoff: {}, adoptSettings,
     chips: { view: lookChipView(current, photoSize), adjusted: true, busy: false, fresh: true, canUndo: false, lastShown: new Map() },
     authoring: { samples: ['a', 'b', 'c'], trials: [], previousTrials: [], trialProgress: null, version: null, settings: current,
       documentById: new Map(), sizeChoice: change.others ? { kind: 'all', photoIds: [], otherPhotoIds: Array.from({ length: change.others }, (_, i) => `o${i}`) } : null },
@@ -86,4 +86,43 @@ it('stays mounted but out of sight while the dialog is open, and hands adopted s
   expect(adoptSettings).toHaveBeenCalledWith(next);
   rerender(<CatalogueLookProposal adopt={{ id: 1, settings: next }} onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} />);
   expect(adoptSettings).toHaveBeenCalledTimes(1);
+});
+
+it('takes a typed change on Enter, shows its reply under the look line and keeps focus in the field', () => {
+  setup();
+  const reviseByWords = vi.fn(() => ({ kind: 'change', reply: 'Background white → light grey.' }));
+  mocks.proposal.reviseByWords = reviseByWords;
+  renderPanel();
+  const field = screen.getByRole('textbox', { name: COPY.wordsLabel });
+  field.focus();
+  fireEvent.change(field, { target: { value: 'light grey' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(reviseByWords).toHaveBeenCalledWith('light grey');
+  expect(document.querySelector('[data-catalogue-look-words-reply]')!.textContent).toBe('Background white → light grey.');
+  expect((field as HTMLInputElement).value).toBe('');
+  expect(document.activeElement).toBe(field);
+  // A chip makes the reply stale, so it goes.
+  fireEvent.click(screen.getByRole('button', { name: COPY.moreRoom }));
+  expect(document.querySelector('[data-catalogue-look-words-reply]')!.textContent).toBe('');
+});
+
+it('answers a refusal calmly with up to three changes that can be made, and keeps the words for an edit', () => {
+  setup();
+  const reviseByWords = vi.fn((words: string) => words === 'make it pop'
+    ? { kind: 'refusal', reply: 'Did not understand “make it pop”.', suggestions: ['light grey background', 'a bit more room', 'soft shadow'] }
+    : { kind: 'change', reply: 'Margin 25% → 30%.' });
+  mocks.proposal.reviseByWords = reviseByWords;
+  renderPanel();
+  const field = screen.getByRole('textbox', { name: COPY.wordsLabel }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: 'make it pop' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(field.value).toBe('make it pop');
+  const group = screen.getByRole('group', { name: COPY.wordsSuggestionsLabel });
+  expect(within(group).getAllByRole('button')).toHaveLength(3);
+  fireEvent.click(within(group).getByRole('button', { name: 'a bit more room' }));
+  expect(reviseByWords).toHaveBeenLastCalledWith('a bit more room');
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole('group', { name: COPY.wordsSuggestionsLabel })).toBeNull();
+  // The field is never disabled, so focus is not lost while the samples are tried again.
+  expect(field.disabled).toBe(false);
 });
