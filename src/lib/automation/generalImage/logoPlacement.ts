@@ -5,6 +5,7 @@ import type { BrandMarkBox, BrandMarkCorner } from '@/lib/marketplace/brandMarks
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Point } from '@/model/types';
+import { cylinderWrapBounds, cylinderWrapPoint, cylinderWrapUv, type CylinderSurface, type CylinderWrap } from './cylinderSurface';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { detectImageSurfacePanel } from './surfaceQuadDetect';
@@ -27,9 +28,11 @@ export { detectImageSurfacePanel } from './surfaceQuadDetect';
 
 export type BrandMarkPlacement =
   | Readonly<{ kind: 'canvas-anchor'; corner: BrandMarkCorner; size: number; insetX: number; insetY: number }>
-  | Readonly<{ kind: 'surface-quad'; corners: QuadCorners }>;
+  | Readonly<{ kind: 'surface-quad'; corners: QuadCorners }>
+  | Readonly<{ kind: 'surface-cylinder'; cylinder: CylinderSurface; wrap: CylinderWrap }>;
 
-export type BrandMarkPlacementKind = BrandMarkPlacement['kind'];
+/** Placement kinds a saved method or catalogue recipe may name; the cylinder wrap is chosen per photo. */
+export type BrandMarkPlacementKind = Exclude<BrandMarkPlacement['kind'], 'surface-cylinder'>;
 export const BRAND_MARK_MAX_ASPECT_MISMATCH = 2;
 
 const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high, value));
@@ -566,22 +569,31 @@ export function getSubstrateChromaCounts(): Readonly<typeof substrateChromaCount
   return { ...substrateChromaCounts };
 }
 
-type SurfaceInk = { inverse: NonNullable<ReturnType<typeof invertHomography>>; asset: RgbaImage };
+/** Writes the artwork coordinate of an image point to `out[0..1]`; false when it projects behind the surface. */
+type SurfaceMap = (px: number, py: number, out: Float64Array) => boolean;
+type SurfaceInk = { map: SurfaceMap; asset: RgbaImage };
+
+function homographyMap(h: NonNullable<ReturnType<typeof invertHomography>>): SurfaceMap {
+  return (px, py, out) => {
+    const w = h[6] * px + h[7] * py + h[8];
+    out[0] = (h[0] * px + h[1] * py + h[2]) / w;
+    out[1] = (h[3] * px + h[4] * py + h[5]) / w;
+    return w > 0;
+  };
+}
 
 function hasInterleavedPrint(source: RgbaImage, box: BrandMarkBox, valid: Float32Array, ink: SurfaceInk): boolean {
   const { x, y, width, height } = box;
   const red = new Float32Array(valid.length).fill(-1);
   const green = new Float32Array(valid.length);
-  const h = ink.inverse;
+  const uv = new Float64Array(2);
   let count = 0, sr = 0, sg = 0, rr = 0, rg = 0, gg = 0;
   for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
     const i = v * width + u;
     if (!valid[i]) continue;
-    const px = x + u + 0.5, py = y + v + 0.5;
-    const w = h[6] * px + h[7] * py + h[8];
-    const a = (h[0] * px + h[1] * py + h[2]) / w;
-    const b = (h[3] * px + h[4] * py + h[5]) / w;
-    if (w <= 0 || a < 0 || a >= 1 || b < 0 || b >= 1) continue;
+    const front = ink.map(x + u + 0.5, y + v + 0.5, uv);
+    const a = uv[0]!, b = uv[1]!;
+    if (!front || a < 0 || a >= 1 || b < 0 || b >= 1) continue;
     const alpha = ink.asset.data[(Math.floor(b * ink.asset.height) * ink.asset.width
       + Math.floor(a * ink.asset.width)) * 4 + 3]!;
     if (alpha < 128) continue;
@@ -1102,15 +1114,31 @@ export function paintBrandMark(
   } = {},
 ): RgbaImage | null {
   const box = placement.kind === 'canvas-anchor' ? brandMarkAnchorBox(source, asset, placement) : null;
-  const corners = placement.kind === 'surface-quad' ? placement.corners : box && brandMarkBoxCorners(box);
+  const cylinder = placement.kind === 'surface-cylinder' ? placement : null;
+  const corners = placement.kind === 'surface-quad' ? placement.corners
+    : cylinder ? ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([u, v]) => cylinderWrapPoint(cylinder.cylinder, cylinder.wrap, u, v)) as unknown as QuadCorners
+      : box && brandMarkBoxCorners(box);
   if (!corners || options.allowed && options.allowed.length !== source.width * source.height) return null;
-  const forward = homographyFromUnitSquare(corners);
-  const inverse = forward && invertHomography(forward);
-  if (!inverse) return null;
-  const x0 = Math.max(0, Math.floor(Math.min(...corners.map(p => p.x))));
-  const y0 = Math.max(0, Math.floor(Math.min(...corners.map(p => p.y))));
-  const x1 = Math.min(source.width, Math.ceil(Math.max(...corners.map(p => p.x))));
-  const y1 = Math.min(source.height, Math.ceil(Math.max(...corners.map(p => p.y))));
+  let toUv: SurfaceMap;
+  let bounds: { x0: number; y0: number; x1: number; y1: number };
+  if (cylinder) {
+    if (!(cylinder.wrap.theta1 > cylinder.wrap.theta0 && cylinder.wrap.h1 > cylinder.wrap.h0 && cylinder.cylinder.radius > 0)) return null;
+    toUv = (px, py, out) => cylinderWrapUv(cylinder.cylinder, cylinder.wrap, px, py, out);
+    bounds = cylinderWrapBounds(cylinder.cylinder, cylinder.wrap);
+  } else {
+    const forward = homographyFromUnitSquare(corners);
+    const inverse = forward && invertHomography(forward);
+    if (!inverse) return null;
+    toUv = homographyMap(inverse);
+    bounds = {
+      x0: Math.min(...corners.map(p => p.x)), y0: Math.min(...corners.map(p => p.y)),
+      x1: Math.max(...corners.map(p => p.x)), y1: Math.max(...corners.map(p => p.y)),
+    };
+  }
+  const x0 = Math.max(0, Math.floor(bounds.x0));
+  const y0 = Math.max(0, Math.floor(bounds.y0));
+  const x1 = Math.min(source.width, Math.ceil(bounds.x1));
+  const y1 = Math.min(source.height, Math.ceil(bounds.y1));
   if (x0 >= x1 || y0 >= y1) return null;
 
   const printed = options.finish === 'printed';
@@ -1119,7 +1147,7 @@ export function paintBrandMark(
     || panel.y + panel.height > source.height || x0 < panel.x || y0 < panel.y
     || x1 > panel.x + panel.width || y1 > panel.y + panel.height)) return null;
   const surface = panel && options.allowed
-    ? measureSurfaceLight(source, panel, options.allowed, options.surface?.panelCorners, { inverse, asset })
+    ? measureSurfaceLight(source, panel, options.allowed, options.surface?.panelCorners, { map: toUv, asset })
     : null;
   const ringGrain = surface && panel && options.allowed && options.surface?.ring
     ? measureRingGrain(source, options.surface.ring, options.allowed, panel)
@@ -1142,10 +1170,12 @@ export function paintBrandMark(
   const edgeSpan = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
   // Upscaled surface artwork uses strictly positive bilinear sampling to avoid
   // cubic alpha ringing and 1-pixel halo expansion; downscaled artwork keeps 4x supersampling.
+  // A cylinder wrap's narrowest image span is its chord, which the corner-to-corner edges measure too.
   const upscaleBilinear = Boolean(surface)
     && asset.width <= Math.min(edgeSpan(cTl, cTr), edgeSpan(cBl, cBr))
     && asset.height <= Math.min(edgeSpan(cTl, cBl), edgeSpan(cTr, cBr));
   const data = options.inkLayer ? new Uint8Array(source.data.length) : new Uint8Array(source.data);
+  const uv = new Float64Array(2);
   let applied = false;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const i = y * source.width + x;
@@ -1153,10 +1183,9 @@ export function paintBrandMark(
     const allowed = options.allowed ? options.allowed[i]! / 255 : 1;
     if (!surface && (!allowed || !source.data[offset + 3])) continue;
     const px = x + 0.5, py = y + 0.5;
-    const w = inverse[6] * px + inverse[7] * py + inverse[8];
-    const u = (inverse[0] * px + inverse[1] * py + inverse[2]) / w;
-    const v = (inverse[3] * px + inverse[4] * py + inverse[5]) / w;
-    if (w <= 0 || u < 0 || u > 1 || v < 0 || v > 1) continue;
+    const front = toUv(px, py, uv);
+    const u = uv[0]!, v = uv[1]!;
+    if (!front || u < 0 || u > 1 || v < 0 || v > 1) continue;
 
     sum.fill(0);
     let coverageSamples = 4;
@@ -1166,11 +1195,9 @@ export function paintBrandMark(
     } else {
       const d = options.softness ?? 0.25;
       for (let sy = -1; sy <= 1; sy += 2) for (let sx = -1; sx <= 1; sx += 2) {
-        const dx = px + d * sx, dy = py + d * sy;
-        const sw = inverse[6] * dx + inverse[7] * dy + inverse[8];
-        const su = (inverse[0] * dx + inverse[1] * dy + inverse[2]) / sw;
-        const sv = (inverse[3] * dx + inverse[4] * dy + inverse[5]) / sw;
-        if (sw <= 0 || su < 0 || su > 1 || sv < 0 || sv > 1) continue;
+        const sampleFront = toUv(px + d * sx, py + d * sy, uv);
+        const su = uv[0]!, sv = uv[1]!;
+        if (!sampleFront || su < 0 || su > 1 || sv < 0 || sv > 1) continue;
         sampleMark(asset, su * asset.width - 0.5, sv * asset.height - 0.5, sum, sample);
       }
     }
