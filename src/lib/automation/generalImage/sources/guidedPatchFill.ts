@@ -1,6 +1,6 @@
 import { inpaintDetailed } from '@/lib/patchMatch';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
-import type { PixelRect, Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { GuidedPatchReplay, PixelRect, Raster, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 
 /**
  * LaMa (and a paid regional draft) gets the shading of a removed area right but smooths its grain: on wood, cardboard
@@ -37,6 +37,12 @@ export interface GuidedPatchFillOptions {
   readonly seed?: number;
   /** Skip the surround-grain and guide-collapse gates (a caller that already measured a localized smudge). */
   readonly ungated?: boolean;
+  /**
+   * Native Keep: `frame` is this many times the working grid and `guide` is the upsampled working result. The collar,
+   * patch size and gradient clamp scale with it; the shading split does not, so only grain finer than the working grid
+   * is resynthesized. The screened Poisson seam solve is skipped (on a native grid it flattens fine grain).
+   */
+  readonly scale?: number;
 }
 
 export interface GuidedPatchFillResult {
@@ -187,6 +193,8 @@ export function guidedPatchFill(
     return decline('The guide, hole and frame do not share one grid.');
   }
   if (options.excludedFrame && options.excludedFrame.length !== frameCount) return decline('The exclusion is not frame-sized.');
+  const scale = options.scale ?? 1;
+  if (!(scale >= 1)) return decline('The grid scale is below the working grid.');
   let left = roi.width, top = roi.height, right = -1, bottom = -1, holePixels = 0;
   for (let i = 0; i < hole.length; i++) {
     if (!hole[i]) continue;
@@ -199,8 +207,7 @@ export function guidedPatchFill(
   }
   if (!holePixels) return decline('The hole is empty.');
   if (holePixels > settings.maxHolePixels) return decline('The hole is too large for a texture search.');
-  const pad = Math.min(settings.collarPx.max, Math.max(settings.collarPx.min,
-    Math.round(0.75 * Math.max(right - left + 1, bottom - top + 1))));
+  const pad = guidedPatchCollar(right - left + 1, bottom - top + 1, scale);
   const wx = Math.max(0, roi.x + left - pad), wy = Math.max(0, roi.y + top - pad);
   const window = {
     x: wx, y: wy,
@@ -227,6 +234,8 @@ export function guidedPatchFill(
       if (!holed && (options.excludedFrame?.[f] || frame.data[f * 4 + 3]! < 240)) excluded[i] = 1;
     }
   }
+  // The split stays at `sigma` native pixels: the upsampled guide already holds every band the working grid carries,
+  // including the grain the preview synthesized, so only the finer native band is resynthesized.
   const kernel = gaussianKernel(settings.sigma);
   const compRgb = planes(comp, count);
   const compLum = luma(compRgb, count);
@@ -246,13 +255,14 @@ export function guidedPatchFill(
   const p95 = surroundGradients[Math.min(surroundGradients.length - 1, Math.floor(surroundGradients.length * 0.95))]!;
   const ceiling = Math.max(settings.gradientClampP95 * p95, 8);
   const clamp = new Uint8Array(count);
+  const clampRadius = Math.round(2 * scale);
   let clampedSourcePixels = 0;
   for (let y = 0; y < wh; y++) {
     for (let x = 0; x < ww; x++) {
       const i = y * ww + x;
       if (inHole[i] || excluded[i] || gradient[i]! <= ceiling) continue;
-      for (let dy = -2; dy <= 2; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -clampRadius; dy <= clampRadius; dy++) {
+        for (let dx = -clampRadius; dx <= clampRadius; dx++) {
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= ww || ny >= wh) continue;
           const j = ny * ww + nx;
@@ -289,9 +299,11 @@ export function guidedPatchFill(
   }
   const sourceExclusion = new Uint8Array(count);
   for (let i = 0; i < count; i++) sourceExclusion[i] = excluded[i] || clamp[i] ? 1 : 0;
-  const small = Math.max(right - left + 1, bottom - top + 1) <= 24;
+  const small = Math.max(right - left + 1, bottom - top + 1) <= 24 * scale;
+  // On a native grid a working-size patch holds too little context to place the grain (tl3-componentkeep's growth).
+  const patchGrowth = scale === 1 ? 0 : 2 * Math.round(1.5 * (Math.min(scale, 4) - 1));
   const { image, validSources } = inpaintDetailed({ width: ww, height: wh, data: detail }, inHole, {
-    patchSize: small ? 5 : 7, iterations: small ? 5 : 6, seed: options.seed ?? 1, excludeSourceMask: sourceExclusion,
+    patchSize: (small ? 5 : 7) + patchGrowth, iterations: small ? 5 : 6, seed: options.seed ?? 1, excludeSourceMask: sourceExclusion,
     ...(contextMasked ? { ignoreExcludedContext: true } : {}),
   });
   if (validSources < settings.minSourcePatches) return decline('No clean textured source patch is near the hole.');
@@ -331,7 +343,8 @@ export function guidedPatchFill(
   let seamBlended = false;
   let seamAligned = false;
   if (touchesExcluded) seamAligned = alignToUnprotectedRing(draftData, inHole, (i: number) => !inHole[i] && !excluded[i] && !clamp[i], ww, wh);
-  else {
+  else if (scale === 1) {
+    // On a native grid (scale > 1) the guide's shading already meets the surround, and the seam solve flattens grain.
     try {
       const seam = screenedPoissonBlend({ width: ww, height: wh, data: draftData }, inHole.map(v => v ? 255 : 0));
       if (seam.raster.data !== draftData) {
@@ -379,6 +392,49 @@ export function guidedPatchFill(
       seamBlended, contextMasked, seamAligned, grainGain: gain,
     }),
   };
+}
+
+/** Surround collar around a hole box of `width` x `height`: 0.75 x its long side, clamped, on a grid `scale` x working. */
+export function guidedPatchCollar(width: number, height: number, scale = 1): number {
+  const { min, max } = GUIDED_PATCH_FILL.collarPx;
+  return Math.min(max * scale, Math.max(min * scale, Math.round(0.75 * Math.max(width, height))));
+}
+
+/**
+ * The marker a working-grid guided fill hands Keep: its hole, seed and source exclusion within collar reach of the
+ * hole (one extra working pixel covers native rounding). `mark` is ROI-sized (the candidate's write alpha); mask value 2
+ * is the mark, 1 any other pixel `excludedFrame` refuses. Null for an empty hole.
+ */
+export function guidedPatchReplay(
+  frame: Readonly<{ width: number; height: number }>, roi: PixelRect, hole: Uint8Array, mark: Uint8Array,
+  excludedFrame: Uint8Array | undefined, seed = 1,
+): GuidedPatchReplay | null {
+  let left = roi.width, top = roi.height, right = -1, bottom = -1;
+  for (let i = 0; i < hole.length; i++) {
+    if (!hole[i]) continue;
+    const x = i % roi.width, y = Math.floor(i / roi.width);
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  if (right < 0 || hole.length !== roi.width * roi.height || mark.length !== hole.length) return null;
+  const reach = guidedPatchCollar(right - left + 1, bottom - top + 1) + 1;
+  const x0 = Math.max(0, roi.x + left - reach), y0 = Math.max(0, roi.y + top - reach);
+  const rect = Object.freeze({
+    x: x0, y: y0,
+    width: Math.min(frame.width, roi.x + right + 1 + reach) - x0,
+    height: Math.min(frame.height, roi.y + bottom + 1 + reach) - y0,
+  });
+  const mask = new Uint8Array(rect.width * rect.height);
+  for (let y = 0; y < rect.height; y++) {
+    for (let x = 0; x < rect.width; x++) {
+      const fx = rect.x + x, fy = rect.y + y, rx = fx - roi.x, ry = fy - roi.y;
+      if (rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && mark[ry * roi.width + rx]! > 0) mask[y * rect.width + x] = 2;
+      else if (excludedFrame?.[fy * frame.width + fx]) mask[y * rect.width + x] = 1;
+    }
+  }
+  return Object.freeze({ seed, hole: hole.slice(), excluded: Object.freeze({ rect, mask }) });
 }
 
 /** Fewest unprotected ring pixels a seam alignment trusts. */

@@ -21,6 +21,7 @@ import type {
   CandidateRankSummary,
   DetailTransferMode,
   GroundedMarkTarget,
+  GuidedPatchKeepOutcome,
   Layer,
   LayerIntent,
   PixelRect,
@@ -46,7 +47,7 @@ import { describeSourceKind, SourceUnavailableError } from './types';
 import { shouldSkipSource, type SourcePriorFeatures, type SourcePriorTable } from './sourcePriorTable';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
 import { componentLocalFill, componentLocalMaxPx, planComponentClusters } from './componentLocalFill';
-import { guidedPatchFill } from './guidedPatchFill';
+import { guidedPatchFill, guidedPatchReplay } from './guidedPatchFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
@@ -602,6 +603,8 @@ export interface RunLayerCompetitionInput {
     readonly confirmNative: (candidate: RenderedLayerCandidate) => boolean;
     readonly evidence?: (stage: SmoothSurfaceEvidence | 'native-check' | 'selected') => void;
   };
+  /** Observes each native Keep of a guided-patch winner (healed on native pixels, or why it resampled). */
+  readonly guidedPatchKeep?: (outcome: GuidedPatchKeepOutcome) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -1000,6 +1003,7 @@ function competeGuidedPatch(
     }
   }
   const { matte, limit } = lama.writeScope;
+  const replay = guidedPatchReplay(baseRaster, roi, hole, alpha, excludedFrame);
   const score = scoreLayerCandidate({
     kind: 'removal', before: baseRaster, after: raster, matte: layerSourceVerificationMatte(lama.proposal.source, matte, null),
     ...(qualityMatte ? { qualityMatte } : {}),
@@ -1015,8 +1019,9 @@ function competeGuidedPatch(
       rationale: `Keep LaMa's shading and restore the surround grain (texture ${result.guideTextureRatio.toFixed(2)}`
         + ` -> ${result.fillTextureRatio.toFixed(2)} of the surround).`,
     }),
-    // No native replay: Keep resamples this patch, as it does for component-local fills.
     raster, crop: Object.freeze({ ...lamaCrop, data: crop }), alpha, score,
+    // Keep reruns the fill on native pixels; when it declines there, Keep resamples this patch as before.
+    ...(replay ? { nativeReplay: { kind: 'guided-patch' as const, ...replay, ...(input.guidedPatchKeep ? { report: input.guidedPatchKeep } : {}) } } : {}),
     writeScope: { matte, limit },
   });
 }

@@ -12,6 +12,8 @@ vi.mock('./guidedPatchFill', async importOriginal => {
   return {
     ...original,
     guidedPatchFill: (...args: Parameters<typeof original.guidedPatchFill>) => {
+      // Native Keep reruns the fill (scale > 1); the identity log and counts cover the working-grid calls only.
+      if ((args[4]?.scale ?? 1) > 1) return original.guidedPatchFill(...args);
       calls.fill++;
       if (calls.disabled) return { ok: false, declined: 'disabled by test' };
       const outcome = original.guidedPatchFill(...args);
