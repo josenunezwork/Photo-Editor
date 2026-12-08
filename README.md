@@ -20,7 +20,7 @@
   <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a split wipe takes eight mismatched supplier photos to one white look" width="800" />
 </a>
 
-**[Watch the full showcase video (1:34, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
+**[Watch the full showcase video (1:36, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
 single messy photos, pointing at an object and saying what to change, a suggested look run across an eight-photo catalogue, and the layered editor. It is a
 real, unstaged recording: every result is the app's own output from that take. The image engine planned with
 Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
