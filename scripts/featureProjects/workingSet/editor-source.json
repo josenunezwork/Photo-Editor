@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4f9c304d5c4c033ce5b4a726c5299a2c0e36c6f3",
-  "editorRevision": "4f9c304d5c4c033ce5b4a726c5299a2c0e36c6f3",
+  "qualifiedBase": "e32fde9c4669b044ae3822ab98364ac35c9e7eeb",
+  "editorRevision": "e32fde9c4669b044ae3822ab98364ac35c9e7eeb",
   "files": [
     {
       "path": "index.html",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "64a9c1a93d0be3b5ace043ac273ea493884afc493e6d60336b0b9da731a97e63",
-      "bytes": 165661
+      "sha256": "68b496f0c52480f998bcb18eb946726c51b5f07aeb6d864a32ab8f993c6e9651",
+      "bytes": 166037
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -6391,8 +6391,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "7420865a23dacf61d5469dfd6fa44420c50e9025f840aba7da30aea705772973",
-      "bytes": 192175
+      "sha256": "788cce5a3328a8ecda562e539e0923350a64ed4d9819e8d260608a688db6ef22",
+      "bytes": 194716
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -6401,8 +6401,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "sha256": "16b0d418834046710c8a426050bff42e6a5aa6cae59d729b263394e3e96b14f0",
-      "bytes": 16541
+      "sha256": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d",
+      "bytes": 16742
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
@@ -6636,8 +6636,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
-      "sha256": "91f3ebc7dd4e6e660aad35939687334b7caca3c40ef3adacc98fc00b6d226f87",
-      "bytes": 81333
+      "sha256": "1aeb789c2f849da262e39d8e7ea13157091d11bfb4d598c886e7dea5222a109d",
+      "bytes": 81939
     },
     {
       "path": "src/lib/automation/generalImage/upscale.ts",
@@ -11251,8 +11251,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaPointer.ts",
-      "sha256": "0ad62bd3800d474b5473ef25b14c9a81c55912ebb1a0ddf0bf2c43b8d1169db2",
-      "bytes": 7574
+      "sha256": "90087e015d5e667264fe872dd3a44951c6ce215e84261b83a9014dbdaceaa999",
+      "bytes": 10645
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSegmentation.ts",
@@ -12081,8 +12081,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "251087dda41f3efc22a4034611a4ee4b38d9ed93159c0c8dcafcd32c9e03bf11",
-      "bytes": 195848
+      "sha256": "5580caf7f730dad908899a8c38d04a1a5eff6a39c4d968bf0a554cddc89da5e9",
+      "bytes": 196536
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
