@@ -4130,6 +4130,7 @@ export class Compositor {
         captureMergedWitness: (document) => this.captureCompositeReadbackWitness(document),
         mergedWitnessMatches: (witness, document) => this.compositeReadbackWitnessMatches(witness, document),
         copyTexture: (source, destination) => this.copyTexture(source, destination),
+        selectionTexture: (selection) => this.selectionTextureFor(selection),
       });
     }
     return this.gpuPaint;
@@ -5969,6 +5970,21 @@ export class Compositor {
       this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
       this.syncedSelectionId = selection.id;
     }
+  }
+
+  /**
+   * The selection texture, made current for `selection`. `syncSelection` defers the
+   * upload while no effect reads the texture; a GPU paint stroke reads it at once.
+   */
+  private selectionTextureFor(selection: NonNullable<Document['selection']>): Texture | null {
+    if (selection.id !== this.syncedSelectionId) {
+      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+      this.syncedSelectionId = selection.id;
+    }
+    if (this.pendingSelectionSync?.selection?.id === selection.id) {
+      this.pendingSelectionSync = null;
+    }
+    return this.resources.getSelectionTexture();
   }
 
   private syncSelection(document: Document): void {
