@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c1a6b16d1c47a9c6164ef187826beaf2a06d69d2",
-  "editorRevision": "c1a6b16d1c47a9c6164ef187826beaf2a06d69d2",
+  "qualifiedBase": "cbae36547b39c0812501ec14377b863b40ea960b",
+  "editorRevision": "cbae36547b39c0812501ec14377b863b40ea960b",
   "files": [
     {
       "path": "index.html",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/paidPatchCompetition.ts",
-      "sha256": "8f619df8fc8b4f3573fc0971b9b95ad3a5ad3c7547c3f0e44db120095e6f7b88",
-      "bytes": 5938
+      "sha256": "be322b6209bcfd3f2851ac137b03e7b8b3fee04b05ed62d30615ab6ede258c72",
+      "bytes": 11023
     },
     {
       "path": "src/lib/automation/generalImage/sources/railExtrusion.ts",
@@ -6471,13 +6471,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
-      "sha256": "25be7082615043949d810031b9385da233700c3a03916ab9b7ab6a2066d77107",
-      "bytes": 52394
+      "sha256": "91b0a7c658fc4df03a551c46dcb68b9594cd40ef5882834fe335faf16d86b22a",
+      "bytes": 54254
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalWitnessKernel.ts",
-      "sha256": "cede7063ec8c6c3de4ff67234c8057f4f7f1100a61c680c614d7214c61410101",
-      "bytes": 8860
+      "sha256": "da38e4bc45e33d61097baffbacc94539d80e42c0b5c7ad968c07df2943eb7cb2",
+      "bytes": 16373
     },
     {
       "path": "src/lib/automation/generalImage/sources/runSource.ts",
@@ -10986,8 +10986,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
-      "sha256": "403f5fa33ab6b23aa55a29644089d1d0166b3e75e124b0691e481b8ca31f82df",
-      "bytes": 10989
+      "sha256": "35e94e22003a0174730b4431b62d31895d612644b9948906ad80e6629d1001ef",
+      "bytes": 11193
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskInvolvementControl.tsx",
@@ -11001,8 +11001,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSelectedAreaAction.tsx",
-      "sha256": "cb8b839429ca59651ebf0c1bca3dda5c446836609f036c5fcc5d235b0d42b895",
-      "bytes": 1309
+      "sha256": "fa747d90fecf6b95131c87daa58fb924703118cf7861fa510f99f63f7efe4f94",
+      "bytes": 1621
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx",
@@ -11096,8 +11096,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "897eb3c1dcf14bbc35df459be06c2f037da721245cf69e33851a6180e45f037a",
-      "bytes": 18283
+      "sha256": "bd07791e0438ea791b6e03d90bf703b3ce637dc853979c8e42204869873493fc",
+      "bytes": 19336
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
@@ -11116,8 +11116,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaState.ts",
-      "sha256": "a12dc4859284824fdc0a479ab76f412f4eaa4476ebe712d106fc23d8f0a46a2d",
-      "bytes": 15003
+      "sha256": "587cbfc062f8a04915490decc85b9ae7d895d542f9a19705a4d6192215c349e4",
+      "bytes": 15999
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaWording.ts",
@@ -11136,8 +11136,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "d41ed7de5d78c83937b3766c9c13d6fcd15d59804c38d3d4815cfbf81d300f52",
-      "bytes": 35360
+      "sha256": "b69e895cff453b4bba47b92f0a436e8f2f6db04c2a6ec4b03c161f86961b73f7",
+      "bytes": 35473
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -11491,8 +11491,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "6f37c9d6575e76be262de91fcc7cabfbf3bc1214ceb15c7868923c8382d80710",
-      "bytes": 156687
+      "sha256": "38e81b9e77d7ccd663e603896418421482b593810123585e330d8cb79f7c3b46",
+      "bytes": 157134
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -11721,8 +11721,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
-      "sha256": "f5c559ef76124bbf59feae46789d476598388006e84fdabb4dafc54b94173a3c",
-      "bytes": 4828
+      "sha256": "227dad24258c4e60e46a3aa4df4fd5abae63d1c042976923f8f114e058e9882d",
+      "bytes": 5872
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
