@@ -26,6 +26,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ComponentProps,
   type Ref,
   type ReactNode,
 } from 'react';
@@ -76,7 +77,8 @@ import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel } from '@/ui/panels/ScopesPanel';
-import { Panel, Tooltip } from '@/ui/primitives';
+import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
+import { DockPanelBoundary } from './DockPanelBoundary';
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -136,6 +138,11 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
     && target.isConnected
     && !target.closest('[aria-hidden="true"], [hidden], [inert]'),
   );
+}
+
+/** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */
+function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
+  return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
 }
 
 export function PanelDock({
@@ -1028,7 +1035,13 @@ function EssentialPanelTab({
   );
 }
 
-function EssentialPanelContent({
+const ESSENTIAL_PANEL_NAMES: Record<EssentialPanelDockPanelId, string> = { layers: 'Layers', properties: 'Inspector', history: 'History', color: 'Color' };
+
+function EssentialPanelContent(props: { active: boolean; panel: EssentialPanelDockPanelId }) {
+  return <DockPanelBoundary name={ESSENTIAL_PANEL_NAMES[props.panel]}><EssentialPanelBody {...props} /></DockPanelBoundary>;
+}
+
+function EssentialPanelBody({
   active,
   panel,
 }: {
