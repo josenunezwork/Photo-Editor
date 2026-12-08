@@ -43,6 +43,7 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
+import { shouldSkipSource, type SourcePriorFeatures, type SourcePriorTable } from './sourcePriorTable';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
 import { componentLocalFill, planComponentClusters } from './componentLocalFill';
 import { guidedPatchFill } from './guidedPatchFill';
@@ -266,15 +267,90 @@ export interface ProposeCandidatesOptions {
   readonly personMask?: Uint8Array | null;
   readonly matte?: Pick<ResolvedMatte, 'roi' | 'alpha'>;
   readonly frameSize?: Size;
+  /**
+   * Evidence for leaving out local competitors that are refused or lose on this physical class. Absent: nothing is
+   * pruned and the proposals are exactly what they were before priors existed.
+   */
+  readonly sourcePrior?: {
+    readonly table: SourcePriorTable;
+    readonly features: SourcePriorFeatures;
+    readonly toolkitRevision: string;
+  };
+}
+
+export interface PrunedLayerCandidates {
+  /** What competition should spawn. */
+  readonly proposals: readonly ProposedLayerCandidate[];
+  /** Candidates left out on prior evidence (empty when no prior applied). */
+  readonly skipped: readonly ProposedLayerCandidate[];
+  /** The full, unpruned list: the fallback when every kept source refuses at run time. */
+  readonly unpruned: readonly ProposedLayerCandidate[];
+}
+
+/** Candidates kept no matter what the priors say. */
+export const PRIOR_PRUNE_MIN_CANDIDATES = 2;
+
+/**
+ * Applies source priors to an already-proposed list. Pure and conservative: the planned baseline is never dropped, at
+ * least `PRIOR_PRUNE_MIN_CANDIDATES` stay (skipped ones return in original order to fill), and survivors are relabelled
+ * A, B, C in order so the ranking sheet is contiguous.
+ */
+export function pruneCandidatesByPrior(
+  candidates: readonly ProposedLayerCandidate[],
+  prior: NonNullable<ProposeCandidatesOptions['sourcePrior']>,
+  layerId: string,
+): PrunedLayerCandidates {
+  const baselineId = `${layerId}:baseline`;
+  const skipIds = new Set<string>();
+  for (const candidate of candidates) {
+    if (candidate.id === baselineId) continue;
+    const decision = shouldSkipSource(prior.table, {
+      ...prior.features, sourceKind: candidate.sourceKind, toolkitRevision: prior.toolkitRevision,
+    });
+    if (decision.skip) skipIds.add(candidate.id);
+  }
+  let kept = candidates.filter(candidate => !skipIds.has(candidate.id));
+  for (const candidate of candidates) {
+    if (kept.length >= PRIOR_PRUNE_MIN_CANDIDATES) break;
+    if (!skipIds.has(candidate.id)) continue;
+    skipIds.delete(candidate.id);
+    kept = candidates.filter(c => !skipIds.has(c.id));
+  }
+  if (skipIds.size === 0) return Object.freeze({ proposals: candidates, skipped: Object.freeze([]), unpruned: candidates });
+  const relabelled = kept.map((candidate, i) => Object.freeze({ ...candidate, label: CANDIDATE_LABELS[i]! }));
+  return Object.freeze({
+    proposals: Object.freeze(relabelled),
+    skipped: Object.freeze(candidates.filter(candidate => skipIds.has(candidate.id))),
+    unpruned: candidates,
+  });
+}
+
+/** `proposeLayerCandidates` plus the prior pruning (when `options.sourcePrior` is set) and what it left out. */
+export function proposeLayerCandidatesPruned(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  options: ProposeCandidatesOptions = {},
+): PrunedLayerCandidates {
+  const unpruned = proposeAllCandidates(layer, options);
+  if (!options.sourcePrior) return Object.freeze({ proposals: unpruned, skipped: Object.freeze([]), unpruned });
+  return pruneCandidatesByPrior(unpruned, options.sourcePrior, layer.id);
 }
 
 /**
  * Proposes 2–4 distinct on-device candidate Sources for a patch layer from the plan's baseline,
  * any plan-proposed variants, and the per-kind competition table. Never admits generative Sources.
+ * With `options.sourcePrior`, local competitors the prior says are rarely useful are left out
+ * (`proposeLayerCandidatesPruned` also returns them, for the all-refused fallback).
  */
 export function proposeLayerCandidates(
   layer: Extract<Layer, { kind: 'patch' }>,
   options: ProposeCandidatesOptions = {},
+): readonly ProposedLayerCandidate[] {
+  return proposeLayerCandidatesPruned(layer, options).proposals;
+}
+
+function proposeAllCandidates(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  options: ProposeCandidatesOptions,
 ): readonly ProposedLayerCandidate[] {
   const kind = classifyCompetitionKind(layer.source);
   if (!kind) return Object.freeze([]);
