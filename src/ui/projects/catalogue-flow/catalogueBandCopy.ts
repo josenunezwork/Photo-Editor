@@ -13,7 +13,7 @@ export const CATALOGUE_BAND_COPY = {
   alsoWaitingSection: 'Also waiting',
   noLook: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
   /** The no-look line points at the header button by name; the band holds no button of its own for it. */
-  noLookNext: 'Next: Make These Consistent gives these photos one look.',
+  noLookNext: 'Next: open Looks… to give these photos one look.',
   /** The suggested look sits under the band; the band names it instead of pointing at the header. */
   proposalShowing: 'A suggested look is below. Nothing changes until you use it.',
   showProposal: 'Suggest a Look',

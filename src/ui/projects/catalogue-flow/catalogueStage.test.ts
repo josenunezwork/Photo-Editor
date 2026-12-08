@@ -70,7 +70,7 @@ describe('catalogueStage: one stage, one primary', () => {
     const model = catalogueStage({ ...base, firstRun: true });
     expect(model).toMatchObject({ stage: 'no-look', headline: COPY.noLookNext, secondary: COPY.noLookDetail, tone: 'active' });
     expect(model.primary).toBeUndefined();
-    expect(model.headline).toContain('Make These Consistent');
+    expect(model.headline).toContain('Looks…');
     expect(catalogueStage(base).tone).toBe('quiet');
     expect(catalogueStage({ ...base, firstRun: true, waiting: ready }).headline).toBe(ready.label);
   });

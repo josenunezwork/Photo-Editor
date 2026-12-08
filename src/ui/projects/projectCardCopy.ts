@@ -5,6 +5,10 @@ import { projectItemCount } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
+  /** An empty project's cover: the card is where its photos go. */
+  dropHere: 'Drop photos here',
+  /** While files hover a card: which project the drop adds to. */
+  dropToAdd: (name: string) => `Drop to add to ${name}`,
   openProject: (name: string) => `Open project: ${name}`,
   edited: (time: string) => `Edited ${sentenceFragment(time)}`,
   itemCount: projectItemCount,
