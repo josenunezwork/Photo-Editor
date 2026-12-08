@@ -1,15 +1,15 @@
 {
-  "base": "860c367a2da4a65dc779a0eb3a4837ae8e7e7d001e5476f74a3c77b834dc537b",
-  "accepted": "e627b249127850fed9a5a1b0840db1511b1acef5dc2adce808642d71c1dc3c8d",
+  "base": "e627b249127850fed9a5a1b0840db1511b1acef5dc2adce808642d71c1dc3c8d",
+  "accepted": "1c3a129418e492851769e7e7bd4dd433be45f9096cf3fca20daa486b55b0e2ce",
   "declarations": [
     {
-      "lane": "areaops",
+      "lane": "arealayer",
       "files": [
         "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
         "src/lib/automation/agent/creativePartner/treatmentMapping.ts"
       ],
       "kind": "equivalent",
-      "reason": "Both files only gain a new operation kind, pixelate: one appended field-range row (after every existing kind, so the canonical rank and order of every existing kind is unchanged) and one new mapping case to the existing pixelize node. No existing kind's range, mapping or order changed, and no saved Look can hold a pixelate operation because none could be produced before this change, so every saved Look validates and maps to the same nodes."
+      "reason": "Both files only gain a new operation kind, layer-from-area: one appended field-range row (after every existing kind, so the canonical rank and order of every existing kind is unchanged) and one entry in the non-adjustment list. No existing kind's range, mapping or order changed, and no saved Look can hold a layer-from-area operation because none could be produced before this change, so every saved Look validates and maps to the same nodes."
     }
   ],
   "legacyIdentity": []
