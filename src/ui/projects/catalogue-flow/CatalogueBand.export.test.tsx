@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+
+afterEach(cleanup);
+
+const base: CatalogueStageInputs = {
+  photoCount: 14, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
+  cullWaiting: null, withLook: 11, delivery: null, canChooseLook: true,
+};
+const current = { when: 'Just now', summary: 'ZIP requested · 8 photos', changed: 0 };
+const quick = { count: 12, summary: 'JPEG, full size, as a ZIP' };
+
+function handlers(): { [K in keyof CatalogueBandHandlers]-?: ReturnType<typeof vi.fn> } {
+  return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
+    onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onStopKeep: vi.fn(),
+    onShowProposal: vi.fn(), onQuickExport: vi.fn() };
+}
+
+describe('CatalogueBand: export where the work ends', () => {
+  it.each([
+    ['all settled and not exported', {}, COPY.exportNow(12), 'onExport'],
+    ['exported and current', { delivery: current }, COPY.exportAgainNow, 'onExport'],
+    ['exported with changes since', { delivery: { ...current, changed: 3 } }, COPY.exportChangedNow(3), 'onExportChanged'],
+  ] as const)('%s: one click exports with the remembered settings; Change… opens the dialog', (_name, patch, label, dialog) => {
+    const spy = handlers();
+    const delivery = (patch as { delivery?: { changed: number } }).delivery;
+    const count = delivery?.changed ? delivery.changed : quick.count;
+    render(<CatalogueBand model={catalogueStage({ ...base, ...patch })} details={{}} quickExport={{ ...quick, count }} handlers={spy} />);
+    const button = screen.getByRole('button', { name: COPY.exportNowLabel(label, quick.summary) });
+    expect(button.textContent).toBe(label);
+    expect(document.querySelectorAll('[data-catalogue-band-primary]')).toHaveLength(1);
+    expect(screen.getByText(quick.summary).hasAttribute('data-catalogue-band-export-summary')).toBe(true);
+    fireEvent.click(button);
+    expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
+    expect(spy[dialog]).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.exportChangeLabel }));
+    expect(spy[dialog]).toHaveBeenCalledTimes(1);
+    expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the dialog button until the remembered settings are read', () => {
+    const spy = handlers();
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.exportPhotos }));
+    expect(spy.onExport).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: COPY.exportChangeLabel })).toBeNull();
+  });
+
+  it('sends a failed export back through the dialog, never one click', () => {
+    const spy = handlers();
+    render(<CatalogueBand model={catalogueStage({ ...base, exportRun: { pending: false, stopping: false, label: '2 failed', problem: true } })}
+      details={{}} quickExport={quick} handlers={spy} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.exportPhotos }));
+    expect(spy.onExport).toHaveBeenCalledTimes(1);
+    expect(spy.onQuickExport).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: COPY.exportChangeLabel })).toBeNull();
+  });
+
+  it('offers no one-click export when nothing would be exported', () => {
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={{ ...quick, count: 0 }} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
+  });
+
+  it('follows the page’s busy state for both buttons', () => {
+    render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabled handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: COPY.exportNowLabel(COPY.exportNow(12), quick.summary) }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: COPY.exportChangeLabel }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('never offers export over a run that is still working', () => {
+    const live = { label: 'Preparing 3 of 11…', destination: { kind: 'review', jobId: 'run', section: 'progress' } } as const;
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: live })} details={{}} quickExport={quick} handlers={handlers()} />);
+    expect(document.querySelector('[data-catalogue-band-quick-export]')).toBeNull();
+  });
+});
