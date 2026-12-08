@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fac60e3a92279bde87538107e71803b21449bd6c",
-  "editorRevision": "fac60e3a92279bde87538107e71803b21449bd6c",
+  "qualifiedBase": "868cdce1630e7b55bfbcd71cdca81f93b6a61ee5",
+  "editorRevision": "868cdce1630e7b55bfbcd71cdca81f93b6a61ee5",
   "files": [
     {
       "path": "index.html",
@@ -921,8 +921,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "f59141537508a75a4e1f64d9ad1487587ad123f37ae51f8b44b2e99365c989f3",
-      "bytes": 11575
+      "sha256": "12de85ed6bddbdb648bbfe9d36a3e7e8733118f84ac74f00d31641eb21e8a782",
+      "bytes": 11872
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1486,8 +1486,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "0c8db558b71047ab47c877f4315e5756b3fc0a7e6412745eb06458be7f9c0255",
-      "bytes": 48247
+      "sha256": "6bef744bdf9f709fb99afc3a189380e2208d0e33f52f58a0d05e367ec4bc6c20",
+      "bytes": 48295
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -1581,8 +1581,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "93d8529de18e2f8f0fd89ed2ed7e7e363415520ee3948769610242e09836d32b",
-      "bytes": 33779
+      "sha256": "055258b33f235e251cfc97eeafc98f277736ddc8e055e8a10aa56aa2ad4e667b",
+      "bytes": 35010
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -1826,8 +1826,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "eb73f72f78a167086bbcc5045023a65bdd54449ea32399645d1f002f279ee90a",
-      "bytes": 254129
+      "sha256": "e56d756695e04f040ac3bda0c3346a16f493d47c4f7b6e37c661d2a3d5091743",
+      "bytes": 254695
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
