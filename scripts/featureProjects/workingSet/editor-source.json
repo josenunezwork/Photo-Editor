@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "04f80b197693888e517e293c192e12a1b9dbbaa1",
-  "editorRevision": "04f80b197693888e517e293c192e12a1b9dbbaa1",
+  "qualifiedBase": "4a8bd300c322acfa1a95660948bb7ff0d67e3003",
+  "editorRevision": "4a8bd300c322acfa1a95660948bb7ff0d67e3003",
   "files": [
     {
       "path": "index.html",
@@ -1791,13 +1791,13 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Native.py",
-      "sha256": "98040fa185b5fe868ee8abf8d6868ba9ca82a87355a9b19f01b9e8b2e31edb42",
-      "bytes": 21518
+      "sha256": "cff724dcbb36b1457f34893639c27357a6a1bdbc0a878ef7c42281ad27b1fd43",
+      "bytes": 22428
     },
     {
       "path": "scripts/generalImageWorker/sam31Native_scores_test.py",
-      "sha256": "0dd41fbe70051cd49f6d6136f6c9422a6c0424122d80433132945264504f400e",
-      "bytes": 14498
+      "sha256": "2536134740a845cc35a70c4a2e7035dff6d9edfa12a78cfc00afeb7d25274e00",
+      "bytes": 15833
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
@@ -1826,8 +1826,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "eec31e4954793de22ef599abc2ba3f602c0ed401d512a692c49d1b58b81951e9",
-      "bytes": 253805
+      "sha256": "eb73f72f78a167086bbcc5045023a65bdd54449ea32399645d1f002f279ee90a",
+      "bytes": 254129
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -2816,13 +2816,13 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "0bd1953abfca2be3cdee05c888840fdea44e8978ef1b90a779164fc5a5444dc6",
-      "bytes": 150721
+      "sha256": "5ec7c6fee64679c92389a6f6c788a71afac92444e4607b4108d57c003a71bdc0",
+      "bytes": 156795
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "fdc4dfb8c35bef28935d417be56cb341e90ce0654581f8b21740bfb7b2423d04",
-      "bytes": 48832
+      "sha256": "f5b821f048e67336c93b692a82a3d8330acf26adcf5a498e11c22e43fe643883",
+      "bytes": 49565
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -5576,8 +5576,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
-      "sha256": "fd10b2885964b7fe8a4b3c710aa201fab91a6292ff9b36645623371690fe6583",
-      "bytes": 25868
+      "sha256": "ffbfc5ee4b3658dfe0efbd93ab754425d3e9e4a9ee51b216d2a36564f52a735d",
+      "bytes": 27498
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
@@ -5661,8 +5661,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacement.ts",
-      "sha256": "360449632c82260830ae8f0a3f3c3896cf5c1f830e63eca3384babcb0bb0aede",
-      "bytes": 76926
+      "sha256": "64ee25e9fdc3e070a8d76467737b955ad7551eb18aa8c0f22ca34eedb409212c",
+      "bytes": 80374
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacementCopy.ts",
@@ -5791,7 +5791,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "a6e3f6cc0e0f36fe1db453c2e77c618454c9bcb757ff1178e1ff66314422f192",
+      "sha256": "c4f21e70cf725b2b1e57f8970a7a22f123f0494e104786122b111ce3f661b572",
       "bytes": 14613
     },
     {
@@ -6391,13 +6391,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "sha256": "dde4d877ad5da8ddeeaf740f43531327fd570442948dd03c63525fe747addbde",
-      "bytes": 15568
+      "sha256": "16b0d418834046710c8a426050bff42e6a5aa6cae59d729b263394e3e96b14f0",
+      "bytes": 16541
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
-      "sha256": "7ea2863680e0ae4f7f1272b8326aa769589ca2b85464bb789a307738a1c72346",
-      "bytes": 10049
+      "sha256": "2164beadf015def857f6eaef627961b25fb16a0f6cba8e8848ee5b8ea66c829f",
+      "bytes": 12623
     },
     {
       "path": "src/lib/automation/generalImage/sceneStagingRequest.ts",
@@ -6426,8 +6426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "3a1809779f2a9e846cf52ac6e66309feb0d8bb497c17f04be4a86f10796c5450",
-      "bytes": 56541
+      "sha256": "0254d370a57eccf86c4be931c26a732852bce40304bbc82c65a8f2486f1170c3",
+      "bytes": 59756
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
