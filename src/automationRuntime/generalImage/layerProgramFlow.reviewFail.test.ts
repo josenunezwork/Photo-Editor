@@ -41,6 +41,7 @@ async function run(passes: readonly Critic[]) {
   const controller = new AbortController();
   const log: string[] = [];
   let criticCalls = 0;
+  let restoredBest = 0;
   const transport = async () => {
     const critic = passes[Math.min(criticCalls, passes.length - 1)]!;
     criticCalls += 1;
@@ -78,6 +79,7 @@ async function run(passes: readonly Critic[]) {
       };
     },
     review: createReviewer(transport, { layerKinds: { remove: 'patch-fill' } }),
+    onBestReviewedDraft: (_execution, restored) => { if (restored) restoredBest += 1; },
   });
   const failedAt = log.findIndex((entry, index) => index > 0 && log.slice(0, index).includes('planner:repair')
     && (entry === 'critic:unparseable' || entry === 'critic:rejects' || entry === 'critic:aborts'));
@@ -86,14 +88,14 @@ async function run(passes: readonly Critic[]) {
   const rolledBack = attempts.filter(attempt => attempt.reason === 'The repair did not improve the reviewed draft.').length;
   console.info(`review-fail ${passes.join(' > ')}: calls=${log.join(',')} afterFailedReview=${after.length} status=${outcome.status} `
     + `rolledBack=${rolledBack} attempts=${attempts.map(attempt => `${attempt.outcome}:${attempt.reason ?? ''}`).join('|')}`);
-  return { outcome, log, after, attempts, rolledBack };
+  return { outcome, log, after, attempts, rolledBack, restoredBest };
 }
 
 const pixel = (outcome: LayerProgramFlowOutcome) => 'execution' in outcome ? outcome.execution?.raster.data[(50 * W + 50) * 4] : undefined;
 
 describe('a repair pass whose review could not finish', () => {
   it.each(['unparseable', 'rejects'] as const)('keeps the last reviewed draft with no further model call when the critic %s', async failure => {
-    const { outcome, after, rolledBack, attempts } = await run(['one finding', failure]);
+    const { outcome, after, rolledBack, attempts, restoredBest } = await run(['one finding', failure]);
     expect(after).toEqual([]);
     expect(rolledBack).toBe(0);
     expect(outcome).toMatchObject({ status: 'cannot-meet', repairRetained: true, deliverBestDraft: true });
@@ -108,6 +110,8 @@ describe('a repair pass whose review could not finish', () => {
     expect(attempts.at(-1)).toMatchObject({ outcome: 'superseded', reason: 'The review of the repair could not finish, so the last reviewed draft is kept.' });
     expect(outcome.modelCalls).toBe(1);
     expect(outcome.reviewCalls).toBe(2);
+    // The person's selection moves back to the reviewed draft once.
+    expect(restoredBest).toBe(1);
   });
 
   it('is an abort when the review is aborted', async () => {
