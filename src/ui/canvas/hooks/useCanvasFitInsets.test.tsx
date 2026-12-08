@@ -251,3 +251,26 @@ it('skips layout reads on viewport and cursor store updates when no draft bar is
   });
   expect(rectSpy).not.toHaveBeenCalled();
 });
+
+it('seats the draft bar clear of the editor\'s selection bar instead of under it', async () => {
+  const { host } = setup(true, false, true);
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)[0]).toBe('12px');
+  // The selection bar sits at the bottom left of the canvas, in the draft bar's row.
+  await act(async () => { addSeat('data-selection-hud', 750, host, 12, 400); });
+  act(() => { vi.advanceTimersByTime(20); });
+  const [bottom, centerX, width] = seat(host).map(value => Number.parseFloat(value));
+  const left = centerX! - width! / 2;
+  // Either beside it in the row, or lifted above it.
+  expect(left >= 400 || bottom! >= 800 - 750).toBe(true);
+});
+
+it('lifts the draft bar again over a selection bar that sits one row up, above the view bar', async () => {
+  const { host } = setup(true, false, true);
+  await act(async () => { addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)[0]).toBe('58px');
+  await act(async () => { addSeat('data-selection-hud', 702, host, 12, 400); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(Number.parseFloat(seat(host)[0]!)).toBeGreaterThanOrEqual(800 - 702);
+});

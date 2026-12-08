@@ -22,7 +22,7 @@ import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { AskOptionAction } from './askOptionsClose';
-import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
+import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
 vi.mock('./askCanvasExtension', () => canvasExtension);
@@ -619,6 +619,24 @@ describe('Ask controlled continuity and admission', () => {
     expect(answer.closest('details[data-ask-advanced="true"]')).toBeNull();
     expect(screen.getAllByRole('button', { name: ASK_COPY.markArea })).toHaveLength(1);
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY['needs-target']));
+  });
+
+  it('never asks for an area again while one is marked, and offers up to three things that work in it', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+    act(() => useEditorStore.setState({ document: doc }));
+    const mask = new Float32Array(32); mask.fill(1, 0, 12);
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 8, height: 4 }, mask));
+    const messages: AskMessage[] = [{ id: 'm1', role: 'user', text: 'make this bigger' } as AskMessage];
+    render(<AskExperience {...props({ view: { ...view, currentDraft: null, refusal: 'needs-target' }, messages })} />);
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain(ASK_REFUSAL_COPY['needs-target']);
+    expect(text).not.toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea);
+    expect(text).toContain(ASK_COPY.areaCannot);
+    const chips = document.querySelectorAll('[data-ask-area-refusal-starters] button, [data-ask-refusal-starters] button');
+    expect(chips.length).toBeGreaterThan(0);
+    expect(chips.length).toBeLessThanOrEqual(3);
+    act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
   });
 
   it('does not offer area marking before the first request', () => {
