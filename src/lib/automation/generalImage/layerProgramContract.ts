@@ -10,7 +10,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { isRecord } from '@/lib/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
-import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { AdjustmentOpType, AdjustmentParamValue, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   Attempt,
@@ -126,27 +126,43 @@ export const LAYER_PROGRAM_TONE_ADJUST_OPS = /*#__PURE__*/ Object.freeze([
   'vibrance',
 ] as const satisfies readonly AdjustmentOpType[]);
 
-/** Full non-destructive adjustment op set admitted in LayerProgram `adjust` layers. */
+/** Non-destructive adjustment ops the planner schema offers in LayerProgram `adjust` layers. */
 export const LAYER_PROGRAM_ADJUST_OPS = /*#__PURE__*/ Object.freeze([
   'exposure',
   'brightness-contrast',
   'shadows-highlights',
   'color-temperature',
   'vibrance',
+  'levels',
+  'hue-saturation',
+  'color-balance',
   'clarity',
   'sharpen',
   'unsharp-mask',
   'gaussian-blur',
   'vignette',
   'black-white',
-  'sepia',
   'desaturate',
+] as const satisfies readonly AdjustmentOpType[]);
+
+/** Artistic ops no longer offered to the planner; saved programs and replies that carry them still parse. */
+export const LAYER_PROGRAM_LEGACY_ADJUST_OPS = /*#__PURE__*/ Object.freeze([
+  'sepia',
   'posterize',
   'threshold',
   'invert-perceptual',
 ] as const satisfies readonly AdjustmentOpType[]);
 
-export type LayerProgramAdjustOp = typeof LAYER_PROGRAM_ADJUST_OPS[number];
+/** Every adjust op a LayerProgram parses: the offered set plus the legacy artistic ops. */
+export const LAYER_PROGRAM_PARSED_ADJUST_OPS: readonly LayerProgramAdjustOp[] = /*#__PURE__*/ Object.freeze([
+  ...LAYER_PROGRAM_ADJUST_OPS,
+  ...LAYER_PROGRAM_LEGACY_ADJUST_OPS,
+]);
+
+export type LayerProgramAdjustOp = typeof LAYER_PROGRAM_ADJUST_OPS[number] | typeof LAYER_PROGRAM_LEGACY_ADJUST_OPS[number];
+
+/** `hue-saturation` range names in the editor's array order (index 0 is the master range). */
+const HUE_SATURATION_RANGES = /*#__PURE__*/ Object.freeze(['all', 'reds', 'yellows', 'greens', 'cyans', 'blues', 'magentas']);
 
 type ScalarParamRule =
   | Readonly<{ kind: 'number'; min: number; max: number }>
@@ -175,6 +191,26 @@ export const LAYER_PROGRAM_ADJUST_PARAM_RULES: Readonly<Record<LayerProgramAdjus
   vibrance: Object.freeze({
     vibrance: Object.freeze({ kind: 'number', min: -1, max: 1 }),
     saturation: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+  }),
+  // Flat planner scalars; parseAdjustmentNodeValue compiles them into the editor's own levels map and range arrays.
+  levels: Object.freeze({
+    blackPoint: Object.freeze({ kind: 'number', min: 0, max: 0.5 }),
+    midtone: Object.freeze({ kind: 'number', min: 0.25, max: 4 }),
+    whitePoint: Object.freeze({ kind: 'number', min: 0.5, max: 1 }),
+  }),
+  'hue-saturation': Object.freeze({
+    range: Object.freeze({ kind: 'choice', values: HUE_SATURATION_RANGES }),
+    hue: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    saturation: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    lightness: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+  }),
+  'color-balance': Object.freeze({
+    shadowsTemp: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    shadowsTint: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    midtonesTemp: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    midtonesTint: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    highlightsTemp: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    highlightsTint: Object.freeze({ kind: 'number', min: -1, max: 1 }),
   }),
   clarity: Object.freeze({
     amount: Object.freeze({ kind: 'number', min: -1, max: 1 }),
@@ -782,14 +818,86 @@ export function parseSource(value: unknown): Source | null {
   return null;
 }
 
+const LEVELS_CHANNELS = ['value', 'red', 'green', 'blue', 'alpha'] as const;
+type CompiledAdjustOp = 'levels' | 'hue-saturation' | 'color-balance';
+const isCompiledAdjustOp = (op: string): op is CompiledAdjustOp =>
+  op === 'levels' || op === 'hue-saturation' || op === 'color-balance';
+
+function identityLevelsChannel(): LevelsChannelState {
+  return { lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true };
+}
+
+/** Compiles the planner's flat scalars into the editor's own parameters, so preview and native Keep read one node. */
+function compileFlatAdjustParams(op: CompiledAdjustOp, flat: Readonly<Record<string, AdjustmentParamValue>>): Record<string, AdjustmentParamValue> {
+  const num = (key: string, fallback: number) => typeof flat[key] === 'number' ? flat[key] as number : fallback;
+  if (op === 'levels') {
+    const levels = Object.fromEntries(LEVELS_CHANNELS.map(channel => [channel, identityLevelsChannel()])) as LevelsMap;
+    levels.value = { ...levels.value, lowInput: num('blackPoint', 0), highInput: num('whitePoint', 1), gamma: num('midtone', 1) };
+    return { levels };
+  }
+  if (op === 'hue-saturation') {
+    const index = Math.max(0, HUE_SATURATION_RANGES.indexOf(typeof flat.range === 'string' ? flat.range : 'all'));
+    const band = (key: string) => HUE_SATURATION_RANGES.map((_, i) => i === index ? num(key, 0) : 0);
+    return { hue: band('hue'), saturation: band('saturation'), lightness: band('lightness') };
+  }
+  // Warmer adds red and removes blue; a positive tint is magenta (the same sense as color-temperature).
+  const zones = ['shadows', 'midtones', 'highlights'] as const;
+  return {
+    cyanRed: zones.map(zone => num(`${zone}Temp`, 0)),
+    magentaGreen: zones.map(zone => 0 - num(`${zone}Tint`, 0) || 0),
+    yellowBlue: zones.map(zone => 0 - num(`${zone}Temp`, 0) || 0),
+    preserveLuminosity: true,
+  };
+}
+
+const unitArray = (value: unknown, length: number): value is number[] =>
+  Array.isArray(value) && value.length === length && value.every(item => finiteNum(item, -1, 1));
+
+function compiledLevelsChannel(value: unknown): value is LevelsChannelState {
+  const v = readExactDataRecord(value, { required: ['lowInput', 'highInput', 'gamma', 'lowOutput', 'highOutput', 'clampInput', 'clampOutput'] });
+  return !!v && finiteNum(v.lowInput, 0, 1) && finiteNum(v.highInput, 0, 1) && finiteNum(v.gamma, 0.05, 10)
+    && finiteNum(v.lowOutput, 0, 1) && finiteNum(v.highOutput, 0, 1)
+    && typeof v.clampInput === 'boolean' && typeof v.clampOutput === 'boolean';
+}
+
+/** A node already compiled by this parser (a saved or echoed program) re-parses to the same parameters. */
+function parseCompiledAdjustParams(op: CompiledAdjustOp, raw: unknown): Record<string, AdjustmentParamValue> | null {
+  if (op === 'levels') {
+    const v = readExactDataRecord(raw, { required: ['levels'] });
+    const map = v && readExactDataRecord(v.levels, { required: [...LEVELS_CHANNELS] });
+    if (!map || !LEVELS_CHANNELS.every(channel => compiledLevelsChannel(map[channel]))) return null;
+    return { levels: Object.fromEntries(LEVELS_CHANNELS.map(channel => [channel, { ...(map[channel] as LevelsChannelState) }])) as LevelsMap };
+  }
+  if (op === 'hue-saturation') {
+    const v = readExactDataRecord(raw, { required: ['hue', 'saturation', 'lightness'] });
+    if (!v || !unitArray(v.hue, 7) || !unitArray(v.saturation, 7) || !unitArray(v.lightness, 7)) return null;
+    return { hue: [...v.hue], saturation: [...v.saturation], lightness: [...v.lightness] };
+  }
+  const v = readExactDataRecord(raw, { required: ['cyanRed', 'magentaGreen', 'yellowBlue', 'preserveLuminosity'] });
+  if (!v || !unitArray(v.cyanRed, 3) || !unitArray(v.magentaGreen, 3) || !unitArray(v.yellowBlue, 3)
+    || typeof v.preserveLuminosity !== 'boolean') return null;
+  return { cyanRed: [...v.cyanRed], magentaGreen: [...v.magentaGreen], yellowBlue: [...v.yellowBlue], preserveLuminosity: v.preserveLuminosity };
+}
+
+function isCompiledAdjustParams(op: CompiledAdjustOp, raw: unknown): boolean {
+  if (!isExactDataRecord(raw)) return false;
+  return op === 'levels' ? Object.hasOwn(raw, 'levels')
+    : op === 'hue-saturation' ? Array.isArray(raw.hue) : Object.hasOwn(raw, 'cyanRed');
+}
+
 function parseAdjustmentNodeValue(
   value: unknown,
-  allowedOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_ADJUST_OPS,
+  allowedOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_PARSED_ADJUST_OPS,
 ): Readonly<{ type: AdjustmentOpType; params: Readonly<Record<string, AdjustmentParamValue>>; opacity?: number }> | null {
   const v = readExactDataRecord(value, { required: ['type', 'params'], optional: ['opacity'] });
   if (!v || typeof v.type !== 'string' || !(allowedOps as readonly string[]).includes(v.type)) return null;
   if (v.opacity !== undefined && v.opacity !== null && !finiteNum(v.opacity, 0, 1)) return null;
   const op = v.type as LayerProgramAdjustOp;
+  const opacity = typeof v.opacity === 'number' ? { opacity: v.opacity } : {};
+  if (isCompiledAdjustOp(op) && isCompiledAdjustParams(op, v.params)) {
+    const compiled = parseCompiledAdjustParams(op, v.params);
+    return compiled ? Object.freeze({ type: op, params: Object.freeze(compiled), ...opacity }) : null;
+  }
   const rules = LAYER_PROGRAM_ADJUST_PARAM_RULES[op];
   const rawParams = readExactDataRecord(v.params, { required: [], optional: Object.keys(rules) });
   if (!rawParams) return null;
@@ -812,14 +920,14 @@ function parseAdjustmentNodeValue(
   }
   return Object.freeze({
     type: op,
-    params: Object.freeze(parsedParams),
-    ...(typeof v.opacity === 'number' ? { opacity: v.opacity } : {}),
+    params: Object.freeze(isCompiledAdjustOp(op) ? compileFlatAdjustParams(op, parsedParams) : parsedParams),
+    ...opacity,
   });
 }
 
 export function parseLayer(
   value: unknown,
-  allowedAdjustOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_ADJUST_OPS,
+  allowedAdjustOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_PARSED_ADJUST_OPS,
 ): Layer | null {
   if (!isExactDataRecord(value)) return null;
   if (value.kind === 'adjust') {
@@ -1466,9 +1574,10 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
         if (!parseMatteExpr(layer.where)) return `${label}[${i}].where invalid`;
         if (layer.protect !== undefined && layer.protect !== null && !parseMatteExpr(layer.protect)) return `${label}[${i}].protect invalid`;
         const node = isExactDataRecord(layer.node) ? layer.node : null;
-        if (!node || typeof node.type !== 'string' || !(LAYER_PROGRAM_ADJUST_OPS as readonly string[]).includes(node.type)) return `${label}[${i}].node.type invalid`;
+        if (!node || typeof node.type !== 'string' || !(LAYER_PROGRAM_PARSED_ADJUST_OPS as readonly string[]).includes(node.type)) return `${label}[${i}].node.type invalid`;
         if (node.opacity !== undefined && node.opacity !== null && !finiteNum(node.opacity, 0, 1)) return `${label}[${i}].node.opacity out of range 0..1`;
         const rules = LAYER_PROGRAM_ADJUST_PARAM_RULES[node.type as LayerProgramAdjustOp];
+        if (isCompiledAdjustOp(node.type) && isCompiledAdjustParams(node.type, node.params)) return `${label}[${i}].node.params invalid`;
         const rawParams = readExactDataRecord(node.params, { required: [], optional: Object.keys(rules) });
         if (!rawParams) return `${label}[${i}].node.params has unknown keys`;
         for (const [key, val] of Object.entries(rawParams)) {
@@ -1793,7 +1902,7 @@ function layersAdmitted(
   onRejection?: (reason: string) => void,
 ): boolean {
   const reject = (reason: string): false => { onRejection?.(reason); return false; };
-  const allowedAdjustOps = context.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+  const allowedAdjustOps = context.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_PARSED_ADJUST_OPS;
   const seen = new Set<string>(priorIds);
   for (const layer of layers) {
     if (seen.has(layer.id)) return reject('duplicate replacement layer id');
@@ -1818,6 +1927,10 @@ function layersAdmitted(
         && ('inpaint' in layer.source || ('fill' in layer.source && (layer.source.fill === 'match-ring' || isStructuralRemovalFill(layer.source.fill)))
           || ('op' in layer.source && layer.source.op === 'remove-mark'))) {
         return reject('removal or inpaint source cannot target whole-photo or full-frame');
+      }
+      if ('op' in layer.source && layer.source.op === 'harmonize-appearance'
+        && 'part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')) {
+        return reject('harmonize-appearance needs where on the object, not whole-photo or full-frame');
       }
       if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) {
         return reject(`source ${sourceRejectionKind(layer.source)} refused or unavailable for this layer`);
@@ -2380,10 +2493,14 @@ const LAYER_INTENT_SCHEMA = Object.freeze({
 export interface LayerProgramOperationOffer {
   readonly compression: boolean;
   readonly glare: boolean;
+  /** Lighting, colour-match or composite wording; absent means not offered. */
+  readonly harmonize?: boolean;
 }
-const OFFER_EVERY_OPERATION: LayerProgramOperationOffer = Object.freeze({ compression: true, glare: true });
+const OFFER_EVERY_OPERATION: LayerProgramOperationOffer = Object.freeze({ compression: true, glare: true, harmonize: true });
 // Geometry runs only as reframe; as a patch source these throw SourceUnavailableError, so they are never offered there.
-const GEOMETRY_ONLY_OPERATIONS: readonly OperationKind[] = ['frame', 'straighten', 'upscale'];
+// adjust-tone-colour bakes exposure, white balance and saturation into pixels that adjust nodes (exposure,
+// color-temperature, vibrance, color-balance) keep editable; saved programs that use it still parse and run.
+const GEOMETRY_ONLY_OPERATIONS: readonly OperationKind[] = ['frame', 'straighten', 'upscale', 'adjust-tone-colour'];
 
 /** The patch `{ op }` sources one turn offers, in registry order: shared by the schema and the planner's operations menu. */
 export function layerProgramOfferedOperations(
@@ -2408,6 +2525,7 @@ export function layerProgramOfferedOperations(
   return OPERATION_KINDS.filter(op => !GEOMETRY_ONLY_OPERATIONS.includes(op)
     && (op !== 'repair-compression' || offer.compression)
     && (op !== 'repair-glare' || offer.glare)
+    && (op !== 'harmonize-appearance' || offer.harmonize === true)
     && !refusedRungs.includes(`source:op:${op}`)
     // Admission reads logoReference only for replace-logo (see the op check in layersAdmitted).
     && GENERAL_IMAGE_LAYER_OPERATIONS[op].available(op === 'replace-logo' ? opScene : { ...opScene, logoReference: false }));

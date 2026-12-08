@@ -486,7 +486,7 @@ export async function renderLayerSource(
     if ('op' in source && source.op === 'repair-glare') {
       nativeReplay = glareRatioReplay(crop);
     }
-    if ('op' in source && source.op === 'ground-composite') {
+    if ('op' in source && (source.op === 'ground-composite' || source.op === 'harmonize-appearance')) {
       // The working patch carries the shadow and light; native Keep reapplies them to native texture.
       nativeReplay = extractGroundRatio(crop, patch, alpha);
     }

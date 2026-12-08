@@ -738,7 +738,9 @@ describe('layerProgramContract', () => {
     // Strict adjust schema keeps numeric bounds so out-of-range values cannot bypass generation and fail parsing.
     const strictPlanJson = JSON.stringify(generalImageLayerProgramSchema({ ...planContext, scene: fullStrictScene }, true));
     expect(strictPlanJson).toContain('"exposure":{"type":["number","null"],"minimum":-8,"maximum":8}');
-    expect(strictPlanJson).toContain('"levels":{"type":["integer","null"],"minimum":1,"maximum":64}');
+    expect(strictPlanJson).toContain('"midtone":{"type":["number","null"],"minimum":0.25,"maximum":4}');
+    // The artistic ops left the schema (posterize carried an integer levels parameter).
+    expect(strictPlanJson).not.toContain('"posterize"');
     const compact = JSON.stringify(generalImageLayerProgramSchema(planContext, true, true));
     expect(compact).toContain('"additionalProperties":{"anyOf"');
 

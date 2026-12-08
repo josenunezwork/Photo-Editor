@@ -48,10 +48,11 @@ describe('provider-neutral admitted model contract', () => {
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('857304c74a15714901dafbcca6b69465ae6f2708c72c748695190432014b6713');
-    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('193225854357ce7f38e9643e5174f4b0176435b6d2e99bb0f98b52b558753861');
+      .toBe('032dd11fc3c2c3ecf50c270b1093f02e2d99b2642a257b124dd69527da1c9bff');
+    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('844bd8bf4558a2b7389249f80955fef72f4194f98d61ce2d8f63f9dd2e3c2d83');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12643);
+    // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12061);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);
