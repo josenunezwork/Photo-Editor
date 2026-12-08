@@ -1,5 +1,5 @@
 import { useDialogFocusRestore } from './useDialogFocusRestore';
-import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -87,7 +87,7 @@ export function useQuietCloseTooltip(open: boolean) {
   };
 }
 
-function DialogSurface({
+export function Dialog({
   children,
   description,
   descriptionClassName,
@@ -229,12 +229,3 @@ function DialogSurface({
     </DialogPrimitive.Root>
   );
 }
-
-/**
- * Owners keep their dialogs mounted closed (for Radix's exit animation and
- * focus return) and rebuild the children on every render of their own, so a
- * closed dialog re-rendered its Radix tree with each canvas, layer or tool
- * change. While it stays closed it shows nothing, so it skips those renders;
- * the render that closes it and every render while open still run.
- */
-export const Dialog = memo(DialogSurface, (previous, next) => !previous.open && !next.open);

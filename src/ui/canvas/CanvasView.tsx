@@ -42,7 +42,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -196,7 +196,6 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
@@ -1152,7 +1151,7 @@ export function overlayRepaintIsRedundant(
     && painted.pressBlocked === live.pressBlocked;
 }
 
-const CanvasZoomReadout = memo(function CanvasZoomReadout({
+function CanvasZoomReadout({
   controllerRef,
 }: {
   controllerRef: { current: ((zoom: number) => void) | null };
@@ -1187,7 +1186,7 @@ const CanvasZoomReadout = memo(function CanvasZoomReadout({
       {Math.round(zoomReadout * 100)}%
     </div>
   );
-});
+}
 
 export interface RectMeasurementBox {
   readonly height: number;
@@ -1307,7 +1306,7 @@ export interface LayerPickerMenuProps {
  * fences the whole menu off from the canvas key bindings — no arrow key here
  * can reach the Move-tool nudge, and no bare letter can switch tools.
  */
-export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
+export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
   const labelId = useId();
   const open = picker !== null;
   const entries = picker
@@ -1385,7 +1384,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
-});
+}
 
 function readImagePalette(compositor: Compositor, document: EditorDocument, medianCut: typeof import('@/lib/medianCut').medianCut): string[] {
   compositor.invalidate();
@@ -4815,17 +4814,6 @@ export function CanvasView() {
       window.cancelAnimationFrame(frame);
     };
   }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
-
-  // Stable, so the memoised picker skips CanvasView's renders while closed.
-  const layerPickerHandlers = useStableHandlers({
-    onClose: () => {
-      setLayerPicker(null);
-    },
-    onSelectLayer: (layerId: string) => {
-      useEditorStore.getState().setActiveLayer(layerId);
-      setLayerPicker(null);
-    },
-  });
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -10649,8 +10637,13 @@ export function CanvasView() {
       */}
       <LayerPickerMenu
         layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
-        onClose={layerPickerHandlers.onClose}
-        onSelectLayer={layerPickerHandlers.onSelectLayer}
+        onClose={() => {
+          setLayerPicker(null);
+        }}
+        onSelectLayer={(layerId) => {
+          useEditorStore.getState().setActiveLayer(layerId);
+          setLayerPicker(null);
+        }}
         openerRef={containerRef}
         picker={document && !hubOpen ? layerPicker : null}
       />

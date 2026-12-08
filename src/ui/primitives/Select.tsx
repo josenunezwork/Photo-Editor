@@ -17,7 +17,6 @@ import { Tooltip } from './Tooltip';
 import {
   selectDisabledTriggerLabel,
   selectDisplayLabel,
-  selectOptionLabel,
   selectPreviewAllowsFocus,
   selectPreviewAnnouncement,
   selectPreviewDescription,
@@ -163,18 +162,8 @@ export function Select({
     inputModalityRef.current = 'keyboard';
   }, []);
 
-  // Radix mounts a closed Select's content and every item (hidden) so the
-  // trigger can show the chosen item's text, and each mount then settles with
-  // state updates: an options-bar tool switch paid several extra commits per
-  // list. The content mounts on the first open and stays (for the exit
-  // animation and the next open); until then the trigger shows the chosen
-  // option's label itself.
-  const [itemsMounted, setItemsMounted] = useState(open === true);
-  const showItems = itemsMounted || open === true;
-
   const handleOpenChange = useCallback(
     (open: boolean) => {
-      if (open) setItemsMounted(true);
       previewOpenRef.current = open;
       if (!open) {
         clearPreview();
@@ -277,7 +266,7 @@ export function Select({
       onKeyDownCapture={previewEnabled ? recordKeyboardModality : undefined}
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
     >
-      <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
+      <SelectPrimitive.Value />
       <SelectPrimitive.Icon asChild>
         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
       </SelectPrimitive.Icon>
@@ -310,7 +299,7 @@ export function Select({
         ) : (
           trigger
         )}
-        {showItems ? <SelectPrimitive.Portal>
+        <SelectPrimitive.Portal>
           <SelectPrimitive.Content
             // Radix restores focus to the trigger when the content UNMOUNTS, which is
             // after the pop-out animation, not at the moment of the choice. A field the
@@ -386,7 +375,7 @@ export function Select({
               </div>
             ) : null}
           </SelectPrimitive.Content>
-        </SelectPrimitive.Portal> : null}
+        </SelectPrimitive.Portal>
       </SelectPrimitive.Root>
     </>
   );

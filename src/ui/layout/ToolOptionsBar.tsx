@@ -1289,10 +1289,9 @@ function OptionsGroupSlot({ children, id }: { children: ReactNode; id: ToolOptio
 }
 
 /**
- * Measures the row after every commit that can change its fit and moves groups
- * between the bar and More in `nextOverflow`'s order, as many as the measured
- * widths call for in one commit. Frozen while More is open, so a control a
- * person is using never jumps away.
+ * Measures the row after every commit that can change its fit and moves one
+ * group at a time between the bar and More (see `nextOverflow`). Frozen while
+ * More is open, so a control a person is using never jumps away.
  */
 function OptionsOverflowMeter({
   contentRef,
@@ -1317,8 +1316,6 @@ function OptionsOverflowMeter({
 }) {
   const onOverflowRef = useRef(onOverflow);
   const portalGroupRef = useRef<ToolOptionsGroupId | null>(null);
-  /** The More button's width and margin, last time it was shown (0 before). */
-  const moreWidthRef = useRef(0);
 
   useLayoutEffect(() => {
     onOverflowRef.current = onOverflow;
@@ -1357,65 +1354,35 @@ function OptionsOverflowMeter({
     const movable = movableKey === '' ? [] : movableKey.split(' ') as ToolOptionsGroupId[];
     const overflowed = overflowKey === '' ? [] : overflowKey.split(' ') as ToolOptionsGroupId[];
     const pinned = new Set(pinnedKey === '' ? [] : pinnedKey.split(' ') as ToolOptionsGroupId[]);
-    // The sizes the last evaluation read; a ResizeObserver callback that reports
-    // the same sizes (its first callback always does) changes nothing.
-    let measured = { content: -1, viewport: -1 };
     const evaluate = () => {
       for (const element of content.querySelectorAll<HTMLElement>('[data-options-group]')) {
         widths.set(element.dataset.optionsGroup as ToolOptionsGroupId, element.getBoundingClientRect().width);
       }
 
       const more = moreButtonRef.current;
-      if (more) moreWidthRef.current = more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0);
-      const gap = Number.parseFloat(getComputedStyle(content).columnGap) || 0;
-      const isPinned = (id: ToolOptionsGroupId) => {
-        if (pinned.has(id) || portalGroupRef.current === id) return true;
-        const groupElement = content.querySelector(`[data-options-group="${id}"]`);
-        return Boolean(
-          groupElement?.contains(globalThis.document.activeElement)
-            || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
-        );
-      };
-      const widthOf = (id: ToolOptionsGroupId) => widths.get(id);
-      let needed = content.getBoundingClientRect().width;
-      let available = viewport.clientWidth;
-      measured = { content: needed, viewport: available };
-      let moreShown = more !== null;
-      // Steps `nextOverflow` forward on the measured widths, so a tool switch
-      // that needs several groups moved commits once instead of once per group.
-      // The steps estimate (a group's own width plus one gap; the More button's
-      // last measured width); the next measurement corrects any miss.
-      let current: readonly ToolOptionsGroupId[] = overflowed;
-      let direction = 0;
-      for (let step = 0; step <= movable.length; step += 1) {
-        const next = nextOverflow(movable, current, {
-          available, gap, isPinned, moreWidth: moreShown ? moreWidthRef.current : 0, needed, widthOf,
-        });
-        const stepDirection = Math.sign(next.length - current.length);
-        if (stepDirection === 0 || (direction !== 0 && stepDirection !== direction)) break;
-        direction = stepDirection;
-        if (stepDirection > 0) {
-          needed -= (widths.get(next[next.length - 1]) ?? 0) + gap;
-          if (!moreShown) { available -= moreWidthRef.current; moreShown = true; }
-        } else {
-          needed += (widths.get(current[current.length - 1]) ?? 0) + gap;
-          if (next.length === 0 && moreShown) { available += moreWidthRef.current; moreShown = false; }
-        }
-        current = next;
-      }
+      const next = nextOverflow(movable, overflowed, {
+        available: viewport.clientWidth,
+        gap: Number.parseFloat(getComputedStyle(content).columnGap) || 0,
+        isPinned: (id) => {
+          if (pinned.has(id) || portalGroupRef.current === id) return true;
+          const groupElement = content.querySelector(`[data-options-group="${id}"]`);
+          return Boolean(
+            groupElement?.contains(globalThis.document.activeElement)
+              || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
+          );
+        },
+        moreWidth: more ? more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0) : 0,
+        needed: content.getBoundingClientRect().width,
+        widthOf: (id) => widths.get(id),
+      });
 
-      if (current.join(' ') !== overflowKey) {
-        onOverflowRef.current(current);
+      if (next.join(' ') !== overflowKey) {
+        onOverflowRef.current(next);
       }
     };
 
     evaluate();
-    // Layout is already current when a ResizeObserver calls back, so these
-    // reads are cheap; the full evaluation (every group, styles) is not.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (viewport.clientWidth === measured.viewport && content.getBoundingClientRect().width === measured.content) return;
-      evaluate();
-    });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(evaluate);
     observer?.observe(viewport);
     observer?.observe(content);
 
