@@ -1244,9 +1244,10 @@ export function postPaidRefinementFence(refinement: Pick<PostPaidRefinement, 'zo
   return fence;
 }
 
-/** True when a retained patch's write alpha is zero everywhere outside `fence` (same working grid). */
+/** True when a retained patch's write alpha is zero everywhere outside `fence` (same working grid, no native ROI). */
 export function retainedPatchWithinFence(patch: RetainedProgramPatchLayer, fence: Uint8Array, size: Readonly<{ width: number; height: number }>): boolean {
-  if (patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return false;
+  // A native-ROI replay ignores the native write limit, so it cannot be fenced: never within.
+  if (patch.nativeRoi || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return false;
   const { roi, alpha } = patch;
   for (let i = 0; i < alpha.length; i++) {
     if (!alpha[i]) continue;
@@ -2076,6 +2077,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const postPaidFallback = (): LayerProgramFlowOutcome => {
     const { outcome, attempt } = postPaid!;
     postPaid = null;
+    // A halt (abort or steer) wins over the paid draft: nothing is published for a run that is no longer live.
+    const halted = checkLive(program);
+    if (halted) return halted;
     const recorded = program?.attempts.find(item => item.attemptId === attempt.attemptId);
     const { replacementLayerIds: _dropped, ...kept } = recorded ?? attempt;
     const superseded: Attempt = Object.freeze({ ...kept, outcome: 'superseded' as const,
@@ -3712,7 +3716,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const retained = resumedLocalExecution;
         resumedLocalExecution = undefined;
         surgery = null;
-        if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+        // The touch-up pass renders against the paid draft as reviewed, which ran no surgery: none here either.
+        if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
           surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
             [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
             () => input.resolvePersonMask?.() ?? personMask);
@@ -4365,7 +4370,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               }
               execution = rankedExecution;
               surgery = null;
-              if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+              if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
                 surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
                   [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
                   () => input.resolvePersonMask?.() ?? personMask);
