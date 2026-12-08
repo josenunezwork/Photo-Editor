@@ -1517,6 +1517,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     sectionAtlas: PartAtlas,
     permission: LayerProgramRunnerDeps['userPermissionMask'],
     frame: GeneralImageRetainedFrame | null = null,
+    sectionScale = spatialScale,
   ): Promise<boolean> => {
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
@@ -1988,7 +1989,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, spatialScale);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, sectionScale);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -2244,7 +2245,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? input.postAtlas(current, target)
       : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid, current) : atlas);
     const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame, current) : input.userPermissionMask;
-    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame))) {
+    // Keep draws post radii on the reframed output at its requested size, so the draft scales by its grid over that.
+    const keepSize = reframeFrame ? reframeFrame.requestedSize ?? reframeFrame.transform.output : null;
+    const postRatio = keepSize ? Math.min(current.width / keepSize.width, current.height / keepSize.height) : workingRatio;
+    const postScale = target === 'preview' && postRatio > 0 && postRatio < 1 ? postRatio : 1;
+    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame, postScale))) {
       return Object.freeze({
         raster: current,
         outputDigest: parentDigest,
