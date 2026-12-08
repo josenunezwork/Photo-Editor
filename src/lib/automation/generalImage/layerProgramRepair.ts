@@ -1356,9 +1356,13 @@ function prepareRemovalWitnessContext(
   permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
   readPersonMask?: () => Uint8Array | null | undefined,
   target?: Layer,
+  allowReframe = false,
 ) {
-  if (program.reframe || execution.aborted) return null;
+  if (execution.aborted) return null;
   const layer = target;
+  // A pre-reframe layer is repaired on the pre-reframe grid; the caller re-applies the frame (local repairs only).
+  const reframed = program.reframe !== null;
+  if (reframed && (!allowReframe || !reframeReplayable(program, execution) || !program.pre.some(item => item === layer))) return null;
   if (layer?.kind !== 'patch' || layer.over || isFrameExtensionMatte(layer.where)
     || classifyCompetitionKind(layer.source) !== 'removal') return null;
   const explicitMarkRemoval = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
@@ -1367,8 +1371,9 @@ function prepareRemovalWitnessContext(
   const patch = execution.retainedPatches.find(item => item.layerId === layer.id);
   const workingSource = patch?.workingSource;
   if (!patch || !workingSource || !patch.nativeWriteLimit) return null;
-  const { raster } = execution;
+  const raster = reframed ? execution.preReframeRaster! : execution.raster;
   const native = raster.width !== atlas.nativeSize.width || raster.height !== atlas.nativeSize.height;
+  if (reframed && native) return null;
   const retained = native ? patch.nativeRoi : undefined;
   if (native && !retained) return null;
   const roi = retained?.roi ?? patch.roi;
@@ -1415,7 +1420,34 @@ function prepareRemovalWitnessContext(
   const witnessCore = halo ? markCore.map((value, p) => value || halo.halo[p] ? 255 : 0) : markCore;
   const sourceExclusion = buildDamageSourceExclusion(source, crop, witnessCore, allowed, sigmaFlat);
   return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore: witnessCore,
-    inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion };
+    inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion, reframed };
+}
+
+/** The frame can be re-applied to a repaired pre-reframe grid: no later layers, and a retained frame recipe. */
+function reframeReplayable(program: LayerProgram, execution: LayerProgramExecutionResult): boolean {
+  return program.post.length === 0 && execution.reframeFrame !== null && Boolean(execution.preReframeRaster)
+    && Boolean(execution.postReframeRaster);
+}
+
+/**
+ * Re-apply the retained frame to a pre-reframe grid. Returns null unless the frame reproduces the shown draft from
+ * the current pre-reframe grid byte for byte, so a repair never ships a frame the draft was not rendered with.
+ */
+async function reapplyReframe(execution: LayerProgramExecutionResult, pre: Raster): Promise<Raster | null> {
+  const frame = execution.reframeFrame;
+  const before = execution.preReframeRaster;
+  if (!frame || !before) return null;
+  const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+  const output = { width: execution.raster.width, height: execution.raster.height };
+  try {
+    const replay = renderRetainedOperationFrame(before, output, frame);
+    if (replay.data.length !== execution.raster.data.length
+      || !replay.data.every((byte, i) => byte === execution.raster.data[i])) return null;
+    const next = renderRetainedOperationFrame(pre, output, frame);
+    return { width: next.width, height: next.height, data: Uint8Array.from(next.data) };
+  } catch {
+    return null;
+  }
 }
 
 const rectsIntersect = (a: PixelRect, b: PixelRect): boolean =>
@@ -1460,7 +1492,7 @@ async function repairOneRemovalLayer(
   target: Layer,
   heldRoi: PixelRect | null,
 ): Promise<{ result: SurgicalLayerResult; roi: PixelRect } | null> {
-  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, target);
+  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, target, true);
   if (ctx && heldRoi && rectsIntersect(ctx.patch.roi, heldRoi)) return null;
   const result = ctx ? await repairRemovalWitnessContext(ctx, execution) : null;
   return result && ctx ? { result, roi: ctx.patch.roi } : null;
@@ -1483,7 +1515,8 @@ async function repairRemovalWitnessContext(
     repairedMask: surgical.repairedMask.map((value, p) => value || residue.written[p] ? 255 : 0),
   } : surgical;
   if (!repaired.triggered) return null;
-  const paid = repaired.paidRepair ? {
+  // The paid surgical repair stays refused for reframed programs.
+  const paid = repaired.paidRepair && !ctx.reframed ? {
     roi, sourceSize: size, workingRoi: patch.roi, workingSource,
     checkpoint: repaired.raster, evidence: repaired.paidRepair,
   } : undefined;
@@ -1493,6 +1526,9 @@ async function repairRemovalWitnessContext(
     : !native && residue?.remaining ? residue.remaining.map((value, p) => value && allowed[p] === 255 ? 255 : 0) : null;
   const bounds = remainingMask && damageBounds(remainingMask, roi);
   const remaining = remainingMask && bounds ? { roi, alpha: remainingMask, box: pixelRectToNormRect(bounds, raster.width, raster.height) } : null;
+  // A reframed draft keeps a local repair only when it resolves every finding: a remaining scope would sit on the
+  // pre-reframe grid while the flow's scoped follow-ups read the reframed draft.
+  if (ctx.reframed && (finding || residue?.remaining?.some(Boolean))) return null;
   const result = {
     layerId: layer.id, remaining,
     ...(paid ? { paid } : {}),
@@ -1510,6 +1546,7 @@ async function repairRemovalWitnessContext(
       native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`);
   }
   if (next !== execution) return { ...result, execution: next };
+  if (ctx.reframed) return null;
   // An unresolved native finding has no working scope. Without a retained local write or paid
   // evidence, a surgery result would suppress the removal fallback without providing a repair.
   if (native && finding && !paid) return null;
@@ -1636,18 +1673,23 @@ async function appendSurgicalPatch(
   execution: LayerProgramExecutionResult, section: 'pre' | 'post', previewRoi: PixelRect, preview: Raster,
   alpha: Uint8Array, nativeRoi: ReturnType<typeof retainNativeRoi>, layerId: string,
 ): Promise<LayerProgramExecutionResult> {
-  const { raster } = execution;
+  // A pre-reframe patch is written on the pre-reframe grid and the frame is re-applied to show it.
+  const reframed = section === 'pre' && execution.preReframeRaster ? execution.preReframeRaster : null;
+  const raster = reframed ?? execution.raster;
   const data = raster.data.slice();
   for (let y = 0; y < previewRoi.height; y++) {
     const rowStart = y * preview.width * 4;
     data.set(preview.data.subarray(rowStart, rowStart + preview.width * 4), ((previewRoi.y + y) * raster.width + previewRoi.x) * 4);
   }
-  const next = { ...raster, data };
+  const patched = { ...raster, data };
+  const next = reframed ? await reapplyReframe(execution, patched) : patched;
+  if (!next) return execution;
   const outputDigest = await computeRasterDigest(next);
   if (outputDigest === execution.outputDigest) return execution;
   // Synthetic trace IDs never go on the wire or replace the planned layer.
   return {
     ...execution, raster: next, outputDigest,
+    ...(reframed ? { preReframeRaster: Object.freeze(patched), postReframeRaster: Object.freeze({ ...next, data: next.data.slice() }) } : {}),
     traces: [...execution.traces, {
       layerId, section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
       layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
@@ -1735,7 +1777,6 @@ export function surgicalScopeAt(scope: Pick<SurgicalLayerScope, 'roi' | 'alpha'>
 export async function surgicalCandidateWins(
   before: Raster, incumbent: Raster, candidate: Raster, scope: Uint8Array,
   layerId: string, intent: string, rank: CandidateRankerFn, signal: AbortSignal,
-  includeDifference = false,
 ): Promise<{ accepted: boolean; calls: number }> {
   const delta = boundedRepairDelta(incumbent, candidate, scope);
   if (!delta || delta.peak < 4 || signal.aborted || before.width !== incumbent.width || before.height !== incumbent.height) {
@@ -1755,20 +1796,12 @@ export async function surgicalCandidateWins(
     const sheet = buildCandidateContactSheet({
       before, matte: { roi, alpha: scope, band: new Uint8Array(0), reliable: true }, candidates, disagreementAt,
     });
-    let amplifiedDifference: Raster | undefined;
-    if (includeDifference) {
-      const left = sliceDestinationRoi(incumbent, sheet.cropRoi);
-      const right = sliceDestinationRoi(candidate, sheet.cropRoi);
-      amplifiedDifference = { ...sheet.cropRoi,
-        data: left.map((value, i) => i % 4 === 3 ? 255 : Math.min(255, 4 * Math.abs(value - right[i]!))) };
-    }
     const expected = first === candidate ? 'A' : 'B';
     const other = expected === 'A' ? 'B' : 'A';
     calls++;
     try {
       const decision = await rank({
         layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect, pairwise: true,
-        ...(amplifiedDifference ? { amplifiedDifference } : {}),
         candidates: candidates.map(({ id, label }) => ({
           candidateId: id, label, sourceKind: 'patch', measuredScore: 0, summary: 'Compare the localized repair.',
         })),

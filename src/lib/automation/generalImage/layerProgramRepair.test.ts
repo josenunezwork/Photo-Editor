@@ -595,6 +595,72 @@ describe('deterministic post-draft layer repair', () => {
     expect(surgery.nativeRoi?.roi.width).toBeLessThanOrEqual(roi.width);
   });
 
+  it.each([
+    ['frame', { kind: 'frame', width: 80, height: 60, square: false, margin: 0.1, marginPixels: null, padding: [130, 130, 130] }],
+    ['crop', { kind: 'crop', box: { left: 0, top: 500, right: 10000, bottom: 9500 }, width: 64, height: 44, margin: 0, padding: [130, 130, 130] }],
+  ] as const)('repairs a pre-reframe removal layer on the pre-reframe grid and re-applies the %s', async (_name, reframe) => {
+    const { size, truth, source, draft, mask, atlas, program: plain } = removalDraft();
+    const program: LayerProgram = { ...plain, reframe: reframe as LayerProgram['reframe'] };
+    let arrival: LayerProgramExecutionResult | undefined;
+    const signal = new AbortController().signal;
+    const flow = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: source, atlas, pace: 'until-complete', imageServicesAllowed: false,
+      sharePreviews: false, steerEpoch: 0, signal, isSteerEpochCurrent: () => true,
+      review: async () => ({ state: 'clean' as const, doubts: [] }), propose: async () => null,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], parts: [], logoReference: false, upscale: false },
+      writePermissionMask: { alpha: mask, size },
+      competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (_source, crop) => ({ ...crop, data: sliceDestinationRoi(draft, crop.roi) }),
+      onDraftArrived: ({ execution }) => { arrival ??= execution; },
+    });
+    expect(flow.status).not.toBe('failed');
+    expect(arrival?.reframeFrame).toBeTruthy();
+    // The free repair lands on the pre-reframe grid, and the shown draft is that grid re-framed.
+    expect(arrival!.preReframeRaster!.data).toEqual(truth.data);
+    expect(arrival!.retainedPatches.map(patch => [patch.layerId, patch.section])).toEqual([['mark', 'pre'], ['$surgical:mark', 'pre']]);
+    const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+    const reframed = renderRetainedOperationFrame(truth, arrival!.raster, arrival!.reframeFrame!);
+    expect(arrival!.raster.data).toEqual(reframed.data);
+    expect(arrival!.postReframeRaster!.data).toEqual(reframed.data);
+    expect(arrival!.outputDigest).toBe(await computeRasterDigest(arrival!.raster));
+    // Keep replays the repair before the frame and lands on the same pixels.
+    const steps = buildLayerProgramOperationRaster(arrival!).programSteps!;
+    expect(steps.map(step => step.kind)).toEqual(['masked-patch', 'masked-patch', 'frame']);
+    const publication = await renderNativeLayerProgramPublication(source, steps, signal, mask);
+    expect(publication.after.data).toEqual(arrival!.raster.data);
+  });
+
+  it('leaves a reframed draft alone when the frame cannot be re-applied faithfully or later layers follow it', async () => {
+    const fixture = removalDraft();
+    const { size, draft, mask, program: plain } = fixture;
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const reframe = { kind: 'frame', width: 64, height: 48, square: false, margin: 0, marginPixels: null, padding: [130, 130, 130] } as const;
+    const program: LayerProgram = { ...plain, reframe };
+    const frame = { transform: { source: size, output: size, centerX: size.width / 2, centerY: size.height / 2, scale: 1, rotation: 0 },
+      subjectMask: null, requestedSize: null } as const;
+    const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+    const shown = renderRetainedOperationFrame(draft, size, frame);
+    const reframed: LayerProgramExecutionResult = { ...execution, raster: shown, outputDigest: await computeRasterDigest(shown),
+      reframeFrame: frame, preReframeRaster: draft, postReframeRaster: shown };
+    const fence = [{ alpha: mask, size }];
+    // Control: a faithful frame is repaired.
+    expect(await repairLayerProgramDraft(program, reframed, atlas, fence)).not.toBeNull();
+    // No retained frame, a shown draft the frame does not reproduce, or a post-frame layer: no repair.
+    expect(await repairLayerProgramDraft(program, { ...reframed, reframeFrame: null }, atlas, fence)).toBeNull();
+    const tampered = { ...shown, data: shown.data.slice() };
+    tampered.data[0] = 7;
+    expect(await repairLayerProgramDraft(program, { ...reframed, raster: tampered, postReframeRaster: tampered }, atlas, fence)).toBeNull();
+    const post = { ...plain.pre[0]!, id: 'later', source: { fill: [130, 130, 130] } } as const;
+    expect(await repairLayerProgramDraft({ ...program, post: [post] }, reframed, atlas, fence)).toBeNull();
+    // A reframed repair never offers a paid checkpoint or a scope for a model repair.
+    const repaired = await repairLayerProgramDraft(program, reframed, atlas, fence);
+    expect(repaired?.paid).toBeUndefined();
+    expect(repaired?.remaining).toBeNull();
+  });
+
   it('replays a retained native checkpoint without resampling a repair across the permission edge', async () => {
     const fixture = removalDraft();
     const { size, truth, source, draft, mask, program, pixel } = fixture;
@@ -813,9 +879,10 @@ describe('detector-scoped image service fallback', () => {
     expect(result!.retainedPatches.at(-1)!.nativeRoi!.writes[protectedPixel]).toBe(0);
   });
 
-  // Acceptance is deterministic on the source witness; a ranker is advisory (a rejecting one no longer vetoes). Each
-  // guard mode also runs without a ranker, the CLI/batch path that now reaches the paid call.
-  const surgeryModes = ['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop'] as const;
+  // Acceptance is deterministic on the source witness and the hardware inventory; no ranker is asked (a rejecting one
+  // is never consulted). Each guard mode also runs without a ranker, the CLI/batch path. Evidence that cannot carry an
+  // inventory audit (no source or write mask) never reaches the paid call.
+  const surgeryModes = ['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop', 'no-inventory-evidence'] as const;
   it.each([
     ...surgeryModes.map(mode => [mode, true] as const),
     ...surgeryModes.filter(mode => mode !== 'reject-position-bias').map(mode => [mode, false] as const),
@@ -841,7 +908,10 @@ describe('detector-scoped image service fallback', () => {
       let rejected = 0;
       const detector = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementation(input => {
         // Exercise the real detector while simulating a local operator that cannot produce a proposal.
-        const result = repair(input, { propose: () => null });
+        const full = repair(input, { propose: () => null });
+        const { source: _source, ...withoutSource } = full.paidRepair ?? {};
+        const result = mode === 'no-inventory-evidence' && full.paidRepair
+          ? { ...full, paidRepair: withoutSource as surgeryModule.PaidSurgicalRepairEvidence } : full;
         detectorRuns++;
         triggered += result.triggered;
         rejected += result.adversarialRejected;
@@ -915,7 +985,7 @@ describe('detector-scoped image service fallback', () => {
         const accepted = mode === 'accept' || mode === 'reject-position-bias';
         const sent = accepted || mode === 'stop';
         expect(service).toHaveBeenCalledTimes(Number(sent));
-        expect(rank).toHaveBeenCalledTimes(accepted && ranked ? 2 : 0);
+        expect(rank, 'the paid repair is accepted on its witnesses, without a ranker call').not.toHaveBeenCalled();
         expect(arrivals).toHaveLength(accepted ? 2 : 1);
         expect(result.status).toBe(mode === 'stop' ? 'aborted' : accepted ? 'completed' : 'cannot-meet');
         const first = arrivals[0]!;
@@ -932,10 +1002,7 @@ describe('detector-scoped image service fallback', () => {
         }
         const attempt = result.program?.attempts.at(-1);
         expect(attempt).toMatchObject({ rung: surgeryModule.PAID_SURGICAL_REPAIR_RUNG, outcome: 'applied' });
-        expect(attempt?.reason).toBe(!ranked ? undefined
-          : mode === 'accept' ? 'ranker preferred the repair' : 'ranker did not prefer the repair');
-        expect(rank.mock.calls.every(([request]) => request.amplifiedDifference?.data.some((value, i) => i % 4 !== 3 && value > 0)))
-          .toBe(true);
+        expect(attempt?.reason).toBeUndefined();
         const paid = last.retainedPatches.at(-1)!.nativeRoi!;
         const proof = detector.mock.results[0]?.value.paidRepair as surgeryModule.PaidSurgicalRepairEvidence;
         expect(proof.finding.kind).toBe('broken-rail-or-silhouette');
@@ -1078,7 +1145,7 @@ describe('detector-scoped image service fallback', () => {
     });
     expect(railFlow.status).toBe('completed');
     expect(service).toHaveBeenCalledTimes(1);
-    expect(rank).toHaveBeenCalledTimes(2);
+    expect(rank, 'no ranker call: the paid repair is accepted on its witnesses').not.toHaveBeenCalled();
     if (railFlow.status === 'completed') {
       expect(railFlow.execution.raster.data[pixel(32, 22) * 4]).toBe(28);
       expect(railFlow.execution.raster.data[protectedPixel * 4]).toBe(150);
