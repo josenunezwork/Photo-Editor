@@ -17,6 +17,11 @@
  * 4. Colour: per ink, hue angle and chroma after scaling the reference ink (the asset's, else the local one) to
  *    the paid colour's luminance (so scene lighting is ignored), plus an L* band against the local projection
  *    that catches a repaint the luminance scaling would hide. Dark, low-chroma inks use a lightness-free ΔE00.
+ *    A real print also takes its surface's cast: green reads olive on terracotta, crimson reads red, every ink
+ *    greys a little on steel. So a print whose inks miss those bands still passes when ONE tint toward the
+ *    surface's own colour and ONE share of surface showing through explain every ink at once
+ *    (`GRAPHIC_SURFACE_TINT`). A recolour of one ink, or a shift away from the surface colour, has no such
+ *    explanation and is still rejected; the L* band applies either way.
  *
  * Pure: no I/O. Work happens on a window around the ink, downsampled so the frame's long side is ≤ 1024 px.
  */
@@ -66,6 +71,11 @@ export interface GraphicInkColourMeasure {
   readonly lightnessShift: number;
   readonly deltaE: number;
   readonly failed: boolean;
+  /** Mean paid colour over this ink, and the clean plate under it. */
+  readonly paidHex: string;
+  readonly surfaceHex: string;
+  /** a*b* distance this ink keeps under the print's best shared surface tint; null under the `absolute` rule. */
+  readonly tintResidual: number | null;
 }
 
 export interface GraphicFidelityMeasures {
@@ -87,6 +97,8 @@ export interface GraphicFidelityMeasures {
   readonly referenceInkPixels: number;
   readonly paidInkPixels: number;
   readonly colours: readonly GraphicInkColourMeasure[];
+  /** The shared surface tint and soak that best explain the paid inks; null under the `absolute` rule or with no ink. */
+  readonly surfaceTint: { readonly tint: number; readonly soak: number; readonly residual: number } | null;
 }
 
 export interface GraphicFidelityResult {
@@ -128,6 +140,8 @@ export type GraphicFidelitySearch = { readonly translation: number; readonly min
 export interface GraphicFidelityOptions extends Partial<GraphicFidelityThresholds> {
   /** Calibration only: the product route keeps the default search window. */
   readonly search?: Partial<GraphicFidelitySearch>;
+  /** Calibration only: `absolute` replays the colour rule that compared each ink with the asset colour alone. */
+  readonly colourRule?: 'lit' | 'absolute';
 }
 
 export const GRAPHIC_FIDELITY_SEARCH: GraphicFidelitySearch = Object.freeze({
@@ -162,6 +176,17 @@ const MAX_WEAK_HUE_DELTA_E = 10;
 const CLUSTER_LUMINANCE = 0.18;
 const MIN_COLOUR_SHARE = 0.1;
 
+/**
+ * How far a surface may pull a print's colours. `maxTint` is the exponent on the surface's own chromaticity as a
+ * cast over every ink (0 = none, 1 = the ink seen entirely through the surface colour); `maxSoak` is the share of
+ * surface showing through the ink. Both are shared by all inks of one print. `tolerance` is the a*b* distance, at a
+ * common luminance, that the best shared explanation may leave on any ink.
+ *
+ * Fitted on 93 saved replies graded by eye before reading verdicts: prints graded right needed a tint up to 0.7
+ * and left at most 7.9; a single ink swapped for another hue family left 10.9 or more.
+ */
+export const GRAPHIC_SURFACE_TINT = Object.freeze({ maxTint: 0.7, maxSoak: 0.35, tintStep: 0.05, soakStep: 0.05, tolerance: 9 });
+
 const fail = (failure: GraphicFidelityFailure): GraphicFidelityResult =>
   ({ accepted: false, reason: failure, failures: [failure], measures: null });
 
@@ -169,7 +194,7 @@ export function measureGraphicFidelity(
   input: GraphicFidelityInput,
   options: GraphicFidelityOptions = {},
 ): GraphicFidelityResult {
-  const { search: searchOverride, ...overrides } = options;
+  const { search: searchOverride, colourRule = 'lit', ...overrides } = options;
   const t = { ...GRAPHIC_FIDELITY_THRESHOLDS, ...overrides };
   const search = { ...GRAPHIC_FIDELITY_SEARCH, ...searchOverride };
   const { before, paid, localProjection, inkAlpha, region } = input;
@@ -324,7 +349,7 @@ export function measureGraphicFidelity(
   const { f1: edgeF1, precision: edgePrecision, recall: edgeRecall } = edgeAgreement(edgesL, edgesP, w, h, edgeTolerance);
 
   // ── Colour per ink ───────────────────────────────────────────────────────
-  const colours = measureInkColours(L, Pw, core, paidInk, n, t, input.inkColours);
+  const { colours, surfaceTint } = measureInkColours(L, Pw, B, core, paidInk, n, t, input.inkColours, colourRule);
 
   const failures: GraphicFidelityFailure[] = [];
   if (paidCount < 8) failures.push('no-paid-ink');
@@ -347,6 +372,7 @@ export function measureGraphicFidelity(
     referenceInkPixels: refCount,
     paidInkPixels: paidCount,
     colours,
+    surfaceTint,
   };
   return { accepted: failures.length === 0, reason: failures[0] ?? 'accepted', failures, measures };
 }
@@ -590,9 +616,9 @@ function edgeAgreement(ref: Uint8Array, test: Uint8Array, w: number, h: number, 
  * lit or shaded print does not count as a different colour.
  */
 function measureInkColours(
-  L: Float32Array, Pw: Float32Array, core: Uint8Array, paidInk: Uint8Array, n: number, t: GraphicFidelityThresholds,
-  inks: readonly InkColour[] | undefined,
-): GraphicInkColourMeasure[] {
+  L: Float32Array, Pw: Float32Array, B: Float32Array, core: Uint8Array, paidInk: Uint8Array, n: number, t: GraphicFidelityThresholds,
+  inks: readonly InkColour[] | undefined, rule: 'lit' | 'absolute',
+): { colours: GraphicInkColourMeasure[]; surfaceTint: GraphicFidelityMeasures['surfaceTint'] } {
   // Reported hex is the cluster's mean local colour; the clustering itself runs on luminance-normalised colour.
   let picked: number[] = [];
   for (let i = 0; i < n; i++) if (core[i] && paidInk[i]) picked.push(i);
@@ -600,7 +626,7 @@ function measureInkColours(
     picked = [];
     for (let i = 0; i < n; i++) if (core[i]) picked.push(i);
   }
-  if (picked.length === 0) return [];
+  if (picked.length === 0) return { colours: [], surfaceTint: null };
   const bytes = new Uint8Array(picked.length * 3);
   picked.forEach((i, k) => {
     bytes.set(normalisedBytes(linearOf(L[i * 3]!), linearOf(L[i * 3 + 1]!), linearOf(L[i * 3 + 2]!)), k * 3);
@@ -609,7 +635,7 @@ function measureInkColours(
   const clusters = brand.length
     ? brand.map(ink => ({ ...ink, lab: srgb8ToLab(...normalisedBytes(linearOf(ink.rgb[0]), linearOf(ink.rgb[1]), linearOf(ink.rgb[2]))) }))
     : clusterInkColours(bytes, picked.length).filter(c => c.share >= MIN_COLOUR_SHARE);
-  const sums = clusters.map(() => ({ l: [0, 0, 0], p: [0, 0, 0], count: 0 }));
+  const sums = clusters.map(() => ({ l: [0, 0, 0], p: [0, 0, 0], b: [0, 0, 0], count: 0 }));
   picked.forEach((i, k) => {
     const lab = srgb8ToLab(bytes[k * 3]!, bytes[k * 3 + 1]!, bytes[k * 3 + 2]!);
     let bestIndex = -1, bestDistance = Infinity;
@@ -622,14 +648,17 @@ function measureInkColours(
     for (let c = 0; c < 3; c++) {
       sum.l[c]! += linearOf(L[i * 3 + c]!);
       sum.p[c]! += linearOf(Pw[i * 3 + c]!);
+      sum.b[c]! += linearOf(B[i * 3 + c]!);
     }
     sum.count++;
   });
-  return clusters.map((cluster, j) => {
+  const fits: { reference: [number, number, number]; printed: [number, number, number]; under: [number, number, number]; index: number }[] = [];
+  const colours: GraphicInkColourMeasure[] = clusters.map((cluster, j) => {
     const sum = sums[j]!;
-    if (sum.count === 0) return { hex: cluster.hex, share: cluster.share, hueDiffDeg: null, chromaRatio: 0, lightnessShift: 0, deltaE: 0, failed: true };
+    if (sum.count === 0) return { hex: cluster.hex, share: cluster.share, hueDiffDeg: null, chromaRatio: 0, lightnessShift: 0, deltaE: 0, failed: true, paidHex: cluster.hex, surfaceHex: cluster.hex, tintResidual: null };
     const local = sum.l.map(v => v / sum.count) as [number, number, number];
     const printed = sum.p.map(v => v / sum.count) as [number, number, number];
+    const under = sum.b.map(v => v / sum.count) as [number, number, number];
     const yPaid = 0.2126 * printed[0] + 0.7152 * printed[1] + 0.0722 * printed[2];
     // Hue and chroma reference: the asset ink when known, else the local colour; either relit to the paid luminance.
     const reference = brand.length ? brand[j]!.rgb.map(linearOf) as [number, number, number] : local;
@@ -638,6 +667,7 @@ function measureInkColours(
     const relit: CieLab = linearRgbToLab(reference[0] * kr, reference[1] * kr, reference[2] * kr);
     const paidLab = linearRgbToLab(printed[0], printed[1], printed[2]);
     const localLab = linearRgbToLab(local[0], local[1], local[2]);
+    fits.push({ reference, printed, under, index: j });
     const cRef = Math.hypot(relit.a, relit.b), cPaid = Math.hypot(paidLab.a, paidLab.b);
     const weakHue = cRef < WEAK_HUE_CHROMA || Math.min(localLab.l, paidLab.l) < WEAK_HUE_LIGHTNESS;
     const hueDiffDeg = weakHue ? null : wrapDegrees(Math.atan2(paidLab.b, paidLab.a) - Math.atan2(relit.b, relit.a));
@@ -648,8 +678,49 @@ function measureInkColours(
     return {
       hex: toHex(local.map(encodeLinear)), share: cluster.share, hueDiffDeg, chromaRatio,
       lightnessShift: paidLab.l - localLab.l, deltaE: deltaE2000Lab(localLab, paidLab), failed,
+      paidHex: toHex(printed.map(encodeLinear)), surfaceHex: toHex(under.map(encodeLinear)), tintResidual: null,
     };
   });
+  if (rule === 'absolute' || fits.length === 0) return { colours, surfaceTint: null };
+  const surfaceTint = fitSurfaceTint(fits);
+  const explained = surfaceTint.residual <= GRAPHIC_SURFACE_TINT.tolerance;
+  return {
+    colours: colours.map((colour, j) => {
+      const k = fits.findIndex(fit => fit.index === j);
+      if (k < 0) return colour;
+      return { ...colour, tintResidual: surfaceTint.residuals[k]!, failed: colour.failed && !explained };
+    }),
+    surfaceTint: { tint: surfaceTint.tint, soak: surfaceTint.soak, residual: surfaceTint.residual },
+  };
+}
+
+/** One ink as the print's surface would show it: tinted by the surface's chromaticity, with some surface showing through. */
+function tintedInk(reference: readonly number[], under: readonly number[], tint: number, soak: number): CieLab {
+  const yUnder = Math.max(1e-6, 0.2126 * under[0]! + 0.7152 * under[1]! + 0.0722 * under[2]!);
+  const mixed = [0, 1, 2].map(c => reference[c]! * Math.max(1e-3, under[c]! / yUnder) ** tint * (1 - soak) + under[c]! * soak);
+  return atClusterLuminance(mixed);
+}
+
+function atClusterLuminance(rgb: readonly number[]): CieLab {
+  const gain = CLUSTER_LUMINANCE / Math.max(1e-6, 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!);
+  return linearRgbToLab(rgb[0]! * gain, rgb[1]! * gain, rgb[2]! * gain);
+}
+
+/** The shared tint and soak that leave the smallest worst-ink a*b* distance. */
+function fitSurfaceTint(fits: readonly { reference: readonly number[]; printed: readonly number[]; under: readonly number[] }[]): { tint: number; soak: number; residual: number; residuals: number[] } {
+  const g = GRAPHIC_SURFACE_TINT;
+  const paid = fits.map(fit => atClusterLuminance(fit.printed));
+  let best = { tint: 0, soak: 0, residual: Infinity, residuals: fits.map(() => Infinity) };
+  for (let i = 0; i <= Math.round(g.maxTint / g.tintStep); i++) for (let j = 0; j <= Math.round(g.maxSoak / g.soakStep); j++) {
+    const tint = i * g.tintStep, soak = j * g.soakStep;
+    const residuals = fits.map((fit, k) => {
+      const lab = tintedInk(fit.reference, fit.under, tint, soak);
+      return Math.hypot(lab.a - paid[k]!.a, lab.b - paid[k]!.b);
+    });
+    const residual = Math.max(...residuals);
+    if (residual < best.residual - 1e-9) best = { tint, soak, residual, residuals };
+  }
+  return best;
 }
 
 function linearOf(byte: number): number {

@@ -14,7 +14,7 @@
  */
 import { squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import type { RgbaImage } from '@/lib/marketplace/types';
-import { alphaBounds, measureGraphicFidelity, type GraphicFidelityResult } from './graphicFidelity';
+import { alphaBounds, measureGraphicFidelity, type GraphicFidelityOptions, type GraphicFidelityResult } from './graphicFidelity';
 import { fitGraphicSurfaceReference, type GraphicSurfaceWarp } from './graphicSurfaceReference';
 import { sameColourSurface, type GraphicRegion, type InkColour, type SameColourSurfaceResult } from './graphicSubstrate';
 
@@ -162,7 +162,7 @@ export interface GraphicPrintJudgeInput {
   readonly inkColours?: readonly InkColour[];
 }
 
-export function judgeGraphicPrint(input: GraphicPrintJudgeInput): GraphicPrintVerdict {
+export function judgeGraphicPrint(input: GraphicPrintJudgeInput, options?: GraphicFidelityOptions): GraphicPrintVerdict {
   const { before, paid, localProjection, inkAlpha, mask, region } = input;
   const composite = composeGraphicPrint(before, paid, mask);
   const rejected = (reason: GraphicPrintRejection, rest: Partial<GraphicPrintVerdict> = {}): GraphicPrintVerdict =>
@@ -175,7 +175,7 @@ export function judgeGraphicPrint(input: GraphicPrintJudgeInput): GraphicPrintVe
   if (reference.atBound.length) return rejected('surface-bend-at-bound', bend);
   const fidelity = measureGraphicFidelity({
     before, paid: composite, localProjection: reference.localProjection, inkAlpha: reference.inkAlpha, region, inkColours: input.inkColours,
-  });
+  }, options);
   if (!fidelity.accepted) return rejected('fidelity', { ...bend, fidelity });
   return { accepted: true, reason: 'accepted', composite, ...bend, fidelity };
 }

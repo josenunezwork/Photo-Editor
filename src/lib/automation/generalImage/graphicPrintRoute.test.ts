@@ -210,6 +210,8 @@ describe('judgeGraphicPrint', () => {
   it.each([
     ['a wrap past 44 degrees', 'edge', wrap(0.95, 0.02)],
     ['ends 12% taller', 'keystone', (dx: number, dy: number): [number, number] => [dx, dy / (1 + 0.12 * dx / HALF)]],
+    // A wavy baseline: it bows like a wrap seen from above, but the ends are not foreshortened as a wrap's are.
+    ['a bow with no wrap', 'bow', (dx: number, dy: number): [number, number] => [dx, dy - 0.08 * HALF * (dx / HALF) ** 2]],
   ])('rejects a bend on its bound (%s)', (_name, term, unbend) => {
     const result = judge(place(before, { unbend }).image, graphicPrintMask(local.alpha, W, H, 90));
     expect(result).toMatchObject({ accepted: false, reason: 'surface-bend-at-bound', bendAtBound: [term] });

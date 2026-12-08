@@ -70,6 +70,11 @@ export interface GenerativeSourceRequest {
    * `protect` is never written and is kept out of the drift fit.
    */
   readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+  /**
+   * A graphic print (`graphicPrintSource.ts`): `refs[0]` names the person's graphic, `alpha` is the outline to fill and
+   * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.
+   */
+  readonly graphicPrint?: true;
 }
 
 export interface AssetMarkReplaceContext {
@@ -125,6 +130,10 @@ export interface SourceExecutionContext {
   readonly runWorkerGroundComposite?: (req: WorkerGroundCompositeRequest) => Promise<RgbCrop>;
   readonly runUpscale?: (rgbCrop: RgbCrop, params: unknown) => Promise<RgbCrop>;
   readonly runGenerative?: (req: GenerativeSourceRequest) => Promise<RgbCrop>;
+  /** The paid graphic print is switched on for this task (`paidGraphicPrint`); absent means off. */
+  readonly allowGraphicPrint?: true;
+  /** Receives the plain sentence that says whether a paid graphic print was shown or the on-device placement was kept. */
+  readonly noteGraphicPrint?: (note: string) => void;
 }
 
 /**

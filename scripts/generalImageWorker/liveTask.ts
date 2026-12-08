@@ -7,7 +7,7 @@
  * seeing what a planner actually does with a change to the harness.
  *
  *   npm run automation:image-worker:live-task -- --allow-live --image <photo.png> --goal "..." --out <directory> \
- *     --planner-provider codex-cli [--mask mask.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
+ *     --planner-provider codex-cli [--mask mask.png] [--reference graphic.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
  *
  * The receipt retains reservations and actual image charges with their reported provider usage
@@ -26,10 +26,11 @@ import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { boundGeneralImageReferencePixels, GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
@@ -57,6 +58,10 @@ const exec = promisify(execFile);
 
 export interface LiveTaskOptions {
   readonly image: string; readonly mask: string | null; readonly goal: string; readonly out: string;
+  /** A graphic the person attached and ticked for sending (a logo to place); null when the task has none. */
+  readonly reference: string | null;
+  /** `--paid-graphic-print`: switches the paid graphic print on for this task (off by default). */
+  readonly paidGraphicPrint: boolean;
   readonly dockerSocket: string; readonly toolkitImage: string | null; readonly maxModelCostMicros: number;
   /** The task's image-service allowance; 0 (the default) means the task never asks the image service. */
   readonly maxImageCostMicros: number;
@@ -75,9 +80,9 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
     const next = args[at + 1]; if (!next || next.startsWith('--')) throw new Error(`Invalid ${name} value.`); return next;
   };
   if (!args.includes('--allow-live')) throw new Error('A live task calls a real model: pass --allow-live.');
-  const image = value('--image'), goal = value('--goal'), out = value('--out'), mask = value('--mask');
+  const image = value('--image'), goal = value('--goal'), out = value('--out'), mask = value('--mask'), reference = value('--reference');
   if (!image || !goal || !out) throw new Error('A live task needs --image <png>, --goal <text> and --out <directory>.');
-  for (const [name, path] of [['--image', image], ['--out', out], ['--mask', mask]] as const) if (path !== null && !isAbsolute(path)) throw new Error(`${name} must be an absolute path.`);
+  for (const [name, path] of [['--image', image], ['--out', out], ['--mask', mask], ['--reference', reference]] as const) if (path !== null && !isAbsolute(path)) throw new Error(`${name} must be an absolute path.`);
   if (goal.trim().length === 0 || goal.length > 4000) throw new Error('--goal must be 1 to 4000 characters.');
   const cost = value('--max-model-cost-micros'), maxModelCostMicros = cost === null ? 1_260_000 : Number(cost);
   if (!Number.isSafeInteger(maxModelCostMicros) || maxModelCostMicros < 1000 || maxModelCostMicros > 20_000_000) throw new Error('Invalid --max-model-cost-micros value.');
@@ -88,7 +93,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, reference, paidGraphicPrint: args.includes('--paid-graphic-print'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
     lamaNative: lamaNativeConfiguration(value),
   });
@@ -195,6 +200,14 @@ async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralIma
   const encoded = encodeGeneralImagePixels(pixels.width, pixels.height, pixels.data);
   if (!encoded) throw new Error(`${path} could not be read as RGBA pixels.`);
   return { id, name: id === 'source' ? 'Photo' : 'Mask', role: id, ...encoded };
+}
+
+/** The attached graphic as the app would hold it: bounded to the reference limits, alpha kept. */
+async function referenceAsset(path: string): Promise<GeneralImageAsset> {
+  const pixels = await decodePngPixels(new Uint8Array(await readFile(path)));
+  const bounded = boundGeneralImageReferencePixels(pixels.width, pixels.height, pixels.data);
+  if (!bounded) throw new Error(`${path} could not be read as a reference image.`);
+  return { id: 'reference-1', name: basename(path), role: 'reference', ...bounded };
 }
 
 const POINT_LIMIT = 8;
@@ -375,6 +388,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const client = createGeneralImageWorkerClient(`${workerOrigin}#${token}`);
     const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
       createTaskId: () => 'live-task',
+      ...(options.paidGraphicPrint ? { paidGraphicPrint: true } : {}),
       ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
     });
     let firstCandidateSeconds: number | null = null;
@@ -398,7 +412,9 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const started = Date.now(); taskStartedAt = started;
     for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
     timelineZero = started;
-    await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
+    const reference = options.reference ? await referenceAsset(options.reference) : null;
+    await controller.start({ goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])],
+      ...(reference ? { approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const }] } : {}), binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
     watch();
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
@@ -428,7 +444,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       // Which runner made LaMa tiles: native (MPS child, with its tile counts and peak memory) or the sandbox.
       lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
-      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
+      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
       diagnostics: { regionalRepairTrace: view.regionalRepairTrace ?? null, programAttempts: view.layerProgram?.attempts ?? null, workerSourceOutcomes: view.workerSourceOutcomes ?? null, fringeGrowth: view.fringeGrowth ?? null, failureCause: (view as { failureCause?: unknown }).failureCause ?? null, imageRouteAvailable: controller.imageRouteAvailable?.() ?? null },
