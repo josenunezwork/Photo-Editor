@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c011a281df79a277ff4c673e7ca9fc88425398ee",
-  "editorRevision": "c011a281df79a277ff4c673e7ca9fc88425398ee",
+  "qualifiedBase": "99c9e787b201859814aa92a5a014d15b7ee40e2b",
+  "editorRevision": "99c9e787b201859814aa92a5a014d15b7ee40e2b",
   "files": [
     {
       "path": "index.html",
@@ -9861,13 +9861,18 @@
     },
     {
       "path": "src/lib/segmentation/sam2MaskSelection.ts",
-      "sha256": "1e47ce30496119e4cb827c95648e51a21a71fa96450fb5f3c826c7fe5dfe537c",
-      "bytes": 33532
+      "sha256": "bf4c6d7a0122c064d26129a3effdca6c84bf7ca35a4cfed7d5acb2efbdca716b",
+      "bytes": 33546
     },
     {
       "path": "src/lib/segmentation/sam2PromptEncode.ts",
       "sha256": "f2664a996fdc59bbb7737d40f0d102fa19108ef3fb2664732df71a7d7a67a18b",
       "bytes": 5934
+    },
+    {
+      "path": "src/lib/segmentation/sam2ZoomSelection.ts",
+      "sha256": "204f0917e326c153ca6259caccac13f16c8dd62803ceb2057cb1d5a8f83c34aa",
+      "bytes": 18298
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
@@ -14211,8 +14216,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts",
-      "sha256": "e849641ec4e85fc67b8bba9c05fb28b94d487052796823a9a8be80c2d9520684",
-      "bytes": 2566
+      "sha256": "1f588e7dfa779e41365c56722fc56068f3af71c50c237ff8dfe3842695d218e8",
+      "bytes": 3397
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationProtocol.ts",
@@ -14221,8 +14226,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts",
-      "sha256": "2e1321d5c542175fa7bd3a7eca34b6f7f2772a41a83e7e7480c29c2eb657af14",
-      "bytes": 20507
+      "sha256": "ad66a6b3f8864803fe254eb907dbedac7cbb8f61eb275cfadee0ee24bb19e917",
+      "bytes": 24375
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/samSelectionClient.ts",
