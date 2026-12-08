@@ -117,6 +117,8 @@ export interface GeneralImageCanvasResultProps {
   readonly settledSpendLabel?: string | null;
   /** Post-verifier outside-pixel guarantee; true ONLY when `generalImageResultScopeSentence` returned `kind === 'locked'`. */
   readonly outsidePreservedVerified?: boolean;
+  /** The verified scope line behind the badge; defaults to the marked-area sentence. */
+  readonly outsidePreservedTitle?: string;
   /** Source pixels enabling the on-demand 1:1 native Before/After loupe. */
   readonly loupeSource?: GeneralImagePixels | null;
   readonly loupeLocalPixels?: GeneralImagePixels | null;
@@ -704,7 +706,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -957,7 +959,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           {outsidePreservedVerified ? (
             <span
               data-general-image-zero-outside-badge="true"
-              title={PIXEL_LOCK_COPY.zeroOutsideSentence}
+              title={outsidePreservedTitle}
               className="whitespace-nowrap rounded-full border border-ask bg-ask-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-primary"
             >
               {COPY.zeroOutsideBadge}
