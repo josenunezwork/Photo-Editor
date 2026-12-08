@@ -64,9 +64,9 @@ const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|
 
 const EXCLUSION = '(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?';
 /** A recolour verb says the words are a colour change, so its surface may be any word the subject carries. */
-const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:(?<pointer>this |that )|the |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 /** Everyday verbs ("make", "turn", "change") also set a tone or a scene, so their surface must name the subject or a part of it. */
-const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:the |this |that |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:(?<pointer>this |that )|the |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
 
 /** "change the colour of the mailbox to navy" names the mailbox; "change the colour to navy" names the subject itself. */
@@ -76,15 +76,20 @@ function everydayRecolorWords(text: string): string {
     .replace(/^(?:change|switch|make|turn) (?:the |its |their )?colou?rs? (?:(?:to|into) )?/u, 'make the subject ');
 }
 
-function readSurfaceAndColor(text: string, everyday = false) {
+/**
+ * `pointed` is true when “this” or “that” stood where the surface goes (“make this red”, “recolour this to blue”):
+ * the words then point at what is in front of the person, the marked area or else the subject, and need no noun.
+ */
+function readSurfaceAndColor(text: string, everyday = false, pointed = false) {
   const words = text.split(' ');
-  for (let length = Math.min(words.length - 1, 3); length > 0; length--) {
+  for (let length = Math.min(words.length - (pointed ? 0 : 1), 3); length > 0; length--) {
     const colorText = words.slice(-length).join(' ');
     const rgb = colorRgb(colorText);
     if (!rgb) continue;
     const surface = words.slice(0, -length);
-    if (surface.at(-1) === 'to' || everyday && surface.at(-1) === 'into') surface.pop();
+    if (surface.at(-1) === 'to' || (everyday || pointed) && surface.at(-1) === 'into') surface.pop();
     if (everyday && surface.length > 1 && /^colou?rs?$/u.test(surface.at(-1)!)) surface.pop();
+    if (pointed && surface.length === 0) return { surface: ['subject'], rgb, colorText };
     if (!surface.length || NON_SURFACE_WORDS.test(surface.join(' '))
       || !surface.every(word => /^[\p{L}'’-]+$/u.test(word))) return null;
     return { surface, rgb, colorText };
@@ -135,7 +140,7 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
   const everyday = named ? undefined : EVERYDAY_RECOLOR.exec(everydayRecolorWords(text))?.groups;
   const match = named ?? everyday;
   if (!match?.surface) return null;
-  const edit = readSurfaceAndColor(match.surface, everyday !== undefined);
+  const edit = readSurfaceAndColor(match.surface, everyday !== undefined, match.pointer !== undefined);
   const exclusion = match.exclusion ? readSurfaceAndColor(match.exclusion) : null;
   if (!edit || match.exclusion && !exclusion) return null;
   const { surface } = edit;

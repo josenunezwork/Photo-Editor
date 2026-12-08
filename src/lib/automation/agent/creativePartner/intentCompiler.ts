@@ -11,6 +11,7 @@ import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarl
 import { readWholeFrameLook } from './lightBackground';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
+import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 import { autoCorrectionKind } from './autoCorrectionRequest';
@@ -1556,6 +1557,28 @@ function readShopOperation(wording: string, request: Pick<ProgramInput, 'program
   return readContactShadowIntentV1(wording);
 }
 
+/** Words that ask a blur to hide what is under it: a face, a plate, a number, a name. */
+const PRIVACY_BLUR_RE = /\b(?:faces?|heads?|people|persons?|(?:licen[cs]e |number )?plates?|numbers?|names?|addresses|address|e-?mails?|phone|signatures?|ids?|identity|private|privacy|hide|unreadable|unrecogni[sz]able|anonymi[sz]e)\b/u;
+const LARGE_BLUR_RE = /\b(?:a lot|lots|much|heavily|heavy|really|very|fully|completely|totally|way)\b/u;
+
+/**
+ * The first blur of a marked area, in milli-pixels, sized to the photo rather than the whole-photo 1.5 px step that
+ * is invisible on a product and useless on a face. The mask's own bounds never reach the interpreter, so the photo's
+ * short edge stands in. Only the word blur asks for it: an everyday blur is 0.6 % of that edge (at least 6 px), a
+ * blur that should hide something 2 % (at least 12 px). “A lot” doubles it, “a bit” halves an everyday one; every
+ * value stays inside the native 24 px range.
+ */
+function areaBlurMilliPixelsV1(text: string, source: Readonly<{ width: number; height: number }>,
+  flags: Readonly<{ small: boolean; large: boolean }>): number | null {
+  const shortEdge = Math.min(source.width, source.height);
+  // “Soften the skin” is a gentle smoothing, not a blur that should be seen: it keeps the 1.5 px step.
+  if (!Number.isFinite(shortEdge) || shortEdge <= 0 || !/\b(?:blur|blurry|blurrier|blurred)\b/u.test(text)) return null;
+  const privacy = PRIVACY_BLUR_RE.test(text);
+  const base = privacy ? Math.max(12_000, shortEdge * 20) : Math.max(6_000, shortEdge * 6);
+  const scale = flags.small ? 0.5 : flags.large || LARGE_BLUR_RE.test(text) ? 2 : 1;
+  return Math.min(24_000, Math.round(base * (privacy ? Math.max(1, scale) : scale)));
+}
+
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
 function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
@@ -1874,6 +1897,9 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       ? Math.sign(direction) * (small ? Math.min(Math.abs(smallStep), Math.max(1, Math.round(Math.abs(cur) / 2))) : Math.max(1, Math.round(Math.abs(cur) * 2 / 3)))
       : (small ? smallStep : step * (strong || complaint && large ? 2 : 1)) * direction;
     entry[field] = clampField(request.attempt.origin, kind, field, cur + delta);
+    const areaBlur = kind === 'gaussian-blur' && cur === 0 && direction > 0 && targetScope.kind === 'region' && request.attempt.origin === 'local'
+      ? areaBlurMilliPixelsV1(`${text} ${wording.toLowerCase()}`, request.attempt.source, { small, large: large || strong }) : null;
+    if (areaBlur !== null) entry[field] = clampField(request.attempt.origin, kind, field, areaBlur);
   }
   const items: ParsedItem[] = [];
   for (const [kind, entry] of values) {
@@ -2159,6 +2185,11 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   let program = current;
   if (!attempt || !brief || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
     || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return refuse('invalid-input');
+  // A marked area already says where: “here”, “this part” and “in this area” only point at it.
+  if (route === 'local' && (input.hasMarkedTarget === true || input.scope?.kind === 'region')) {
+    const pointed = stripCreativeAssignmentAreaPointingWordsV1(input.text);
+    if (pointed !== input.text) return interpretCreativeAssignmentV1({ ...input, text: pointed }, route);
+  }
   // Parsing a graph with the requested scope validates the scope without inventing a parallel wire parser.
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
     scope: input.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [] }] });

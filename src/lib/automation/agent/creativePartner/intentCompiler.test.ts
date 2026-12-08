@@ -382,7 +382,8 @@ describe('part-targeted regional phrasings and follow-ups', () => {
       { kind: 'brightness-contrast', brightnessPermille: 0, contrastPermille: -80 },
       { kind: 'clarity', amountPermille: -200, radiusPixels: 8 },
     ]],
-    ['blur the sign', 'the sign', [{ kind: 'gaussian-blur', stdDevMilliPixels: 1500 }]],
+    // A blur in a marked area is sized to the photo, at least 6 px (areaLanguage.test.ts).
+    ['blur the sign', 'the sign', [{ kind: 'gaussian-blur', stdDevMilliPixels: 6000 }]],
     ['brighten her face', 'her face', [{ kind: 'exposure', exposureMilliEv: 350 }]],
   ] as const)('asks for a region first and compiles "%s" inside the marked region', (text, expectedPart, expectedOps) => {
     expect(readCreativeAssignmentTargetPartV1(text)).toBe(expectedPart);
