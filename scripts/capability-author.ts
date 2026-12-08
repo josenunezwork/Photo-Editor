@@ -30,7 +30,6 @@ import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 
 import {
@@ -82,6 +81,7 @@ import {
   startBrowserColorDecoder,
   type BrowserColorDecoder,
 } from './marketplaceBatch/decode';
+import { isEntryModule } from './lib/isEntryModule';
 
 export interface ScriptedCandidateProgram {
   readonly source: string;
@@ -1070,8 +1070,7 @@ export async function runCapabilityAuthorCli(
   }
 }
 
-const isDirectExecution = process.argv[1] !== undefined
-  && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+const isDirectExecution = isEntryModule(import.meta.url);
 
 if (isDirectExecution) {
   runCapabilityAuthorCli(process.argv.slice(2))

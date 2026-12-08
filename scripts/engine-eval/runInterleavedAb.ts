@@ -31,6 +31,7 @@ import { pairedPowerLabel } from './score';
 import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
 import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import { EVAL_TASK_SETS, type EvalBox, type EvalTaskDefinition } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const ARM_NAMES = ['A', 'B', 'C'] as const;
 const PAIRWISE_SCORING = 'order-balanced-continuous-v1';
@@ -950,7 +951,7 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   return { complete, rows };
 }
 
-if (process.argv[1]?.endsWith('/runInterleavedAb.ts')) {
+if (isEntryModule(import.meta.url)) {
   const stop = new AbortController();
   const abort = () => stop.abort(new Error('Interrupted.'));
   process.once('SIGINT', abort);

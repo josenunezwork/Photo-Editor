@@ -1,8 +1,8 @@
 import { basename, dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { MIN_SHARED_OVERLAY_PHOTOS, sharedOverlayRegion } from '@/lib/marketplace/sharedOverlay';
 import { batchInput, batchRead, refuseHeldOutPath } from '../batchJournal';
 import { hash } from '../identity';
+import { isEntryModule } from '../../lib/isEntryModule';
 
 export interface CensusPhoto {
   id: string;
@@ -89,6 +89,6 @@ async function main() {
   }, null, 2) + '\n');
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isEntryModule(import.meta.url)) {
   await main();
 }

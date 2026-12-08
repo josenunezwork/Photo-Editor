@@ -18,7 +18,6 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
@@ -176,6 +175,7 @@ import type {
   RecordedRegionCall,
   RecordedRegionItem,
 } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. CLI Defaults and Options              — Defaults, port allocation, error formatting, disclosed references, pricing basis and argument parsing.
@@ -5207,7 +5207,7 @@ async function main(): Promise<void> {
 }
 
 const evalEntryScript = process.argv[1] ? resolve(process.argv[1]) : '';
-const isEvalCliEntry = evalEntryScript === fileURLToPath(import.meta.url)
+const isEvalCliEntry = isEntryModule(import.meta.url)
   || evalEntryScript.endsWith('/run.ts')
   || evalEntryScript.endsWith('/interleavedAbTrialRunner.entry.ts');
 if (!process.env.VITEST && isEvalCliEntry) {

@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, parse, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inflateSync } from 'node:zlib';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
@@ -43,6 +42,7 @@ import {
 } from '../generalImageWorker/geminiImageService';
 import { GEMINI_SURGICAL_FOCUS_LIMITS, measureGeminiFocusWindowAnchors } from '../generalImageWorker/geminiFrameMapping';
 import { ImageServiceFailure } from '../generalImageWorker/imageServiceFailure';
+import { isEntryModule } from '../lib/isEntryModule';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Damage Bank and Repair Measurements — Development-case admission, damage metrics, repair collars, and scaled cases.
@@ -1601,7 +1601,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   main().catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;
