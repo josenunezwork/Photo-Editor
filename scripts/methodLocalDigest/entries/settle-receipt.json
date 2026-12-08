@@ -1,14 +1,14 @@
 {
-  "base": "e77ce33c905e767e16271be3fa06fa5a1e1450d920dcf97c0c5a707a5b5b6a7d",
-  "accepted": "06c02035d9f13f880327ea7f99eb06a25a01a4fc22c83566cf1576b6bb480c78",
+  "base": "06c02035d9f13f880327ea7f99eb06a25a01a4fc22c83566cf1576b6bb480c78",
+  "accepted": "e340a8442653107fc785fe4918a46293f86c4fee03fe96c82f1c83481e45d1aa",
   "declarations": [
     {
-      "lane": "beigelogo",
+      "lane": "copyvoice",
       "files": [
-        "src/lib/marketplace/brandMarks.ts"
+        "src/lib/image/open.ts"
       ],
-      "kind": "identity-change",
-      "reason": "The corner-logo path now uses the frame's measured backdrop instead of assuming near-white paper. A corner whose outer edges fail the near-white flat-light test is still plain when the whole frame border measures one uniform light backdrop (72% of the border equals its median colour up to a brightness factor, and varies smoothly) and the corner edges are that backdrop under smooth falloff; template ink is derived against the light colour that surrounds the mark when no near-neutral background exists in the patch; and the corner-zone soft-shadow test compares against that measured backdrop instead of white. Logos on beige or other tinted studio paper are now learned, matched and cleared with the measured backdrop colour, so Looks run on such photos write results they used to hold. Photos already judged on near-white paper take the old path unchanged: on the 166 development photos and their white, white-with-falloff and light-grey-with-falloff relightings every written output is byte-identical."
+      "kind": "equivalent",
+      "reason": "One user-visible notice string changed spelling (colours to colors); no decode, colour conversion or pixel path changed, so no saved Look output or hold can differ."
     }
   ],
   "legacyIdentity": []
