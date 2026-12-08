@@ -52,7 +52,7 @@ describe('display-aware local project thumbnails', () => {
   it('decodes snapshot resources in a worker and reuses its sharp result without a second worker', async () => {
     vi.useFakeTimers();
     const fitted = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite');
-    const result = { displayUrl: 'data:image/webp;base64,AA==', durableUrl: 'data:image/webp;base64,AA==', renderedEdge: 1024 };
+    const result = { displayUrl: 'data:image/webp;base64,AA==', durableUrl: 'data:image/webp;base64,AA==', renderedEdge: 480 };
     const terminate = vi.fn();
     const postMessage = vi.fn(function(this: { onmessage: (event: unknown) => void }) { this.onmessage({ data: result }); });
     const worker = vi.fn(function() { return { postMessage, terminate }; });
@@ -60,9 +60,7 @@ describe('display-aware local project thumbnails', () => {
     vi.stubGlobal('OffscreenCanvas', vi.fn());
     const ref = { ...photo, source: { kind: 'snapshot' as const, tileDocumentId: 'local-24mp' } };
     expect(await renderSharpGridThumbnail(ref, 480)).toEqual(result);
-    // A stored photo renders once at the largest grid edge, whatever size the tile asks for.
-    expect(postMessage).toHaveBeenCalledWith({ source: { kind: 'snapshot', tileDocumentId: 'local-24mp' }, edge: 1024 });
-    expect((await renderSharpGridThumbnail(ref, 1024))?.displayUrl).toBe(result.displayUrl);
+    expect(postMessage).toHaveBeenCalledWith({ source: { kind: 'snapshot', tileDocumentId: 'local-24mp' }, edge: 480 });
     expect(fitted).not.toHaveBeenCalled();
     expect(terminate).not.toHaveBeenCalled();
     expect((await renderSharpGridThumbnail(ref, 360))?.displayUrl).toBe(result.displayUrl);

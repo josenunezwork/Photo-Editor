@@ -60,7 +60,7 @@ import {
   type TileIntegrityReconcileReport,
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
-import { deleteGridDerivative } from './projectGridDerivativeStore';
+import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.
@@ -882,12 +882,18 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {
-      const originEstimate = await estimateBrowserStorage();
+      let originEstimate = await estimateBrowserStorage();
 
       const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
       if (hasOriginQuota && originEstimate) {
-        const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
-        const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+        const available = (estimate: NonNullable<typeof originEstimate>) => Math.max(0,
+          Math.max(0, estimate.quotaBytes - originHeadroomBytes(estimate.quotaBytes)) - estimate.usageBytes);
+        let availableBytes = available(originEstimate);
+        // Kept grid previews are a cache: their space goes back to photos before a save is refused.
+        if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
+          originEstimate = await estimateBrowserStorage() ?? originEstimate;
+          availableBytes = available(originEstimate);
+        }
         if (incrementalWriteBytes > availableBytes) {
           const reclaimable = await inspectReclaimableLibraryBytes();
           throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
@@ -923,18 +929,25 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         version: 1,
       };
 
+      const save = () => snapshotStore.saveCasDocument(
+        record,
+        [...casWrites.values()],
+        uniqueHashes,
+        createOnly
+          ? {
+              mode: 'create-only',
+              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+            }
+          : undefined,
+      );
       try {
-        await snapshotStore.saveCasDocument(
-          record,
-          [...casWrites.values()],
-          uniqueHashes,
-          createOnly
-            ? {
-                mode: 'create-only',
-                ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
-              }
-            : undefined,
-        );
+        try {
+          await save();
+        } catch (error) {
+          // The browser refused for space: free the kept grid previews and try once more.
+          if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error;
+          await save();
+        }
       } catch (error) {
         // Another tab can fill the budget between the check above and this commit.
         if (error instanceof Error && error.name === TILE_AGGREGATE_BUDGET_ERROR) {

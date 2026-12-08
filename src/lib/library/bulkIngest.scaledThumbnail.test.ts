@@ -17,6 +17,7 @@ interface DecoderInit { data: unknown; desiredWidth: number; desiredHeight: numb
 let decoded: { init: DecoderInit; pixels: number }[];
 let frameSize: { width: number; height: number };
 let resized: { width: number; height: number; quality: string }[];
+let frameOrientation: { rotation?: number; flip?: boolean };
 
 function installBrowser(): void {
   decoded = [];
@@ -25,7 +26,7 @@ function installBrowser(): void {
     constructor(readonly init: DecoderInit) {}
     async decode() {
       decoded.push({ init: this.init, pixels: frameSize.width * frameSize.height });
-      return { image: { displayWidth: frameSize.width, displayHeight: frameSize.height, close: () => undefined } };
+      return { image: { displayWidth: frameSize.width, displayHeight: frameSize.height, ...frameOrientation, close: () => undefined } };
     }
     close() { return undefined; }
   });
@@ -54,6 +55,7 @@ const photo = (bytes = JPEG, name = 'photo.jpg') => new File([new Uint8Array(byt
 beforeEach(() => {
   installBrowser();
   frameSize = { width: 724, height: 1086 };
+  frameOrientation = { rotation: 180, flip: true };
   probe.mockResolvedValue({ width: 5792, height: 8688 });
   openImageFile.mockResolvedValue({
     bitmap: {}, pixels: { width: 170, height: 256, data: new Uint8Array(170 * 256 * 4) },
@@ -110,6 +112,12 @@ describe('linked JPEG thumbnails', () => {
 
   it('fall back when the decoder fails', async () => {
     vi.stubGlobal('ImageDecoder', class { constructor() { throw new Error('unsupported'); } });
+    await readHandleMeta(photo(), 'raster');
+    expect(openImageFile).toHaveBeenCalledOnce();
+  });
+
+  it('fall back when the frame does not say how it is oriented', async () => {
+    frameOrientation = {};
     await readHandleMeta(photo(), 'raster');
     expect(openImageFile).toHaveBeenCalledOnce();
   });

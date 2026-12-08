@@ -115,6 +115,9 @@ export async function readHandleMeta(file: File, kind: IngestKind, decodeWorker?
 interface ScaledFrame {
   readonly displayWidth: number;
   readonly displayHeight: number;
+  /** The EXIF orientation as the frame carries it; `drawImage` applies both (checked for all 8 orientations). */
+  readonly rotation?: number;
+  readonly flip?: boolean;
   close(): void;
 }
 interface ScaledFrameDecoder {
@@ -161,6 +164,8 @@ async function decodeScaledJpegThumbnail(file: File): Promise<{ width: number; h
     const { image } = await decoder.decode();
     try {
       // A frame that is not the probed shape (an orientation the probe read differently) is not used.
+      // A browser whose frames do not say how they are oriented may draw a flipped or 180-degree photo as stored.
+      if (typeof image.rotation !== 'number' || typeof image.flip !== 'boolean') return null;
       const aspect = natural.width / natural.height;
       if (Math.abs(image.displayWidth / image.displayHeight - aspect) > aspect * 0.05) return null;
       if (image.displayWidth < width || image.displayHeight < height) return null;
