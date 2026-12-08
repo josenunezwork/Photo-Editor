@@ -378,8 +378,18 @@ export function AskAreaCanvasOverlay({
   }, [warmKey]);
 
   const interactive = area.toolMode !== 'idle';
-  // While a draft shows, the area stays on the photo as a thin edge, so the wash never tints the draft itself.
-  const outline = draftPresent && !interactive;
+  // The photo revision the current mark was made on. Once an edit is kept there (a new layer from the area, a kept
+  // adjustment), the photo has changed under the same mark.
+  const markKey = area.source === 'selection' ? openDocument?.selection ?? null : area.featheredMask;
+  const markMadeOn = useRef<Readonly<{ key: unknown; documentId: string; revision: number }> | null>(null);
+  if (!markKey || !openDocument) markMadeOn.current = null;
+  else if (markMadeOn.current?.key !== markKey || markMadeOn.current.documentId !== openDocument.id) {
+    markMadeOn.current = { key: markKey, documentId: openDocument.id, revision: openDocument.revision };
+  }
+  const keptUnderMark = markMadeOn.current !== null && openDocument !== null && openDocument.revision !== markMadeOn.current.revision;
+  // While a draft shows, and after an edit is kept on the area, the area stays on the photo as a thin edge, so the
+  // wash never tints the draft or the kept result.
+  const outline = (draftPresent || keptUnderMark) && !interactive;
   const showsArea = active && !suppressed && host !== null && openDocument !== null;
   // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo.
   const selectionWash = useMemo<AskAreaWashMask | null>(() => {

@@ -22,6 +22,7 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
+import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
@@ -1083,6 +1084,17 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           const digest = await sha256Bytes(pixels);
           markRepair = { patch: markPatch, pixels, digest };
         }
+        if (split.layerFromArea) {
+          // Refused before any draft shows when the picture could not stay exactly as it looks (ADR 0231).
+          const { cut, regionId } = split.layerFromArea;
+          let reason: Awaited<ReturnType<typeof import('./creativePartnerLayerFromArea')['layerFromAreaPrepareRefusalV1']>>;
+          try {
+            reason = (await import('./creativePartnerLayerFromArea')).layerFromAreaPrepareRefusalV1({ document: anchor.document, renderer, cut,
+              mask: accepted.find(value => value?.region.regionId === regionId)?.alpha8 ?? null });
+          } catch { return refused('unsupported'); }
+          publishLayerFromAreaRefusalV1(anchor.document, reason);
+          if (reason) return refused('unsupported');
+        }
         if (!anchorCurrent() || signal.aborted || invocation !== preparationEpoch) return refused('stale-attempt');
         let publicationContext: CreativePartnerPublicationContextV1 | null = null;
         if (ports.capturePublicationContext) {
@@ -1545,7 +1557,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
 
             const hasModelAdjustments = c.split.mappedGraph.operations.length > 0;
             let historyCommand: Command | null = null;
-            let layerFromAreaComposite: Readonly<{ before: string; mustMatch: boolean }> | null = null;
+            let layerFromAreaCompositeBefore: string | null = null;
             if (c.split.crop !== null || c.split.straighten !== null) {
               if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
               const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
@@ -1612,7 +1624,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
               if (made.code === 'uncertain') return { code: 'uncertain' as const };
               historyCommand = made.historyCommand;
-              layerFromAreaComposite = { before: compositeBefore, mustMatch: made.compositeMustMatch };
+              layerFromAreaCompositeBefore = compositeBefore;
             } else if (c.markRepair) {
               const repair = keepCommits.commitMarkRemovalKeep({
                 document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph, renderer, bridge: initialBridge,
@@ -1653,9 +1665,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
               isCurrent: () => useEditorStore.getState().document === published,
             }))?.nativeDigest ?? null;
-            // A lift (and a copy of fully opaque or fully clear pixels) leaves the composite exactly as it was. If it
-            // does not, the Keep is taken back at once rather than left in History.
-            if (layerFromAreaComposite?.mustMatch && keptDigest && keptDigest !== layerFromAreaComposite.before && historyCommand) {
+            // A lift or a copy leaves the composite exactly as it was, whatever lies above the photo layer. If it does not,
+            // the Keep is taken back at once rather than left in History.
+            if (layerFromAreaCompositeBefore !== null && keptDigest && keptDigest !== layerFromAreaCompositeBefore && historyCommand) {
               const undone = useEditorStore.getState().undoExpectedCommand(historyCommand);
               return undone.code === 'undone' ? { code: 'refused' as const, reason: 'publication-refused' as const } : { code: 'uncertain' as const };
             }

@@ -6,6 +6,7 @@ import { describeImageEngineFallback } from '@/lib/automation/agent/creativePart
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
+import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
 
 /** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
@@ -246,6 +247,14 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
   guide: { label: 'Guide Me', description: 'Help me make the important decisions.' },
   collaborate: { label: 'Work With Me', description: 'Make progress and bring me the choices that matter.' },
   'finish-draft': { label: 'Finish for Me', description: 'Prepare your best editable result for me to keep.' },
+};
+
+/** Why “lift this” / “duplicate this” was refused before its draft, and what to do instead (ADR 0231). */
+export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefusalV1, string>> = {
+  'photo-layer': 'I can only put an area on its own layer from a plain photo layer at the bottom of Layers; use Flatten Image first, then ask again.',
+  'photo-effects': 'The photo layer has an effect that blurs or sharpens across pixels, so a copied area would not look the same; use Flatten Image first, then ask again.',
+  'clipped-above': 'The layer above the photo is clipped to it, so a new layer in between would change the picture; turn off its clipping or use Flatten Image first.',
+  'see-through-copy': 'This area is partly see-through, so a copy over it would look more solid; ask to lift it instead.',
 };
 
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {

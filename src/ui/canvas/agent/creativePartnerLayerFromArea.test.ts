@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { proveCreativePartnerKeptLayerFromAreaV1 } from './creativePartnerKeptProof';
-import { commitLayerFromAreaKeepV1, splitLayerFromAreaPixelsV1 } from './creativePartnerLayerFromArea';
+import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { commitLayerFromAreaKeepV1, layerFromAreaDocumentRefusalV1, layerFromAreaPrepareRefusalV1, splitLayerFromAreaPixelsV1 } from './creativePartnerLayerFromArea';
 
 const W = 6, H = 4;
 /** A photo layer with a transparent left column, so alpha is exercised; the mark covers x 2..4 of rows 1..2, soft at x 4. */
@@ -19,9 +21,16 @@ function markAlpha(): Uint8Array {
   for (const y of [1, 2]) { mask[y * W + 2] = 255; mask[y * W + 3] = 255; mask[y * W + 4] = 127; mask[y * W + 1] = 200; }
   return mask;
 }
+/** The same mark without the half-transparent column, so a copy takes only opaque pixels. */
+function opaqueMarkAlpha(): Uint8Array {
+  const mask = markAlpha();
+  for (const y of [1, 2]) mask[y * W + 1] = 0;
+  return mask;
+}
 
-function setup(options: Readonly<{ tamper?: boolean }> = {}) {
-  useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Shop photo'));
+function setup(options: Readonly<{ tamper?: boolean; above?: (document: Document) => Document }> = {}) {
+  const blank = createBlankDocument(W, H, 'Shop photo');
+  useEditorStore.getState().setDocument(options.above ? options.above(blank) : blank);
   const { document, history } = useEditorStore.getState();
   const resident = new Map<string, Uint8Array>([[document!.layers[0]!.id, photoPixels()]]);
   const bridge = {
@@ -79,17 +88,16 @@ it.each([[0, 'Area Copy'], [1, 'Lifted Area']] as const)('cut %i publishes one H
   const f = setup();
   const before = f.resident.get(f.base)!.slice();
   const kept = commitLayerFromAreaKeepV1({ document: f.document, history: f.history, renderer: f.renderer, bridge: f.bridge as unknown as LayerResourceBridge,
-    graph: f.graph(cut), mask: markAlpha(), cut: cut === 1, isCurrent: () => true });
+    graph: f.graph(cut), mask: cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut: cut === 1, isCurrent: () => true });
   if (kept.code !== 'committed') throw new Error(kept.code);
   const live = useEditorStore.getState();
   expect(live.history.undoStack).toHaveLength(f.history.undoStack.length + 1);
   expect(live.document!.layers.map(layer => layer.name)).toEqual([f.document.layers[0]!.name, name]);
   expect(live.document!.activeLayerId).toBe(kept.layerId);
   expect(live.selectedLayerIds).toEqual([kept.layerId]);
-  const expected = splitLayerFromAreaPixelsV1(before, markAlpha(), cut === 1)!;
+  const expected = splitLayerFromAreaPixelsV1(before, cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut === 1)!;
   expect(f.resident.get(kept.layerId)).toEqual(expected.layer);
   expect(f.resident.get(f.base)).toEqual(expected.remaining ?? before);
-  expect(kept.compositeMustMatch).toBe(cut === 1);
   useEditorStore.getState().undo();
   expect(useEditorStore.getState().document).toBe(f.document);
   expect(f.resident.get(f.base)).toEqual(before);
@@ -109,4 +117,46 @@ it.each([0, 1] as const)('cut %i refuses without History when the installed laye
   expect(useEditorStore.getState().document).toBe(f.document);
   expect(f.resident.get(f.base)).toEqual(before);
   expect([...f.resident.keys()]).toEqual([f.base]);
+});
+
+it('refuses a copy of partly transparent pixels, which would composite more opaque, and still lifts them', () => {
+  const copy = setup();
+  const before = copy.resident.get(copy.base)!.slice();
+  expect(commitLayerFromAreaKeepV1({ document: copy.document, history: copy.history, renderer: copy.renderer, bridge: copy.bridge as unknown as LayerResourceBridge,
+    graph: copy.graph(0), mask: markAlpha(), cut: false, isCurrent: () => true }).code).toBe('refused');
+  expect(useEditorStore.getState().history).toBe(copy.history);
+  expect(copy.resident.get(copy.base)).toEqual(before);
+  expect(layerFromAreaPrepareRefusalV1({ document: copy.document, renderer: copy.renderer, mask: markAlpha(), cut: false })).toBe('see-through-copy');
+  expect(layerFromAreaPrepareRefusalV1({ document: copy.document, renderer: copy.renderer, mask: opaqueMarkAlpha(), cut: false })).toBeNull();
+  expect(layerFromAreaPrepareRefusalV1({ document: copy.document, renderer: copy.renderer, mask: markAlpha(), cut: true })).toBeNull();
+});
+
+it('refuses, before any draft and again at Keep, a layer clipped to the photo layer: a new layer in between would become its clip base', () => {
+  const f = setup({ above: document => ({ ...document, layers: [...document.layers, { ...createRasterLayer({ name: 'Clipped tint', width: W, height: H }), clipToBelow: true }] }) });
+  expect(layerFromAreaDocumentRefusalV1(f.document)).toBe('clipped-above');
+  expect(layerFromAreaPrepareRefusalV1({ document: f.document, renderer: f.renderer, mask: markAlpha(), cut: true })).toBe('clipped-above');
+  for (const cut of [0, 1] as const) {
+    expect(commitLayerFromAreaKeepV1({ document: f.document, history: f.history, renderer: f.renderer, bridge: f.bridge as unknown as LayerResourceBridge,
+      graph: f.graph(cut), mask: cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut: cut === 1, isCurrent: () => true }).code).toBe('refused');
+  }
+  expect(useEditorStore.getState().history).toBe(f.history);
+  expect([...f.resident.keys()]).toEqual([f.base]);
+});
+
+it('accepts layered documents whose layers above keep compositing over the same pixels, and names every shape it refuses', () => {
+  const base = createBlankDocument(W, H, 'Shop photo');
+  const photo = base.layers[0]!;
+  const withLayers = (...above: Document['layers']) => ({ ...base, layers: [photo, ...above] });
+  const adjustment = createAdjustmentLayer({ name: 'Look', width: W, height: H, effects: [createAdjustmentNode('vibrance')] });
+  const translucent = { ...createRasterLayer({ name: 'Glass', width: W, height: H }), opacity: 0.5 };
+  const group = { ...createRasterLayer({ name: 'Card', width: 2, height: 2, offset: { x: 1, y: 1 } }), blendMode: 'screen' as const };
+  expect(layerFromAreaDocumentRefusalV1(base)).toBeNull();
+  expect(layerFromAreaDocumentRefusalV1(withLayers(adjustment))).toBeNull();
+  expect(layerFromAreaDocumentRefusalV1(withLayers(translucent, group, adjustment))).toBeNull();
+  expect(layerFromAreaDocumentRefusalV1(withLayers({ ...translucent, clipToBelow: true }))).toBe('clipped-above');
+  expect(layerFromAreaDocumentRefusalV1({ ...base, layers: [{ ...photo, effects: [createAdjustmentNode('vibrance')] }] })).toBeNull();
+  expect(layerFromAreaDocumentRefusalV1({ ...base, layers: [{ ...photo, effects: [createAdjustmentNode('gaussian-blur')] }] })).toBe('photo-effects');
+  expect(layerFromAreaDocumentRefusalV1({ ...base, layers: [{ ...photo, offset: { x: 1, y: 0 } }] })).toBe('photo-layer');
+  expect(layerFromAreaDocumentRefusalV1({ ...base, layers: [{ ...photo, opacity: 0.8 }] })).toBe('photo-layer');
+  expect(layerFromAreaDocumentRefusalV1({ ...base, layers: [adjustment, photo] })).toBe('photo-layer');
 });
