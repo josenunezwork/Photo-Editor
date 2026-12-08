@@ -90,8 +90,6 @@ describe('LayerProgram agy prompt bytes', () => {
 });
 
 // Before this lane (main 4aedd7ccf): plan 26448, plan-narrow 26307, repair 25594, repair-findings 26238, diff 26637, point 5332, review 2670.
-// tl2-partqueries (main 1cdd7599f: plan 23777, repair 22923, repair-findings 23567, diff 23966): negative ring px adds 2 B to
-// every schema; repair and diff add the sam-points, scattered-defects, attached-shadow and color-region queries (+~4 KB).
 /** Every `{ op }` the schema's patch source admits, in order. */
 function schemaOps(req: GeneralImageModelRequest): string[] {
   const schema = JSON.stringify(prepareGeneralImageModelContract(req, true).schema);
@@ -140,11 +138,11 @@ describe('LayerProgram operations offer', () => {
 });
 
 const PINNED = {
-  plan: { total: 23779, schema: 16160, declarations: 2025, metadata: 2940 },
-  'plan-narrow': { total: 22336, schema: 16019, declarations: 723, metadata: 2940 },
-  repair: { total: 26973, schema: 19046, declarations: 2025, metadata: 3588 },
-  'repair-findings': { total: 27617, schema: 19234, declarations: 2025, metadata: 3763 },
-  diff: { total: 28016, schema: 19706, declarations: 2025, metadata: 3438 },
+  plan: { total: 23777, schema: 16158, declarations: 2025, metadata: 2940 },
+  'plan-narrow': { total: 22334, schema: 16017, declarations: 723, metadata: 2940 },
+  repair: { total: 22923, schema: 15647, declarations: 2025, metadata: 3588 },
+  'repair-findings': { total: 23567, schema: 15835, declarations: 2025, metadata: 3763 },
+  diff: { total: 23966, schema: 16307, declarations: 2025, metadata: 3438 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };

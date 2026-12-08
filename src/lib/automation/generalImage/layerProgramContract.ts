@@ -28,7 +28,6 @@ import type {
   LayerProgram,
   MatteExpr,
   NamedPartQuery,
-  NormPoint,
   NormRect,
   OperationKind,
   PartId,
@@ -511,94 +510,10 @@ export function parsePartQuery(value: unknown): PartQuery | null {
       const v = readExactDataRecord(value, { required: ['kind', 'capabilityId'] });
       return v && safeId(v.capabilityId) ? Object.freeze({ kind: 'capability-mask' as const, capabilityId: v.capabilityId }) : null;
     }
-    case 'sam-points': {
-      const v = readExactDataRecord(value, { required: ['kind', 'foreground', 'background'], optional: ['box', 'within', 'label'] });
-      if (!v) return null;
-      const foreground = parseNormPoints(v.foreground);
-      const background = parseNormPoints(v.background);
-      const box = optionalField(v.box, parseNormRect);
-      const within = optionalField(v.within, parsePartRef);
-      if (!foreground || !background || box === null || within === null) return null;
-      if (v.label !== undefined && v.label !== null && !nonEmptyText(v.label, LIMIT.maxNounChars)) return null;
-      // SAM needs something to aim at: a click inside the target or a seed box.
-      if (foreground.length === 0 && !box) return null;
-      return Object.freeze({
-        kind: 'sam-points' as const,
-        foreground,
-        background,
-        ...(box ? { box } : {}),
-        ...(within ? { within } : {}),
-        ...(typeof v.label === 'string' ? { label: v.label } : {}),
-      });
-    }
-    case 'scattered-defects': {
-      const v = readExactDataRecord(value, { required: ['kind'], optional: ['surface', 'polarity', 'near'] });
-      if (!v) return null;
-      const surface = optionalField(v.surface, parsePartRef);
-      const near = optionalField(v.near, parseNormRect);
-      if (surface === null || near === null) return null;
-      if (v.polarity !== undefined && v.polarity !== null && v.polarity !== 'light' && v.polarity !== 'dark') return null;
-      return Object.freeze({
-        kind: 'scattered-defects' as const,
-        ...(surface ? { surface } : {}),
-        ...(v.polarity === 'light' || v.polarity === 'dark' ? { polarity: v.polarity } : {}),
-        ...(near ? { near } : {}),
-      });
-    }
-    case 'attached-shadow': {
-      const v = readExactDataRecord(value, { required: ['kind', 'of'] });
-      const of = v ? parsePartRef(v.of) : null;
-      return of ? Object.freeze({ kind: 'attached-shadow' as const, of }) : null;
-    }
-    case 'color-region': {
-      const v = readExactDataRecord(value, { required: ['kind', 'seed', 'near'], optional: ['within', 'tolerance'] });
-      if (!v) return null;
-      const seed = parseNormPoint(v.seed);
-      const near = parseNormRect(v.near);
-      const within = optionalField(v.within, parsePartRef);
-      if (!seed || !near || within === null) return null;
-      // The seed names the colour to match, so it must sit inside the box the match may write.
-      if (seed[0] < near.left || seed[0] > near.right || seed[1] < near.top || seed[1] > near.bottom) return null;
-      if (v.tolerance !== undefined && v.tolerance !== null
-        && !safeInt(v.tolerance, COLOR_REGION_TOLERANCE.min, COLOR_REGION_TOLERANCE.max)) return null;
-      return Object.freeze({
-        kind: 'color-region' as const,
-        seed,
-        near,
-        ...(within ? { within } : {}),
-        ...(typeof v.tolerance === 'number' ? { tolerance: v.tolerance } : {}),
-      });
-    }
     default:
       return null;
   }
 }
-
-/** Absent or null is `undefined`; a present value that does not parse is `null`. */
-function optionalField<T>(value: unknown, parse: (value: unknown) => T | null): T | undefined | null {
-  return value === undefined || value === null ? undefined : parse(value);
-}
-
-function parseNormPoint(value: unknown): NormPoint | null {
-  const pair = readDenseDataArray(value, 2);
-  if (!pair || pair.length !== 2 || !safeInt(pair[0], 0, GENERAL_IMAGE_REMOVAL_GRID)
-    || !safeInt(pair[1], 0, GENERAL_IMAGE_REMOVAL_GRID)) return null;
-  return Object.freeze([pair[0], pair[1]] as const);
-}
-
-function parseNormPoints(value: unknown): readonly NormPoint[] | null {
-  const items = readDenseDataArray(value, SAM_POINTS_PER_SIDE);
-  if (!items) return null;
-  const points = items.map(parseNormPoint);
-  return points.every(point => point !== null) ? Object.freeze(points as NormPoint[]) : null;
-}
-
-/** Query kinds only repair and diff turns may emit: they aim at what a reviewed draft showed. */
-export const LAYER_PROGRAM_REPAIR_ONLY_QUERY_KINDS: ReadonlySet<PartQuery['kind']> = new Set(['sam-points', 'color-region']);
-/** Clicks per side of a `sam-points` query; both sides together stay within SAM 3.1's 16-prompt cap. */
-const SAM_POINTS_PER_SIDE = 8;
-/** DeltaE00 tolerance of a `color-region` query: default, and the wire's bounds. */
-export const COLOR_REGION_TOLERANCE = Object.freeze({ default: 10, min: 2, max: 30 });
 
 export function parseMatteExpr(value: unknown, depth = 0, onDepthLimit?: () => void): MatteExpr | null {
   if (depth > LIMIT.maxMatteDepth) {
@@ -632,9 +547,7 @@ export function parseMatteExpr(value: unknown, depth = 0, onDepthLimit?: () => v
   if (Object.hasOwn(value, 'ring')) {
     const v = readExactDataRecord(value, { required: ['ring', 'px'] });
     const inner = v ? parseMatteExpr(v.ring, depth + 1, onDepthLimit) : null;
-    // A negative px is the inner ring (`matteExpr.computeRing`); `minus(A, ring(A, -k))` shrinks A by k.
-    return v && inner && safeInt(v.px, -LIMIT.maxRingPx, LIMIT.maxRingPx) && v.px !== 0
-      ? Object.freeze({ ring: inner, px: v.px }) : null;
+    return v && inner && safeInt(v.px, 1, LIMIT.maxRingPx) ? Object.freeze({ ring: inner, px: v.px }) : null;
   }
   if (Object.hasOwn(value, 'holesOf')) {
     const v = readExactDataRecord(value, { required: ['holesOf'] });
@@ -1734,12 +1647,6 @@ function collectQueryRefs(query: PartQuery, picks: Set<number>, parts: Set<PartI
   } else if (query.kind === 'auto-hardware' || query.kind === 'interior-holes') {
     if ('pick' in query.inside) picks.add(query.inside.pick);
     else parts.add(query.inside.part);
-  } else {
-    const ref = query.kind === 'sam-points' || query.kind === 'color-region' ? query.within
-      : query.kind === 'scattered-defects' ? query.surface
-        : query.kind === 'attached-shadow' ? query.of : undefined;
-    if (ref && 'pick' in ref) picks.add(ref.pick);
-    else if (ref) parts.add(ref.part);
   }
 }
 
@@ -2032,10 +1939,6 @@ export function generalImageLayerProgramReplyAllowed(
 
   const validateQueries = (queries: readonly NamedPartQuery[], onQueryRejection?: (reason: string) => void): boolean => {
     for (const q of queries) {
-      if (context.mode === 'plan' && LAYER_PROGRAM_REPAIR_ONLY_QUERY_KINDS.has(q.query.kind)) {
-        onQueryRejection?.(`query kind ${q.query.kind} is only offered on repair and diff turns`);
-        return false;
-      }
       const picks = new Set<number>();
       const parts = new Set<PartId>();
       collectQueryRefs(q.query, picks, parts);
@@ -2090,7 +1993,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (context.mode !== 'plan') return false;
     if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) return false;
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
-    if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
+    if (!validateQueries(reply.queries) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
@@ -2158,7 +2061,7 @@ export function generalImageLayerProgramReplyAllowed(
         ? context.startingProgram
         : undefined;
     if (!baseProgram) return false;
-    if (!validateQueries(reply.queries, onRejection)) return false;
+    if (!validateQueries(reply.queries)) return false;
     const existingPre = baseProgram.pre.filter(l => !reply.removeLayerIds.includes(l.id));
     const existingPost = baseProgram.post.filter(l => !reply.removeLayerIds.includes(l.id));
     const upsertPreIds = new Set(reply.upsertPre.map(l => l.id));
@@ -2206,13 +2109,6 @@ const NORM_RECT_SCHEMA = Object.freeze({
   },
 });
 
-const NORM_POINT_SCHEMA = Object.freeze({
-  type: 'array',
-  minItems: 2,
-  maxItems: 2,
-  items: { type: 'integer', minimum: 0, maximum: GENERAL_IMAGE_REMOVAL_GRID },
-});
-
 const RGB_SCHEMA = Object.freeze({
   type: 'array',
   minItems: 3,
@@ -2236,7 +2132,7 @@ function buildMatteExprSchema(depth: number): Record<string, unknown> {
       { type: 'object', additionalProperties: false, required: ['union'], properties: { union: { type: 'array', minItems: 1, maxItems: LIMIT.maxMatteTerms, items: child } } },
       { type: 'object', additionalProperties: false, required: ['intersect'], properties: { intersect: { type: 'array', minItems: 1, maxItems: LIMIT.maxMatteTerms, items: child } } },
       { type: 'object', additionalProperties: false, required: ['minus'], properties: { minus: { type: 'array', minItems: 2, maxItems: 2, items: child } } },
-      { type: 'object', additionalProperties: false, required: ['ring', 'px'], properties: { ring: child, px: { type: 'integer', minimum: -LIMIT.maxRingPx, maximum: LIMIT.maxRingPx } } },
+      { type: 'object', additionalProperties: false, required: ['ring', 'px'], properties: { ring: child, px: { type: 'integer', minimum: 1, maximum: LIMIT.maxRingPx } } },
       { type: 'object', additionalProperties: false, required: ['holesOf'], properties: { holesOf: child } },
       { type: 'object', additionalProperties: false, required: ['not'], properties: { not: child } },
     ],
@@ -2302,71 +2198,6 @@ const NAMED_QUERY_SCHEMA = Object.freeze({
   additionalProperties: false,
   required: ['id', 'query'],
   properties: { id: { type: 'string' }, query: PART_QUERY_SCHEMA },
-});
-
-const NORM_POINTS_SCHEMA = Object.freeze({
-  type: 'array',
-  maxItems: SAM_POINTS_PER_SIDE,
-  items: NORM_POINT_SCHEMA,
-});
-
-/**
- * Repair and diff turns aim at what a reviewed draft showed, so they also get the click, colour, speck and shadow
- * queries. Plan turns keep the smaller menu above.
- */
-const REPAIR_PART_QUERY_SCHEMA = Object.freeze({
-  anyOf: [
-    ...PART_QUERY_SCHEMA.anyOf,
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'foreground', 'background'],
-      properties: {
-        kind: { type: 'string', enum: ['sam-points'] },
-        foreground: NORM_POINTS_SCHEMA,
-        background: NORM_POINTS_SCHEMA,
-        box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
-        within: { anyOf: [{ type: 'null' }, PART_REF_SCHEMA] },
-        label: { anyOf: [{ type: 'null' }, { type: 'string', minLength: 1, maxLength: LIMIT.maxNounChars }] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind'],
-      properties: {
-        kind: { type: 'string', enum: ['scattered-defects'] },
-        surface: { anyOf: [{ type: 'null' }, PART_REF_SCHEMA] },
-        polarity: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['light', 'dark'] }] },
-        near: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'of'],
-      properties: { kind: { type: 'string', enum: ['attached-shadow'] }, of: PART_REF_SCHEMA },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'seed', 'near'],
-      properties: {
-        kind: { type: 'string', enum: ['color-region'] },
-        seed: NORM_POINT_SCHEMA,
-        near: NORM_RECT_SCHEMA,
-        within: { anyOf: [{ type: 'null' }, PART_REF_SCHEMA] },
-        tolerance: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: COLOR_REGION_TOLERANCE.min, maximum: COLOR_REGION_TOLERANCE.max }] },
-      },
-    },
-  ],
-});
-
-const REPAIR_NAMED_QUERY_SCHEMA = Object.freeze({
-  type: 'object',
-  additionalProperties: false,
-  required: ['id', 'query'],
-  properties: { id: { type: 'string' }, query: REPAIR_PART_QUERY_SCHEMA },
 });
 
 const LAYER_INTENT_SCHEMA = Object.freeze({
@@ -2811,7 +2642,7 @@ export function generalImageLayerProgramSchema(
                 operation: {
                   type: 'object', additionalProperties: false, required: ['queries', 'replacementLayers', 'reframe'],
                   properties: {
-                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: REPAIR_NAMED_QUERY_SCHEMA },
+                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
                     replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
                     reframe: reframeSchema,
                   },
@@ -2831,7 +2662,7 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-repair'] },
         targetLayerId: compactPrompt ? { type: 'string' } : { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: REPAIR_NAMED_QUERY_SCHEMA },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
         replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
         reframe: reframeSchema,
         summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
@@ -2846,7 +2677,7 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-diff'] },
         intent: { type: 'array', maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: REPAIR_NAMED_QUERY_SCHEMA },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
         removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
         upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
         reframe: reframeSchema,

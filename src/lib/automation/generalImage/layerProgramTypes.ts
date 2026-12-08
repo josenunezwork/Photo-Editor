@@ -35,17 +35,9 @@ export type PartRef =
   | Readonly<{ pick: number }>
   | Readonly<{ part: PartId }>;
 
-/** One `[x, y]` click on the normalized `0..10000` grid. */
-export type NormPoint = readonly [number, number];
-
 /**
  * Closed part-grounding queries evaluated on the device or paired local worker.
  * `near` seeds grounding and limits where the grounded matte may write.
- * - `sam-points`: interactive SAM on clicks inside the wanted thing (`foreground`) and on neighbours to keep out
- *   (`background`), plus an optional seed `box`; repair and diff turns only.
- * - `scattered-defects`: many tiny specks, crumbs or dust on a grounded `surface`, optionally inside `near`.
- * - `attached-shadow`: the cast shadow attached to an already grounded part `of`.
- * - `color-region`: pixels inside `near` whose colour matches the colour at `seed`; repair and diff turns only.
  */
 export type PartQuery =
   | Readonly<{ kind: 'find'; noun: string; count: 'one' | 'all'; within?: PartRef; near?: NormRect }>
@@ -53,14 +45,7 @@ export type PartQuery =
   | Readonly<{ kind: 'auto-people' }>
   | Readonly<{ kind: 'auto-hardware' | 'interior-holes'; inside: PartRef }>
   | Readonly<{ kind: 'person-selection'; regionKey: string }>
-  | Readonly<{ kind: 'capability-mask'; capabilityId: string }>
-  | Readonly<{
-      kind: 'sam-points'; foreground: readonly NormPoint[]; background: readonly NormPoint[];
-      box?: NormRect; within?: PartRef; label?: string;
-    }>
-  | Readonly<{ kind: 'scattered-defects'; surface?: PartRef; polarity?: 'light' | 'dark'; near?: NormRect }>
-  | Readonly<{ kind: 'attached-shadow'; of: PartRef }>
-  | Readonly<{ kind: 'color-region'; seed: NormPoint; near: NormRect; within?: PartRef; tolerance?: number }>;
+  | Readonly<{ kind: 'capability-mask'; capabilityId: string }>;
 
 /**
  * Set algebra evaluated by `resolveMatte` over grounded parts.
