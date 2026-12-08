@@ -47,6 +47,7 @@ import {
   programLayerKindMap,
   mergeDeltaReviewVerdict,
   repairReviewCrops,
+  type ReviewLayerKind,
   type ReviewModelFinding,
   reviewDraft,
   synthesizeVerdict,
@@ -57,6 +58,7 @@ import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layer
 import { PAID_SURGICAL_TRACE_PREFIX } from '@/lib/automation/generalImage/surgicalRepair';
 import type {
   CandidateRankerFn,
+  DeltaReviewRequest,
   FindingResolution,
   LayerProgram,
   LayerRenderCache,
@@ -64,6 +66,7 @@ import type {
   Raster,
   PixelRect,
   ReviewDraftFn,
+  ReviewOverview,
   Rgb,
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -406,6 +409,123 @@ function measureSceneRoleMetrics(
     if (whole !== null) luma['full-frame'] = whole;
   }
   return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
+}
+
+/**
+ * Accepts a reviewer's resolutions for the requested findings. An omitted non-targeted finding keeps its open
+ * status (`persists`); an unknown or repeated ID, or an omitted targeted finding, makes the review incomplete (null).
+ */
+function completeDeltaResolutions(
+  resolutions: readonly FindingResolution[] | undefined,
+  requested: readonly { readonly findingId: string }[],
+  targetedId: string,
+): readonly FindingResolution[] | null {
+  if (!resolutions) return null;
+  const wanted = new Set(requested.map(finding => finding.findingId));
+  const answered = new Map<string, FindingResolution>();
+  for (const resolution of resolutions) {
+    if (!wanted.has(resolution.findingId) || answered.has(resolution.findingId)) return null;
+    answered.set(resolution.findingId, resolution);
+  }
+  if (wanted.has(targetedId) && !answered.has(targetedId)) return null;
+  return requested.map(({ findingId }) => answered.get(findingId) ?? { findingId, status: 'persists' as const });
+}
+
+/** Context kept compact: the original is a hint for judging the repair, not the object under review. */
+const DELTA_ORIGINAL_OVERVIEW_EDGE = 512;
+
+export async function runDeltaReview({ overview, delta, paired, layerKinds, proposeReview }: Readonly<{
+  overview: ReviewOverview;
+  delta: DeltaReviewRequest;
+  paired: boolean | undefined;
+  layerKinds: Readonly<Record<string, ReviewLayerKind>>;
+  proposeReview: (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => ReturnType<ReturnType<typeof createGeneralImageModelTurns>['propose']>;
+}>): Promise<Verdict> {
+    const { after } = overview;
+    const changedBox = delta.changedBox;
+    const edge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
+    const rects = repairReviewCrops(delta, after, edge);
+    const details = rects.map((rect, index) => {
+      const id = `repair-region-${index + 1}`;
+      return {
+        id, rect, box: pixelRectToNormRect(rect, after.width, after.height),
+      };
+    });
+    const contextPreviews: GeneralImagePreview[] = [];
+    if (delta.affected.some(finding => !finding.box)) {
+      for (const [id, raster] of [['previous-draft', delta.previous], ['repaired-draft', after]] as const) {
+        contextPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
+      }
+    }
+    // Several regions get no per-crop original, so the critic still sees the whole original once, compactly.
+  if (rects.length > 1 && overview.aligned
+    && overview.before.width === after.width && overview.before.height === after.height) {
+    contextPreviews.push(renderGeneralImagePreviewFromBytes(
+      overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', DELTA_ORIGINAL_OVERVIEW_EDGE,
+    ));
+  }
+  const loneRect = rects.length === 1 ? rects[0] : undefined;
+    const original = paired && loneRect ? cropReviewRaster(overview.before, loneRect) : null;
+    const sameSourceAsPrevious = original && loneRect
+      && cropReviewRaster(delta.previous, loneRect).data.every((value, index) => value === original.data[index]);
+    const useThreeViews = original && !sameSourceAsPrevious && original.width * 3 <= edge;
+    if (original && loneRect && !sameSourceAsPrevious && !useThreeViews) {
+      contextPreviews.push(renderGeneralImagePreviewFromBytes(original.width, original.height, original.data, 'original-region', 'source', edge));
+    }
+    const openFindings = delta.affected.map(({ findingId, layerId, primitive, about, box, note }) => ({
+      findingId, layerId, primitive, about, box, note,
+    }));
+    const allowedLayerIds = [...new Set([...Object.keys(layerKinds), ...openFindings.map(finding => finding.layerId)])];
+    const batchSize = GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - contextPreviews.length;
+    const resolutions = new Map<string, FindingResolution>();
+    const regressions = new Map<string, ReviewModelFinding>();
+    try {
+      for (let offset = 0; offset < details.length; offset += batchSize) {
+        const batch = details.slice(offset, offset + batchSize);
+        const relevantFindings = details.length <= batchSize ? openFindings : openFindings.filter(({ box }) =>
+          !box || batch.some(detail => box.left < detail.box.right && detail.box.left < box.right
+            && box.top < detail.box.bottom && detail.box.top < box.bottom));
+        const requestedFindings = relevantFindings.length ? relevantFindings : openFindings.slice(0, 1);
+        const instructions = [
+          useThreeViews
+            ? 'Review only the repair. The crop shows the original, previous draft, and repaired draft from left to right.'
+            : 'Review only the repair. Each crop shows the previous draft on the left and the repair on the right.',
+          ...(sameSourceAsPrevious ? ['The original and previous draft are identical in this crop.'] : []),
+          ...(contextPreviews.some(preview => preview.assetId === 'original-region') ? ['Original-region shows the same crop in the original photo.'] : []),
+          `Crop coordinates on the full draft’s 0..10000 grid: ${batch.map(detail => `${detail.id} ${JSON.stringify(detail.box)}`).join(', ')}.`,
+          'Return one resolution per findingId. Use resolved only when the original defect is visibly gone, persists when it remains or the crop does not show it, and worsened when it became worse.',
+          'List only distinct new defects caused by this repair with tight non-null boxes in the full draft grid. A seam can straddle the changed region. Do not list old findings or passes. Use only allowedLayerIds.',
+        ].join(' ');
+        const reply = await proposeReview(
+          { instructions, allowedLayerIds, deltaReview: { openFindings: requestedFindings, changedBox } },
+          [...contextPreviews, ...batch.map(({ rect, id }) => {
+            const previousCrop = cropReviewRaster(delta.previous, rect);
+            const repairCrop = cropReviewRaster(after, rect);
+            return useThreeViews && original
+              ? stripReviewPreview([original, previousCrop, repairCrop], id, edge)
+              : pairedReviewPreview(previousCrop, repairCrop, id, edge);
+          })],
+        );
+        if (reply?.kind !== 'layer-program-review') break;
+        const answered = completeDeltaResolutions(reply.resolutions, requestedFindings, delta.targeted.findingId);
+        if (!answered) break;
+        for (const resolution of relevantFindings.length ? answered : []) {
+          const prior = resolutions.get(resolution.findingId);
+          if (!prior || resolution.status === 'worsened' || (resolution.status === 'persists' && prior.status === 'resolved')) {
+            resolutions.set(resolution.findingId, resolution);
+          }
+        }
+        for (const finding of reply.findings) {
+          regressions.set(JSON.stringify([finding.layerId, finding.primitive, finding.about, finding.box]), finding);
+        }
+        if (offset + batchSize >= details.length) {
+          return mergeDeltaReviewVerdict(delta, [...resolutions.values()], [...regressions.values()], overview, layerKinds, CALIBRATED_PRIMITIVE_CALIBRATION);
+        }
+      }
+    } catch (error) {
+      if (error instanceof ModelAdmissionError) throw error;
+    }
+    return { state: 'look', doubts: delta.affected, reviewIncomplete: true };
 }
 
 export function stripReviewPreview(rasters: readonly [Raster, Raster, ...Raster[]], id: string, maxEdge: number): GeneralImagePreview {
@@ -1386,82 +1506,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         && crops.every(({ before, after }) => before.width === after.width && before.height === after.height);
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
       if (delta) {
-        const { after } = overview;
-        const changedBox = delta.changedBox;
-        const edge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
-        const rects = repairReviewCrops(delta, after, edge);
-        const details = rects.map((rect, index) => {
-          const id = `repair-region-${index + 1}`;
-          return {
-            id, rect, box: pixelRectToNormRect(rect, after.width, after.height),
-          };
-        });
-        const contextPreviews: GeneralImagePreview[] = [];
-        if (delta.affected.some(finding => !finding.box)) {
-          for (const [id, raster] of [['previous-draft', delta.previous], ['repaired-draft', after]] as const) {
-            contextPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
-          }
-        }
-        const loneRect = rects.length === 1 ? rects[0] : undefined;
-        const original = paired && loneRect ? cropReviewRaster(overview.before, loneRect) : null;
-        const sameSourceAsPrevious = original && loneRect
-          && cropReviewRaster(delta.previous, loneRect).data.every((value, index) => value === original.data[index]);
-        const useThreeViews = original && !sameSourceAsPrevious && original.width * 3 <= edge;
-        if (original && loneRect && !sameSourceAsPrevious && !useThreeViews) {
-          contextPreviews.push(renderGeneralImagePreviewFromBytes(original.width, original.height, original.data, 'original-region', 'source', edge));
-        }
-        const openFindings = delta.affected.map(({ findingId, layerId, primitive, about, box, note }) => ({
-          findingId, layerId, primitive, about, box, note,
-        }));
-        const allowedLayerIds = [...new Set([...Object.keys(layerKinds), ...openFindings.map(finding => finding.layerId)])];
-        const batchSize = GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - contextPreviews.length;
-        const resolutions = new Map<string, FindingResolution>();
-        const regressions = new Map<string, ReviewModelFinding>();
-        try {
-          for (let offset = 0; offset < details.length; offset += batchSize) {
-            const batch = details.slice(offset, offset + batchSize);
-            const relevantFindings = details.length <= batchSize ? openFindings : openFindings.filter(({ box }) =>
-              !box || batch.some(detail => box.left < detail.box.right && detail.box.left < box.right
-                && box.top < detail.box.bottom && detail.box.top < box.bottom));
-            const requestedFindings = relevantFindings.length ? relevantFindings : openFindings.slice(0, 1);
-            const instructions = [
-              useThreeViews
-                ? 'Review only the repair. The crop shows the original, previous draft, and repaired draft from left to right.'
-                : 'Review only the repair. Each crop shows the previous draft on the left and the repair on the right.',
-              ...(sameSourceAsPrevious ? ['The original and previous draft are identical in this crop.'] : []),
-              ...(contextPreviews.some(preview => preview.assetId === 'original-region') ? ['Original-region shows the same crop in the original photo.'] : []),
-              `Crop coordinates on the full draft’s 0..10000 grid: ${batch.map(detail => `${detail.id} ${JSON.stringify(detail.box)}`).join(', ')}.`,
-              'Return one resolution per findingId. Use resolved only when the original defect is visibly gone, persists when it remains or the crop does not show it, and worsened when it became worse.',
-              'List only distinct new defects caused by this repair with tight non-null boxes in the full draft grid. A seam can straddle the changed region. Do not list old findings or passes. Use only allowedLayerIds.',
-            ].join(' ');
-            const reply = await proposeReview(
-              { instructions, allowedLayerIds, deltaReview: { openFindings: requestedFindings, changedBox } },
-              [...contextPreviews, ...batch.map(({ rect, id }) => {
-                const previousCrop = cropReviewRaster(delta.previous, rect);
-                const repairCrop = cropReviewRaster(after, rect);
-                return useThreeViews && original
-                  ? stripReviewPreview([original, previousCrop, repairCrop], id, edge)
-                  : pairedReviewPreview(previousCrop, repairCrop, id, edge);
-              })],
-            );
-            if (reply?.kind !== 'layer-program-review' || reply.resolutions?.length !== requestedFindings.length) break;
-            for (const resolution of relevantFindings.length ? reply.resolutions : []) {
-              const prior = resolutions.get(resolution.findingId);
-              if (!prior || resolution.status === 'worsened' || (resolution.status === 'persists' && prior.status === 'resolved')) {
-                resolutions.set(resolution.findingId, resolution);
-              }
-            }
-            for (const finding of reply.findings) {
-              regressions.set(JSON.stringify([finding.layerId, finding.primitive, finding.about, finding.box]), finding);
-            }
-            if (offset + batchSize >= details.length) {
-              return mergeDeltaReviewVerdict(delta, [...resolutions.values()], [...regressions.values()], overview, layerKinds, CALIBRATED_PRIMITIVE_CALIBRATION);
-            }
-          }
-        } catch (error) {
-          if (error instanceof ModelAdmissionError) throw error;
-        }
-        return { state: 'look', doubts: delta.affected, reviewIncomplete: true };
+        return runDeltaReview({ overview, delta, paired, layerKinds, proposeReview });
       }
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const groundingPreviews: GeneralImagePreview[] = [];
