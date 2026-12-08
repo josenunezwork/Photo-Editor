@@ -133,9 +133,10 @@ import {
   backdropComplementProductRef,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
@@ -784,6 +785,100 @@ export interface LayerProgramFlowInput {
   readonly hasImageServiceCapacity?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
+}
+
+/** Synthetic part id under which a removal target's measured cast shadow joins its matte (never serialized). */
+const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
+
+/**
+ * Puts a target's shadow beside each positive `{ part }` leaf that has one: a bare part, the members of a union,
+ * and the left side of a `minus`. Negated, intersected, ringed and subtracted branches are left as they are.
+ */
+function unionAttachedShadowLeaves(expr: MatteExpr, has: (part: string) => boolean): MatteExpr {
+  if ('part' in expr) return has(expr.part) ? { union: [expr, { part: `${ATTACHED_SHADOW_PART}${expr.part}` }] } : expr;
+  if ('union' in expr) {
+    const members = expr.union.map(child => unionAttachedShadowLeaves(child, has));
+    return members.every((child, index) => child === expr.union[index]) ? expr : { union: members };
+  }
+  if ('minus' in expr) {
+    const kept = unionAttachedShadowLeaves(expr.minus[0], has);
+    return kept === expr.minus[0] ? expr : { minus: [kept, expr.minus[1]] };
+  }
+  return expr;
+}
+
+/**
+ * A local removal layer's (`inpaint`, or a removal `fill`) matte takes in the cast shadow the scene measured
+ * attached to its target, when that shadow is confident (`measureAttachedShadowConfidence`). The program keeps its
+ * grounded `where`; only the resolved matte (`resolve`) and the target's exact write fence (`atlas`, through
+ * `getExactMatteWriteScope`) grow, on the working grid and projected onto the native grid alike. The layer's
+ * `protect`, subtracted branches, permissions and protected parts still apply. Paid layers are left alone (the paid
+ * removal zone already carries the shadow), so is every other source (mark ops measure their own strokes), every
+ * `post` layer (it may sit on a reframed grid) and any `where` shared with another layer or used as a protect.
+ * Returns null when no layer takes a shadow, so callers keep their resolver and atlas unchanged.
+ */
+export function attachedShadowUnion(
+  program: LayerProgram,
+  shadowOf: (part: string) => Uint8Array | null,
+  workingSize: Size,
+): Readonly<{ resolve: (resolve: ResolveMatteFn) => ResolveMatteFn; atlas: (atlas: PartAtlas) => PartAtlas }> | null {
+  const count = workingSize.width * workingSize.height;
+  const shadows = new Map<string, Uint8Array>();
+  const has = (part: string) => {
+    if (shadows.has(part)) return true;
+    const mask = shadowOf(part);
+    if (!mask || mask.length !== count) return false;
+    shadows.set(part, mask);
+    return true;
+  };
+  const targets = new Map<MatteExpr, MatteExpr>();
+  const shared = new Set<MatteExpr>();
+  for (const layer of [...program.pre, ...program.post]) {
+    const local = program.pre.includes(layer) && layer.kind === 'patch'
+      && ('inpaint' in layer.source || ('fill' in layer.source && classifyCompetitionKind(layer.source) === 'removal'));
+    const where = local ? unionAttachedShadowLeaves(layer.where, has) : layer.where;
+    if (targets.has(layer.where) || shared.has(layer.where)) {
+      targets.delete(layer.where);
+      shared.add(layer.where);
+    } else if (where !== layer.where) targets.set(layer.where, where);
+    else shared.add(layer.where);
+    if (layer.protect) { targets.delete(layer.protect); shared.add(layer.protect); }
+  }
+  if (!targets.size) return null;
+  const sameGrid = (atlas: PartAtlas) => atlas.workingSize.width === workingSize.width && atlas.workingSize.height === workingSize.height;
+  const withShadowParts = (atlas: PartAtlas): PartAtlas => ({
+    ...atlas,
+    getMask(ref, grid, roi) {
+      const mask = 'part' in ref && ref.part.startsWith(ATTACHED_SHADOW_PART)
+        ? shadows.get(ref.part.slice(ATTACHED_SHADOW_PART.length)) : undefined;
+      if (!mask) return atlas.getMask(ref, grid, roi);
+      const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+      return projectWriteScope(mask, workingSize, size, roi ?? { x: 0, y: 0, ...size });
+    },
+    isReliable: ref => ('part' in ref && ref.part.startsWith(ATTACHED_SHADOW_PART)) || atlas.isReliable(ref),
+  });
+  return {
+    resolve: resolve => (where, protect, atlas, grid, confirmation) => {
+      const rewritten = targets.get(where);
+      return rewritten && sameGrid(atlas)
+        ? resolve(rewritten, protect, withShadowParts(atlas), grid, confirmation)
+        : resolve(where, protect, atlas, grid, confirmation);
+    },
+    atlas: atlas => {
+      if (!sameGrid(atlas)) return atlas;
+      const shadowParts = withShadowParts(atlas);
+      const plain: PartAtlas = { ...shadowParts, getExactMatteWriteScope: undefined };
+      return {
+        ...shadowParts,
+        getExactMatteWriteScope: (where, exclude) => {
+          const rewritten = exclude ? undefined : targets.get(where);
+          return rewritten ? exactMatteScope(rewritten, plain) : atlas.getExactMatteWriteScope?.(where, exclude)
+            // Without its own hook the atlas falls back to the plain exact scope, as exactMatteScope does.
+            ?? exactMatteScope(where, plain, exclude);
+        },
+      };
+    },
+  };
 }
 
 /**
@@ -1589,6 +1684,24 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const requireGenerativeProtection = removesContent && (namesSomethingToKeep || locatesTargetByNearbyContent);
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
+  // A confident cast shadow measured attached to a removal target joins its local removal matte (see
+  // `withAttachedShadowUnion`). Confidence is measured once per shadow mask the scene hands back.
+  const confidentShadowMasks = new WeakMap<Uint8Array, boolean>();
+  const confidentShadowOf = (part: string): Uint8Array | null => {
+    const shadow = input.sceneModel?.getAttachedShadow?.(part);
+    if (!shadow) return null;
+    let confident = confidentShadowMasks.get(shadow);
+    if (confident === undefined) {
+      const core = atlas.isReliable({ part }) ? atlas.getMask({ part }, 'working') : null;
+      confident = Boolean(core && measureAttachedShadowConfidence({ source: workingSource, core, shadow }).confident);
+      confidentShadowMasks.set(shadow, confident);
+    }
+    return confident ? shadow : null;
+  };
+  // The post-paid touch-up pass keeps its own fenced matte: no shadow joins it.
+  const shadowUnionFor = (active: LayerProgram) => postPaid ? null : attachedShadowUnion(active, confidentShadowOf, atlas.workingSize);
+  const shadowResolve = (active: LayerProgram, resolve: ResolveMatteFn): ResolveMatteFn => shadowUnionFor(active)?.resolve(resolve) ?? resolve;
+  const shadowAtlas = (active: LayerProgram, base: PartAtlas): PartAtlas => shadowUnionFor(active)?.atlas(base) ?? base;
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
   const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
     && admitsInitialGenerativeSource(input.steerDirection ?? goal);
@@ -3269,7 +3382,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 prioritizeMeasuredRemoval: prefersLocalRemoval,
               });
               if (proposals.length >= 2) {
-                const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, stage.grid);
+                const rawMatte = shadowResolve(activeProgram, resolveMatte)(layer.where, layer.protect, sectionAtlas, stage.grid);
                 const matteMatchesBase =
                   rawMatte.roi.x + rawMatte.roi.width <= runningBase.width
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
@@ -3354,7 +3467,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     ...(idx === 0 && section === 'pre' && !product && !grounding && (nativeSource || readNativeRoi) ? {
                       renderNative: async (proposal, matte, competitionSource, limit) => {
                         const candidate = { ...layer, source: proposal.source, detail: proposal.detail };
-                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, sectionAtlas, resolveMatte,
+                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, sectionAtlas, shadowResolve(activeProgram, resolveMatte),
                           writePermissionMask, sectionPermissionMask, input.goal);
                         if (!resolved) return null;
                         const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
@@ -3477,7 +3590,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   program: section === 'pre'
                     ? Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) })
                     : Object.freeze({ ...activeProgram, pre: Object.freeze([]), reframe: null, post: Object.freeze([...prefixLayers]) }),
-                  atlas: sectionAtlas,
+                  atlas: shadowAtlas(activeProgram, sectionAtlas),
                   cache,
                   target: 'preview',
                   goal: input.goal,
@@ -3485,7 +3598,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   recolorTargets,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   ...(!activeProgram.reframe && !grounding ? { nativeSource, readNativeRoi } : {}),
-                  resolveMatte,
+                  resolveMatte: shadowResolve(activeProgram, resolveMatte),
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
                   runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey' | 'workerDonorAvailable'>>(
                     (source, crop, alpha, band, prefixStage, renderSignal) =>
@@ -3529,7 +3642,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               const preReframeExec = await executeLayerProgram({
                 bevelRimExclusion: getBevelRimExclusion(),
                 program: Object.freeze({ ...activeProgram, post: Object.freeze([]) }),
-                atlas,
+                atlas: shadowAtlas(activeProgram, atlas),
                 cache,
                 target: 'preview',
                 goal: input.goal,
@@ -3537,7 +3650,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 recolorTargets,
                 workingSource,
                 nativeSource,
-                resolveMatte,
+                resolveMatte: shadowResolve(activeProgram, resolveMatte),
                 runSource,
                 readToneReference: input.readToneReference,
                 retainedReframe: input.retainedReframe,
@@ -3582,7 +3695,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           execution = await executeLayerProgram({
             bevelRimExclusion: getBevelRimExclusion(),
             program: activeProgram,
-            atlas,
+            atlas: shadowAtlas(activeProgram, atlas),
             // An unreviewed paid render must not seed the session layer cache.
             cache: pendingPaidRepair ? createLayerRenderCache() : cache,
             target: 'preview',
@@ -3592,7 +3705,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             workingSource,
             nativeSource,
             readNativeRoi,
-            resolveMatte,
+            resolveMatte: shadowResolve(activeProgram, resolveMatte),
             runSource,
             readToneReference: input.readToneReference,
             requireGenerativeProtection,
@@ -3744,7 +3857,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           workingSource,
           scene,
           atlas,
-          resolveMatte: baseResolveMatte,
+          resolveMatte: shadowResolve(activeProgram, baseResolveMatte),
           userPermissionMask,
           writePermissionMask: input.writePermissionMask,
           personMask,
@@ -4141,10 +4254,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             try {
               variant = await executeLayerProgram({
                 bevelRimExclusion: getBevelRimExclusion(),
-                program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
+                program: variantProgram, atlas: shadowAtlas(variantProgram, atlas), cache: variantCache, target: 'preview', cacheOnly: true,
                 cacheOnlyRecolorLayerId: cached ? undefined : layerId,
                 replaySuffixAfter: replaySuffix ? layerId : undefined,
-                goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte: shadowResolve(variantProgram, resolveMatte), runSource, userPermissionMask,
                 writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
                 signal, isSteerEpochCurrent: () => current(),
               });
@@ -4157,7 +4270,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || JSON.stringify(variant.reframeFrame?.transform) !== JSON.stringify(winnerExecution.reframeFrame?.transform))) return null;
             const checks = measureLayerProgramExecution({
               program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
-              resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
+              resolveMatte: shadowResolve(variantProgram, baseResolveMatte), userPermissionMask, writePermissionMask: input.writePermissionMask,
               personMask, resolvePersonMask: input.resolvePersonMask,
             }).measured;
             const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
@@ -4255,7 +4368,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 const prefixExec = await executeLayerProgram({
                   bevelRimExclusion: getBevelRimExclusion(),
                   program: prefixProgram,
-                  atlas,
+                  atlas: shadowAtlas(activeProgram, atlas),
                   cache,
                   target: 'preview',
                   goal: input.goal,
@@ -4264,7 +4377,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   workingSource,
                   nativeSource,
                   readNativeRoi,
-                  resolveMatte,
+                  resolveMatte: shadowResolve(activeProgram, resolveMatte),
                   runSource,
                   readToneReference: input.readToneReference,
                   requireGenerativeProtection,
@@ -4344,7 +4457,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               const rankedExecution = await executeLayerProgram({
                 bevelRimExclusion: getBevelRimExclusion(),
                 program: activeProgram,
-                atlas,
+                atlas: shadowAtlas(activeProgram, atlas),
                 cache,
                 target: 'preview',
                 goal: input.goal,
@@ -4353,7 +4466,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 workingSource,
                 nativeSource,
                 readNativeRoi,
-                resolveMatte,
+                resolveMatte: shadowResolve(activeProgram, resolveMatte),
                 runSource,
                 readToneReference: input.readToneReference,
                 requireGenerativeProtection,
@@ -5156,7 +5269,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               workingSource,
               scene,
               atlas,
-              resolveMatte: baseResolveMatte,
+              resolveMatte: shadowResolve(program, baseResolveMatte),
               userPermissionMask,
               writePermissionMask: input.writePermissionMask,
               personMask,

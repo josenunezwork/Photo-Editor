@@ -32,8 +32,12 @@ const HARD_EDGE_STEP = 0.16;
 const MIN_COMPONENT_PIXELS = 12;
 /** Light gained from contact to the component's far side that marks a fading shadow. */
 const SHADOW_FADE = 0.08;
-/** Adaptive reach never goes past this many source pixels, nor past this fraction of the short edge. */
-const MAX_ADAPTIVE_REACH = 80;
+/**
+ * Adaptive reach never goes past this many source pixels, nor past this fraction of the short edge. A low-angle
+ * shadow on a 1536 px working grid runs about 110 px, so the bound is 160 px (it was 80); the fraction keeps a small
+ * frame at 20%. The extension still stops at the first ring that darkens, jumps or meets a protected part.
+ */
+const MAX_ADAPTIVE_REACH = 160;
 const MAX_ADAPTIVE_REACH_FRACTION = 0.2;
 /** Beyond the default reach, a ring may darken by at most this much, and lighten by at most the hard-edge step. */
 const EXTEND_DARKEN_TOLERANCE = 0.03;
@@ -57,7 +61,7 @@ export function detectAttachedObjectShadow(input: Readonly<{
   bound?: Uint8Array | null;
   /**
    * Furthest reach from the core, in source pixels. Default 5% of the short edge (8..40), followed further (up to
-   * 80 px or 20% of the short edge) while the shadow is still dark at that reach and keeps lightening smoothly.
+   * 160 px or 20% of the short edge) while the shadow is still dark at that reach and keeps lightening smoothly.
    * Given explicitly, the reach is fixed.
    */
   maxReach?: number;
@@ -98,6 +102,86 @@ export function detectAttachedObjectShadow(input: Readonly<{
     mask, pixels, reflectionPixels, reach,
     meanRatio: shadowPixels ? Math.round(ratioSum / shadowPixels * 1000) / 1000 : 1,
   };
+}
+
+/** A measured shadow joins a local removal matte only when it is at least this dark against the surface beside it. */
+export const CONFIDENT_SHADOW_RATIO = 0.85;
+/** ...covers at least this many pixels... */
+export const CONFIDENT_SHADOW_MIN_PIXELS = 24;
+/** ...and is no larger than this multiple of the object it belongs to. */
+export const CONFIDENT_SHADOW_MAX_CORE_MULTIPLE = 4;
+const CONFIDENCE_RING_PX = 4;
+
+export interface AttachedShadowConfidence {
+  readonly confident: boolean;
+  /** Shadow pixels outside the core. */
+  readonly pixels: number;
+  readonly corePixels: number;
+  /** Mean light of the shadow over the lit surface just beyond it (1 = no darker); NaN when unmeasured. */
+  readonly ratio: number;
+}
+
+/**
+ * Whether an attached-shadow mask is a cast shadow sure enough to be removed with its object on device: darker
+ * than the surface just beyond it by `CONFIDENT_SHADOW_RATIO`, at least `CONFIDENT_SHADOW_MIN_PIXELS`, and at
+ * most `CONFIDENT_SHADOW_MAX_CORE_MULTIPLE` times the object's area. A reflection-only mask is not darker and
+ * stays out. Everything here is measured on the given source grid.
+ */
+export function measureAttachedShadowConfidence(input: Readonly<{
+  source: Source; core: Uint8Array; shadow: Uint8Array;
+}>): AttachedShadowConfidence {
+  const { source, core, shadow } = input;
+  const { width, height, data } = source;
+  const n = width * height;
+  const unmeasured = { confident: false, pixels: 0, corePixels: 0, ratio: Number.NaN } as const;
+  if (core.length !== n || shadow.length !== n || data.length < n * 4) return unmeasured;
+  const body = new Uint8Array(n);
+  let pixels = 0, corePixels = 0, shadowLight = 0;
+  for (let i = 0; i < n; i++) {
+    const inCore = core[i]! >= 128;
+    if (inCore) corePixels++;
+    if (inCore || shadow[i]! > 0) body[i] = 1;
+    if (!inCore && shadow[i]! > 0) {
+      pixels++;
+      shadowLight += data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]!;
+    }
+  }
+  if (!pixels || !corePixels) return { ...unmeasured, pixels, corePixels };
+  // The lit surface: within a few pixels of the shadow, off the shadow and the object (and one pixel clear of both).
+  const nearShadow = dilateSquare(Uint8Array.from(shadow, (value, i) => value > 0 && core[i]! < 128 ? 1 : 0), width, height, CONFIDENCE_RING_PX);
+  const clear = dilateSquare(body, width, height, 1);
+  let ringPixels = 0, ringLight = 0;
+  for (let i = 0; i < n; i++) {
+    if (!nearShadow[i] || clear[i]) continue;
+    ringPixels++;
+    ringLight += data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]!;
+  }
+  if (ringPixels < CONFIDENT_SHADOW_MIN_PIXELS || ringLight <= 0) return { ...unmeasured, pixels, corePixels };
+  const ratio = Math.round((shadowLight / pixels) / (ringLight / ringPixels) * 1000) / 1000;
+  const confident = ratio <= CONFIDENT_SHADOW_RATIO && pixels >= CONFIDENT_SHADOW_MIN_PIXELS
+    && pixels <= CONFIDENT_SHADOW_MAX_CORE_MULTIPLE * corePixels;
+  return { confident, pixels, corePixels, ratio };
+}
+
+/** Square (Chebyshev) dilation of a 0/1 plane by `radius`, separable. */
+function dilateSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  const rows = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y++) {
+    let last = -Infinity;
+    for (let x = 0; x < width; x++) if (mask[y * width + x]) {
+      for (let k = Math.max(0, x - radius, last + 1); k <= Math.min(width - 1, x + radius); k++) rows[y * width + k] = 1;
+      last = Math.min(width - 1, x + radius);
+    }
+  }
+  const out = new Uint8Array(mask.length);
+  for (let x = 0; x < width; x++) {
+    let last = -Infinity;
+    for (let y = 0; y < height; y++) if (rows[y * width + x]) {
+      for (let k = Math.max(0, y - radius, last + 1); k <= Math.min(height - 1, y + radius); k++) out[k * width + x] = 1;
+      last = Math.min(height - 1, y + radius);
+    }
+  }
+  return out;
 }
 
 /**
