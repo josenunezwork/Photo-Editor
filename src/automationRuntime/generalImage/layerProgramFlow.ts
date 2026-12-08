@@ -2704,6 +2704,52 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
   /**
+   * The raster the removal witness reads for one removal layer: the removal alone. A later adjust layer of the same
+   * section that wrote inside the layer's roi (which holds the witness window), such as an exposure lift after "remove
+   * the sticker", would otherwise make the ring, seam, halo and cast-shadow reads compare adjusted pixels with
+   * unadjusted ones. Each pixel such a layer wrote takes the removal's own output back: its retained patch where it
+   * wrote, the source it was rendered over elsewhere. Every other pixel is the draft's. A later patch layer (a sibling
+   * removal) is read as before. With no later adjustment in the roi (or no retained crops to rebuild from) this
+   * returns `raster` itself.
+   */
+  const removalWitnessRaster = (
+    active: LayerProgram, draft: LayerProgramExecutionResult, patch: RetainedProgramPatchLayer, raster: Raster,
+  ): Raster => {
+    const layers = patch.section === 'pre' ? active.pre : active.post;
+    const index = layers.findIndex(item => item.id === patch.layerId);
+    if (index < 0 || index === layers.length - 1) return raster;
+    const { roi, alpha, workingSource: under, patch: own } = patch;
+    const pixels = roi.width * roi.height;
+    if (!under || own.width !== roi.width || own.height !== roi.height || alpha.length !== pixels
+      || roi.x < 0 || roi.y < 0 || roi.x + roi.width > raster.width || roi.y + roi.height > raster.height) return raster;
+    // A synthetic patch appended after the program (a surgical or fallback touch-up) wrote over the adjusted pixels;
+    // its repair is not in the removal's retained patch, so a draft that carries one in the roi is read as before.
+    const planned = new Set([...active.pre, ...active.post].map(item => item.id));
+    if (draft.retainedPatches.some(item => !planned.has(item.layerId) && item.roi.x < roi.x + roi.width && roi.x < item.roi.x + item.roi.width
+      && item.roi.y < roi.y + roi.height && roi.y < item.roi.y + item.roi.height)) return raster;
+    const later = new Set(layers.slice(index + 1).map(item => item.id));
+    let written = null as Uint8Array | null;
+    for (const adjustment of draft.retainedAdjustments) {
+      if (adjustment.section !== patch.section || !later.has(adjustment.layerId)) continue;
+      const { mask, maskSize } = adjustment;
+      if (maskSize.width !== raster.width || maskSize.height !== raster.height || mask.length !== raster.width * raster.height) {
+        (written ??= new Uint8Array(pixels)).fill(1);
+        continue;
+      }
+      for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+        if (mask[(roi.y + y) * raster.width + roi.x + x]) (written ??= new Uint8Array(pixels))[y * roi.width + x] = 1;
+      }
+    }
+    if (!written) return raster;
+    const data = sliceDestinationRoi(raster, roi);
+    for (let i = 0; i < pixels; i += 1) {
+      if (!written[i]) continue;
+      const at = i * 4;
+      data.set((alpha[i] ? own : under).data.subarray(at, at + 4), at);
+    }
+    return pasteRoiIntoFull(raster, { width: roi.width, height: roi.height, data }, roi);
+  };
+  /**
    * The draft-defect measures on a removal layer's retained patch, or null when there is no patch to measure. `other`
    * measures another raster (a paid draft) under the same layer matte, so the two drafts are read on one footprint.
    */
@@ -2723,7 +2769,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
     const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
     if (!draft || !patch || layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal') return null;
-    const raster = other ?? (patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster);
+    const raster = other ?? removalWitnessRaster(active, draft, patch, patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster);
     if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
     const grounded = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
     const core = grounded?.some(Boolean) ? grounded : null;
@@ -2747,13 +2793,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    * The advisory dossier witness on a paid removal layer: the draft read on its comparison footprint. Null unless the
    * layer still carries the exact paid Source that won the comparison and kept a retained patch.
    */
-  const paidRemovalDossierWitness = (layer: Layer, draft: LayerProgramExecutionResult) => {
+  const paidRemovalDossierWitness = (active: LayerProgram, layer: Layer, draft: LayerProgramExecutionResult) => {
     const entry = paidRemovalComparisonReads.get(layer.id);
     if (!entry || layer.kind !== 'patch' || layer.source !== entry.source) return null;
     const patch = draft.retainedPatches.find(item => item.layerId === layer.id);
     const read = patch ? entry.read() : null;
     if (!patch || !read) return null;
-    return removalDraftDefectsUnder(read, patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster, { advisory: true });
+    return removalDraftDefectsUnder(read, removalWitnessRaster(active, draft, patch,
+      patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster), { advisory: true });
   };
   /** A witness read as receipt numbers: core and matte extent on the 0..10000 working grid, kinds and scores. */
   const witnessReadNumbers = (draft: 'local' | 'paid', read: RemovalWitnessRead, defects: RemovalDraftDefectWitness): RegionalRepairWitnessRead => {
@@ -4025,8 +4072,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const readPaid = () => {
             if (paidDefects !== undefined) return paidDefects;
             const local = readLocal();
-            return paidDefects = pass1Read ? removalDraftDefectsUnder(pass1Read, composite)
-              : local ? removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite) : null;
+            // The paid draft is read as the local one was: the removal alone, without a later adjustment's writes.
+            const alone = retainedPaid && execution ? removalWitnessRaster(activeProgram, execution, retainedPaid, composite) : composite;
+            return paidDefects = pass1Read ? removalDraftDefectsUnder(pass1Read, alone)
+              : local ? removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, alone) : null;
           };
           const localWitness = localContour === null
             ? (() => { const local = readLocal(); return local ? shouldEscalateRemoval(local.defects) : null; })() : null;
@@ -4963,7 +5012,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             // joins only when that read flags it or names a hotspot, so a clean paid draft's review stays main's.
             for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
               const witness = removalDraftDefects(activeProgram, layer.id, execution, undefined, { advisory: true });
-              const paidWitness = witness ? null : paidRemovalDossierWitness(layer, execution);
+              const paidWitness = witness ? null : paidRemovalDossierWitness(activeProgram, layer, execution);
               if (witness) dossierWitnesses.push({ layerId: layer.id, witness });
               else if (paidWitness && (paidWitness.defect || (paidWitness.localHotspots?.length ?? 0) > 0)) {
                 dossierWitnesses.push({ layerId: layer.id, witness: paidWitness });
