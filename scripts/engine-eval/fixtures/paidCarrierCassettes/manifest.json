@@ -61,6 +61,12 @@
       "describes": "two separate marks: the mask image is sent and is the gate's own geometry",
       "verdict": "accepted",
       "rejectedCheck": null
+    },
+    {
+      "name": "pipeline-long-shadow-clean",
+      "describes": "a long lead under low light: the reply also removes its long cast shadow, which the zone must take whole",
+      "verdict": "accepted",
+      "rejectedCheck": null
     }
   ]
 }
