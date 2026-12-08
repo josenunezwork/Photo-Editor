@@ -8,7 +8,7 @@ import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/genera
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { measureLocalProjectReferenceTone, runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice } from './projectMethodHandBuilt';
 
 const settings = { name: 'Studio', request: 'Centred product', margin: 0.075, background: '#ffffff', shadow: 'keep' } as const;
 
@@ -195,3 +195,52 @@ it('preserves bound capabilities across handBuiltSettingsOf and handBuiltMethodV
   expect(edited.definition.name).toBe('Renamed Studio');
   expect(edited.definition.artifact.capabilities).toEqual([cap]);
 });
+
+/** A 700 px photo whose 640 px product needs about 1.6x to fill a 1200 frame at the default 7.5% margin. */
+function smallProduct(): LocalMethodSource {
+  const width = 700, height = 700;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 30; y < 670; y++) {
+    for (let x = 30; x < 670; x++) rgba.set([80, 100, 120, 255], (y * width + x) * 4);
+  }
+  return { width, height, rgba, identity: 'small', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+}
+
+async function engineAuthoredLook() {
+  // The engine states its own enlargement limit and leaves the too-small choice to the default (hold).
+  const built = await handBuiltMethodVersion({ ...settings, maxEnlargement: 1.25 });
+  if (built.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
+  return built.definition;
+}
+
+it('leaves an authored Look untouched when the person made no size choice', async () => {
+  const authored = await engineAuthoredLook();
+  expect(withPersonSizeChoice(authored, {})).toBe(authored);
+  expect(withPersonSizeChoice(authored, { ...settings })).toBe(authored);
+});
+
+it('writes the person’s explicit too-small and enlargement choices over the engine’s own values', async () => {
+  const authored = await engineAuthoredLook();
+  const chosen = withPersonSizeChoice(authored, { whenTooSmall: 'keep-size', maxEnlargement: 1.5 });
+  expect(chosen.artifact).toMatchObject({ whenTooSmall: 'keep-size', maxEnlargement: 1.5, keepSizeMinFill: KEEP_SIZE_MIN_FILL });
+  expect(withPersonSizeChoice({ ...authored, artifact: { ...authored.artifact, whenTooSmall: 'keep-size', keepSizeMinFill: 0.7 } },
+    { whenTooSmall: 'needs-check' }).artifact).toMatchObject({ whenTooSmall: 'needs-check', maxEnlargement: 1.25 });
+  // The saved Look records the choice.
+  const version = await newProjectMethodVersion(chosen, 'test-model');
+  const saved = parseStoredGeneralImageMethodVersion(JSON.parse(JSON.stringify(version)))!;
+  expect(saved.definition.artifact).toMatchObject({ whenTooSmall: 'keep-size', maxEnlargement: 1.5, keepSizeMinFill: KEEP_SIZE_MIN_FILL });
+  expect(handBuiltSettingsOf(saved)).toMatchObject({ whenTooSmall: 'keep-size', maxEnlargement: 1.5 });
+});
+
+it('holds a too-small sample under the engine’s Look and writes it at its own size once the person allows smaller', async () => {
+  const authored = await engineAuthoredLook();
+  const held = await runLocalMethod(authored, smallProduct());
+  expect(held).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'] } });
+  // Raising the limit alone (1.5x) is still short of the ~1.6x this product needs.
+  const raised = await runLocalMethod(withPersonSizeChoice(authored, { maxEnlargement: 1.5 }), smallProduct());
+  expect(raised.receipt.failures).toEqual(['source-enlargement-required']);
+  const written = await runLocalMethod(withPersonSizeChoice(authored, { whenTooSmall: 'keep-size', maxEnlargement: 1.5 }), smallProduct());
+  expect(written.receipt.failures).toEqual([]);
+  expect(written).toMatchObject({ status: 'checks-passed', candidate: { width: 1200, height: 1200, transform: { scale: 1 } },
+    receipt: { derived: { marginAdjusted: true, enlargement: 1 } } });
+}, 20_000);
