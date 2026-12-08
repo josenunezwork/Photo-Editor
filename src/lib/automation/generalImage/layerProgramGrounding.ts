@@ -249,19 +249,15 @@ export async function groundLayerProgramQueries(
   const fringeGrowth: (FringeGrowthReceipt & { readonly id: PartId })[] = [];
   const nonProtectSkippedLayerIds = new Set<string>();
   let skipReframe = false;
-  for (const entry of program.queries) {
-    signal.throwIfAborted();
+  type QueryPlan = ReturnType<typeof planQuery>;
+  const planQuery = (entry: (typeof program.queries)[number]) => {
     const affected = allLayers.filter(layer => layerReferencesPart(layer, entry.id));
-    const framed = program.reframe?.kind === 'frame' && program.reframe.subject
-      && exprReferencesPart(program.reframe.subject, entry.id);
+    const framed = Boolean(program.reframe?.kind === 'frame' && program.reframe.subject
+      && exprReferencesPart(program.reframe.subject, entry.id));
     const targets = affected.filter(layer => {
       const target = primaryGroundingRef(layer.where);
       return target && 'part' in target && target.part === entry.id;
     });
-    if (reuseQuery?.(entry.id, affected, Boolean(framed))) {
-      resolvedIds.push(entry.id);
-      continue;
-    }
     // A hardware protection query is referenced through protect, not the primary target.
     const recolorProtection = entry.query.kind === 'auto-hardware'
       && affected.find(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface');
@@ -280,17 +276,55 @@ export async function groundLayerProgramQueries(
       && !layer.over && ('inpaint' in layer.source || ('op' in layer.source
         && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))));
     const scope = queryScope(entry.query);
+    const context = {
+      intent, goal: layerGoal,
+      ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
+      ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
+      ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
+      ...(entry.query.kind === 'find' && targets.length > 0 ? { primaryTarget: true as const } : {}),
+      ...(removalTarget ? { removalTarget: true as const } : {}),
+    };
+    return { affected, framed, targets, scope, context };
+  };
+  // Opt-in only: a resolver that declares its queries independent has the unscoped ones started together.
+  // Outcomes are still folded in program order, so the result equals the serial run.
+  const plans = new Map<(typeof program.queries)[number], QueryPlan>();
+  const reuseAnswers = new Map<(typeof program.queries)[number], boolean>();
+  const started = new Map<(typeof program.queries)[number], Promise<GroundedQueryOutcome>>();
+  const planOf = (entry: (typeof program.queries)[number]) => {
+    let plan = plans.get(entry);
+    if (!plan) plans.set(entry, plan = planQuery(entry));
+    return plan;
+  };
+  const reuses = (entry: (typeof program.queries)[number]) => {
+    let answer = reuseAnswers.get(entry);
+    if (answer === undefined) {
+      const { affected, framed } = planOf(entry);
+      reuseAnswers.set(entry, answer = Boolean(reuseQuery?.(entry.id, affected, framed)));
+    }
+    return answer;
+  };
+  if ((resolver as { independentQueries?: true }).independentQueries === true && program.queries.length > 1) {
+    for (const entry of program.queries) {
+      signal.throwIfAborted();
+      const { scope, context } = planOf(entry);
+      if ((scope && 'part' in scope) || reuses(entry)) continue;
+      const pending = (async () => resolver(entry, signal, context))();
+      pending.catch(() => undefined);
+      started.set(entry, pending);
+    }
+  }
+  for (const entry of program.queries) {
+    signal.throwIfAborted();
+    const { affected, framed, targets, scope, context } = planOf(entry);
+    if (reuses(entry)) {
+      resolvedIds.push(entry.id);
+      continue;
+    }
     const cascadeSkipped = scope && 'part' in scope && ungrounded.has(scope.part);
     let outcome = cascadeSkipped
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
-      : await resolver(entry, signal, {
-        intent, goal: layerGoal,
-        ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
-        ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
-        ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
-        ...(entry.query.kind === 'find' && targets.length > 0 ? { primaryTarget: true as const } : {}),
-        ...(removalTarget ? { removalTarget: true as const } : {}),
-      });
+      : await (started.get(entry) ?? resolver(entry, signal, context));
     if (outcome.kind === 'resolved' && atlas && !framed && !scopeIds.has(entry.id)
       && affected.every(layer => !exprReferencesPart(layer.where, entry.id))
       && protectionConsumesScope(entry, affected, atlas)) {
