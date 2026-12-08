@@ -8,7 +8,7 @@ import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from '.
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 
-import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentLinks as links, projectDocumentsAtOpen, projectDocumentMatchesOpenHead,
+import { detachedProjectPhotos, getProjectDocumentLink, observeLocalProjectWrites, projectDocumentLinks as links, projectDocumentsAtOpen, projectDocumentMatchesOpenHead,
   useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 
 export { getProjectDocumentLink, projectPhotoIsStale, type ProjectDocumentLink } from './projectDocumentLinkState';
@@ -39,6 +39,7 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
   detachedProjectPhotos.delete(documentId);
   const remembered = { ...link, ...(projectName ? { projectName } : {}), ...(link.head ? { head: { ...link.head } } : {}) };
   if (atOpen && !links.has(documentId) && document?.id === documentId) projectDocumentsAtOpen.set(document, remembered);
+  observeLocalProjectWrites();
   links.set(documentId, remembered);
   useProjectDocumentLinkStore.setState(state => ({ epoch: state.epoch + 1 }));
   if (!observingPhotoHistory) {

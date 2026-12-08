@@ -515,6 +515,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Pure, UI-free image kernels split out of agent-image-task so both chunks stay well under the 425 kB per-chunk ceiling without cycles.
   ...([
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
+    // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
+    'src/lib/automation/generalImage/cylinderSurface.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
