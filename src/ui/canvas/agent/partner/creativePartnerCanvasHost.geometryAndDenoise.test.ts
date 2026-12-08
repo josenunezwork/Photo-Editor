@@ -5,7 +5,7 @@ import {
   planDocumentGeometry,
   type DocumentGeometryOperation,
 } from '@/lib/document/documentGeometry';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -241,7 +241,7 @@ function createRealSessionHarness(options: {
 
   useEditorStore.getState().setResourceBridge(bridge);
 
-  const commitDocumentGeometry = vi.fn(async (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => {
+  const commitDocumentGeometry = vi.fn(async (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document, _fitViewport?: boolean, historyLabel?: string) => {
     const state = useEditorStore.getState();
     const before = state.document;
     if (!before || operation.kind !== 'crop') return;
@@ -264,7 +264,7 @@ function createRealSessionHarness(options: {
     const nextSnapshot = { width: after.width, height: after.height, data: nextPixels };
     layerStore.set('base', nextSnapshot);
     const witness = state.commitCompletedDocumentResourceCommand(
-      operation.angle ? 'Straighten' : 'Crop Image',
+      historyLabel ?? (operation.angle ? 'Straighten' : 'Crop Image'),
       before,
       after,
       () => { layerStore.set('base', nextSnapshot); },
@@ -542,10 +542,13 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     }
 
     // Keep commits exactly one History command and updates document dimensions.
+    // The crop Keep's History step carries the name Ask's surface gave it, as every other Ask Keep does.
     const review = h.session.client.getView().publicationReview!;
-    const keepRes = await h.session.keep(review);
+    const release = nameCreativeAssignmentKeepV1(h.session.client.getView().currentDraft!.graph, 'Ask: Cropped to 16:9');
+    const keepRes = await h.session.keep(review).finally(release);
     if (keepRes.code !== 'committed') throw new Error('Expected a committed Keep.');
     expect(keepRes.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
+    expect(useEditorStore.getState().history.undoStack.at(-1)!.label).toBe('Ask: Cropped to 16:9');
     expect(h.commitDocumentGeometry).toHaveBeenCalledTimes(1);
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore + 1);
     expect(useEditorStore.getState().document!.height).toBeLessThan(300);
@@ -915,5 +918,57 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(h.session.client.getView().publicationReview).toBeNull();
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
     expect(useEditorStore.getState().document!.width).toBe(80);
+  });
+});
+
+describe('Undo of a marked-area Keep through the canvas host', () => {
+  const keptArea = async () => {
+    const width = 17, height = 11;
+    const h = createRealSessionHarness({ width, height });
+    const mask = new Float32Array(width * height);
+    for (let x = 3; x <= 8; x++) mask[4 * width + x] = 1;
+    const document = { ...useEditorStore.getState().document!, selection: createSelectionFromMask(width, height, mask, 2) };
+    useEditorStore.setState({ document });
+    expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
+    expect(h.session.client.dispatch({ type: 'submit', text: 'make this area much brighter', context: h.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    const kept = h.session.client.getView().currentDraft!.graph;
+    expect(kept.regions).toHaveLength(1);
+    expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+    const snapshot = h.session.peekRestorableKeep?.() ?? null;
+    const depth = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
+    return { h, document, kept, snapshot, depth };
+  };
+
+  it('brings the kept edit back as the draft on the same area, and keeping it again is one History step', async () => {
+    const { h, document, kept, snapshot, depth } = await keptArea();
+    expect(snapshot).not.toBeNull();
+    expect(await h.session.restoreUndoneKeep?.(snapshot)).toBe(true);
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    const restored = h.session.client.getView().currentDraft!.graph;
+    // The same edit on the same area: only the area's binding is new, because the restored photo is a new source.
+    const strip = (graph: typeof kept) => graph.operations.map(({ scope: _scope, ...value }) => value);
+    expect(strip(restored)).toEqual(strip(kept));
+    expect(restored.regions).toHaveLength(1);
+    expect(restored.regions[0]!.maskDigest).toBe(kept.regions[0]!.maskDigest);
+    expect(restored.regions[0]!.source).toEqual(h.session.client.getView().source);
+    expect(restored.operations.every(op => op.scope.kind === 'region' && op.scope.regionId === restored.regions[0]!.regionId)).toBe(true);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+  });
+
+  it('stays a plain Undo when the selection the Keep used has changed', async () => {
+    const { h, document, snapshot } = await keptArea();
+    const other = new Float32Array(17 * 11);
+    other.fill(1, 0, 30);
+    const changed = { ...document, selection: createSelectionFromMask(17, 11, other, 0) };
+    useEditorStore.setState({ document: changed });
+    expect(await h.session.admitSource(changed)).toEqual({ code: 'admitted' });
+    expect(await h.session.restoreUndoneKeep?.(snapshot)).toBe(false);
+    expect(h.session.client.getView().currentDraft).toBeNull();
   });
 });
