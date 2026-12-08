@@ -47,6 +47,7 @@ import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
 import { auditPaidNeighbours, paidNeighbourIds } from './paidNeighbourAttacks';
+import { runPaidPipelineDryRun } from './paidPipelineDryRun';
 
 const exec = promisify(execFile);
 
@@ -58,6 +59,7 @@ export const RUNTIME_GATE_CHECK_IDS = [
   'typecheck-scripts',
   'guard-ratchet',
   'paid-carrier-cassette-replay',
+  'paid-pipeline-dry-run',
 ] as const;
 
 export type RuntimeGateCheckId = typeof RUNTIME_GATE_CHECK_IDS[number];
@@ -1313,6 +1315,30 @@ export async function runPaidCarrierCassetteReplayCheck(
   });
 }
 
+/**
+ * $0 end-to-end paid removal dry run (paidPipelineDryRun): the real brief, request, Gemini adapter (stubbed fetcher, captured
+ * POST JSON) and composition on synthetic live-shaped photos. Fails on any live-10 class: the target unnamed or named twice,
+ * a mask image that is not the gate's geometry, a reframed reply composed, a ring, stipple or drift on the written core,
+ * a pixel changed outside the zone, or a call reaching the provider host.
+ */
+export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResult> {
+  return timed('paid-pipeline-dry-run', async (): Promise<CheckOutcome> => {
+    const report = await runPaidPipelineDryRun();
+    const accepted = report.scenarios.filter(item => item.outcome === 'accepted').length;
+    const executed = {
+      scenarios: report.scenarios.length,
+      posts: report.scenarios.reduce((sum, item) => sum + item.posts, 0),
+      acceptedReplies: accepted,
+      refusedReplies: report.scenarios.length - accepted,
+      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2).length,
+    };
+    const metrics = { networkCalls: report.networkCalls, issues: report.issues.length };
+    if (executed.posts !== report.scenarios.length) return { reason: `Paid dry run sent ${executed.posts} POSTs for ${report.scenarios.length} scenarios.`, executed, metrics };
+    if (report.issues.length > 0) return { reason: `Paid pipeline dry run: ${report.issues.join('; ')}.`, executed, metrics };
+    return { reason: null, executed, metrics };
+  });
+}
+
 async function runGuardRatchetCheck(
   repo: string,
   options: Readonly<{ baseRef: string; checkCommit?: string }>,
@@ -1508,6 +1534,9 @@ export async function runRuntimeGate(options: RunRuntimeGateOptions): Promise<Ru
     }
     if (selected.has('paid-carrier-cassette-replay')) {
       tasks.push(runPaidCarrierCassetteReplayCheck().then(res => { results.set(res.id, res); }));
+    }
+    if (selected.has('paid-pipeline-dry-run')) {
+      tasks.push(runPaidPipelineDryRunCheck().then(res => { results.set(res.id, res); }));
     }
     if (selected.has('guard-ratchet')) {
       tasks.push(runGuardRatchetCheck(repo, { baseRef, checkCommit: options.checkCommit }).then(res => { results.set(res.id, res); }));
