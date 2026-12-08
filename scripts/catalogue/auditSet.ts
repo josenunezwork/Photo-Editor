@@ -12,7 +12,7 @@ import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { batchInput, batchRead, refuseHeldOutPath } from './batchJournal';
-import { deriveSetTarget, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
+import { deriveSetTarget, SET_TARGET_LONG_EDGES, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
 import { atomic, directory, message, outputPath } from './storage';
 
 /** Rows measured by default; each is one full decode, so a 300-photo folder costs 48 decodes, not 300. */
@@ -130,16 +130,40 @@ async function folderImages(requested: string): Promise<{ input: string; names: 
 }
 
 /**
+ * The one rule for unreadable headers, shared by the audit and the release default: unreadable headers are ignored and
+ * the readable ones decide. An empty result means no header was readable (the audit then derives from decoded
+ * samples; the release default keeps 2000 px).
+ */
+export function readableFolderEdges(longEdges: readonly (number | null)[]): number[] {
+  return longEdges.filter((edge): edge is number => edge !== null);
+}
+
+/**
  * The one canvas derivation for a folder whose photos are not decoded: `deriveSetTarget`'s cohort rule (25th
  * percentile of the qualifying long edges, snapped down to a standard size) over header-only long edges. The canvas
- * size depends on `folderLongEdges` alone, so neutral sample rows give the same edge a decoded sample would. An empty
- * list or an unreadable header keeps today's 2000 px default.
+ * size depends on the readable edges alone, so neutral sample rows give the same edge a decoded sample would.
+ * Unreadable headers are ignored (`readableFolderEdges`); an empty list, or none readable, keeps the 2000 px default.
  */
 export function folderCanvasEdge(longEdges: readonly (number | null)[]): number {
-  if (!longEdges.length || longEdges.some(edge => edge === null)) return 2000;
+  const readable = readableFolderEdges(longEdges);
+  if (!readable.length) return 2000;
   const white: Raster = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
   const samples = [0, 1, 2].map(i => measureCatalogueSetRow({ photoId: `neutral-${i}`, raster: white }));
-  return deriveSetTarget(samples, { folderLongEdges: longEdges as readonly number[] }).target.height;
+  return deriveSetTarget(samples, { folderLongEdges: readable }).target.height;
+}
+
+/**
+ * The $0 advice for a source too small for the set canvas. A canvas is only offered when the source can fill it within
+ * the enlargement limit; below the smallest canvas the honest advice is a cleaner original.
+ */
+export function tooSmallUnlock(edge: number, maxEnlargement: number): string {
+  const reach = edge * maxEnlargement;
+  const fit = [...SET_TARGET_LONG_EDGES].reverse().find(size => size <= reach);
+  if (fit === undefined) {
+    const smallest = SET_TARGET_LONG_EDGES[0];
+    return `Needs a cleaner original (at least ${Math.ceil(smallest / maxEnlargement)} px on the long edge for the smallest frame, ${smallest} px), or keep the native size (whenTooSmall: keep-size).`;
+  }
+  return `Keep the native size (whenTooSmall: keep-size) or fit a ${fit} px canvas.`;
 }
 
 /** Measures a folder, derives its target from samples, and lists the rows that drift from the set, with reasons. */
@@ -170,10 +194,10 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
 
   const notes: string[] = [];
   const sampleRows = evenlySpaced(rows, SET_TARGET_MAX_SAMPLES);
-  const known = [...headerEdges.values()].filter((edge): edge is number => edge !== null);
+  const known = readableFolderEdges([...headerEdges.values()]);
   let target = null as CatalogueSetTarget | null;
   if (sampleRows.length >= SET_TARGET_MIN_SAMPLES) {
-    target = deriveSetTarget(sampleRows, known.length === headerEdges.size ? { folderLongEdges: known } : {});
+    target = deriveSetTarget(sampleRows, known.length ? { folderLongEdges: known } : {});
   } else notes.push(`Only ${sampleRows.length} photo(s) could be measured; ${SET_TARGET_MIN_SAMPLES} are needed to derive a target.`);
   if (names.length > rows.length + unreadable.length) {
     notes.push(`Measured ${rows.length} of ${names.length} photos (--limit ${limit}); size drift covers every photo.`);
@@ -202,7 +226,7 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
       if (edge === null || edge === undefined || edge * target.target.maxEnlargement >= canvas) continue;
       const e = entry(name);
       e.reasons.push(`source long edge ${edge} px needs more than ${target.target.maxEnlargement}x to fill ${canvas} px`);
-      e.unlocks.push(`Keep the native size (whenTooSmall: keep-size) or fit a ${[1000, 1200, 1600, 2000].reverse().find(s => s <= edge) ?? 1000} px canvas.`);
+      e.unlocks.push(tooSmallUnlock(edge, target.target.maxEnlargement));
     }
   }
   for (const name of names) {
@@ -240,7 +264,21 @@ export function formatAuditTable(audit: CatalogueSetAudit): string {
   return lines.join('\n');
 }
 
-export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]';
+export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]\n'
+  + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N])\n'
+  + 'Local, read-only unless --out is given: derives the Look target for a flat folder of PNG/JPEG originals and lists the\n'
+  + 'photos that drift from the set. The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
+
+/** Runs `audit-set` for either entry point (`catalogue:prepare` and `method`); `--help` prints the usage and exits 0. */
+export async function runAuditSetCommand(
+  args: readonly string[],
+  io: { readonly out: (line: string) => void; readonly err: (line: string) => void } = { out: console.log, err: console.error },
+): Promise<void> {
+  if (args.some(arg => arg === '--help' || arg === '-h')) { io.out(AUDIT_SET_USAGE); return; }
+  const audit = await auditCatalogueSet(parseAuditSetArgs(args));
+  io.err(formatAuditTable(audit));
+  io.out(JSON.stringify(audit, null, 2));
+}
 
 export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
   const values = new Map<string, string>();

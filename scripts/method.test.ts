@@ -133,3 +133,17 @@ it.concurrent('rejects a source JSON file above 1 MB before parsing it', async (
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/--sources.*1 MB/);
 });
+
+it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit runs', async () => {
+  const help = await cli(['audit-set', '--help']);
+  expect(help.code).toBe(0);
+  expect(help.stdout).toContain('audit-set --in DIR');
+  const root = await mkdtemp(join(tmpdir(), 'method-audit-'));
+  roots.push(root);
+  const photo = localMethodPixels();
+  const png = encodeRgba8Png({ ...photo, data: photo.rgba });
+  for (const name of ['a.png', 'b.png', 'c.png']) await writeFile(join(root, name), png);
+  const result = await cli(['audit-set', '--in', root]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ schema: 'catalogue-set-audit-v1', count: 3 });
+});
