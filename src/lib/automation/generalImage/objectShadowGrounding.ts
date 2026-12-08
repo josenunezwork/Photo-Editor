@@ -54,7 +54,7 @@ interface ShadowMeasure {
   readonly components: readonly (readonly number[])[];
 }
 
-export function detectAttachedObjectShadow(input: Readonly<{
+type ShadowInput = Readonly<{
   source: Source;
   core: Uint8Array;
   protectedMask?: Uint8Array | null;
@@ -65,15 +65,54 @@ export function detectAttachedObjectShadow(input: Readonly<{
    * Given explicitly, the reach is fixed.
    */
   maxReach?: number;
-}>): AttachedObjectShadow | null {
+}>;
+
+/** Width of the lit surround ring measured just beyond the reach (see `measureShadow`). */
+const SURROUND_RING = 8;
+
+/**
+ * Measured on a window around the core: every read is within the furthest reach plus the surround ring of the core
+ * (the reflection within its flanks and one object height below it), so the result is identical to the whole frame.
+ */
+export function detectAttachedObjectShadow(input: ShadowInput): AttachedObjectShadow | null {
+  return detectShadow(input, true);
+}
+
+/** Test-only: the same measure run on the whole frame, the reference the windowed run must equal bit for bit. */
+export function detectAttachedObjectShadowWholeFrame(input: ShadowInput): AttachedObjectShadow | null {
+  return detectShadow(input, false);
+}
+
+function detectShadow(input: ShadowInput, windowed: boolean): AttachedObjectShadow | null {
   const { source, core, protectedMask, bound } = input;
   const { width, height, data } = source;
   const n = width * height;
   if (core.length !== n || data.length < n * 4) return null;
-  let coreCount = 0;
-  for (let i = 0; i < n; i++) if (core[i]! >= 128) coreCount++;
-  if (coreCount < 16) return null;
+  const box = coreBox(core, width, height, 128);
+  if (box.count < 16) return null;
+  // Reach constants come from the frame, never from the window.
   const baseReach = input.maxReach ?? Math.max(8, Math.min(40, Math.round(0.05 * Math.min(width, height))));
+  const cap = input.maxReach === undefined
+    ? Math.max(baseReach, Math.min(MAX_ADAPTIVE_REACH, Math.round(MAX_ADAPTIVE_REACH_FRACTION * Math.min(width, height))))
+    : baseReach;
+  if (!windowed) return detectOnGrid(source, core, protectedMask, bound, baseReach, cap, input.maxReach === undefined);
+  // The distance field and surround reach `cap + SURROUND_RING` from the core; the reflection reads its flanks
+  // (`REFLECTION_FLANK` < the ring) and at most one core height below the contact line.
+  const margin = cap + SURROUND_RING;
+  const view = frameWindow(width, height, box, margin, margin, Math.max(margin, box.y1 - box.y0 + 1));
+  const crop = cropGrid(source, view);
+  const found = detectOnGrid(
+    crop.source, crop.plane(core)!, crop.plane(protectedMask), crop.plane(bound), baseReach, cap, input.maxReach === undefined,
+  );
+  if (!found) return null;
+  return { ...found, mask: crop.expand(found.mask) };
+}
+
+function detectOnGrid(
+  source: Source, core: Uint8Array, protectedMask: Uint8Array | null | undefined, bound: Uint8Array | null | undefined,
+  baseReach: number, cap: number, adaptive: boolean,
+): AttachedObjectShadow | null {
+  const n = source.width * source.height;
   const admissible = (i: number) => (!bound || bound[i]! > 0) && !protectedMask?.[i];
 
   const base = measureShadow(source, core, admissible, protectedMask, baseReach);
@@ -85,8 +124,7 @@ export function detectAttachedObjectShadow(input: Readonly<{
     ratioSum += base.ratio[i]!;
   }
   let reach = baseReach;
-  if (input.maxReach === undefined && shadowPixels) {
-    const cap = Math.max(baseReach, Math.min(MAX_ADAPTIVE_REACH, Math.round(MAX_ADAPTIVE_REACH_FRACTION * Math.min(width, height))));
+  if (adaptive && shadowPixels) {
     reach = extendShadow(source, core, admissible, protectedMask, base, cap, mask, (i, r) => { shadowPixels++; ratioSum += r; });
   }
   pixels = shadowPixels;
@@ -102,6 +140,66 @@ export function detectAttachedObjectShadow(input: Readonly<{
     mask, pixels, reflectionPixels, reach,
     meanRatio: shadowPixels ? Math.round(ratioSum / shadowPixels * 1000) / 1000 : 1,
   };
+}
+
+interface GridBox { readonly count: number; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+
+/** Count and inclusive bounding box of the pixels of `plane` at or above `threshold`, or set in `also`. */
+function coreBox(plane: Uint8Array, width: number, height: number, threshold: number, also?: Uint8Array): GridBox {
+  let count = 0, x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (plane[row + x]! < threshold && !also?.[row + x]) continue;
+      count++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+  }
+  return { count, x0, y0, x1, y1 };
+}
+
+interface FrameWindow { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** `box` grown by `side` left and right, `up` above and `down` below, clipped to the frame. */
+function frameWindow(width: number, height: number, box: GridBox, side: number, up: number, down: number): FrameWindow {
+  const x = Math.max(0, box.x0 - side), y = Math.max(0, box.y0 - up);
+  return { x, y, width: Math.min(width, box.x1 + side + 1) - x, height: Math.min(height, box.y1 + down + 1) - y };
+}
+
+/** A window of the frame as its own grid, with planes cut to it and a mask on it put back on the frame. */
+function cropGrid(source: Source, view: FrameWindow) {
+  const { width, height } = source;
+  const whole = view.x === 0 && view.y === 0 && view.width === width && view.height === height;
+  const plane = <T extends Uint8Array | null | undefined>(values: T): T => {
+    if (!values || whole) return values;
+    const out = new Uint8Array(view.width * view.height);
+    for (let y = 0; y < view.height; y++) {
+      const from = (view.y + y) * width + view.x;
+      out.set(values.subarray(from, from + view.width), y * view.width);
+    }
+    return out as T;
+  };
+  let cropped: Source = source;
+  if (!whole) {
+    const data = new Uint8Array(view.width * view.height * 4);
+    for (let y = 0; y < view.height; y++) {
+      const from = ((view.y + y) * width + view.x) * 4;
+      data.set(source.data.subarray(from, from + view.width * 4), y * view.width * 4);
+    }
+    cropped = { width: view.width, height: view.height, data };
+  }
+  const expand = (mask: Uint8Array): Uint8Array => {
+    if (whole) return mask;
+    const out = new Uint8Array(width * height);
+    for (let y = 0; y < view.height; y++) {
+      out.set(mask.subarray(y * view.width, (y + 1) * view.width), (view.y + y) * width + view.x);
+    }
+    return out;
+  };
+  return { source: cropped, plane, expand };
 }
 
 /** A measured shadow joins a local removal matte only when it is at least this dark against the surface beside it. */
@@ -127,9 +225,27 @@ export interface AttachedShadowConfidence {
  * most `CONFIDENT_SHADOW_MAX_CORE_MULTIPLE` times the object's area. A reflection-only mask is not darker and
  * stays out. Everything here is measured on the given source grid.
  */
-export function measureAttachedShadowConfidence(input: Readonly<{
-  source: Source; core: Uint8Array; shadow: Uint8Array;
-}>): AttachedShadowConfidence {
+export function measureAttachedShadowConfidence(input: ConfidenceInput): AttachedShadowConfidence {
+  const { source, core, shadow } = input;
+  const { width, height, data } = source;
+  if (core.length !== width * height || shadow.length !== width * height || data.length < width * height * 4) {
+    return measureConfidence(input);
+  }
+  // Every read is the object, its shadow, or within `CONFIDENCE_RING_PX` of the shadow: a window that far around both.
+  const box = coreBox(core, width, height, 128, shadow);
+  if (!box.count) return measureConfidence(input);
+  const crop = cropGrid(source, frameWindow(width, height, box, CONFIDENCE_RING_PX, CONFIDENCE_RING_PX, CONFIDENCE_RING_PX));
+  return measureConfidence({ source: crop.source, core: crop.plane(core), shadow: crop.plane(shadow) });
+}
+
+/** Test-only: the same measure run on the whole frame, the reference the windowed run must equal. */
+export function measureAttachedShadowConfidenceWholeFrame(input: ConfidenceInput): AttachedShadowConfidence {
+  return measureConfidence(input);
+}
+
+type ConfidenceInput = Readonly<{ source: Source; core: Uint8Array; shadow: Uint8Array }>;
+
+function measureConfidence(input: ConfidenceInput): AttachedShadowConfidence {
   const { source, core, shadow } = input;
   const { width, height, data } = source;
   const n = width * height;
@@ -194,7 +310,7 @@ function measureShadow(
 ): ShadowMeasure {
   const { width, height, data } = source;
   const n = width * height;
-  const ring = 8;
+  const ring = SURROUND_RING;
 
   // 8-connected distance from the core, out to the surround ring.
   const distance = new Int16Array(n).fill(-1);
