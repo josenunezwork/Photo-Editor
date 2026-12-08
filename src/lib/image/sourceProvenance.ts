@@ -26,7 +26,7 @@ export async function createRasterSourceProvenance(
       type: sourceMediaType(file),
       byteSize: file.size,
       lastModified: validTimestamp(file.lastModified) ? file.lastModified : null,
-      fingerprint: known ? { algorithm: 'sha-256', value: known } : await fingerprintBytes(content ?? await file.arrayBuffer()),
+      fingerprint: known ? { algorithm: 'sha-256', value: known } : await fingerprintBytes(content ?? await file.arrayBuffer(), () => file.arrayBuffer()),
     },
     capabilities: {
       pixelStorage: 'embedded',
@@ -143,7 +143,14 @@ function sourceMediaType(file: File): string {
   return extension && inferred[extension] ? inferred[extension] : 'application/octet-stream';
 }
 
-async function fingerprintBytes(buffer: ArrayBuffer): Promise<RasterSourceProvenance['original']['fingerprint']> {
+/**
+ * `digest` copies the bytes before it returns, so a caller may hand the buffer to a worker straight after
+ * this starts. The fallback runs later; if the buffer was handed over by then, it reads the file again.
+ */
+async function fingerprintBytes(
+  buffer: ArrayBuffer,
+  reread: () => Promise<ArrayBuffer>,
+): Promise<RasterSourceProvenance['original']['fingerprint']> {
   const subtle = globalThis.crypto?.subtle;
 
   if (subtle) {
@@ -156,7 +163,9 @@ async function fingerprintBytes(buffer: ArrayBuffer): Promise<RasterSourceProven
     }
   }
 
-  return { algorithm: 'fnv1a-32', value: fnv1a32(new Uint8Array(buffer)) };
+  // A handed-over (detached) buffer reports no bytes; an empty file reads back empty, so this is exact.
+  const bytes = buffer.byteLength === 0 ? await reread() : buffer;
+  return { algorithm: 'fnv1a-32', value: fnv1a32(new Uint8Array(bytes)) };
 }
 
 function bytesToHex(bytes: Uint8Array): string {

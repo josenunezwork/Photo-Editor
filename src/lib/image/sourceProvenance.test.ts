@@ -53,6 +53,21 @@ describe('raster source provenance', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('still fingerprints a file whose bytes were handed to a worker before a failed digest fell back', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('blocked'));
+    const intact = await createRasterSourceProvenance(file, 'open', await file.arrayBuffer());
+
+    const content = await file.arrayBuffer();
+    const pending = createRasterSourceProvenance(file, 'open', content);
+    structuredClone(content, { transfer: [content] });
+    expect(content.byteLength).toBe(0);
+
+    expect((await pending).original.fingerprint).toEqual(intact.original.fingerprint);
+    expect(intact.original.fingerprint.algorithm).toBe('fnv1a-32');
+    vi.restoreAllMocks();
+  });
+
   it('infers a useful media type when the browser did not provide one', async () => {
     const provenance = await createRasterSourceProvenance(new File(['x'], 'scan.JPEG'), 'open');
 

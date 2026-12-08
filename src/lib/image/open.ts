@@ -11,7 +11,7 @@ import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
@@ -193,9 +193,12 @@ async function openImageFileInternal(
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
   const request = { file, ...target, preview: false };
+  // A worker decode takes over the bytes read above (transferred, not copied) instead of reading the file
+  // again; everything this thread needs from them was taken already, and the fallbacks below run only
+  // when there is no worker, in which case nothing was handed over.
   const workerSurface = await (options.decodeSurface
     ? options.decodeSurface(request, sourceBytes)
-    : (options.decodeWorker ?? decodeImageInWorker)(request))
+    : (options.decodeWorker ?? decodeImageInWorker)({ ...request, bytes: sourceBytes }))
     // TIFF has no browser decoder below, so without a worker it decodes on this thread.
     ?? (isTiffSignature(sourceBytes) ? await decodeTiffOnThisThread(request, sourceBytes) : null);
   // Without a worker: exact PNG pixels, then the browser decoder, then an `<img>` drawn to a canvas.
@@ -246,11 +249,13 @@ async function decodeFullResolutionBitmap(
   target: FittedTarget,
   sourceBytes: Uint8Array,
   previewPaint: Promise<void>,
+  decode: ImageWorkerDecoder,
 ): Promise<TexImageSource> {
   // The worker can decode while the preview presents. Even a fast worker must
   // leave time for that preview before handing over the full bitmap or falling
-  // back to decoding and normalizing on the main thread.
-  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false }).finally(() => previewPaint);
+  // back to decoding and normalizing on the main thread. It takes over the bytes
+  // already read for the preview's details rather than reading the file again.
+  const workerSurface = await decode({ file, ...target, preview: false, bytes: sourceBytes }).finally(() => previewPaint);
   if (workerSurface) return workerSurface.bitmap;
   return (await decodeExactPng(target, sourceBytes))?.bitmap ?? decodeWithBrowser(file, target, sourceBytes);
 }
@@ -388,8 +393,8 @@ function progressiveDecoderMime(file: File): string | null {
   return null;
 }
 
-async function decodePreviewSurface(file: File, width: number, height: number): Promise<TexImageSource> {
-  const workerSurface = await decodeImageInWorker({ file, width, height, resized: true, preview: true });
+async function decodePreviewSurface(file: File, width: number, height: number, decode: ImageWorkerDecoder): Promise<TexImageSource> {
+  const workerSurface = await decode({ file, width, height, resized: true, preview: true });
   if (workerSurface) return workerSurface.bitmap;
   const decoded = await createImageBitmap(file, { ...BROWSER_DECODE, resizeWidth: width, resizeHeight: height, resizeQuality: 'low' });
   return normalizeBitmapToSrgbSurface(decoded, width, height);
@@ -451,8 +456,33 @@ async function openWithPreview(
   const scale = PROGRESSIVE_PREVIEW_MAX_EDGE / Math.max(target.width, target.height);
   const previewWidth = Math.max(1, Math.round(target.width * scale));
   const previewHeight = Math.max(1, Math.round(target.height * scale));
+  // One worker serves the preview and then the full-size decode.
+  const session = createImageDecodeSession();
+  try {
+    return await openWithPreviewSession(file, resources, uploadPreview, dimensions, target, preserveExistingResources, {
+      session, previewWidth, previewHeight,
+    });
+  } catch (error) {
+    session.dispose();
+    throw error;
+  }
+}
+
+async function openWithPreviewSession(
+  file: File,
+  resources: ResourceManager,
+  uploadPreview: ScaledLayerUploader,
+  dimensions: { width: number; height: number },
+  target: FittedTarget,
+  preserveExistingResources: boolean | undefined,
+  { session, previewWidth, previewHeight }: {
+    session: ReturnType<typeof createImageDecodeSession>;
+    previewWidth: number;
+    previewHeight: number;
+  },
+): Promise<DecodedDocument> {
   const [preview, read] = await Promise.allSettled([
-    decodePreviewSurface(file, previewWidth, previewHeight),
+    decodePreviewSurface(file, previewWidth, previewHeight, session.decode),
     file.arrayBuffer(),
   ]);
   if (preview.status === 'rejected') throw preview.reason;
@@ -486,7 +516,7 @@ async function openWithPreview(
 
   const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
     try {
-      const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint());
+      const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint(), session.decode);
       return {
         layerId: layer.id,
         bitmap: fullBitmap,
@@ -496,6 +526,8 @@ async function openWithPreview(
       };
     } catch {
       return null;
+    } finally {
+      session.dispose();
     }
   })();
 
@@ -591,7 +623,9 @@ async function decodeUntransformedPng(bytes: Uint8Array): Promise<Rgba8Pixels | 
  * upload or Library snapshot persistence: that premultiplies and loses RGB beneath zero alpha.
  */
 function straightImageData(pixels: Rgba8Pixels): ImageData {
-  return new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
+  // A view, not a copy: the decoded pixels are read-only from here on, as on the worker path.
+  const { data } = pixels;
+  return new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), pixels.width, pixels.height, { colorSpace: 'srgb' });
 }
 
 async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
