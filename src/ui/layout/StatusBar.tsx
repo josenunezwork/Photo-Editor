@@ -28,7 +28,7 @@ import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
-import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -216,7 +216,7 @@ function StatusBarCursorField() {
 }
 
 export function StatusBar() {
-  const canvasActions = useCanvasActions();
+  const canvasActions = useCanvasActionsView();
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);

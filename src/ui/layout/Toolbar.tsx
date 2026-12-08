@@ -1,6 +1,6 @@
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import {
@@ -399,13 +399,23 @@ export function Toolbar() {
     ? focusedStopKey
     : activeStopKey;
 
-  const registerStop = (key: string) => (node: HTMLButtonElement | null) => {
-    if (node) {
-      stopRefs.current.set(key, node);
-    } else {
-      stopRefs.current.delete(key);
+  // One ref callback per stop for the rail's life, so a memoised tool button
+  // keeps equal props across renders and skips a tool switch it is not part of.
+  const stopRefCallbacks = useRef(new Map<string, (node: HTMLButtonElement | null) => void>());
+  const registerStop = useCallback((key: string) => {
+    let callback = stopRefCallbacks.current.get(key);
+    if (!callback) {
+      callback = (node: HTMLButtonElement | null) => {
+        if (node) {
+          stopRefs.current.set(key, node);
+        } else {
+          stopRefs.current.delete(key);
+        }
+      };
+      stopRefCallbacks.current.set(key, callback);
     }
-  };
+    return callback;
+  }, []);
 
   const handleToolbarBlur = (event: React.FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
@@ -427,10 +437,10 @@ export function Toolbar() {
     setFocusedStopKey(null);
   };
 
-  const handleStopFocus = (key: string, button: HTMLButtonElement) => {
+  const handleStopFocus = useCallback((key: string, button: HTMLButtonElement) => {
     setFocusedStopKey(key);
     revealToolbarStop(toolViewportRef.current, button, 'auto');
-  };
+  }, []);
 
   const handleToolbarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -559,39 +569,24 @@ export function Toolbar() {
           ref={activeMarkRef}
         />
         {directTools.map((tool) => {
-          const Icon = tool.icon;
           const meta = toolTooltipMeta(tool.id, hintContext);
-          const ariaShortcut = ariaKeyShortcut(meta.shortcut);
 
           return (
-            <Tooltip
-              content={
-                <span className="block max-w-[230px]">
-                  <span className="flex min-w-28 items-center justify-between gap-5">
-                    <span>{meta.label}</span>
-                    <span className="numeric text-secondary">{meta.shortcut}</span>
-                  </span>
-                  <span className="mt-1 block leading-4 text-secondary">{meta.hint}</span>
-                </span>
-              }
+            <ToolRailButton
+              active={document !== null && activeTool === tool.id}
+              ariaLabel={meta.ariaLabel}
+              hasDocument={document !== null}
+              hint={meta.hint}
+              icon={tool.icon}
+              id={tool.id}
               key={tool.id}
-            >
-              <IconButton
-                active={document !== null && activeTool === tool.id}
-                activeMarkOutside
-                aria-disabled={document === null}
-                aria-keyshortcuts={ariaShortcut}
-                className={clsx('relative', document === null && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
-                {...{ [GLIDE_TARGET_ATTRIBUTE]: tool.id }}
-                label={document ? meta.ariaLabel : meta.ariaLabel + '. Open or create a document to use this tool.'}
-                onClick={document ? () => setActiveTool(tool.id) : undefined}
-                onFocus={(event) => handleStopFocus(tool.id, event.currentTarget)}
-                ref={registerStop(tool.id)}
-                tabIndex={tabbableStopKey === tool.id ? 0 : -1}
-              >
-                <Icon aria-hidden="true" className="h-4 w-4" />
-              </IconButton>
-            </Tooltip>
+              label={meta.label}
+              onFocusStop={handleStopFocus}
+              onSelect={setActiveTool}
+              registerStop={registerStop}
+              shortcut={meta.shortcut}
+              tabbable={tabbableStopKey === tool.id}
+            />
           );
         })}
         {/*
@@ -711,7 +706,69 @@ export function Toolbar() {
   );
 }
 
-function ToolbarColorSwatch({
+/**
+ * One direct tool. Memoised on plain props so a tool switch re-renders only the
+ * two buttons whose pressed state changes, not every tool's tooltip tree.
+ */
+const ToolRailButton = memo(function ToolRailButton({
+  active,
+  ariaLabel,
+  hasDocument,
+  hint,
+  icon: Icon,
+  id,
+  label,
+  onFocusStop,
+  onSelect,
+  registerStop,
+  shortcut,
+  tabbable,
+}: {
+  active: boolean;
+  ariaLabel: string;
+  hasDocument: boolean;
+  hint: string;
+  icon: LucideIcon;
+  id: ToolId;
+  label: string;
+  onFocusStop: (key: string, button: HTMLButtonElement) => void;
+  onSelect: (tool: ToolId) => void;
+  registerStop: (key: string) => (node: HTMLButtonElement | null) => void;
+  shortcut: string;
+  tabbable: boolean;
+}) {
+  return (
+    <Tooltip
+      content={
+        <span className="block max-w-[230px]">
+          <span className="flex min-w-28 items-center justify-between gap-5">
+            <span>{label}</span>
+            <span className="numeric text-secondary">{shortcut}</span>
+          </span>
+          <span className="mt-1 block leading-4 text-secondary">{hint}</span>
+        </span>
+      }
+    >
+      <IconButton
+        active={active}
+        activeMarkOutside
+        aria-disabled={!hasDocument}
+        aria-keyshortcuts={ariaKeyShortcut(shortcut)}
+        className={clsx('relative', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+        {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
+        label={hasDocument ? ariaLabel : ariaLabel + '. Open or create a document to use this tool.'}
+        onClick={hasDocument ? () => onSelect(id) : undefined}
+        onFocus={(event) => onFocusStop(id, event.currentTarget)}
+        ref={registerStop(id)}
+        tabIndex={tabbable ? 0 : -1}
+      >
+        <Icon aria-hidden="true" className="h-4 w-4" />
+      </IconButton>
+    </Tooltip>
+  );
+});
+
+const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   className,
   color,
   onChange,
@@ -741,4 +798,4 @@ function ToolbarColorSwatch({
       </label>
     </Tooltip>
   );
-}
+});
