@@ -84,6 +84,7 @@ const PROMPT_SEGMENTATION_WORKER_SOURCES: readonly string[] = [
   'src/lib/segmentation/promptObjectModel.ts',
   'src/lib/segmentation/sam2PromptEncode.ts',
   'src/lib/segmentation/sam2MaskSelection.ts',
+  'src/lib/segmentation/sam2ZoomSelection.ts',
   // Ask's mark path into the selector (askAreaSegmentation.ts imports it dynamically).
   'src/ui/canvas/segmentation-lazy/askObjectSelector.ts',
 ];

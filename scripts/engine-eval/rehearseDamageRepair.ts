@@ -36,6 +36,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import {
   createGeminiFullFrameImageService,
+  GEMINI_IMAGE_DEFAULT_MODEL,
   GEMINI_IMAGE_MIN_RESERVATION_MICROS,
   selectGeminiFullFramePlan,
   type GeminiImageService,
@@ -563,7 +564,7 @@ export function synthesizeHonestSurgicalCarrier(source: Raster, mask: Raster): R
   return { width, height, data: out };
 }
 
-const HONEST_MOCK_MODEL = 'gemini-nano-banana-2.1';
+const HONEST_MOCK_MODEL = GEMINI_IMAGE_DEFAULT_MODEL;
 
 export async function createHonestMockGeminiSurgicalContext(
   signal: AbortSignal,
@@ -672,7 +673,7 @@ export async function dispatchLiveGeminiSurgicalCrop(
     request.prompt,
     useContext ? '1K' : 'auto',
     'auto',
-    false,
+    GEMINI_IMAGE_DEFAULT_MODEL,
     frameData,
     useContext,
     request.patchKind,

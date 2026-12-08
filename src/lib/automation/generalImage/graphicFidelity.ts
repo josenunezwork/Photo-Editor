@@ -316,8 +316,11 @@ export function measureGraphicFidelity(
 
   // ── Edge agreement ───────────────────────────────────────────────────────
   const edgeZone = dilate(coverage, w, h, edgeTolerance + 1);
-  const edgesL = thinEdges(lumL, w, h, edgeZone, null);
-  const edgesP = thinEdges(lumPw, w, h, edgeZone, valid);
+  // Luma cannot see an ink as light as its surface (green on amber glass): when the reference ink's luma
+  // contrast is too weak to make an edge, both edge maps are read from the colour channel that shows it best.
+  const edgeChannel = weakLumaEdgeChannel(L, B, lumL, core, n);
+  const edgesL = thinEdges(edgeChannel < 0 ? lumL : channelPlane(L, edgeChannel, n), w, h, edgeZone, null);
+  const edgesP = thinEdges(edgeChannel < 0 ? lumPw : channelPlane(Pw, edgeChannel, n), w, h, edgeZone, valid);
   const { f1: edgeF1, precision: edgePrecision, recall: edgeRecall } = edgeAgreement(edgesL, edgesP, w, h, edgeTolerance);
 
   // ── Colour per ink ───────────────────────────────────────────────────────
@@ -389,7 +392,7 @@ function refinePose(
   return { pose, value };
 }
 
-function alphaBounds(alpha: Uint8Array, width: number, height: number): Rect | null {
+export function alphaBounds(alpha: Uint8Array, width: number, height: number): Rect | null {
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (!alpha[y * width + x]) continue;
@@ -401,10 +404,10 @@ function alphaBounds(alpha: Uint8Array, width: number, height: number): Rect | n
   return x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
-interface Window { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+export interface FidelityWindow { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 
 /** Box-filter average of the window onto a w×h grid (identity when the scale is 1). */
-function downsampleRgb(image: RgbaImage, win: Window, w: number, h: number): Float32Array {
+export function downsampleRgb(image: RgbaImage, win: FidelityWindow, w: number, h: number): Float32Array {
   const out = new Float32Array(w * h * 3);
   const fx = (win.x1 - win.x0) / w, fy = (win.y1 - win.y0) / h;
   for (let y = 0; y < h; y++) {
@@ -423,7 +426,7 @@ function downsampleRgb(image: RgbaImage, win: Window, w: number, h: number): Flo
   return out;
 }
 
-function downsamplePlane(plane: Uint8Array, width: number, win: Window, w: number, h: number): Float32Array {
+export function downsamplePlane(plane: Uint8Array, width: number, win: FidelityWindow, w: number, h: number): Float32Array {
   const out = new Float32Array(w * h);
   const fx = (win.x1 - win.x0) / w, fy = (win.y1 - win.y0) / h;
   for (let y = 0; y < h; y++) {
@@ -438,13 +441,13 @@ function downsamplePlane(plane: Uint8Array, width: number, win: Window, w: numbe
   return out;
 }
 
-function luma(rgb: Float32Array, n: number): Float32Array {
+export function luma(rgb: Float32Array, n: number): Float32Array {
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) out[i] = 0.2126 * rgb[i * 3]! + 0.7152 * rgb[i * 3 + 1]! + 0.0722 * rgb[i * 3 + 2]!;
   return out;
 }
 
-function sobel(lum: Float32Array, w: number, h: number): [Float32Array, Float32Array] {
+export function sobel(lum: Float32Array, w: number, h: number): [Float32Array, Float32Array] {
   const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i = y * w + x;
@@ -518,6 +521,31 @@ function removeSpecks(mask: Uint8Array, w: number, h: number, min: number): void
 function orMasks(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.length);
   for (let i = 0; i < a.length; i++) out[i] = a[i] || b[i] ? 1 : 0;
+  return out;
+}
+
+/** Mean luma step (8-bit) between reference ink and clean plate below which luma edges are unreliable. */
+const WEAK_LUMA_CONTRAST = 48;
+
+/** -1 to keep luma; else the RGB channel (0..2) in which the reference ink stands out most from the clean plate. */
+function weakLumaEdgeChannel(L: Float32Array, B: Float32Array, lumL: Float32Array, core: Uint8Array, n: number): number {
+  const sum = [0, 0, 0, 0];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (!core[i]) continue;
+    count++;
+    sum[3]! += Math.abs(lumL[i]! - (0.2126 * B[i * 3]! + 0.7152 * B[i * 3 + 1]! + 0.0722 * B[i * 3 + 2]!));
+    for (let c = 0; c < 3; c++) sum[c]! += Math.abs(L[i * 3 + c]! - B[i * 3 + c]!);
+  }
+  if (count === 0 || sum[3]! / count >= WEAK_LUMA_CONTRAST) return -1;
+  let best = -1, bestSum = sum[3]!;
+  for (let c = 0; c < 3; c++) if (sum[c]! > bestSum) { bestSum = sum[c]!; best = c; }
+  return best;
+}
+
+function channelPlane(rgb: Float32Array, channel: number, n: number): Float32Array {
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = rgb[i * 3 + channel]!;
   return out;
 }
 

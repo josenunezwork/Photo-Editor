@@ -49,6 +49,7 @@ import {
 import { cropGeminiFocusWindow, prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
 import {
   createGeminiFullFrameImageService,
+  GEMINI_IMAGE_NANO_BANANA_2_1_MODEL,
   GEMINI_IMAGE_MIN_RESERVATION_MICROS,
   selectGeminiFullFramePlan,
 } from '../generalImageWorker/geminiImageService';
@@ -602,6 +603,8 @@ async function runAskDryRunCheck(options: {
     imageSize: 'auto',
     focusWindow: 'auto',
     allowApprovedReference: true,
+    // The pilot's carriers are 2.1 canvases (DEFAULT_MODELS.gemini); the service is pinned to the same model.
+    model: GEMINI_IMAGE_NANO_BANANA_2_1_MODEL,
     fetcher: mockFetch,
   });
   const signal = new AbortController().signal;
@@ -940,6 +943,7 @@ async function runProofStage(options: {
     imageSize: 'auto',
     focusWindow: 'auto',
     allowApprovedReference: true,
+    model: GEMINI_IMAGE_NANO_BANANA_2_1_MODEL,
     fetcher: options.mode === 'live' ? liveArchivingFetch : dryRunFetch,
   });
 

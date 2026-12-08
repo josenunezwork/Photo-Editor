@@ -576,6 +576,11 @@ export function AskAreaCanvasOverlay({
       void pickObjectAtPoint({
         // Read only when the worker does not already hold this revision's pixels.
         sample: () => sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE),
+        // Read only for a zoom window, and only while the photo is still the revision this click was made on.
+        sampleAt: (edge) => {
+          const doc = useEditorStore.getState().document;
+          return doc?.id === binding.documentId && doc.revision === binding.revision ? sampleMergedPixels(edge) : null;
+        },
         sampleKey: askAreaPickSampleKey(binding),
         onNoSample: () => { noPixels = true; },
         docWidth: openDocument.width,
@@ -696,6 +701,7 @@ export function AskAreaCanvasOverlay({
         return pickObjectAtPoint({
           // Read only when the worker does not already hold this revision's pixels.
           sample: () => (current() ? sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE) : null),
+          sampleAt: (edge) => (current() ? sampleMergedPixels(edge) : null),
           sampleKey: askAreaPickSampleKey({ documentId: stroke.docId, revision: stroke.revision }),
           docWidth: stroke.width, docHeight: stroke.height, docX: seed.x, docY: seed.y,
           documentId: stroke.docId, signal,

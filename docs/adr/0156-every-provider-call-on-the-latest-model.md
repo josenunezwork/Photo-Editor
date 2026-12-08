@@ -24,7 +24,7 @@ ids stay accepted wherever a person may have saved or configured one, and record
 | Gemini best-of ranker | `gemini-3.8-flash` | `gemini-4-carbon` |
 | Gemini fast planning profile, companion default, canaries | `gemini-3.5-flash-lite`, thinking `minimal` | `gemini-4-carbon`, thinking `low` |
 | Gemini reasoning profile, Agent Run, hosted turn | `gemini-3.6-flash` | `gemini-4-carbon` |
-| Gemini image edit | `gemini-nano-banana-2.1` | unchanged (already newest) |
+| Gemini image edit | `gemini-nano-banana-2.1` | unchanged (already newest); `gemini-nano-banana-3` from 2026-12-08 (see below) |
 | Gemini API version | `v1beta` | `v1` |
 | Claude council: reasoning / balanced / fast | `claude-opus-5` / `claude-sonnet-5` / `claude-haiku-4-5` | `claude-fable-5-2` on every tier, effort high / medium / low |
 | Claude CLI planner | `claude-opus-5-5` | `claude-fable-5-2` |
@@ -54,6 +54,40 @@ forced `tool_choice`, so a required tool call is now sent as `auto`.
   released model (retirement no sooner than 2027-11-09, later than every other current model).
   https://platform.claude.com/docs/en/api/migration-2026-10-21 for the API version. No Anthropic key is in the
   photo-editor profile, so no Anthropic list call was made.
+
+## Amendment 2026-12-08: Gemini image edit moves to Nano Banana 3
+
+The owner moved the Gemini image default to `gemini-nano-banana-3` once the models list showed it. Facts read on
+2026-12-08: `GET v1beta/models/gemini-nano-banana-3` gives inputTokenLimit 131,072 (2.1: 65,536), outputTokenLimit
+65,536, thinking, `generateContent`, `countTokens` and `batchGenerateContent`. https://aistudio.google.com/docs/pricing
+(entry `gemini-nano-banana-3`): $1.50 input, $7.50 text and thinking output, $30 image output per million tokens;
+1,120 tokens ($0.0336) per 1K image, 1,680 ($0.0504) at 2K, 3,780 ($0.113) at 4K, 11,340 ($0.3402) at 8K; batch is
+half. https://aistudio.google.com/docs/image-generation: thinking levels minimal, medium (default) and high; up to 14
+reference images; its own 1K and 2K canvas table, which differs from 2.1 for every ratio except 1:1, 1:4 and 4:1
+(for example 3:2 is 1248x832, 4:5 is 895x1120, both confirmed live). The Interactions endpoint rejects
+`max_output_tokens` for this model ("not supported for this model", live), so the service omits it for Nano Banana 3
+only; the pre-check keeps 2.1's output and thinking allowance and settlement accepts reported usage up to the model's
+own output limit, so a larger reply settles at its real cost as an overage. Holds are unchanged ($1.50 full photo,
+$0.15 regional floor); the full-photo bound rises from $0.62 to $0.81 with the larger input limit. Nano Banana 3 calls
+carry the execution revision suffix `-nb3-v1`. `gemini-nano-banana-2.1` stays priced and admitted
+(`--gemini-image-model nano-banana-2.1`), on its own canvases and bodies, so a saved configuration still runs. The
+offline pilot and catalogue clean-plate scripts still name 2.1 with their own fixed 1K carrier table.
+
+Review follow-up, same day. Without an output cap the regional quote is no longer a bound, so the Nano Banana 3 price
+row carries its own measured allowance. Thought tokens on 34 live 1K regional calls: minimal (removal, clean plate)
+327 to 1,174, median about 400; medium (surgical repair, add-integrate, outpaint frame, three calls each) 669 to 1,639,
+median 1,066. Output always equalled the image tokens exactly. The row allows 4,096 thought tokens at minimal and
+6,144 at medium (over 3x the observed maximum) and 1,536 unclassified output tokens (2.1 keeps 0 / 1,536 and 3,072).
+Regional quotes are $0.119 / $0.135 at 1K and $0.149 / $0.164 at 2K (minimal / medium), inside the unchanged $0.15 and
+$0.20 holds. Minimal is already the lowest level the model accepts and stays on removal, clean plate, relight and
+harmonise; surgical repair, add-integrate and outpaint frame stay on medium, because they synthesise structure and no
+study shows minimal is good enough for them. The true worst case is the output limit: about $0.52 at 1K and $0.54 at
+2K if the excess is thinking (up to about $1.97 if it were billed as image output). Nothing refuses on that; a charge
+above the hold settles at its real cost as an overage and the ledger refuses the next call it no longer fits. Totals
+that parse with a broken breakdown settle as actual at the larger of input + output at the image rate + thinking at
+the text rate, and the quote; only usage with no parseable totals settles at the quote. All 24 Nano Banana 3 canvases
+(14 at 1K, 10 at 2K) were confirmed live. Size checks read the execution revision without its `-nb3-vN` model suffix
+(`geminiTransportRevision`), so the automatic-size Nano Banana 3 service still steps large regional crops up to 2K.
 
 ## Consequences
 

@@ -33,7 +33,7 @@ import {
   cropGeminiFocusWindow, GEMINI_AVOID_BISECT_MIN_PIXELS, geminiPlaneComponentBoxes, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   type GeminiFocusWindow,
 } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
 import { detectPaidPatchKind } from '../generalImageWorker/paidPatchPrompt';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -227,7 +227,7 @@ function turnResult(request: GeneralImageModelRequest, proposal: GeneralImagePro
 
 // ── Paid image service ($0: the real Gemini adapter over a stub fetcher) ──
 
-const SYNTH_GEMINI_MODEL = 'gemini-nano-banana-2.1';
+const SYNTH_GEMINI_MODEL = GEMINI_IMAGE_DEFAULT_MODEL;
 /** The per-call ceiling the synthetic Gemini service reports; the person's task allowance is set from it. */
 export const SYNTH_PAID_CALL_CEILING_MICROS = GEMINI_IMAGE_MIN_RESERVATION_MICROS;
 type WirePart = { type: string; text?: string; data?: string };
@@ -281,7 +281,7 @@ function plannedFocus(request: GeneralImageServiceRequest): GeminiFocusWindow | 
   const avoid = soft ? geminiPlaneComponentBoxes(soft, width, height, 1, GEMINI_AVOID_BISECT_MIN_PIXELS) : undefined;
   const cropOnly = request.cropOnly === true;
   const plan = selectGeminiFullFramePlan(width, height, mask, request.prompt, cropOnly && request.quality === 'low' ? '1K' : 'auto',
-    'auto', false, source, cropOnly, request.patchKind ?? detectPaidPatchKind(request.prompt), avoid);
+    'auto', SYNTH_GEMINI_MODEL, source, cropOnly, request.patchKind ?? detectPaidPatchKind(request.prompt), avoid);
   return plan?.focus ?? null;
 }
 

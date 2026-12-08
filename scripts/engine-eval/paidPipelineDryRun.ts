@@ -34,12 +34,12 @@ import {
   prepareGeminiFullFrameMask,
   type GeminiFocusWindow,
 } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 
 const W = 1200, H = 900;
 /** Wire part boxes are on the scene model's 0..10,000 grid. */
 const G = SCENE_MODEL_GRID;
-const MODEL = 'gemini-nano-banana-2.1';
+const MODEL = GEMINI_IMAGE_DEFAULT_MODEL;
 const PROVIDER_HOST = /generativelanguage\.googleapis\.com/u;
 /**
  * A short plug lead: a thin diagonal core (the mask gate alone would keep a mask image for it) whose relight-fattened zone
@@ -341,7 +341,7 @@ export async function runPaidPipelineDryRunScenario(
 
   // The carrier the service will plan (same inputs); checked below against the source image it really sent.
   const avoid = geminiPlaneComponentBoxes(softRgba, W, H, 1, GEMINI_AVOID_BISECT_MIN_PIXELS);
-  const plan = selectGeminiFullFramePlan(W, H, maskRgba, request.prompt, '1K', 'auto', false, scene.source, true, request.patchKind, avoid);
+  const plan = selectGeminiFullFramePlan(W, H, maskRgba, request.prompt, '1K', 'auto', MODEL, scene.source, true, request.patchKind, avoid);
   if (!plan?.focus) return { name: scenario.name, issues: ['the synthetic crop has no regional focus plan'], outcome: 'refused', refusal: null, posts: 0, sentImages: 0, targetMentions: null, instruction: null, metrics: {} };
   const focus = plan.focus;
   reply = renderReply(scenario.reply, scene.truth, focus);

@@ -1,4 +1,4 @@
-# Draft: Method sets corner marks aside before counting products; Prepare's logo check resumes from its answers
+# ADR 0234 — Draft: Method sets corner marks aside before counting products; Prepare's logo check resumes from its answers
 
 Decided by the batchlogo lane (Claude Opus 5.5), 2026-12-08, under the delegated product-decision rule and the
 owner's standing decision that the catalogue removes corner logos.

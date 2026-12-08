@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest';
+
+import { captureRawTextureSnapshot } from './gl/rawTextureSnapshot';
+import type { Texture } from './gl/texture';
+import { IncrementalResourceCheckpoint, type ResidentCheckpointTargets } from './incrementalResourceCheckpoint';
+
+const RGBA16F = 0x881a;
+const RGBA8 = 0x8058;
+const RGBA = 0x1908;
+const FLOAT = 0x1406;
+const UNSIGNED_BYTE = 0x1401;
+const MAX_BYTES = 64 * 1024 * 1024;
+
+/** A texture whose pixels live in a typed array in WebGL row order (row 0 is the bottom row). */
+interface FakeTexture {
+  handle: WebGLTexture;
+  width: number;
+  height: number;
+  internalFormat: number;
+  format: number;
+  type: number;
+  storageMutationGeneration: number;
+  pixels: Float32Array | Uint8Array;
+}
+
+function fakeTexture(width: number, height: number, mask = false): FakeTexture {
+  const pixels = mask ? new Uint8Array(width * height * 4) : new Float32Array(width * height * 4);
+  for (let index = 0; index < pixels.length; index += 1) pixels[index] = mask ? index % 251 : index / 7;
+  return {
+    handle: {} as WebGLTexture,
+    width,
+    height,
+    internalFormat: mask ? RGBA8 : RGBA16F,
+    format: RGBA,
+    type: mask ? UNSIGNED_BYTE : FLOAT,
+    storageMutationGeneration: 0,
+    pixels,
+  };
+}
+
+/** Paints `value` into a top-down rectangle, the space the compositor reports region edits in. */
+function paint(texture: FakeTexture, rect: { x: number; y: number; w: number; h: number }, value: number): void {
+  for (let row = rect.y; row < rect.y + rect.h; row += 1) {
+    const glRow = texture.height - 1 - row;
+    for (let column = rect.x; column < rect.x + rect.w; column += 1) {
+      texture.pixels.fill(value, (glRow * texture.width + column) * 4, (glRow * texture.width + column) * 4 + 4);
+    }
+  }
+}
+
+/** A context without fence sync, so captures take the blocking path and need no PBO emulation. */
+function fakeGl(textures: () => readonly FakeTexture[]): { gl: WebGL2RenderingContext; onRead: { hook: (() => void) | null } } {
+  let attached: FakeTexture | null = null;
+  const onRead = { hook: null as (() => void) | null };
+  const gl = {
+    COLOR_ATTACHMENT0: 0x8ce0, FLOAT, HALF_FLOAT: 0x140b, FRAMEBUFFER: 0x8d40, FRAMEBUFFER_BINDING: 0x8ca6,
+    FRAMEBUFFER_COMPLETE: 0x8cd5, NO_ERROR: 0, PACK_ALIGNMENT: 0x0d05, RGBA, RGBA16F, RGBA8, RED: 0x1903,
+    R16F: 0x822d, R8: 0x8229, TEXTURE_2D: 0x0de1, UNSIGNED_BYTE, VIEWPORT: 0x0ba2,
+    bindFramebuffer: () => undefined,
+    checkFramebufferStatus: () => 0x8cd5,
+    createFramebuffer: () => ({}) as WebGLFramebuffer,
+    deleteFramebuffer: () => undefined,
+    framebufferTexture2D: (_target: number, _attachment: number, _kind: number, handle: WebGLTexture) => {
+      attached = textures().find((texture) => texture.handle === handle) ?? null;
+    },
+    getError: () => 0,
+    getParameter: (key: number) => (key === 0x0ba2 ? new Int32Array([0, 0, 1, 1]) : key === 0x0d05 ? 4 : null),
+    isContextLost: () => false,
+    pixelStorei: () => undefined,
+    viewport: () => undefined,
+    readPixels: (x: number, y: number, width: number, height: number, _format: number, _type: number, out: Float32Array | Uint8Array) => {
+      const source = attached!;
+      for (let row = 0; row < height; row += 1) {
+        const start = ((y + row) * source.width + x) * 4;
+        out.set(source.pixels.subarray(start, start + width * 4), row * width * 4);
+      }
+      onRead.hook?.();
+    },
+  };
+  return { gl: gl as unknown as WebGL2RenderingContext, onRead };
+}
+
+function harness() {
+  const resources = new Map<string, { texture: FakeTexture; mask?: FakeTexture }>();
+  const revisions = new Map<string, number>();
+  const all = () => [...resources.values()].flatMap((resource) => (resource.mask ? [resource.texture, resource.mask] : [resource.texture]));
+  const { gl, onRead } = fakeGl(all);
+  const checkpoint = new IncrementalResourceCheckpoint();
+  const targets = (): ResidentCheckpointTargets => ({
+    byteLength: all().reduce((sum, texture) => sum + texture.pixels.byteLength, 0),
+    resources: [...resources].map(([id, resource]) => ({
+      id,
+      texture: resource.texture as unknown as Texture,
+      mask: resource.mask as unknown as Texture | undefined,
+    })),
+    selection: null,
+  });
+  const revisionOf = (id: string) => revisions.get(id) ?? 0;
+  const capture = () => checkpoint.capture(gl, targets, revisionOf, MAX_BYTES);
+  /** Region edit as the compositor reports it: note the region, then advance the revision. */
+  const regionEdit = (id: string, kind: 'layer' | 'mask', rect: { x: number; y: number; w: number; h: number }, value: number) => {
+    const resource = resources.get(id)!;
+    paint(kind === 'mask' ? resource.mask! : resource.texture, rect, value);
+    checkpoint.noteRegion(id, kind, rect, revisionOf(id));
+    revisions.set(id, revisionOf(id) + 1);
+  };
+  /** Whole-texture edit: the revision advances with no region. */
+  const fullEdit = (id: string, value: number) => {
+    const texture = resources.get(id)!.texture;
+    paint(texture, { x: 0, y: 0, w: texture.width, h: texture.height }, value);
+    revisions.set(id, revisionOf(id) + 1);
+  };
+  /** Asserts the incremental snapshot equals a fresh full capture of every texture. */
+  const expectEqualsFullCapture = (snapshot: Awaited<ReturnType<typeof capture>>['snapshot']) => {
+    expect(snapshot.resources.map((resource) => resource.id)).toEqual([...resources.keys()]);
+    for (const captured of snapshot.resources) {
+      const resource = resources.get(captured.id)!;
+      const full = captureRawTextureSnapshot(gl, resource.texture as unknown as Texture, 'resource-color', MAX_BYTES);
+      expect(captured.source).toEqual(full);
+      if (resource.mask) {
+        expect(captured.mask).toEqual(captureRawTextureSnapshot(gl, resource.mask as unknown as Texture, 'resource-mask', MAX_BYTES));
+      } else {
+        expect(captured.mask).toBeNull();
+      }
+    }
+  };
+  return { capture, checkpoint, expectEqualsFullCapture, fullEdit, onRead, regionEdit, resources, revisions, revisionOf };
+}
+
+const LAYER_BYTES = 8 * 6 * 4 * 4;
+
+describe('incremental context checkpoint', () => {
+  it('reads everything once, then nothing while nothing changes', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6), mask: fakeTexture(8, 6, true) });
+
+    const first = await h.capture();
+    expect(first.stats).toEqual({ bytesRead: LAYER_BYTES * 2 + 8 * 6 * 4, texturesKept: 0, texturesPatched: 0, texturesRead: 3 });
+    h.expectEqualsFullCapture(first.snapshot);
+
+    const second = await h.capture();
+    expect(second.stats).toEqual({ bytesRead: 0, texturesKept: 3, texturesPatched: 0, texturesRead: 0 });
+    h.expectEqualsFullCapture(second.snapshot);
+  });
+
+  it('re-reads only the edited rectangle, at the right rows, and leaves other layers alone', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    // Two dabs near the top edge: a row flip in the wrong direction would refresh the bottom rows instead.
+    h.regionEdit('a', 'layer', { x: 1, y: 0, w: 2, h: 1 }, -3);
+    h.regionEdit('a', 'layer', { x: 4, y: 1, w: 1, h: 1 }, -5);
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: 4 * 2 * 4 * 4, texturesKept: 1, texturesPatched: 1, texturesRead: 0 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('keeps the colour texture when only the mask was painted', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6), mask: fakeTexture(8, 6, true) });
+    await h.capture();
+
+    h.regionEdit('a', 'mask', { x: 2, y: 4, w: 3, h: 2 }, 9);
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: 3 * 2 * 4, texturesKept: 1, texturesPatched: 1, texturesRead: 0 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('reads the whole layer after an edit that reported no region', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    h.fullEdit('a', 2);
+    const next = await h.capture();
+    expect(next.stats.texturesRead).toBe(1);
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('reads the whole layer when a regionless edit sits between region edits', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    h.regionEdit('a', 'layer', { x: 0, y: 0, w: 1, h: 1 }, -1);
+    h.fullEdit('a', 4);
+    h.regionEdit('a', 'layer', { x: 7, y: 5, w: 1, h: 1 }, -2);
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: LAYER_BYTES, texturesKept: 0, texturesPatched: 0, texturesRead: 1 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('reads the whole layer when a regionless edit follows the region edits', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    h.regionEdit('a', 'layer', { x: 0, y: 0, w: 1, h: 1 }, -1);
+    h.fullEdit('a', 4);
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: LAYER_BYTES, texturesKept: 0, texturesPatched: 0, texturesRead: 1 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('reads the whole layer when its texture was replaced or re-uploaded under an unchanged revision', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    const replacement = fakeTexture(8, 6);
+    replacement.pixels.fill(11);
+    h.resources.set('a', { texture: replacement });
+    let next = await h.capture();
+    expect(next.stats.texturesRead).toBe(1);
+    h.expectEqualsFullCapture(next.snapshot);
+
+    replacement.pixels.fill(12);
+    replacement.storageMutationGeneration += 1;
+    next = await h.capture();
+    expect(next.stats.texturesRead).toBe(1);
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('does not mistake a restarted revision counter for the tail of an earlier region run', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.revisions.set('a', 5);
+    h.regionEdit('a', 'layer', { x: 0, y: 0, w: 1, h: 1 }, -1);
+    h.regionEdit('a', 'layer', { x: 1, y: 0, w: 1, h: 1 }, -1);
+
+    // The layer is disposed and its id reused: the counter restarts and climbs past the old run.
+    h.checkpoint.forget('a');
+    h.revisions.set('a', 6);
+    await h.capture();
+    h.fullEdit('a', 3);
+    h.regionEdit('a', 'layer', { x: 2, y: 2, w: 1, h: 1 }, -4);
+    const next = await h.capture();
+    expect(next.stats.texturesRead).toBe(1);
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('commits nothing when a layer changes while reads are pending, then recovers', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    h.regionEdit('a', 'layer', { x: 0, y: 0, w: 2, h: 2 }, -1);
+    h.onRead.hook = () => {
+      h.onRead.hook = null;
+      h.fullEdit('b', 8);
+    };
+    await expect(h.capture()).rejects.toThrow('changed during async checkpoint capture');
+
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: 2 * 2 * 4 * 4 + LAYER_BYTES, texturesKept: 0, texturesPatched: 1, texturesRead: 1 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('drops layers that left the resource map and reads new ones whole', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    await h.capture();
+
+    h.resources.delete('a');
+    h.resources.set('c', { texture: fakeTexture(4, 4) });
+    const next = await h.capture();
+    expect(next.stats).toEqual({ bytesRead: 4 * 4 * 4 * 4, texturesKept: 1, texturesPatched: 0, texturesRead: 1 });
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+});

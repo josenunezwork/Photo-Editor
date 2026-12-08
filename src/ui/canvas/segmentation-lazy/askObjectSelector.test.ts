@@ -86,6 +86,19 @@ describe('Ask marks on the on-device object selector', () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
+  it('offers the larger photo for zoom windows only when the document is larger than the work size', async () => {
+    const readAt = vi.fn((maxEdge: number) => ({ width: Math.min(3000, maxEdge), height: Math.min(2000, maxEdge * 2 / 3), data: new Uint8Array(Math.min(3000, maxEdge) * Math.min(2000, maxEdge * 2 / 3) * 4) }));
+    const small = boxClient({ x0: 0, y0: 0, x1: 2, y1: 2 });
+    await selectAskObject({ ...base(small), readAt });
+    expect(small.select.mock.calls[0]![0].source).toBeUndefined();
+    const large = boxClient({ x0: 0, y0: 0, x1: 2, y1: 2 });
+    await selectAskObject({ ...base(large), docWidth: 3000, docHeight: 2000, readAt });
+    expect(readAt).not.toHaveBeenCalled();
+    const source = large.select.mock.calls[0]![0].source!;
+    expect(await source(3072)).toMatchObject({ width: 3000, height: 2000 });
+    expect(readAt).toHaveBeenCalledWith(3072);
+  });
+
   it('stops asking for the rest of the session once the person cancels the download', async () => {
     const client = boxClient({ x0: 0, y0: 0, x1: 2, y1: 2 });
     declineAskObjectSelector();
