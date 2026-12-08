@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3e67608f9a58a15d2ac84d74897058c2282f362e",
-  "editorRevision": "3e67608f9a58a15d2ac84d74897058c2282f362e",
+  "qualifiedBase": "c943d85284dc2999927c75379f868c5a5306d07f",
+  "editorRevision": "c943d85284dc2999927c75379f868c5a5306d07f",
   "files": [
     {
       "path": "index.html",
@@ -1471,8 +1471,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "c499422663741a1171f56780c399c57d3ff6ac4a14a797b9a16d5c7e0c49bb7b",
-      "bytes": 42374
+      "sha256": "4cfac7b3e5d2e9d39433fe8543ab26b9510bcdc6d3cd2ba08ca4ec4b219d1452",
+      "bytes": 42405
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
@@ -2821,8 +2821,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
-      "sha256": "03433d03899beb137a634df0e97e9cd5132ac71f90d106c8c3ac0d6663feaa67",
-      "bytes": 54015
+      "sha256": "ed8df245861a851ef0c5fc5b77bba70a2b8cee6d875ad26e941383d5997b98c7",
+      "bytes": 53809
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgress.ts",
@@ -6496,8 +6496,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "0861d4673486abeba4709a40aa607b3b22bca555520e59cbc36b09107a1cbaac",
-      "bytes": 35440
+      "sha256": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da",
+      "bytes": 35731
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
@@ -6571,8 +6571,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/workerRefusalReasons.ts",
-      "sha256": "34433a4b3448679ae22caccaff73ed4f03d09a2bb76007c3a397670c2614a0ae",
-      "bytes": 6089
+      "sha256": "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7",
+      "bytes": 6577
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
