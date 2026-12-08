@@ -277,6 +277,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // PNGs; admit valid [0, 1] alpha with visible interior coverage while keeping multi-layer S4 opaque.
   const singleLayerCutoutCandidate = shape.layers.length === 1
     && (simpleSource || (topology?.code === 'topology-supported' && topology.tier === 'S2' && !shape.layers[0]!.locked));
+  // A kept "transparent background" is an opaque photo under Ask's transparent subject-safe fill. Re-admitting it
+  // (after a selection or any other change that ends the bound session) must accept the alpha that fill makes;
+  // without this the continued session refused every later request on that photo.
+  const keptTransparentBackdrop = shape.layers.some(layer => layer.visible && layer.type === 'adjustment'
+    && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
+    && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
 
   const tier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
   // The immutable source is the photo without the selection; `sourceModel` still binds the live one.
@@ -330,7 +336,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const baselineMasksCurrent = () => baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation);
   const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
     width: original.width, height: original.height, storage, localPreview: true,
-    allowTranslucent: singleLayerCutoutCandidate, requireVisibleAlpha: singleLayerCutoutCandidate,
+    allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+    requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop,
     isCurrent: () => ports.readEnvironment()?.document === original });
   if (!streamedSource) return null;
   let sourceDigest = streamedSource.nativeDigest;
