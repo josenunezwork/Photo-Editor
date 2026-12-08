@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { canvasPresentationHeld } from '@/lib/shell/canvasPresentationHold';
 import { useAskKeep } from './useAskKeep';
 
 /** "Undo that" on a draft leaves the draft's operations in place at zero: the photo shows as it was. */
@@ -23,5 +24,26 @@ describe('Ask Keep on a draft that changes nothing', () => {
     const undone = renderHook(() => useAskKeep({ view: zeroed(view), onKeep: vi.fn(), progressing: false }));
     expect(undone.result.current.samePhoto).toBe(true);
     expect(undone.result.current.canKeep).toBe(false);
+  });
+});
+
+describe('Ask Keep holds the draft on the photo while it settles', () => {
+  it('holds the canvas from the click until the Keep settles, kept or refused', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    for (const settle of ['resolve', 'reject'] as const) {
+      let finish!: () => void; let fail!: () => void;
+      const onKeep = vi.fn(() => new Promise<void>((resolve, reject) => { finish = resolve; fail = () => reject(new Error('refused')); }));
+      const hook = renderHook(() => useAskKeep({ view, onKeep, progressing: false }));
+      expect(canvasPresentationHeld()).toBe(false);
+      act(() => hook.result.current.keep());
+      expect(onKeep).toHaveBeenCalledOnce();
+      expect(canvasPresentationHeld()).toBe(true);
+      // A second Keep while the first settles is refused and opens no second hold.
+      act(() => hook.result.current.keep());
+      expect(onKeep).toHaveBeenCalledOnce();
+      await act(async () => { if (settle === 'resolve') finish(); else fail(); });
+      expect(canvasPresentationHeld()).toBe(false);
+      hook.unmount();
+    }
   });
 });

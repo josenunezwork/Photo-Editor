@@ -156,6 +156,11 @@ describe('display loss', () => {
     expect(guard).toBeGreaterThan(start);
     expect(guard).toBeLessThan(CANVAS_VIEW.indexOf('shouldEvaluatePixelProvenance(', start));
     expect(guard).toBeLessThan(forward);
+    // A Keep's presentation hold shows a frozen draft frame: a press then must not reach a tool either.
+    const held = CANVAS_VIEW.indexOf('if (canvasPresentationHeld()) {', start);
+    expect(held).toBeGreaterThan(guard);
+    expect(held).toBeLessThan(CANVAS_VIEW.indexOf('shouldEvaluatePixelProvenance(', start));
+    expect(held).toBeLessThan(forward);
   });
 
   it('loads every lazy canvas surface through the retryable boundary', () => {
