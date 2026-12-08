@@ -14,17 +14,19 @@
 
 </div>
 
-### See it in two minutes
+### See it in ninety seconds
 
 <a href="./docs/readme/showcase.mp4">
-  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a saved look reviews eight supplier photos on one white background" width="800" />
+  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a split wipe takes eight mismatched supplier photos to one white look" width="800" />
 </a>
 
-**[Watch the full showcase video (2:12, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on one
-messy photo, one look applied to an eight-photo catalogue, and the layered editor. It is a real,
-unstaged recording: the image engine planned with Gemini 4 Hydrogen through the Antigravity CLI (`agy`), and
-waits are sped up as labelled. Every photo was generated for the video with paid image generation, so no real
-products or brands appear.
+**[Watch the full showcase video (1:29, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
+single messy photos, a suggested look run across an eight-photo catalogue, and the layered editor. It is a
+real, unstaged recording: every result is the app's own output from that take. The image engine planned with
+Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
+photo was generated for the video with paid image generation, so no real products or brands appear.
+
+[Full quality (2880×1800, 60 fps, 42 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
@@ -88,7 +90,7 @@ walk the whole flow first.
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds, ready for one look" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds. Above the grid the page suggests a white look tried on three sample photos, before and after, with chips for size, background, room and a soft shadow" width="800" />
 </a>
 
 ### Project methods: one edit for a whole catalogue
