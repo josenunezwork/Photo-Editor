@@ -17,7 +17,7 @@ import {
 } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
-import { GHOST, TINTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
@@ -69,6 +69,9 @@ export interface CatalogueBandHandlers {
   readonly onExport: () => void;
   readonly onExportChanged: () => void;
   readonly onDismissNewPhotos: () => void;
+  /** Keep All Ready for one finished run, from the band. Absent where the page cannot keep. */
+  readonly onKeepReady?: (jobId: string, opener: HTMLButtonElement) => void;
+  readonly onStopKeep?: () => void;
 }
 
 /**
@@ -86,17 +89,20 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
-  const waitingDestination = primary?.kind === 'waiting' ? primary.waiting.destination : null;
+  const waitingDestination = primary?.kind === 'waiting' ? primary.waiting.destination
+    : primary?.kind === 'keep-ready' ? primary.review.destination : null;
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
-  const disabled = primary?.kind === 'stop-import' || primary?.kind === 'stop-export'
-    ? primary.disabled : exportKind && primaryDisabled;
+  const disabled = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
+    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready') && primaryDisabled;
+  const review = primary?.kind === 'keep-ready' ? primary.review : null;
+  const checks = model.secondaryChecks;
   const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
 
-  const button = primary ? <button type="button" className={TINTED}
+  const button = primary ? <button type="button" className={primary.kind === 'keep-ready' ? PRIMARY : TINTED}
     aria-label={primary.kind === 'export-changed' ? primary.ariaLabel : undefined}
     data-catalogue-band-primary={primary.kind}
-    data-project-method-review-open={waitingDestination?.kind === 'review' ? 'true' : undefined}
+    data-project-method-review-open={primary.kind === 'waiting' && waitingDestination?.kind === 'review' ? 'true' : undefined}
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
     disabled={disabled}
@@ -108,6 +114,8 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
         case 'stop-export': handlers.onStopExport(); return;
         case 'export': handlers.onExport(); return;
         case 'export-changed': handlers.onExportChanged(); return;
+        case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget); return;
+        case 'stop-keep': handlers.onStopKeep?.(); return;
       }
     }}>{primary.label}</button> : null;
 
@@ -119,11 +127,19 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
       data-project-waiting={waitingDestination ? '' : undefined}
       data-project-new-photos={isNewPhotos ? '' : undefined}>
       <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${TONE[model.tone]}`} data-catalogue-band-dot />
-      <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}
+      <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         <span>{model.headline}</span>
-        {model.secondary ? <span className="text-secondary"> · {model.secondary}</span> : null}
+        {model.secondary && !checks ? <span className="text-secondary"> · {model.secondary}</span> : null}
       </p>
+      {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
+      {checks ? <>
+        <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
+        <button type="button" aria-label={COPY.openChecks(checks.label)} className={`${GHOST} px-1.5 underline underline-offset-4`}
+          data-catalogue-band-checks="true"
+          onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
+        <span className="flex-1" />
+      </> : null}
       <span className="flex shrink-0 items-center gap-1">
         {sections.length > 0 ? <Popover.Root>
           <Popover.Trigger asChild>
@@ -148,6 +164,8 @@ export function CatalogueBand({ model, details, primaryDisabled = false, handler
           aria-label={waitingDestination.arrivals ? PROJECT_CARD_COPY.dismissNewPhotos : PROJECT_CARD_COPY.dismissPhotosToTry}
           className="focus-ring grid size-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:size-11"
           onClick={handlers.onDismissNewPhotos}><X aria-hidden="true" className="size-3.5" /></button> : null}
+        {review ? <button type="button" className={GHOST} data-catalogue-band-review="true" data-project-method-review-open="true"
+          onClick={event => handlers.onOpenWaiting(review.destination, event.currentTarget)}>{PROJECT_CARD_COPY.reviewWaiting}</button> : null}
         {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
           ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
           : button}

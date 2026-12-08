@@ -53,6 +53,7 @@ function signature(overrides: Partial<OverlayLiveSignature> = {}): OverlayLiveSi
     cloneAlignedOffset: null,
     quickMaskSession: null,
     quickMaskRevision: -1,
+    selectionCarry: null,
     ...overrides,
   };
 }
@@ -105,6 +106,7 @@ describe('overlay idle repaint fence — behaviour', () => {
       { cloneAlignedOffset: { x: 5, y: 6 } },
       { quickMaskSession: { revision: 1 }, quickMaskRevision: 1 },
       { quickMaskRevision: 7 },
+      { selectionCarry: { x: 3, y: 0 } },
     ];
     for (const override of moved) {
       expect(

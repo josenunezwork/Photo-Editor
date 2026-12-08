@@ -11,6 +11,7 @@ export type CatalogueStageName =
   | 'empty'
   | 'importing'
   | 'exporting'
+  | 'keeping'
   | 'running'
   | 'ready'
   | 'checking'
@@ -26,6 +27,9 @@ export type CatalogueStageName =
 export type CataloguePrimary =
   /** Opens what the old waiting strip opened: Review, Apply to N, Try again, or a cull filter. */
   | { readonly kind: 'waiting'; readonly label: string; readonly waiting: ProjectWaiting }
+  /** Keeps every ready result of one finished run, the way Review's Keep All Ready does; Review stays beside it. */
+  | { readonly kind: 'keep-ready'; readonly label: string; readonly count: number; readonly jobId: string; readonly review: ProjectWaiting }
+  | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
@@ -42,6 +46,8 @@ export interface CatalogueStage {
   readonly tone: CatalogueTone;
   readonly secondary?: string;
   readonly primary?: CataloguePrimary;
+  /** The secondary line is photos needing a check: the band makes it a button that opens them on the page. */
+  readonly secondaryChecks?: ProjectWaiting;
   readonly details: readonly CatalogueDetail[];
 }
 
@@ -68,6 +74,10 @@ export interface CatalogueStageInputs {
   readonly canChooseLook: boolean;
   /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
   readonly firstRun?: boolean;
+  /** The page can keep results (it has canvas actions), so a finished run's ready photos get Keep All Ready here. */
+  readonly canKeepReady?: boolean;
+  /** A Keep All Ready started from the band, while it runs. */
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean } | null;
 }
 
 function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
@@ -112,10 +122,11 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (delivery) details.push('delivery');
   const importNote = importResult?.needsLook ? COPY.importNeedsLook : undefined;
   const result = (stage: CatalogueStageName, headline: string, tone: CatalogueTone,
-    primary?: CataloguePrimary, secondary?: string): CatalogueStage => ({
+    primary?: CataloguePrimary, secondary?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => ({
     stage, headline, tone, details,
     ...(secondary ? { secondary } : {}),
     ...(primary ? { primary } : {}),
+    ...(secondaryChecks ? { secondaryChecks } : {}),
   });
 
   if (importing) {
@@ -126,11 +137,23 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('exporting', exportRun.label, 'active',
       { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
   }
+  if (inputs.keeping) {
+    const { done, total, stopping } = inputs.keeping;
+    return result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total), 'active',
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping });
+  }
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
+    const { destination } = waiting;
+    // Only a finished, unpaused run carries a ready count, so this never offers Keep over a run Review can resume.
+    const keepReady: CataloguePrimary | null = inputs.canKeepReady && destination.kind === 'review' && destination.section === 'ready'
+      && waiting.readyCount ? { kind: 'keep-ready', label: COPY.keepAllReady(waiting.readyCount), count: waiting.readyCount,
+        jobId: destination.jobId, review: waiting } : null;
+    const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
+      ? secondaryWaiting : undefined;
     return result(waitingStage(waiting), waiting.label, waitingTone(waiting),
-      { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting },
-      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery));
+      keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting },
+      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },

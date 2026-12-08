@@ -170,7 +170,7 @@ describe('paletteDisabledReason', () => {
   });
 
   it('sends the fill commands to the selection reason once the layer qualifies', () => {
-    for (const title of ['Content-Aware Fill', 'Smooth Fill (Poisson)']) {
+    for (const title of ['Content-Aware Fill', 'Smooth Fill']) {
       expect(paletteDisabledReason('Edit', title, { ...LIVE, activeLayer: group() })).toBe('Select a raster layer first');
       expect(paletteDisabledReason('Edit', title, { ...LIVE, activeLayer: raster({ locked: true }) }))
         .toBe('Unlock the active raster layer first');

@@ -242,7 +242,7 @@ x 100, y 60 reads:
 Feather and Border show the outer guide (`Outer guide 260 × 200 px at x 90, y 50`), and an
 adjustment that changes nothing reads `Unchanged`.
 
-Defaults are 12 px for Feather, 8 px for Grow, 8 px for Shrink, and 6 px for Border. Press **Apply**
+Defaults are 12 px for Feather, 8 px for Grow, 8 px for Shrink, and 6 px for Border. Press **Apply to Selection**
 to commit as one History step (`Feather selection`, `Grow selection`, `Shrink selection`,
 `Border selection`). The panel stays open so you can inspect the result and apply another adjustment.
 **Done** keeps the edits; use Undo to reverse them. **Save Selection…** opens the existing naming
@@ -531,7 +531,7 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 - **Cut.** **Cmd/Ctrl+X** cuts the selected pixels of the active unlocked raster layer to the
   clipboard. With no selected pixels on that layer it reports "No selected pixels on the active
   layer."; with no suitable layer, "Select an unlocked raster layer to cut pixels."
-- **Content-Aware Fill** and **Smooth Fill (Poisson)** (Edit menu) both require an unlocked raster
+- **Content-Aware Fill** and **Smooth Fill** (Edit menu) both require an unlocked raster
   layer *and* a selection, and both need surrounding pixels outside the selection to sample from.
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for
   confirmation first, naming the old and new sizes and stating that it "resets layer offsets to the
@@ -560,7 +560,7 @@ beside four buttons:
 - **Invert selection** (tooltip shows **Shift+Cmd/Ctrl+I**)
 - **Copy selection status**
 
-**Copy selection status** — also **Edit ▸ Handoff & Status ▸ Copy Selection Status**, or the
+**Copy selection status** — also **Edit ▸ Share Details ▸ Copy Selection Status**, or the
 palette search `selection bounds handoff` — puts a plain-text block on the clipboard:
 
 ```

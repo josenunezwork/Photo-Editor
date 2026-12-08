@@ -119,7 +119,7 @@ type MaskPreviewEntry =
 const defaultReadSource: ProjectMethodSourceReader = (project, id) =>
   readProjectMethodSource(project, id, { ensureReadPermission: queryOnlyReadPermission });
 
-function OriginalThumbnail({ photo, title, label }: {
+export function OriginalThumbnail({ photo, title, label }: {
   readonly photo: LibraryDocumentRef | undefined;
   readonly title: string;
   /** The frame's own label, on the photo: Original alone, Before in a pair. Omitted where a view switch names it. */

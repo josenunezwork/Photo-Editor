@@ -641,7 +641,7 @@ async function loadWithImageElement(
  */
 export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string }>): string | null {
   if (profile.source !== 'embedded' || /\bsRGB\b/i.test(profile.name)) return null;
-  return `This photo’s colours (${profile.name}) were converted to sRGB for editing.`;
+  return `This photo’s colors (${profile.name}) were converted to sRGB for editing.`;
 }
 
 function joinedImageWarnings(opened: OpenedImageDetails): string | null {

@@ -99,14 +99,14 @@ describe('channelRows', () => {
 
 describe('channelTargetSummary', () => {
   it('says plainly what a stroke will write', () => {
-    expect(channelTargetSummary(ALL_CHANNELS_TARGETED)).toBe('Strokes write every colour channel.');
+    expect(channelTargetSummary(ALL_CHANNELS_TARGETED)).toBe('Strokes write every color channel.');
     expect(channelTargetSummary(target({ green: false, blue: false }))).toBe('Strokes write Red only.');
     expect(channelTargetSummary(target({ blue: false }))).toBe('Strokes write Red and Green only.');
   });
 
   it('does not pretend an empty selection paints', () => {
     expect(channelTargetSummary(target({ red: false, green: false, blue: false })))
-      .toBe('No colour channel is selected, so strokes write nothing.');
+      .toBe('No color channel is selected, so strokes write nothing.');
   });
 });
 

@@ -13,6 +13,9 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc to cancel',
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
+  /** With an area already there, Brush refines it in place. */
+  brushRefineHint: 'Drag to add to the area · hold Alt (Option on a Mac) and drag to take away · Esc when done',
+  composerQuestion: 'What would you like to change in this area?',
   pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',

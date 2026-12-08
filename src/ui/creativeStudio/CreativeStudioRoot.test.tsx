@@ -825,7 +825,7 @@ describe('Brief brand policy', () => {
     expect(parseBrandPolicyV1(policy)).not.toBeNull();
   });
 
-  it('reports a malformed colour instead of dropping it', () => {
+  it('reports a malformed color instead of dropping it', () => {
     const { policy, error } = buildStudioBrandPolicy('#1a2b3c, #12345, rebeccapurple', '');
     expect(policy).toBeNull();
     // Named, so the operator can see which one it means.
@@ -835,18 +835,18 @@ describe('Brief brand policy', () => {
 
   it('refuses a brand the layouts could not resolve', () => {
     // The V1 grammar reads brand-primary and brand-secondary positionally, so a
-    // one-colour brand leaves the second slot unresolvable and preparation dies.
-    expect(buildStudioBrandPolicy('#1a2b3c', '').error).toContain('at least two colours');
+    // one-color brand leaves the second slot unresolvable and preparation dies.
+    expect(buildStudioBrandPolicy('#1a2b3c', '').error).toContain('at least two colors');
     // A font on its own has the same problem.
-    expect(buildStudioBrandPolicy('', 'Sofia Pro').error).toContain('at least two colours');
+    expect(buildStudioBrandPolicy('', 'Sofia Pro').error).toContain('at least two colors');
   });
 
-  it('refuses more colours than the grammar carries', () => {
+  it('refuses more colors than the grammar carries', () => {
     const nine = Array.from({ length: 9 }, (_value, index) => `#0000${index}${index}`).join(', ');
     expect(buildStudioBrandPolicy(nine, '').error).toContain('at most eight');
   });
 
-  it('allows colours with no font, because the font check is optional', async () => {
+  it('allows colors with no font, because the font check is optional', async () => {
     const { policy, error } = buildStudioBrandPolicy('#1a2b3c, #f0f0f2', '');
     expect(error).toBeNull();
     expect(policy?.allowedFontFamilies).toEqual([]);

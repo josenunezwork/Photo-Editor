@@ -1,22 +1,14 @@
 {
-  "base": "fcc13ad8dacb9c5634791c5ba33f0eb8d62491ff27c7a5f594c521215e721993",
-  "accepted": "21822aa9c16e5f71f1901b801b5478b62cf8a0d3fa82d037adf2798168d5d212",
+  "base": "06c02035d9f13f880327ea7f99eb06a25a01a4fc22c83566cf1576b6bb480c78",
+  "accepted": "e340a8442653107fc785fe4918a46293f86c4fee03fe96c82f1c83481e45d1aa",
   "declarations": [
     {
-      "lane": "edfollow",
+      "lane": "copyvoice",
       "files": [
         "src/lib/image/open.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the failure path changed: a rejected provenance read now closes the decoded bitmap before rethrowing, and the provenance promise gets a no-op catch. A successful open returns the same pixels as before, so no saved Look can change."
-    },
-    {
-      "lane": "ingestperf",
-      "files": [
-        "src/lib/library/projectDocuments.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Adds an optional per-batch hash scope to saveProjectDocumentSnapshotAtIdV1: the stored pixel-hash list is read once per import batch instead of once per photo. Without a scope the save path is unchanged. The list only decides whether a pixel resource is compressed and written or reused; a stale entry is detected before reservation and the save lists again. Stored records, resource refs and pixels are identical, so no saved Look can produce different output."
+      "reason": "One user-visible notice string changed spelling (colours to colors); no decode, colour conversion or pixel path changed, so no saved Look output or hold can differ."
     }
   ],
   "legacyIdentity": []

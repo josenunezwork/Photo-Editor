@@ -37,7 +37,7 @@ import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
+import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope } from './matteWriteScope';
 import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -1552,7 +1552,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
         ...(preserveCoverage ? { preserveCoverage: true as const } : {}),
       };
-      const scope = paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
+      // A paid zone is its own positive extent; the target's grounding box must not cut it (paidZoneWriteScope).
+      const scope = paidZone ? paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission])
+        : paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
         : extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;

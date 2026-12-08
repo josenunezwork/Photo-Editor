@@ -50,7 +50,7 @@ describe('decodeTiff on the compatibility corpus', () => {
     const entry = corpusTiffs.find((candidate) => candidate.file === file)!;
     const decoded = decodeTiff(new Uint8Array(readFileSync(join(CORPUS, file))));
     expect([decoded.width, decoded.height]).toEqual([entry.expected.width, entry.expected.height]);
-    expect(decoded.warnings).toEqual(['The embedded colour profile was not applied; the colours were read as sRGB.']);
+    expect(decoded.warnings).toEqual(['The embedded color profile was not applied; the colors were read as sRGB.']);
   });
 
   it.each(ROUND3_REFUSED.map((file) => [file] as const))('%s is refused with a typed unsupported error', (file) => {
@@ -459,7 +459,7 @@ describe('decodeTiff with an embedded ICC profile (review round 1)', () => {
     const tagged = decodeTiff(taggedBytes);
     expect(plain.warnings).toEqual([]);
     expect(tagged.warnings).toHaveLength(1);
-    expect(tagged.warnings[0]).toMatch(/colour profile .*not applied/i);
+    expect(tagged.warnings[0]).toMatch(/color profile .*not applied/i);
     expect([...tagged.data]).toEqual([...plain.data]); // same pixels: the profile is not applied in this decoder
 
     expect(extractColorProfileFromBytes(plainBytes).summary).toEqual(UNMANAGED_PROFILE);

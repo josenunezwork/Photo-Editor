@@ -94,11 +94,11 @@ export function channelTargetSummary(target: ChannelTarget): string {
   const names = (['red', 'green', 'blue'] as const).filter((channel) => target[channel]);
 
   if (names.length === 3) {
-    return 'Strokes write every colour channel.';
+    return 'Strokes write every color channel.';
   }
 
   if (names.length === 0) {
-    return 'No colour channel is selected, so strokes write nothing.';
+    return 'No color channel is selected, so strokes write nothing.';
   }
 
   const labels = names.map((channel) => CHANNEL_LABEL[channel]);

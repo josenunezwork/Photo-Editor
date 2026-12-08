@@ -100,6 +100,31 @@ describe('canvas wheel zoom', () => {
     expect(showZoomReadout).toHaveBeenCalledOnce();
   });
 
+  it('pans sideways on Shift+wheel and on a sideways wheel, without zooming', () => {
+    const photo = screen.getByTestId('photo');
+    act(() => {
+      // Shift turns an up/down wheel sideways (some platforms swap the axes themselves).
+      expect(wheel(photo, { shiftKey: true, deltaY: 40 }).defaultPrevented).toBe(true);
+      expect(wheel(photo, { shiftKey: true, deltaX: 25 }).defaultPrevented).toBe(true);
+      // A tilt wheel or a mostly sideways trackpad swipe.
+      expect(wheel(photo, { deltaX: -30, deltaY: 4 }).defaultPrevented).toBe(true);
+    });
+    expect(viewport()).toEqual({ zoom: START_ZOOM, panX: 20 - 40 - 25 + 30, panY: 10 });
+    expect(showZoomReadout).not.toHaveBeenCalled();
+  });
+
+  it('keeps zooming for a mostly vertical swipe and for Ctrl or Cmd with any delta', () => {
+    const photo = screen.getByTestId('photo');
+    act(() => { wheel(photo, { deltaX: 10, deltaY: 100 }); });
+    expect(viewport().zoom).toBeCloseTo(START_ZOOM * Math.exp(-0.15), 9);
+    const afterPlain = viewport().zoom;
+    act(() => { wheel(photo, { ctrlKey: true, shiftKey: true, deltaX: 50, deltaY: -10 }); });
+    expect(viewport().zoom).toBeGreaterThan(afterPlain);
+    const afterPinch = viewport().zoom;
+    act(() => { wheel(photo, { metaKey: true, deltaX: 80, deltaY: -100 }); });
+    expect(viewport().zoom).toBeCloseTo(afterPinch * Math.exp(0.15), 9);
+  });
+
   it('reports the applied scale when a pinch reaches the zoom limit', () => {
     act(() => { useEditorStore.getState().zoomAtPoint(0, 0, 64); });
     act(() => {
