@@ -233,3 +233,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0224 | [Draft ADR: a folder export removes the empty file it created when its write does not finish](0224-draft-adr-a-folder-export-removes-the-empty-file-it-created.md) |
 | 0225 | [Draft: one next step per engine state (lane enginepanel)](0225-draft-one-next-step-per-engine-state-lane-enginepanel.md) |
 | 0226 | [Draft ADR (perf-edit): a whole-layer filter transfers its readback; rollback is proven on the GPU](0226-draft-adr-perf-edit-a-whole-layer-filter-transfers-its.md) |
+| 0227 | [A broken dialog fails inside its own frame, not as the whole editor](0227-a-broken-dialog-fails-inside-its-own-frame-not-as-the-whole.md) |

@@ -1,4 +1,4 @@
-# ADR draft — A broken dialog fails inside its own frame, not as the whole editor
+# ADR 0227 — A broken dialog fails inside its own frame, not as the whole editor
 
 Status: draft (lane fx-recovery, 2026-12-07). Decided by the lane under the delegated product rule.
 
