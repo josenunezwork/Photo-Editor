@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c8a0776e59b5b07396c90b5d45e06079b866d552",
-  "editorRevision": "c8a0776e59b5b07396c90b5d45e06079b866d552",
+  "qualifiedBase": "5fd40270417c36bed186197fe99c82cf322b1533",
+  "editorRevision": "5fd40270417c36bed186197fe99c82cf322b1533",
   "files": [
     {
       "path": "index.html",
@@ -1571,8 +1571,8 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
-      "sha256": "d279030942e19b84185c059e9b084df56f0360953f085c72d29c113a542aff9f",
-      "bytes": 27885
+      "sha256": "985bf3eaad303c23a4b2d2624fe8389355a01f1819b1ba6a3654d98f99f96e0a",
+      "bytes": 28343
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",
@@ -1581,8 +1581,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "055258b33f235e251cfc97eeafc98f277736ddc8e055e8a10aa56aa2ad4e667b",
-      "bytes": 35010
+      "sha256": "f66fff5724758145be30d992bec8887f3e6eb46e74b86ff78a01234fd32aa2d0",
+      "bytes": 36299
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
