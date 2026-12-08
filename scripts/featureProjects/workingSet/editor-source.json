@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7fc47412746b3f0a241c9553d033b1cf50f1c6a9",
-  "editorRevision": "7fc47412746b3f0a241c9553d033b1cf50f1c6a9",
+  "qualifiedBase": "96f1cbd53942d90553f8d29210a8136b552ee7c5",
+  "editorRevision": "96f1cbd53942d90553f8d29210a8136b552ee7c5",
   "files": [
     {
       "path": "index.html",
@@ -3321,8 +3321,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "eb1cc6d46d195f70cd8604544bec2abed745a9eb9b313c88ac073bb04472dea6",
-      "bytes": 34907
+      "sha256": "717fcb94c4c62f7f637c450c06001d743e1b00a0ec7a645759ea735c14465cce",
+      "bytes": 34963
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -12906,8 +12906,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "72c07e4910c4d9e802ce8565c89c20412e8a90db53e426b07ba88b03dacefe44",
-      "bytes": 549544
+      "sha256": "8cf4816b872538adf96c0bbdf0c4c924a8f5eab0eb615968af0fa09319aaafe4",
+      "bytes": 551888
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13341,13 +13341,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "c6ac96bde455a8bb916c7952864e36e82051bdc0bd6d46e1bab7fd7c795ff2ff",
-      "bytes": 8359
+      "sha256": "1859d2f6db87df16e5cda20ee986b69e909813f0cd24d955ea4c8b1caa526fad",
+      "bytes": 12366
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "76c9e4be1e0c23ada65d89fa656c6cb574e602ca5d0b8a950f954419b423cf8c",
-      "bytes": 14188
+      "sha256": "b4a4801a8e5cf44c7e2edadf9b1a7665646989348e1c033822f041503c0c23ff",
+      "bytes": 14615
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -13406,13 +13406,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "fcb2cefdc9cdf797e2fcd675abc19c7fda548ae616fe8e68a5e22c55a0b107b4",
-      "bytes": 312026
+      "sha256": "987c5c71adacd6ec27f22ed0e94c385a087c0e731c8e34b40b96e7b53271dd71",
+      "bytes": 321225
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
-      "sha256": "a502077f329ed78dcc0824ce3a2c810f8f62dde1112423d5ab73189bd6d31caa",
-      "bytes": 6292
+      "sha256": "4737e4ba6b229392a2509c7babf8ca1ab259f6e28401e7a7344806a663005203",
+      "bytes": 7194
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasKeyboardInteraction.ts",
@@ -13506,13 +13506,13 @@
     },
     {
       "path": "src/ui/canvas/hooks/useZoomRegionGesture.ts",
-      "sha256": "50191f3403eca99c9474cdf26fb3f4f62a067eefee87dfdcdd8848c591d9a52c",
-      "bytes": 12106
+      "sha256": "35855ccbdc2fd58aabfd1e472f3edae7ab4725cf8e9cf73dc07cb31c0982ee34",
+      "bytes": 12260
     },
     {
       "path": "src/ui/canvas/hooks/zoomRegionCopy.ts",
-      "sha256": "0f842b9a7818850bce261556a7b7a95c98cfae5105da31e4ff0f3a36b2a47915",
-      "bytes": 336
+      "sha256": "42c4ceb6b5106d2ef5f751301d3732d8eb19ff791cf5bb22a051a33fd820ffc7",
+      "bytes": 330
     },
     {
       "path": "src/ui/canvas/inlineTextDraftAdmission.ts",
@@ -13566,8 +13566,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/CropActionStrip.tsx",
-      "sha256": "fb5059342667c52e68e6596eb04d03d5fc2da1015e0ed6f504606f1d2a788e3a",
-      "bytes": 9974
+      "sha256": "1767c64fe4c731556d04dcec410889fe3b4ac659932a409c02ae6e6bb2d9c5a9",
+      "bytes": 10686
     },
     {
       "path": "src/ui/canvas/overlay/InlineTextBoxControls.tsx",
@@ -13651,8 +13651,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/cropActionStripCopy.ts",
-      "sha256": "107054823f7e0a35c67a475c90ee9479bea8205877d360291857245edfa3eb6e",
-      "bytes": 1052
+      "sha256": "cf62c2d40c54427ee967c5fbe80f39faacabe0f22419cd2885aa6f2c1fe19719",
+      "bytes": 1127
     },
     {
       "path": "src/ui/canvas/overlay/guideWorkflowLauncherCopy.ts",
