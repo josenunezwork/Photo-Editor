@@ -167,6 +167,19 @@ describe('measureGraphicFidelity', () => {
     expect(result.failures).not.toContain('extra-ink');
   });
 
+  it('reads edges from a colour channel when the ink is as light as the surface (luma is blind to it)', () => {
+    // Green with the kraft surface's luma: the glyphs make no luma edge, so a luma-only edge map cannot tell
+    // a right print from a hatched one.
+    const green = [60, 190, 90] as const;
+    const flat = place(before, { navy: green });
+    const input = { before, localProjection: flat.image, inkAlpha: flat.alpha, region: REGION };
+    const good = measureGraphicFidelity({ ...input, paid: place(before, { navy: green, shade: () => 0.95 }).image });
+    expect(good.failures).toEqual([]);
+    expect(good.measures!.edgeF1).toBeGreaterThan(0.9);
+    const hatched = measureGraphicFidelity({ ...input, paid: place(before, { navy: green, hatch: true }).image });
+    expect(hatched.failures).toContain('low-edge-agreement');
+  });
+
   it('refuses mismatched sizes and an empty reference', () => {
     expect(judge({ width: 10, height: 10, data: new Uint8Array(400) }).reason).toBe('size-mismatch');
     expect(judge(before, { inkAlpha: new Uint8Array(FRAME_W * FRAME_H) }).reason).toBe('no-reference-ink');
