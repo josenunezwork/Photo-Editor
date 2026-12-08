@@ -39,6 +39,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
             aria-label={xMeta.ariaLabel}
             disabled={disabled}
             label="X"
+            scrub
             step={1}
             tooltip={xMeta.tooltip}
           />
@@ -49,6 +50,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
             aria-label={yMeta.ariaLabel}
             disabled={disabled}
             label="Y"
+            scrub
             step={1}
             tooltip={yMeta.tooltip}
           />
@@ -63,6 +65,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
               aria-label={angleMeta.ariaLabel}
               disabled={disabled}
               label="°"
+              scrub
               step={1}
               tooltip={angleMeta.tooltip}
             />

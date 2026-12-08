@@ -47,6 +47,24 @@ describe('toolPressBlock', () => {
     expect(toolPressBlock(input({ ...raster(), smartObject: {} as Layer['smartObject'] }))?.kind).toBe('smart-object');
   });
 
+  it('names a mask target for the tools that only stroke layer pixels, and lets the rest through', () => {
+    const masked = raster({ hasMask: true });
+    const mask = { layerId: 'paint', kind: 'mask' } as ToolPressBlockInput['activeEditTarget'];
+    for (const activeTool of ['dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'heal'] as const) {
+      expect(toolPressBlock(input(masked, { activeTool, activeEditTarget: mask }))?.kind, activeTool).toBe('mask');
+      // The same tools on the layer's pixels are fine.
+      expect(toolPressBlock(input(masked, { activeTool })), activeTool).toBeNull();
+    }
+    for (const activeTool of ['brush', 'pencil', 'eraser', 'clone', 'gradient', 'bucket'] as const) {
+      expect(toolPressBlock(input(masked, { activeTool, activeEditTarget: mask })), activeTool).toBeNull();
+    }
+    // A Healing press that sets the source or marks Ask's spot never heals the mask.
+    expect(toolPressBlock(input(masked, { activeTool: 'heal', activeEditTarget: mask, settingSource: true }))).toBeNull();
+    expect(toolPressBlock(input(masked, { activeTool: 'heal', activeEditTarget: mask, spotPointArmed: true }))).toBeNull();
+    // Hidden still outranks the mask refusal, as it does in the press handler.
+    expect(toolPressBlock(input({ ...masked, visible: false }, { activeTool: 'smudge', activeEditTarget: mask }))?.kind).toBe('hidden');
+  });
+
   it('lets a mask target through on a live-content or group layer, but not a hidden one', () => {
     const text = { ...raster({ hasMask: true }), text: createTextContent(20, 10) };
     const mask = { layerId: 'paint', kind: 'mask' } as ToolPressBlockInput['activeEditTarget'];

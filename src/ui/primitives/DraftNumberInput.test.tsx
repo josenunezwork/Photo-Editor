@@ -202,3 +202,80 @@ describe('DraftNumberInput', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 });
+
+describe('DraftNumberInput label scrub', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function setup(value = 10, extra: { min?: number; max?: number; step?: number } = {}) {
+    // jsdom ships no PointerEvent; without one fireEvent drops `clientX`.
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" min={0} max={500} step={1} {...extra} onCommit={onCommit} value={value} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+    const grip = screen.getByText('Width');
+    return { grip, input, onCommit };
+  }
+
+  it('drags the label to change the value and commits once on release', () => {
+    const { grip, input, onCommit } = setup();
+    expect(grip.className).toContain('cursor-ew-resize');
+    expect(grip.hasAttribute('data-scrub-label')).toBe(true);
+
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientX: 120, pointerId: 1 });
+    expect(input.value).toBe('15');
+    fireEvent.pointerMove(grip, { clientX: 140, pointerId: 1 });
+    expect(input.value).toBe('20');
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(grip, { clientX: 140, pointerId: 1 });
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(20);
+    // The click that ends the drag does not hand the field the caret.
+    fireEvent.click(grip);
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it('Shift is ten times coarser, Alt finer, and both stay inside the field bounds', () => {
+    const { grip, input, onCommit } = setup(10, { step: 0.5 });
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientX: 108, pointerId: 1, shiftKey: true });
+    expect(input.value).toBe('20');
+    fireEvent.pointerMove(grip, { clientX: 140, pointerId: 1, altKey: true });
+    expect(input.value).toBe('10.5');
+    fireEvent.pointerMove(grip, { clientX: 9000, pointerId: 1, shiftKey: true });
+    expect(input.value).toBe('500');
+    fireEvent.pointerUp(grip, { clientX: 9000, pointerId: 1 });
+    expect(onCommit).toHaveBeenCalledWith(500);
+  });
+
+  it('Escape during a drag cancels: nothing commits and the field shows its value', () => {
+    const { grip, input, onCommit } = setup();
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientX: 160, pointerId: 1 });
+    expect(input.value).toBe('25');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(grip, { clientX: 160, pointerId: 1 });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input.value).toBe('10');
+  });
+
+  it('a plain click on the label still focuses the field for typing', async () => {
+    const user = userEvent.setup();
+    const { grip, input, onCommit } = setup();
+    await user.click(grip);
+    expect(document.activeElement).toBe(input);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('a field without a visible label, or a disabled one, offers no grip', () => {
+    const onCommit = vi.fn();
+    const view = render(<DraftNumberInput aria-label="Stop" label="" onCommit={onCommit} value={1} />);
+    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
+    view.rerender(<DraftNumberInput disabled label="Width" onCommit={onCommit} value={1} />);
+    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
+  });
+});

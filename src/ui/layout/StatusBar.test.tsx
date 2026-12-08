@@ -25,7 +25,9 @@ import {
   toolHintText,
 } from '@/lib/shell/toolHints';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
+import { createTextContent, type Layer } from '@/model/Layer';
+import { toolPressBlockCopy } from '@/ui/canvas/hooks/toolPressBlockCopy';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
@@ -361,6 +363,26 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: { type: document.layers[0]!.type, locked: document.layers[0]!.locked, vector: Boolean(document.layers[0]!.vector) }, editingMask: false, hasDocument: true, hasSelection: false }));
+  });
+
+  // The hint used to promise "Drag to paint pixels" over a layer the press
+  // refuses. It now says the same reason the canvas cursor shows.
+  it.each([
+    ['a hidden layer', 'brush', (layer: Layer) => ({ ...layer, visible: false }), null, toolPressBlockCopy.hidden],
+    ['a text layer', 'brush', (layer: Layer) => ({ ...layer, text: createTextContent(20, 10) }), null, toolPressBlockCopy.text],
+    ['a layer mask', 'smudge', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+    ['a layer mask', 'heal', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+  ] as const)('over %s the %s hint says why the press is refused', (_name, activeTool, change, target, reason) => {
+    const base = createBlankDocument(20, 10, 'Refusal', 300);
+    const document = updateLayer(base, base.activeLayerId!, change);
+    useEditorStore.setState({
+      activeTool, document, experienceMode: 'pro', quickMaskActive: false,
+      activeEditTarget: target ? { kind: target, layerId: base.activeLayerId! } : null,
+    });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: ' + reason + '.');
+    expect(screen.queryByText(/Drag/)).toBeNull();
   });
 
   // A shape or path layer is `type: 'raster'` with a sidecar, so the hint's

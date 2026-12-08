@@ -25,6 +25,7 @@ import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter, type ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
@@ -195,6 +196,7 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed) }),
   });
 
   // A tool switch starts its row at the left edge: a person's own scroll (touch

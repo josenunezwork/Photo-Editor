@@ -77,6 +77,8 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
+  /* A selection mark gliding between neighbouring controls (the tool rail's active tool). */
+  --motion-glide: 140ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --motion-distance: 6px;
@@ -154,6 +156,7 @@
     --motion-fast: 1ms;
     --motion-base: 1ms;
     --motion-slow: 1ms;
+    --motion-glide: 0ms;
     --motion-distance: 0px;
     --motion-scale: 1;
   }
