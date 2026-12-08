@@ -1,4 +1,4 @@
-# Draft ADR (perf-edit): a whole-layer filter transfers its readback; rollback is proven on the GPU
+# ADR 0226 — Draft ADR (perf-edit): a whole-layer filter transfers its readback; rollback is proven on the GPU
 
 Status: draft, decided by the perf-edit lane under the delegated-decisions rule. The integrator numbers it.
 

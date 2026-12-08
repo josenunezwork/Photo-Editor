@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0fd7360cc0341d534ed351d859e70980de4ef6bc",
-  "editorRevision": "0fd7360cc0341d534ed351d859e70980de4ef6bc",
+  "qualifiedBase": "f0d32c7f4079068db45eae65625b4f99ce93fffe",
+  "editorRevision": "f0d32c7f4079068db45eae65625b4f99ce93fffe",
   "files": [
     {
       "path": "index.html",
@@ -3076,8 +3076,8 @@
     },
     {
       "path": "src/engine/gl/fboPool.ts",
-      "sha256": "d7ac3c654c37ad6dd856cfa5fbf48ff9031f998e463dd015441da5e4fbaca4df",
-      "bytes": 11447
+      "sha256": "ece40f892204a7afad4a42e53a3ea94391950c557093943979b11ae625314d07",
+      "bytes": 12600
     },
     {
       "path": "src/engine/gl/framebuffer.ts",
@@ -3176,8 +3176,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "c0119de5204e632046618a6e28ad525bc0d22a96a68d7a5130aa26be3c30eff8",
-      "bytes": 116304
+      "sha256": "a125537639a32336ae727255a64edbba0761b9b53f6b9b690ca551d6f3766529",
+      "bytes": 117264
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
@@ -8141,8 +8141,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "1c7969f84f026178df33c8a9084f2de6ef2177f6cc64775c4298cba265fbd6e7",
-      "bytes": 18404
+      "sha256": "c9d8ea0770fe5332f2548796fb259d35b8f3f68a9a4d1f9a382a3cc39132ba52",
+      "bytes": 18880
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8201,8 +8201,8 @@
     },
     {
       "path": "src/lib/export/metadata.ts",
-      "sha256": "38386df81de6ee748694fc8199abd49b01b2ec2a624f69736722d2eaf404e7f9",
-      "bytes": 23735
+      "sha256": "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc",
+      "bytes": 26150
     },
     {
       "path": "src/lib/export/pdf.ts",
@@ -8291,8 +8291,8 @@
     },
     {
       "path": "src/lib/export/resize.ts",
-      "sha256": "6e2e31b116d969abe73efc2af3a94c152a2f8be019e412c8049ccbcb4ef9c088",
-      "bytes": 7244
+      "sha256": "de71657256a5702fc79e95d21da3a988264b81bd76a35e6f75b40f5f39606ef4",
+      "bytes": 8561
     },
     {
       "path": "src/lib/export/resolution.ts",
@@ -12901,8 +12901,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "fb2c21072350bda584c3a93f4c0e53d8322d0baf984c62c9771241572d3ce97b",
-      "bytes": 549529
+      "sha256": "72c07e4910c4d9e802ce8565c89c20412e8a90db53e426b07ba88b03dacefe44",
+      "bytes": 549544
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13871,8 +13871,13 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerPixelOpTransaction.ts",
-      "sha256": "0efed9c9a0b9377aced4db0d33113cadcfb3eee1a9da29f1da78f7cc502442a4",
-      "bytes": 7067
+      "sha256": "479be1a0b8174e405741d81cb1ead00507532fbdb486b4a044776a1fceb4344f",
+      "bytes": 7267
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts",
+      "sha256": "66aa9e88944f04239e7717d1011946966f1eb42c0dc25412bea46c1c65deaed6",
+      "bytes": 1569
     },
     {
       "path": "src/ui/canvas/recoveryCheckpointCleanup.ts",
