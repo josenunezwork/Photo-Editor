@@ -359,9 +359,24 @@ export function buildMetadataRows(project: LibraryProject, now: number = Date.no
   const created = relativeAbsoluteTime(project.createdAt, now);
   const lastOpened = relativeAbsoluteTime(project.lastOpenedAt, now);
 
-  return [
+  const rows: MetadataRow[] = [
     { key: 'created', label: FOOTER_COPY.created, value: created.relative, tooltip: created.absolute },
-    { key: 'lastOpened', label: FOOTER_COPY.lastOpened, value: lastOpened.relative, tooltip: lastOpened.absolute },
-    { key: 'timesOpened', label: FOOTER_COPY.timesOpened, value: formatTimesOpened(project.openCount), tooltip: '' },
   ];
+  // A row that reads "—" or "Never" says nothing, so it appears once it has something to say.
+  if (typeof project.lastOpenedAt === 'number' && Number.isFinite(project.lastOpenedAt)) {
+    rows.push({ key: 'lastOpened', label: FOOTER_COPY.lastOpened, value: lastOpened.relative, tooltip: lastOpened.absolute });
+  }
+  const timesOpened = formatTimesOpened(project.openCount);
+  if (timesOpened !== 'Never') {
+    rows.push({ key: 'timesOpened', label: FOOTER_COPY.timesOpened, value: timesOpened, tooltip: '' });
+  }
+  return rows;
+}
+
+/**
+ * Whether the Details block shows a Layers count. With one layer per photo (or
+ * no photos) the number only repeats the photo count.
+ */
+export function showLayerCountRow(documentCount: number, layerCount: number): boolean {
+  return layerCount > documentCount;
 }

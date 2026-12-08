@@ -498,25 +498,45 @@ export function coverReviewChanges(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
 ): readonly CropPair[] {
   if (limit < 1) return [];
+  const preferred = ranked.slice(0, limit);
+  const occupied = occupiedChangeTiles(before, after, preferred, limit);
+  if (occupied.length === 0) return preferred;
+  if (preferred.length + occupied.length <= limit) return [...preferred, ...coverageCrops(before, after, occupied, layerId)];
+
+  // Ranked crops leave no room for complete coverage: re-tile the whole change instead of dropping overflow or
+  // sending only the strongest changes, but keep the top-priority crop (its 1:1 detail) and the unchanged control
+  // crop (control subtraction needs it) while at least one slot remains for the coverage tiles.
+  const reserved: CropPair[] = [];
+  const top = preferred.find(crop => crop.reason !== 'control');
+  if (top && limit - reserved.length > 1) reserved.push(top);
+  const control = ranked.find(crop => crop.reason === 'control');
+  if (control && limit - reserved.length > 1) reserved.push(control);
+  const tiles = occupiedChangeTiles(before, after, reserved, limit - reserved.length);
+  return [...reserved, ...coverageCrops(before, after, tiles, layerId)];
+}
+
+interface ChangeTile { left: number; top: number; right: number; bottom: number }
+
+/** Bounding boxes of changed pixels outside the non-control `kept` crops, per tile of a grid with at most `slots` tiles. */
+function occupiedChangeTiles(before: Raster, after: Raster, kept: readonly CropPair[], slots: number): ChangeTile[] {
   const { width, height } = after;
   const covered = new Uint8Array(width * height);
-  const preferred = ranked.slice(0, limit);
-  rasterize(preferred.filter(crop => crop.reason !== 'control').map(crop => crop.roi), width, height, covered);
+  rasterize(kept.filter(crop => crop.reason !== 'control').map(crop => crop.roi), width, height, covered);
 
   // A horizontal pair fits the review preview at native scale up to 512 × 1024 per panel.
   let columns = 1;
   let rows = 1;
-  while (columns * rows < limit) {
+  while (columns * rows < slots) {
     const wider = width / columns * 2 >= height / rows;
     if (width / columns <= 512 && height / rows <= 1024) break;
-    if (wider && (columns + 1) * rows <= limit) columns++;
-    else if (columns * (rows + 1) <= limit) rows++;
-    else if ((columns + 1) * rows <= limit) columns++;
+    if (wider && (columns + 1) * rows <= slots) columns++;
+    else if (columns * (rows + 1) <= slots) rows++;
+    else if ((columns + 1) * rows <= slots) columns++;
     else break;
   }
   const tileWidth = Math.ceil(width / columns);
   const tileHeight = Math.ceil(height / rows);
-  const tiles = Array.from({ length: rows * columns }, () => ({ left: width, top: height, right: 0, bottom: 0 }));
+  const tiles: ChangeTile[] = Array.from({ length: rows * columns }, () => ({ left: width, top: height, right: 0, bottom: 0 }));
   for (let y = 0, i = 0; y < height; y++) {
     const row = Math.floor(y / tileHeight) * columns;
     for (let x = 0; x < width; x++, i++) {
@@ -531,13 +551,12 @@ export function coverReviewChanges(
       tile.bottom = Math.max(tile.bottom, y + 1);
     }
   }
-  const occupied = tiles.filter(tile => tile.right > tile.left);
-  if (occupied.length === 0) return preferred;
+  return tiles.filter(tile => tile.right > tile.left);
+}
 
-  // If ranked crops leave no room for complete coverage, re-tile the whole change
-  // instead of dropping overflow or sending only the strongest changes.
-  if (preferred.length + occupied.length > limit) return coverReviewChanges(before, after, [], limit, layerId);
-  const additional = occupied.map((tile, index): CropPair => {
+function coverageCrops(before: Raster, after: Raster, tiles: readonly ChangeTile[], layerId: string): CropPair[] {
+  const { width, height } = after;
+  return tiles.map((tile, index): CropPair => {
     const x = Math.max(0, tile.left - MIN_MARGIN), y = Math.max(0, tile.top - MIN_MARGIN);
     const roi = {
       x, y, width: Math.min(width, tile.right + MIN_MARGIN) - x, height: Math.min(height, tile.bottom + MIN_MARGIN) - y,
@@ -548,7 +567,6 @@ export function coverReviewChanges(
       before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
     };
   });
-  return [...preferred, ...additional];
 }
 
 function findPeakWeightedBox(

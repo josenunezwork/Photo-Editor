@@ -420,17 +420,20 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
   const displayDy = dy * stroke.displaySize.h / Math.max(1, stroke.height);
   const distance = Math.hypot(displayDx, displayDy);
   const directionAngle = followDirectionAngle(displayDx, displayDy);
-  const pitch = Math.max(0.5, options.size * Math.max(1, options.spacing) / 100);
 
   if (distance <= 0.0001) {
     return;
   }
 
-  let next = pitch - stroke.distanceSinceLastDab;
-
-  while (next <= distance) {
-    const t = next / distance;
-    stampDab(
+  const mode = options.pressureMode ?? 'size-and-flow';
+  const pressureScalesSize = mode !== 'flow' && mode !== 'off';
+  stroke.distanceSinceLastDab = walkDabPositions(
+    distance,
+    stroke.distanceSinceLastDab,
+    stroke.last.pressure,
+    sample.pressure,
+    (pressure) => dabPitch(options.size, options.spacing, pressureScalesSize ? pressure : 1),
+    (t) => stampDab(
       stroke,
       {
         x: stroke.last.x + dx * t,
@@ -440,12 +443,72 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
       options,
       selection,
       directionAngle,
-    );
-    next += pitch;
+    ),
+  );
+  stroke.last = sample;
+}
+
+/** The pressure a dab is sized by: a missing reading is full pressure, and 5% is the floor. */
+export function dabPressure(pressure: number): number {
+  return Math.min(1, Math.max(0.05, pressure || 1));
+}
+
+/**
+ * Distance between dab centres, in displayed pixels. Spacing is a share of the dab
+ * actually stamped, so a pen pressing lightly (a small dab) steps proportionally
+ * less. Measured against the nominal size instead, a 4 px dab from a 40 px brush
+ * stepped 10 px and the stroke came out as a row of dots.
+ */
+export function dabPitch(size: number, spacing: number, pressure: number): number {
+  return Math.max(0.5, size * dabPressure(pressure) * Math.max(1, spacing) / 100);
+}
+
+/**
+ * Place dabs along one segment of `distance` displayed pixels, calling `stamp` with
+ * each dab's position as a 0..1 fraction of the segment, and return the distance
+ * left over since the last dab. `distanceSinceLastDab` carries in from the previous
+ * segment, so dab density does not depend on how often the pointer reports.
+ *
+ * While the pitch is constant the dabs fall exactly one pitch apart. When pressure
+ * changes it along the segment, each step is the smaller of the pitch where the
+ * previous dab sits and the pitch where the next one lands, so neighbouring dabs
+ * always overlap by the set spacing. A dab is never placed behind the segment: a
+ * pitch that just shrank below the carried distance stamps at the segment start.
+ */
+export function walkDabPositions(
+  distance: number,
+  distanceSinceLastDab: number,
+  pressureStart: number,
+  pressureEnd: number,
+  pitchForPressure: (pressure: number) => number,
+  stamp: (t: number) => void,
+): number {
+  const pitch = pitchForPressure(pressureStart);
+  if (pitch === pitchForPressure(pressureEnd) && distanceSinceLastDab < pitch) {
+    let next = pitch - distanceSinceLastDab;
+    while (next <= distance) {
+      stamp(next / distance);
+      next += pitch;
+    }
+    return (distanceSinceLastDab + distance) % pitch;
   }
 
-  stroke.distanceSinceLastDab = (stroke.distanceSinceLastDab + distance) % pitch;
-  stroke.last = sample;
+  const pressureAt = (position: number) => pressureStart + (pressureEnd - pressureStart) * (position / distance);
+  let position = 0;
+  let since = distanceSinceLastDab;
+  for (;;) {
+    const here = pitchForPressure(pressureAt(position));
+    // A pitch that is not a positive number cannot advance the walk.
+    if (!(here > 0)) break;
+    let step = Math.max(0, here - since);
+    if (position + step > distance) break;
+    const there = pitchForPressure(pressureAt(position + step));
+    if (there > 0 && there < here) step = Math.max(0, there - since);
+    position += step;
+    stamp(position / distance);
+    since = 0;
+  }
+  return since + (distance - position);
 }
 
 export function coverageToTextureBytes(coverage: Float32Array): Uint8Array {
@@ -1177,7 +1240,7 @@ function flushDeferredCpuDabs(backing: StrokeCoverageBacking): void {
 }
 
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
-  const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
+  const pressure = dabPressure(sample.pressure);
   const mode = options.pressureMode ?? 'size-and-flow';
   const sizePressure = mode === 'flow' || mode === 'off' ? 1 : pressure;
   const flowPressure = mode === 'size' || mode === 'off' ? 1 : pressure;

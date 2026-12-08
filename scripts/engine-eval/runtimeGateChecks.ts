@@ -34,15 +34,15 @@ import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImage
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
+import { loadPaidCarrierCassette, replayPaidCarrierCassette } from './paidCarrierCassette';
 import { collectCoreFlowGuardCounters, CORE_FLOW_GUARD_IDS } from './guardCensusCoreFlow';
 import {
   CENSUS_EXECUTION_TARGETS,
-  guardCounts,
   ratchetCounterIssues,
-  ratchetIssues,
   type GuardCeilings,
   type GuardRatchetFloorSpec,
 } from './guardRatchet';
+import { generateBank, PAID_CARRIER_BANK_DIR, PAID_CARRIER_BANK_MANIFEST, type BankManifestEntry } from './generatePaidCarrierCassetteBank';
 import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
@@ -57,6 +57,7 @@ export const RUNTIME_GATE_CHECK_IDS = [
   'worker-and-paid-carrier-entrypoints',
   'typecheck-scripts',
   'guard-ratchet',
+  'paid-carrier-cassette-replay',
 ] as const;
 
 export type RuntimeGateCheckId = typeof RUNTIME_GATE_CHECK_IDS[number];
@@ -1237,6 +1238,81 @@ async function runTypecheckScriptsCheck(repo: string): Promise<RuntimeGateCheckR
   });
 }
 
+type LiveRatchetRow = Readonly<{ id: string; grid: string; route: string; counts: Readonly<Record<string, number>> }>;
+const ratchetCell = (row: Pick<LiveRatchetRow, 'id' | 'grid'>) => JSON.stringify([row.id, row.grid]);
+
+/**
+ * Measured guard counts from the live fast neighbour rows, compared with the committed ceilings and execution floors.
+ * Only what this check really ran is compared: the failing cells (never above the baseline, no new failing id) and the
+ * removal-competition / worker-retry executions. Cell totals of the full matrix and the worker, census and replay
+ * counts are not measured here, so they are neither reported nor invented.
+ */
+export function evaluateLiveGuardRatchet(
+  rows: readonly LiveRatchetRow[],
+  baseline: Pick<GuardCeilings, 'neighbourFailing'> & { readonly failures: Pick<GuardCeilings['failures'], 'neighbours'> },
+  executionFloors: Readonly<Record<string, number>>,
+): { counts: { neighbourCells: number; neighbourFailing: number; removalCompetition: number; workerRetry: number }; issues: string[] } {
+  const failing = [...new Set(rows.filter(row => ['protected', 'excluded', 'exterior', 'alpha'].some(key => (row.counts[key] ?? 0) > 0)).map(ratchetCell))].sort();
+  const counts = {
+    neighbourCells: new Set(rows.map(ratchetCell)).size,
+    neighbourFailing: failing.length,
+    removalCompetition: new Set(rows.filter(row => row.id.startsWith('competition/')).map(ratchetCell)).size,
+    workerRetry: new Set(rows.filter(row => row.id.startsWith('worker-retry/') && row.route.includes('host:retry-source:')).map(ratchetCell)).size,
+  };
+  const issues: string[] = [];
+  if (counts.neighbourFailing > baseline.neighbourFailing) issues.push(`neighbourFailing rose from ${baseline.neighbourFailing} to ${counts.neighbourFailing}.`);
+  const known = new Set(baseline.failures.neighbours);
+  const added = failing.filter(item => !known.has(item));
+  if (added.length) issues.push(`neighbours added ${added.length} failing cells.`);
+  for (const target of ['removalCompetition', 'workerRetry'] as const) {
+    const floor = executionFloors[target] ?? 1;
+    if (counts[target] < 1) issues.push(`${target} did not execute.`);
+    else if (counts[target] < floor) issues.push(`${target} executions fell from ${floor} to ${counts[target]}.`);
+  }
+  return { counts, issues };
+}
+
+export async function runPaidCarrierCassetteReplayCheck(
+  options: Readonly<{ manifestDir?: string; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
+): Promise<RuntimeGateCheckResult> {
+  return timed('paid-carrier-cassette-replay', async (): Promise<CheckOutcome> => {
+    const manifestDir = await assertDevelopmentPath(options.manifestDir ?? PAID_CARRIER_BANK_DIR);
+    const manifest = JSON.parse(await readFile(join(manifestDir, PAID_CARRIER_BANK_MANIFEST), 'utf8')) as { cassettes?: BankManifestEntry[] };
+    const entries = manifest.cassettes ?? [];
+    const rerecord = 'Re-record deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts, and review the manifest diff.';
+    if (entries.length < 4) return { reason: `Paid carrier cassette manifest holds ${entries.length} cassettes; at least 4 are required. ${rerecord}`, executed: { cassettes: entries.length }, metrics: {} };
+    // The cassettes are synthetic and generated here, in a temp dir, on every run; no image is committed.
+    const bank = await mkdtemp(join(tmpdir(), 'paid-carrier-bank-'));
+    const changed: string[] = [];
+    let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
+    try {
+      const generated = await generateBank(bank);
+      for (const entry of entries) {
+        if (!generated.some(item => item.name === entry.name)) { changed.push(`${entry.name}: in the manifest but no longer generated`); continue; }
+        const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
+        networkCalls += report.networkCalls;
+        pixelsChanged += report.pixels?.changedPixels ?? 0;
+        if (entry.verdict === 'accepted') accepted++; else refused++;
+        // Pinned to the manifest, the recording made now by the generator, and the replay on the current code: all must agree.
+        if (report.recorded.verdict !== entry.verdict || report.recorded.rejectedCheck !== entry.rejectedCheck) {
+          changed.push(`${entry.name}: manifest says ${entry.verdict}(${entry.rejectedCheck ?? '-'}) but the generated cassette recorded ${report.recorded.verdict}(${report.recorded.rejectedCheck ?? '-'})`);
+        } else if (report.replay.verdict !== entry.verdict || report.replay.rejectedCheck !== entry.rejectedCheck) {
+          changed.push(`${entry.name}: recorded ${entry.verdict}(${entry.rejectedCheck ?? '-'}) now replays ${report.replay.verdict}(${report.replay.rejectedCheck ?? '-'})`);
+        } else if (entry.verdict === 'accepted' && (report.replay.outsideMaskChangedPixels ?? 0) > 0) {
+          changed.push(`${entry.name}: accepted replay changed ${report.replay.outsideMaskChangedPixels} pixels outside the mask`);
+        }
+      }
+    } finally {
+      await rm(bank, { recursive: true, force: true });
+    }
+    const executed = { cassettes: entries.length, acceptedCassettes: accepted, refusedCassettes: refused };
+    const metrics = { cassetteVerdictChanges: changed.length, replayPixelsChanged: pixelsChanged, networkCalls };
+    if (networkCalls > 0) return { reason: `Paid carrier replay attempted ${networkCalls} network call(s).`, executed, metrics };
+    if (changed.length > 0) return { reason: `Paid carrier verdict changed on ${changed.length} cassette(s): ${changed.join('; ')}. ${rerecord}`, executed, metrics };
+    return { reason: null, executed, metrics };
+  });
+}
+
 async function runGuardRatchetCheck(
   repo: string,
   options: Readonly<{ baseRef: string; checkCommit?: string }>,
@@ -1317,54 +1393,21 @@ async function runGuardRatchetCheck(
       readFile(floorsPath, 'utf8').then(raw => JSON.parse(raw) as GuardRatchetFloorSpec),
       collectCoreFlowGuardCounters(),
     ]);
-    const sampleCounts = guardCounts(
-      Array.from({ length: baseline.neighbourCells }, (_, i) => ({
-        id: i === 0 ? 'competition/probe' : i === 1 ? 'worker-retry/probe' : `cell-${i}`,
-        grid: 'preview',
-        route: i === 1 ? 'host:retry-source:donor' : 'ok',
-        counts: { protected: 0, excluded: 0, exterior: 0, alpha: 0, edited: 1 },
-      })),
-      Array.from({ length: baseline.workerCells }, (_, i) => ({
-        id: i === 0 ? 'shadow/probe' : `worker-${i}`,
-        grid: 'preview',
-        route: 'ok',
-        counts: { protected: 0, excluded: 0, exterior: 0, alpha: 0, edited: 1 },
-        ...(i === 0 ? { predicates: { _uot_fit_drop_shadow: { evaluated: 1 } } } : {}),
-      })),
-      {
-        revision: baseline.revision,
-        cases: [
-          ...Array.from({ length: baseline.replayCases }, () => ({ bank: 'replay' })),
-          ...Array.from({ length: baseline.physicsCases }, () => ({ bank: 'physics-v2' })),
-        ],
-        predicates: [],
-        executedCells: Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, floorSpec.executionFloors[target] ?? 1])),
-        guardCounters: liveGuardCounters,
-      },
-    );
+    const liveRatchet = evaluateLiveGuardRatchet(hostRows, baseline, floorSpec.executionFloors);
     const liveCounterIssues = ratchetCounterIssues(liveGuardCounters, floorSpec);
     const brokenCounterIssues = ratchetCounterIssues(
       { ...liveGuardCounters, photoPhysicsProfile: { reached: 1, triggered: 1, adversarialRejected: 0 } },
       floorSpec,
     );
-    const baselineIssues = ratchetIssues(
-      {
-        ...sampleCounts,
-        executed: { ...sampleCounts.executed, ...floorSpec.executionFloors },
-      },
-      baseline,
-      floorSpec,
-    );
-    const regressionIssues = ratchetIssues({ ...sampleCounts, neighbourFailing: baseline.neighbourFailing + 1 }, baseline, floorSpec);
-    if (liveCounterIssues.length > 0 || brokenCounterIssues.length === 0 || baselineIssues.length > 0 || regressionIssues.length === 0) {
+    if (liveCounterIssues.length > 0 || brokenCounterIssues.length === 0 || liveRatchet.issues.length > 0) {
       return {
-        reason: `Guard ratchet contract check failed (liveCounterIssues=${liveCounterIssues.join('; ') || '0'}, baselineIssues=${baselineIssues.length}, regressionIssues=${regressionIssues.length}).`,
+        reason: `Guard ratchet check failed (liveCounterIssues=${liveCounterIssues.join('; ') || '0'}, brokenCounterSelfTest=${brokenCounterIssues.length === 0 ? 'did not fire' : 'ok'}, liveRatchetIssues=${liveRatchet.issues.join('; ') || '0'}).`,
         executed: {
           liveNeighbourCells: liveRows.length,
           matrixRecipesCount: matrixRecipes.length,
           coreFlowGuards: CORE_FLOW_GUARD_IDS.length,
         },
-        metrics: { verdict: 'blocked' },
+        metrics: { verdict: 'blocked', ...liveRatchet.counts },
       };
     }
 
@@ -1414,6 +1457,7 @@ async function runGuardRatchetCheck(
         maxPackedChars,
         packingHeadroom,
         blockedReceipts: 0,
+        ...liveRatchet.counts,
         verdict: 'ready',
       },
     };
@@ -1461,6 +1505,9 @@ export async function runRuntimeGate(options: RunRuntimeGateOptions): Promise<Ru
     }
     if (selected.has('worker-and-paid-carrier-entrypoints')) {
       tasks.push(runWorkerAndPaidCarrierCheck(python).then(res => { results.set(res.id, res); }));
+    }
+    if (selected.has('paid-carrier-cassette-replay')) {
+      tasks.push(runPaidCarrierCassetteReplayCheck().then(res => { results.set(res.id, res); }));
     }
     if (selected.has('guard-ratchet')) {
       tasks.push(runGuardRatchetCheck(repo, { baseRef, checkCommit: options.checkCommit }).then(res => { results.set(res.id, res); }));

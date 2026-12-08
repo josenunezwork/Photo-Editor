@@ -236,6 +236,16 @@ function findPngChunk(source: Uint8Array, type: string): { end: number; start: n
   return null;
 }
 
+function pngDensityChunk(dpi: number): Uint8Array {
+  const pixelsPerMeter = pixelsPerMeterFromDpi(dpi);
+  const data = new Uint8Array(9);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, pixelsPerMeter, false);
+  view.setUint32(4, pixelsPerMeter, false);
+  data[8] = 1;
+  return pngChunk('pHYs', data);
+}
+
 /**
  * Write the physical pixel density into a `pHYs` chunk (unit 1 = metre, the only
  * unit PNG defines). An unusable density leaves the file untouched rather than
@@ -249,18 +259,19 @@ export function embedPngPixelDensity(source: Uint8Array, resolution: number | un
   }
 
   assertPngHeader(source, 'the pixel density');
-  const pixelsPerMeter = pixelsPerMeterFromDpi(dpi);
-  const data = new Uint8Array(9);
-  const view = new DataView(data.buffer);
-  view.setUint32(0, pixelsPerMeter, false);
-  view.setUint32(4, pixelsPerMeter, false);
-  data[8] = 1;
-
-  const chunk = pngChunk('pHYs', data);
+  const chunk = pngDensityChunk(dpi);
   const existing = findPngChunk(source, 'pHYs');
   return existing
     ? concatenate([source.subarray(0, existing.start), chunk, source.subarray(existing.end)])
     : concatenate([source.subarray(0, PNG_HEADER_BYTES), chunk, source.subarray(PNG_HEADER_BYTES)]);
+}
+
+function pngMetadataChunks(metadata: NormalizedExportMetadata): Uint8Array[] {
+  const chunks: Uint8Array[] = [];
+  if (metadata.author) chunks.push(pngTextChunk('Author', metadata.author));
+  if (metadata.copyright) chunks.push(pngTextChunk('Copyright', metadata.copyright));
+  if (metadata.description) chunks.push(pngTextChunk('Description', metadata.description));
+  return chunks;
 }
 
 /** Splice uncompressed UTF-8 iTXt chunks immediately after a valid PNG IHDR. */
@@ -273,10 +284,7 @@ export function embedPngExportMetadata(
   }
   assertPngHeader(source, 'metadata');
 
-  const chunks: Uint8Array[] = [];
-  if (metadata.author) chunks.push(pngTextChunk('Author', metadata.author));
-  if (metadata.copyright) chunks.push(pngTextChunk('Copyright', metadata.copyright));
-  if (metadata.description) chunks.push(pngTextChunk('Description', metadata.description));
+  const chunks = pngMetadataChunks(metadata);
   return concatenate([source.subarray(0, PNG_HEADER_BYTES), ...chunks, source.subarray(PNG_HEADER_BYTES)]);
 }
 
@@ -468,9 +476,37 @@ function withoutJpegIccProfiles(source: Uint8Array): Uint8Array {
 
 /** Attach an ICC profile to a newly encoded PNG without changing its pixel data. */
 export async function embedPngIccProfile(source: Uint8Array, profile: Uint8Array, profileName: 'sRGB' | 'Source ICC'): Promise<Uint8Array> {
+  return concatenate([source.subarray(0, 33), await pngIccChunk(profile, profileName), source.subarray(33)]);
+}
+
+async function pngIccChunk(profile: Uint8Array, profileName: 'sRGB' | 'Source ICC'): Promise<Uint8Array> {
   const { zlibSync } = await import('fflate');
-  const payload = concatenate([textEncoder.encode(profileName + '\0\0'), zlibSync(profile)]);
-  return concatenate([source.subarray(0, 33), pngChunk('iCCP', payload), source.subarray(33)]);
+  return pngChunk('iCCP', concatenate([textEncoder.encode(profileName + '\0\0'), zlibSync(profile)]));
+}
+
+/**
+ * The pieces of a freshly written PNG with its density, metadata and sRGB profile in place, as
+ * parts a Blob can take directly: the finished file is copied once, by the Blob, instead of once per
+ * embed step. The chunks land in the order the chained embeds leave them (iCCP, iTXt, pHYs, then the
+ * rest). Returns null unless the file is the writer's own shape (IHDR followed straight by IDAT, so
+ * there is no existing pHYs to replace); the caller then takes the chained embeds.
+ */
+export async function pngExportBlobParts(
+  source: Uint8Array,
+  options: { resolution: number | undefined; metadata: NormalizedExportMetadata | null; profile: boolean },
+): Promise<Uint8Array[] | null> {
+  assertPngHeader(source, 'the export tags');
+  const idatAt = PNG_HEADER_BYTES + 4;
+  if (source.byteLength < idatAt + 4 || !bytesStartWith(source, [0x49, 0x44, 0x41, 0x54], idatAt)) return null;
+  const inserted: Uint8Array[] = [];
+  if (options.profile) {
+    const { srgbIccProfile } = await import('./srgbProfile');
+    inserted.push(await pngIccChunk(srgbIccProfile(), 'sRGB'));
+  }
+  if (options.metadata) inserted.push(...pngMetadataChunks(options.metadata));
+  const dpi = normalizeImageDpi(options.resolution);
+  if (dpi !== null) inserted.push(pngDensityChunk(dpi));
+  return [source.subarray(0, PNG_HEADER_BYTES), ...inserted, source.subarray(PNG_HEADER_BYTES)];
 }
 
 /** Attach the fixed output profile, independently of the person's metadata policy. */

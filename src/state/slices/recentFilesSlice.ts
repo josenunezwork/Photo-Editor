@@ -40,6 +40,11 @@ export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFile
         return false;
       }
 
+      // The in-memory mirror of the side table holds the same thumbnails and
+      // handles; drop it now rather than at the next reload. Dynamic import
+      // keeps the library store out of this slice's static graph.
+      const { useLibraryStore } = await import('@/state/libraryStore');
+      useLibraryStore.setState({ recentAssets: {} });
       set({ recentFiles: [] });
       return true;
     },

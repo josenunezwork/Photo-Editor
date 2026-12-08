@@ -86,7 +86,7 @@ describe('Gemini outbound request bytes', () => {
     expect({ padded, fullFrame }).toEqual({ padded: 'f1038ddd2a584d50ded722f37b7728d3b2ebb8926bb221cc9000b2adba3fc136', fullFrame: '360b7936a3e4e582a9b79f92c59816c9435eb79a240b4cdff3fa0078f1d6239f' });
   });
 
-  it('pins the regional removal wire: one JPEG q=92 crop, no mask image, box-anchored brief (igwire, 2026-12-06)', async () => {
+  it('pins the regional removal wire: one JPEG q=92 crop, no mask image, place-anchored brief (igwire 2026-12-06; w2-maskgate 2026-12-07)', async () => {
     // Deliberate pin change: regional removal, clean-plate and harmonise crops moved from RGBA PNG source + black/white mask
     // PNG to a single JPEG q=92 source with the mask area named in text (live probe: the mask image tripled exterior drift).
     const width = 400, height = 300;
@@ -112,8 +112,8 @@ describe('Gemini outbound request bytes', () => {
     }, sent);
     const body = JSON.parse(sent[0]!) as { input: { type: string; mime_type?: string; text?: string }[] };
     expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
-    expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* Inside the marked area at x \d+–\d+, y \d+–\d+ px of Image 1/u);
-    expect(digest).toBe('8b6ca8c6e21e6b74bba4783b15a3911b415e230583270f807650dc0d84c91b98');
+    expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* On the single defect in the centre of Image 1, leaving every neighbouring object exactly as it is, remove that defect/u);
+    expect(digest).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
   });
 
   it('a soft zone leaves the regional removal wire byte-identical, and a soft zone off the photo grid is refused before any POST', async () => {
@@ -140,7 +140,7 @@ describe('Gemini outbound request bytes', () => {
       imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
       softZone: encodeGeneralImagePixels(width, height, zoneBytes)!,
     };
-    expect(await outboundDigest(adapter, request, sent)).toBe('ffa7dc51c216182f9463d06542c5de74e88f11e5310a129fbf2680c2df0ad9bf');
+    expect(await outboundDigest(adapter, request, sent)).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
     sent.length = 0;
     const offGrid = { ...request, softZone: encodeGeneralImagePixels(1, 1, new Uint8Array([255, 0, 0, 255]))! };
     await expect(adapter.imageEdit(offGrid, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });

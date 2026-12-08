@@ -231,3 +231,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0222 | [Draft: prune the agent instructions to what no check can hold](0222-draft-prune-the-agent-instructions-to-what-no-check-can-hold.md) |
 | 0223 | [Draft: npm run engine prefers the newest installed LaMa toolkit image](0223-draft-npm-run-engine-prefers-the-newest-installed-lama.md) |
 | 0224 | [Draft ADR: a folder export removes the empty file it created when its write does not finish](0224-draft-adr-a-folder-export-removes-the-empty-file-it-created.md) |
+| 0225 | [Draft: one next step per engine state (lane enginepanel)](0225-draft-one-next-step-per-engine-state-lane-enginepanel.md) |

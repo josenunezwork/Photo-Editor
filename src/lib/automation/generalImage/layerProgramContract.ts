@@ -1736,6 +1736,11 @@ function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec |
     onRejection?.('studio-shadow requires the source grid before reframe. Place the shadow in pre');
     return false;
   }
+  // A resampling reframe moves the 8×8 grid off its measured phase, so the repair would only ever abstain.
+  if (reframe && post.some(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'repair-compression')) {
+    onRejection?.('repair-compression needs the source grid before reframe. Place it in pre');
+    return false;
+  }
   if (reframe && post.some(isReferenceLookLayer)) {
     onRejection?.('match-reference-look cannot be placed in post with a reframe');
     return false;

@@ -10270,7 +10270,8 @@ export function CanvasView() {
           </div>
         )
       ) : null}
-      {dragActive ? (
+      {/* On the Hub, its own whole-window overlay says what a drop does. */}
+      {dragActive && !hubOpen ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
           className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}

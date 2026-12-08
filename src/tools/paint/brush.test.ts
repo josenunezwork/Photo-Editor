@@ -269,7 +269,9 @@ describe('beginBrushStroke', () => {
       hash ^= byte;
       hash = Math.imul(hash, 16777619);
     }
-    expect((hash >>> 0).toString(16)).toBe('ad733a1e');
+    // Re-pinned when the pitch began to follow the pressure-sized dab (brush.pressureSpacing.test.ts):
+    // the 0.7 → 1 pressure ramp places its dabs closer together; the dab raster itself is unchanged.
+    expect((hash >>> 0).toString(16)).toBe('36821cf7');
   });
 
   it('stamps an image tip through the unchanged monotonic flow ceiling', () => {

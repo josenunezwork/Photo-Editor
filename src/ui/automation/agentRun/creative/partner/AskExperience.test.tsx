@@ -216,7 +216,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(onDraftChange).not.toHaveBeenCalled();
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
-    // Without the engine's word that the image route is available, Place in a Scene… and Remove… are dead ends: hidden.
+    // Without the engine's word that the image route is available, Remove… is a dead end: hidden.
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS].map(starter => starter.label));
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: false })} />);
@@ -837,7 +837,9 @@ describe('Ask after a request (UX10)', () => {
 
   it('shows the stage line when nothing outranks it', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'rendering' }), messages })} />);
-    expect(screen.getByText('Preparing Your Draft…').className).not.toContain('sr-only');
+    // ASKTOUR: a running request is narrated under its words; the band keeps the sentence off the visible line.
+    expect(document.querySelector('[data-ask-working="true"]')!.textContent).toContain('Making your draft…');
+    expect(screen.getAllByText('Making your draft…').filter(element => !element.closest('.sr-only'))).toHaveLength(1);
     expect(screen.getByRole('status').className).toContain('sr-only');
   });
 
@@ -1612,8 +1614,8 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
       })}
     />,
   );
-  const progress = screen.getByText('Understanding Your Request…');
-  expect(progress.className).not.toContain('sr-only');
+  const progress = document.querySelector('[data-ask-working="true"]')!;
+  expect(progress.textContent).toContain('Reading your request…');
   const stopBtn = screen.getByRole('button', { name: ASK_COPY.stop });
   fireEvent.click(stopBtn);
   expect(onInput).toHaveBeenCalledWith({ type: 'stop' });

@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { shortcutGlyphLabel, useGlobalKeymap } from '@/lib/shell/keymap';
+import { detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { ShortcutsDialog } from './ShortcutsDialog';
+
+afterEach(cleanup);
+
+function chords(context: ShortcutContext): string[] {
+  render(<TooltipProvider><ShortcutsDialog context={context} onOpenChange={vi.fn()} open /></TooltipProvider>);
+  return [...screen.getByRole('dialog').querySelectorAll('kbd')].map((node) => node.textContent ?? '');
+}
+
+describe('the shortcut sheet lists the keys of the screen it opened on', () => {
+  it('lists a known key for each screen and leaves the others out', () => {
+    expect(chords('editor')).toContain(shortcutGlyphLabel('Cmd+K'));
+    expect(chords('editor')).not.toContain('F2');
+    cleanup();
+    const project = chords('project');
+    expect(project).toContain('F2');
+    expect(project).toContain('1–5');
+    expect(project).not.toContain(shortcutGlyphLabel('Cmd+N'));
+    cleanup();
+    expect(chords('quicklook')).toContain('B');
+    cleanup();
+    expect(chords('review')).toContain('J / K');
+    cleanup();
+    const ask = chords('ask');
+    expect(ask).toContain(shortcutGlyphLabel('Cmd+Enter'));
+    expect(ask).toContain(shortcutGlyphLabel('Cmd+K'));
+  });
+
+  it('names the screen and searches only its keys', () => {
+    render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
+    expect(screen.getByText('Showing the keys for Quick Look.')).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' })).toBeTruthy();
+  });
+
+  it('reads the screen from the markers the screens carry', () => {
+    document.body.innerHTML = '';
+    expect(detectShortcutContext(document, false)).toBe('editor');
+    expect(detectShortcutContext(document, true)).toBe('project');
+    document.body.innerHTML = '<div data-ask-stage="true"></div>';
+    expect(detectShortcutContext(document, false)).toBe('ask');
+    document.body.innerHTML = '<section data-project-method-review="ready"></section>';
+    expect(detectShortcutContext(document, true)).toBe('review');
+    document.body.innerHTML = '<section data-project-method-review="ready"></section><div data-project-quick-look="true"></div>';
+    expect(detectShortcutContext(document, true)).toBe('quicklook');
+    document.body.innerHTML = '';
+  });
+});
+
+describe('key caps', () => {
+  it('uses glyphs on a Mac and words elsewhere', () => {
+    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', 'MacIntel')).toBe('⌥⇧⌘E');
+    expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', 'Win32')).toBe('Alt+Shift+Ctrl+E');
+    expect(shortcutGlyphLabel('Cmd+Home / Cmd+End', 'MacIntel')).toBe('⌘Home / ⌘End');
+    expect(shortcutGlyphLabel('Alt+click mask', 'MacIntel')).toBe('Alt+click mask');
+  });
+});
+
+describe('the "?" key', () => {
+  const press = (target: EventTarget) => {
+    const event = new KeyboardEvent('keydown', { key: '?', shiftKey: true, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const mount = () => {
+    const toggleShortcuts = vi.fn();
+    renderHook(() => useGlobalKeymap(null, { toggleShortcuts } as never));
+    return toggleShortcuts;
+  };
+
+  it('opens the sheet from the page and not while typing in a field', () => {
+    const toggleShortcuts = mount();
+    const field = document.createElement('input');
+    document.body.append(field);
+    press(field);
+    expect(toggleShortcuts).not.toHaveBeenCalled();
+    press(document.body);
+    expect(toggleShortcuts).toHaveBeenCalledTimes(1);
+    field.remove();
+  });
+});

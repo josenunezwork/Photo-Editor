@@ -39,7 +39,6 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
-  DIALOG_CANCEL_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
@@ -55,7 +54,7 @@ import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
-const GROUP_CLASS = 'grid gap-3';
+const GROUP_CLASS = 'grid gap-2';
 const GROUP_LABEL_CLASS = 'text-[15px] font-semibold leading-5 text-primary';
 const FIELD_LABEL_CLASS = 'text-[12px] font-medium text-secondary';
 const META_CLASS = 'text-[11px] leading-4 text-secondary';
@@ -279,7 +278,7 @@ export function ProjectBatchExportReviewDialog({
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
       : warnUnchanged ? COPY.unchangedPhotos(unchanged)
         : keptLeftOut ? COPY.keptLeftOut(appearance.kept, leftOut.needsCheck, leftOut.ready, leftOut.fixed)
-          : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
+          : appearance.kept + appearance.needsCheck > 0 ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
   const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
     : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
   const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged || keptLeftOut;
@@ -306,6 +305,7 @@ export function ProjectBatchExportReviewDialog({
     () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume, namingUniverse),
     [activeDocuments, draft, projectName, resume, namingUniverse],
   );
+  const [alsoWriteOpen, setAlsoWriteOpen] = useState(false);
   const usesSkuNaming = draft.namingPattern === 'sku';
   const skuPositionGaps = useMemo(
     () => usesSkuNaming ? findBatchExportSkuPositionGaps(activeDocuments, namingUniverse) : [],
@@ -451,12 +451,12 @@ export function ProjectBatchExportReviewDialog({
           </button>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
           {canPickFolder ? (
-            <button className={`${resumeFolder ? `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : DIALOG_CANCEL_BUTTON_CLASS}`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
+            <button className={resumeFolder ? `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : `${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
           ) : null}
           <button
-            className={`${resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}`}
+            className={resumeFolder ? `${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
             data-batch-export-confirm="true"
             disabled={picking || !mayExport}
             onClick={() => submit({ kind: individual ? 'downloads' : 'zip' }, captureAuditContext())}
@@ -465,7 +465,7 @@ export function ProjectBatchExportReviewDialog({
             {individual ? COPY.confirm(count) : COPY.zip(count)}
           </button>
           {individual ? (
-            <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport}
+            <button className={`${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}`} disabled={picking || !mayExport}
               data-batch-export-zip="true" onClick={() => submit({ kind: 'zip' }, captureAuditContext())} type="button">
               {COPY.zipInstead}
             </button>
@@ -474,6 +474,7 @@ export function ProjectBatchExportReviewDialog({
         </div>
       }
       dismissable={!picking}
+      scrollHint
       onOpenChange={(shown) => {
         if (!shown && !folderPending.current) onCancel();
       }}
@@ -482,7 +483,7 @@ export function ProjectBatchExportReviewDialog({
       surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
       title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
-      <div className="mt-3 grid gap-6 text-[12px] text-primary">
+      <div className="mt-3 grid gap-4 text-[12px] text-primary">
         <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
@@ -506,7 +507,7 @@ export function ProjectBatchExportReviewDialog({
         <div className={showScopeNotice ? CALLOUT_CLASS : '-mt-1'}>
           <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : 'grid gap-0.5'}
             data-batch-export-appearance="true">
-            {showScopeNotice ? <span>{scopeNotice}</span> : <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span>}
+            {showScopeNotice ? <span>{scopeNotice}</span> : scopeNotice ? <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span> : null}
             {!showScopeNotice && savedLine ? <span className={`block ${META_CLASS}`}>{savedLine}</span> : null}
           </p>
           {offerKeptOnly ? (
@@ -773,6 +774,35 @@ export function ProjectBatchExportReviewDialog({
             </p>
           </div>
         ) : null}
+        {skuPositionGaps.length > 0 && (
+          <details className="rounded border border-warn-border bg-warn-surface px-2.5 py-2 text-[11px] text-primary">
+            <summary className="focus-ring cursor-pointer font-medium">{COPY.missingSkuPositions(skuPositionGaps.length)}</summary>
+            <ul className="mt-1 list-disc pl-4" role="list">
+              {skuPositionGaps.map(({ sku, gaps }) => (
+                <li className="break-words" key={sku}>{COPY.skuPositionGapsFor(sku, gaps)}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        </div>
+
+        <div data-batch-export-also-write="true">
+        <button
+          aria-controls={`${formId}-also-body`}
+          aria-expanded={alsoWriteOpen}
+          className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+          id={`${formId}-group-also`}
+          onClick={() => setAlsoWriteOpen(open => !open)}
+          type="button"
+        >
+          <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${alsoWriteOpen ? 'rotate-90' : ''}`}>▸</span>
+          <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
+          <span className={META_CLASS} data-batch-export-also-write-summary="true">
+            {COPY.moreOptionsSummary(canPickFolder ? COPY.conflictPolicies[conflictPolicy].split(' (')[0]! : null, draft.includeExportListCsv === true, draft.includeExportAuditCsv === true)}
+          </span>
+        </button>
+        <div className={`${GROUP_CLASS} mt-2.5${alsoWriteOpen ? '' : ' hidden'}`} id={`${formId}-also-body`}>
         {canPickFolder ? (
           <div className="grid gap-1" data-batch-export-conflict="true">
             <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
@@ -794,21 +824,6 @@ export function ProjectBatchExportReviewDialog({
           </p>
         ) : null}
 
-        {skuPositionGaps.length > 0 && (
-          <details className="rounded border border-warn-border bg-warn-surface px-2.5 py-2 text-[11px] text-primary">
-            <summary className="focus-ring cursor-pointer font-medium">{COPY.missingSkuPositions(skuPositionGaps.length)}</summary>
-            <ul className="mt-1 list-disc pl-4" role="list">
-              {skuPositionGaps.map(({ sku, gaps }) => (
-                <li className="break-words" key={sku}>{COPY.skuPositionGapsFor(sku, gaps)}</li>
-              ))}
-            </ul>
-          </details>
-        )}
-
-        </div>
-
-        <div aria-labelledby={`${formId}-group-also`} className={GROUP_CLASS} role="group">
-        <span className={GROUP_LABEL_CLASS} id={`${formId}-group-also`}>{COPY.groups.alsoWrite}</span>
         <label className="flex items-start gap-2">
           <input
             checked={Boolean(draft.includeExportListCsv)}
@@ -852,6 +867,7 @@ export function ProjectBatchExportReviewDialog({
             </span>
           </span>
         </label>
+        </div>
         </div>
       </div>
     </Dialog>

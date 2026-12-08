@@ -301,7 +301,7 @@ interface LoadedFrozenAtlasMeta {
   readonly partMasks: ReadonlyMap<string, Uint8Array>;
 }
 
-interface LoadedCapturedCase {
+export interface LoadedCapturedCase {
   readonly atlasMeta: LoadedFrozenAtlasMeta | null;
   readonly runKey: string;
   readonly record: EvalTaskRunRecord;
@@ -468,7 +468,7 @@ async function loadFrozenAtlasMeta(path: string, width: number, height: number):
   return { parts: meta.listPartMeta, edgeProtectedParts: meta.listEdgeProtectedParts, partMasks };
 }
 
-async function loadCapturedCase(
+export async function loadCapturedCase(
   captureDir: string,
   runKey: string,
   record: EvalTaskRunRecord,
@@ -509,8 +509,13 @@ async function loadCapturedCase(
     const authoredFile = join(captureDir, meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`);
     const authoredPath = !meta?.authoredFile && executionFiles.has(resolve(authoredFile).toLowerCase())
       ? null : await regularDevFile(authoredFile, true);
+    // The production resolver records a working matte's box tight to its coverage, with the ring outside it. A loaded
+    // matte is cropped to its box, so the box is widened by the ring here; without that the ring is empty and a
+    // surround-matched fill is refused. The executed matte's box (`meta.roi`) already holds that context.
     const authoredResolved = authoredPath ? resolveCapturedMatte(await readImageRgba(authoredPath),
-      workingWidth, workingHeight, meta ? { ...meta, roi: meta.authoredRoi ?? meta.roi } : undefined, ringWidthPx).resolved : undefined;
+      workingWidth, workingHeight, meta ? { ...meta,
+        roi: meta.authoredRoi ? padRect(meta.authoredRoi, ringWidthPx, workingWidth, workingHeight) : meta.roi } : undefined,
+      ringWidthPx).resolved : undefined;
     mattesByLayerId.set(layer.id, {
       meta: meta ?? {
         layerId: layer.id,

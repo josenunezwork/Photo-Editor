@@ -16,11 +16,11 @@ import {
   type GeminiSelectedReferenceContext,
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
-import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
+import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
 import { requestTargetRects } from './targetBoxes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINISH_REASONS, type GeneralImageImageResponseDiagnostic, type GeneralImageResponseFinishReason } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -446,9 +446,12 @@ export function focusWindowHasEnoughExteriorAnchors(
  * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected; cropped to the focus
  * window when there is one. A soft zone that does not match the source grid is refused before anything is sent.
  */
-function geminiSoftZonePlanes(pixels: GeneralImagePixels, width: number, height: number, focus: GeminiFocusWindow | null): GenerativeSoftZone {
+function decodeGeminiSoftZone(pixels: GeneralImagePixels, width: number, height: number): Uint8Array {
   const rgba = pixels.width === width && pixels.height === height ? decodeGeneralImagePixels(pixels) : null;
   if (!rgba) throw new ImageServiceFailure('input', 'notSent', 'The soft zone does not match the photo.', undefined, 'invalid-input');
+  return rgba;
+}
+function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null): GenerativeSoftZone {
   const window = focus ? cropGeminiFocusWindow(rgba, focus) : rgba;
   const count = window.length / 4, core = new Uint8Array(count), protectedPixels = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
@@ -471,6 +474,7 @@ export function selectGeminiFullFramePlan(
   source: Uint8Array | null = null,
   cropOnly = false,
   patchKind?: PaidPatchKind,
+  avoidBisectBoxes?: readonly GeminiPixelRect[],
 ): GeminiFullFramePlan | null {
   if (cropOnly) {
     const wholeFrame = fullFrameCanvasFor(width, height, '1K', lite) ?? undefined;
@@ -481,7 +485,7 @@ export function selectGeminiFullFramePlan(
           targetScaleCap: GEMINI_SURGICAL_FOCUS_LIMITS.defaultTargetScaleCap,
           source,
         }
-      : undefined;
+      : avoidBisectBoxes?.length ? { avoidBisectBoxes } : undefined;
     const sizes: readonly ('1K' | '2K')[] = imageSize === 'auto' && !lite ? ['1K', '2K'] : [imageSize === 'auto' ? '1K' : imageSize];
     const maskBox = mask ? geminiMaskBox(mask, width, height) : null;
     for (const size of sizes) {
@@ -1137,8 +1141,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           const preparedSamePhotoReference = request.samePhotoReference !== undefined
             ? prepareSamePhotoReferenceForRequest(request, source, mask)
             : null;
+          // The soft zone's protected parts (product, plaques, people) steer the crop so its edge never slices one in half.
+          const softZoneRgba = request.softZone === undefined ? null : decodeGeminiSoftZone(request.softZone, width, height);
+          const avoidBisectBoxes = softZoneRgba ? geminiPlaneComponentBoxes(softZoneRgba, width, height, 1, GEMINI_AVOID_BISECT_MIN_PIXELS) : undefined;
           const fullPlan = fullFrame || cropOnly
-            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, cropOnly, resolvedPatchKind)
+            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, cropOnly, resolvedPatchKind, avoidBisectBoxes)
             : null;
           if (cropOnly && !fullPlan?.focus) {
             throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
@@ -1149,7 +1156,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           const focus = fullPlan ? fullPlan.focus : null;
           const mapping = fullPlan ? fullPlan.mapping : null;
           const editBrief = usesPaidPatch
-            ? paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: canvas.width, height: canvas.height })
+            ? paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: canvas.width, height: canvas.height,
+              ...(cropOnly && focus && mask ? { frameEdges: focusWindowFrameCutSides(mask, width, height, focus) } : {}) })
             : mapping
               ? geminiFullFrameInstruction(canvas.width, canvas.height, focus !== null, request.prompt)
               : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}`;
@@ -1174,7 +1182,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             throw new ImageServiceFailure('billing', 'notSent', `This image request needs ${String(requiredMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`, undefined, 'allowance-insufficient');
           }
           const target = focus ? { source: cropGeminiFocusWindow(source, focus), mask: cropGeminiFocusWindow(mask!, focus), width: focus.width, height: focus.height } : { source, mask, width, height };
-          const softZone = request.softZone === undefined ? null : geminiSoftZonePlanes(request.softZone, width, height, focus);
+          const softZone = softZoneRgba ? geminiSoftZonePlanes(softZoneRgba, focus) : null;
           const binding = fullFrame ? { taskId: request.taskId, intentEpoch: request.intentEpoch, prompt: request.prompt, patchKind: request.patchKind, maxCostMicros: request.maxCostMicros, referenceSource: request.reference?.source, approvedRefs: approvedReferenceSnapshot(request), approvedDigests: JSON.stringify(request.approvedReferenceDigests ?? null), samePhotoRef: samePhotoReferenceSnapshot(request), width, height, rgbaBase64: request.source.rgbaBase64, maskWidth: request.mask?.width ?? null, maskHeight: request.mask?.height ?? null, maskRgbaBase64: request.mask?.rgbaBase64 ?? null } : null;
           const stillBound = () => !binding || request.imageService?.provider === 'gemini' && request.imageService.model === imageModel && request.imageService.executionRevision === executionRevision && request.imageService.maxCostMicrosPerCall === cap && request.taskId === binding.taskId && request.intentEpoch === binding.intentEpoch && request.prompt === binding.prompt && request.patchKind === binding.patchKind && request.maxCostMicros === binding.maxCostMicros && request.reference?.source === binding.referenceSource && approvedReferenceSnapshot(request) === binding.approvedRefs && JSON.stringify(request.approvedReferenceDigests ?? null) === binding.approvedDigests && samePhotoReferenceSnapshot(request) === binding.samePhotoRef && request.source.width === binding.width && request.source.height === binding.height && request.source.rgbaBase64 === binding.rgbaBase64 && (request.mask?.width ?? null) === binding.maskWidth && (request.mask?.height ?? null) === binding.maskHeight && (request.mask?.rgbaBase64 ?? null) === binding.maskRgbaBase64;
           const x = mapping ? 0 : Math.floor((canvas.width - width) / 2), y = mapping ? 0 : Math.floor((canvas.height - height) / 2);
@@ -1215,10 +1223,15 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         const regionalJpeg = cropOnly && usesPaidPatch ? geminiRegionalSourceJpeg(preparedSource, canvas.width, canvas.height) : null;
         const context = [...selectedReferenceParts];
         // A donor or reference image keeps the mask so the edit target stays unambiguous among several images.
-        const maskFreeBrief = cropOnly && usesPaidPatch && preparedMask && regionalMaskImage === 'auto' && context.length === 0
-          && !geminiRegionalMaskImageNeeded(resolvedPatchKind, preparedMask, canvas.width, canvas.height, 0)
-          ? (() => { const box = geminiRegionalMaskTarget(preparedMask, canvas.width, canvas.height, 0).box; return box ? geminiMaskFreeBrief(editBrief, box) : null; })()
-          : null;
+        // The gate reads the mask that would be sent; with a soft zone its core only places the brief's location word.
+        const maskFreeBrief = !(cropOnly && usesPaidPatch && preparedMask && regionalMaskImage === 'auto' && context.length === 0)
+          || geminiRegionalMaskImageNeeded(resolvedPatchKind, preparedMask, canvas.width, canvas.height, 0) ? null
+          : (() => {
+            const coreBox = softZone ? geminiRegionalCoreBox(softZone.core, target.width, target.height) : null;
+            if (coreBox) return geminiMaskFreeBrief(editBrief, coreBox, target.width, target.height);
+            const box = geminiRegionalMaskTarget(preparedMask, canvas.width, canvas.height, 0).box;
+            return box ? geminiMaskFreeBrief(editBrief, box, canvas.width, canvas.height) : null;
+          })();
         const sourceImage = regionalJpeg ?? Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedSource })).toString('base64');
         const maskPngBase64 = preparedMask && maskFreeBrief === null
           ? Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedMask })).toString('base64')
