@@ -221,6 +221,22 @@ class DetectionScoreTransferParity(unittest.TestCase):
         self.assertTrue(native.should_run_adaptive_text(tiny, 1000, 1000, 'window'))
         self.assertTrue(native.should_run_adaptive_text([], 1000, 1000, 'window'))
 
+    def test_tiling_skipped_for_one_confident_singular_match_but_kept_for_multi_instance(self):
+        # w15-backpack: "red fuel can", one 0.935 box at 0.85% of the frame. The primary pass already resolved it.
+        one = [{'score': 0.9345, 'bbox': {'x': 0, 'y': 8, 'width': 82, 'height': 203}, 'area': 13356}]
+        self.assertFalse(native.should_run_adaptive_text(one, 1536, 1024, 'red fuel can'))
+        # Plural / multi-instance wording keeps the tile pass even for one confident seed (crumbs).
+        for plural in ('crumbs', 'red fuel cans', 'all the crumbs', 'every crumb', 'each speck', 'multiple dents'):
+            self.assertTrue(native.should_run_adaptive_text(one, 1536, 1024, plural), plural)
+        # A weak single match, two matches, or a miss still tile.
+        weak = [dict(one[0], score=0.8)]
+        self.assertTrue(native.should_run_adaptive_text(weak, 1536, 1024, 'red fuel can'))
+        self.assertTrue(native.should_run_adaptive_text(one * 2, 1536, 1024, 'red fuel can'))
+        self.assertTrue(native.should_run_adaptive_text([], 1536, 1024, 'red fuel can'))
+        # Singular nouns that end in s are not plurals.
+        for singular in ('glass', 'bus', 'canvas', 'wooden table'):
+            self.assertFalse(native.should_run_adaptive_text(one, 1536, 1024, singular), singular)
+
     def test_source_ref_hits_cache_and_misses_once(self):
         import numpy as np
         image = np.zeros((2, 2, 3), dtype=np.uint8)
