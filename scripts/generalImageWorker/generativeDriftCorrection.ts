@@ -149,8 +149,9 @@ function isUniformSourceRing(source: Uint8Array, samples: readonly number[]): bo
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
  * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
  * any person mask; every other byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few
- * calibration pixels after structural exclusion (2), a fit that does not lower the calibration median local-mean
- * deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency exposure/white-balance envelope (5).
+ * calibration pixels after structural exclusion (2; the drift reported is then the whole pool's), a fit that does not
+ * lower the calibration median local-mean deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency
+ * exposure/white-balance envelope (5).
  * When the boundary ring is a uniform background and global calibration skips, a bounded per-channel linear-light
  * offset matches the ring (6), or the candidate is flagged uniformBoundaryRefused (7) so an uncorrected rectangle is
  * never pasted onto a uniform backdrop.
@@ -201,19 +202,17 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
   const sourceBand = lowBand(source, source, width, height, samples), candidateBand = lowBand(candidate, source, width, height, samples);
   const distances = Float64Array.from(samples, (_, at) => deltaE(sourceBand, at * 3, candidateBand, at * 3)), before = quantile(distances, 0.5), p90Before = quantile(distances, 0.9);
   if (kept.length < MIN_CALIBRATION_PIXELS) {
-    if (maskPixels >= UNIFORM_RING_MIN_MASK_PIXELS && pool.length >= MIN_CALIBRATION_PIXELS) {
-      const poolStride = Math.max(1, Math.ceil(pool.length / MAX_FIT_SAMPLES));
-      const poolSamples = pool.filter((_, at) => at % poolStride === 0);
-      if (isUniformSourceRing(source, poolSamples)) {
-        const poolSource = lowBand(source, source, width, height, poolSamples);
-        const poolCandidate = lowBand(candidate, source, width, height, poolSamples);
-        const poolBefore = quantile(Float64Array.from(poolSamples, (_, at) => deltaE(poolSource, at * 3, poolCandidate, at * 3)), 0.5);
-        if (poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
-          return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.uniformBoundaryRefused);
-        }
-      }
+    // Calibration failed, so the agreeing pixels (`kept`, empty when the carrier recoloured or reframed the whole
+    // surround) cannot stand for the drift: report the median local-mean deltaE over the whole calibration pool.
+    const poolStride = Math.max(1, Math.ceil(pool.length / MAX_FIT_SAMPLES));
+    const poolSamples = pool.filter((_, at) => at % poolStride === 0);
+    const poolSource = lowBand(source, source, width, height, poolSamples), poolCandidate = lowBand(candidate, source, width, height, poolSamples);
+    const poolBefore = quantile(Float64Array.from(poolSamples, (_, at) => deltaE(poolSource, at * 3, poolCandidate, at * 3)), 0.5);
+    if (maskPixels >= UNIFORM_RING_MIN_MASK_PIXELS && pool.length >= MIN_CALIBRATION_PIXELS && isUniformSourceRing(source, poolSamples)
+      && poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
+      return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.uniformBoundaryRefused);
     }
-    return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+    return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
   }
 
   const uniformFallback = (): GenerativeDriftCorrection | null => {
