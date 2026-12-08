@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53269cd5df22e67af66bec73ec715f4198df5155",
-  "editorRevision": "53269cd5df22e67af66bec73ec715f4198df5155",
+  "qualifiedBase": "0b9578761749c33d49bf9acbd3a93b4264b43c99",
+  "editorRevision": "0b9578761749c33d49bf9acbd3a93b4264b43c99",
   "files": [
     {
       "path": "index.html",
@@ -9851,8 +9851,8 @@
     },
     {
       "path": "src/lib/segmentation/sam2MaskSelection.ts",
-      "sha256": "9b267e0e99fd316ac7b402cf854ce49ffd1cad60fb1374a02c046267af3c4879",
-      "bytes": 22594
+      "sha256": "8f6c3e419182a61af80c4ec492602043b0b69d0b942dc568e0364827afd804cc",
+      "bytes": 31833
     },
     {
       "path": "src/lib/segmentation/sam2PromptEncode.ts",
@@ -14201,8 +14201,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts",
-      "sha256": "883ab7ad1fde5474b3b7e45938223085c2062c1500d14e3b778b0e917b8fba72",
-      "bytes": 2270
+      "sha256": "e849641ec4e85fc67b8bba9c05fb28b94d487052796823a9a8be80c2d9520684",
+      "bytes": 2566
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationProtocol.ts",
@@ -14211,8 +14211,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts",
-      "sha256": "369931ad9f7b252f8b684681fee8567df88001478452f71e655a0e4985e1fc45",
-      "bytes": 20127
+      "sha256": "2e1321d5c542175fa7bd3a7eca34b6f7f2772a41a83e7e7480c29c2eb657af14",
+      "bytes": 20507
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/samSelectionClient.ts",
