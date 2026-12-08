@@ -24,7 +24,7 @@ import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { askAreaHideCoverMask, isAskAreaPointPick } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
+import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
 import { resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -1235,6 +1235,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const pointMask = hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)
           && editWords.some(readsCreativeAssignmentAreaHideV1)
           ? askAreaHideCoverMask(activeAskArea.featheredMask!, request.attempt.source.width, request.attempt.source.height) : null;
+        if (hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)) noteAskAreaPointEdit(activeAskArea.featheredMask!, pointMask !== null);
         // A brushed object lifted or copied onto its own layer takes the whole object the stroke points at.
         const liftedObject = hasMarkedAskArea && !pointMask && activeAskArea.featheredMask
           && editWords.some(words => readCreativeAssignmentLayerFromAreaV1(words) !== null)

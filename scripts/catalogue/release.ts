@@ -1,9 +1,9 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
-import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
+import { folderCanvasEdge, headerLongEdge } from './auditSet';
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
@@ -164,29 +164,19 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows };
 }
 
-/** Square edges the fallback Look picks from, largest first. */
-const RELEASE_FALLBACK_EDGES = [2000, 1600, 1200, 1000] as const;
-/** The Method stage's default enlargement ceiling (`HAND_BUILT_MAX_ENLARGEMENT_DEFAULT`). */
-const RELEASE_FALLBACK_ENLARGEMENT = 1.25;
-
 /**
- * The square edge of the fallback Look when no `--look` is given, from each original's shorter edge (null when its
- * header could not be read). 2000 stays whenever the median original reaches it within the Method stage's 1.25x
- * ceiling, and whenever a size is unknown. Otherwise the frame is the largest standard square the median original fills
- * without enlargement, so the photos Prepare holds are not all refused by Method as source-enlargement-required.
+ * The square edge of the fallback Look when no `--look` is given, from each original's long edge (null when its header
+ * could not be read). It is `deriveSetTarget`'s canvas rule, the same one the set audit uses (`folderCanvasEdge`):
+ * the largest standard size no longer than the 25th-percentile qualifying source, so a folder of 1000 px originals
+ * gets 1000 and not a 2000 px frame every photo would have to be enlarged into. An unknown size keeps 2000.
  */
-export function releaseFallbackEdge(shorterEdges: readonly (number | null)[]): number {
-  if (!shorterEdges.length || shorterEdges.some(edge => edge === null)) return RELEASE_FALLBACK_EDGES[0];
-  const sorted = (shorterEdges as readonly number[]).slice().sort((a, b) => a - b);
-  const median = sorted[(sorted.length - 1) >> 1]!;
-  if (median * RELEASE_FALLBACK_ENLARGEMENT >= RELEASE_FALLBACK_EDGES[0]) return RELEASE_FALLBACK_EDGES[0];
-  return RELEASE_FALLBACK_EDGES.find(edge => edge <= median) ?? RELEASE_FALLBACK_EDGES[RELEASE_FALLBACK_EDGES.length - 1];
+export function releaseFallbackEdge(longEdges: readonly (number | null)[]): number {
+  return folderCanvasEdge(longEdges);
 }
 
-/** An original's shorter edge from its header, or null when the header does not say. */
-export function releaseShorterEdge(bytes: Uint8Array): number | null {
-  const size = parseImageMetadataDimensionsFromPrefix(bytes, bytes.byteLength);
-  return size ? Math.min(size.width, size.height) : null;
+/** An original's long edge from its header, or null when the header does not say. */
+export function releaseLongEdge(bytes: Uint8Array): number | null {
+  return headerLongEdge(bytes);
 }
 
 async function inventory(input: string, edges?: (number | null)[]) {
@@ -200,7 +190,7 @@ async function inventory(input: string, edges?: (number | null)[]) {
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
     const bytes = await batchRead(join(input, entry.name), 128 * 1024 ** 2);
     sources.push({ source: entry.name, sha256: hash(bytes) });
-    edges?.push(releaseShorterEdge(bytes));
+    edges?.push(releaseLongEdge(bytes));
   }
   if (!sources.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
   return sources;

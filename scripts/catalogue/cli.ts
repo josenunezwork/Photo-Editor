@@ -6,7 +6,12 @@ if (process.argv.slice(2).length === 1 && process.argv[2] === '--help') console.
 else {
   try {
     const args = process.argv.slice(2);
-    if (args.includes('--program')) {
+    if (args[0] === 'audit-set') {
+      const { auditCatalogueSet, formatAuditTable, parseAuditSetArgs } = await import('./auditSet');
+      const audit = await auditCatalogueSet(parseAuditSetArgs(args.slice(1)));
+      console.error(formatAuditTable(audit));
+      console.log(JSON.stringify(audit, null, 2));
+    } else if (args.includes('--program')) {
       const options = parseRoleCatalogueArgs(args);
       const result = await runCatalogue(options);
       if (options.onError !== 'report-and-continue' && result && (result.failedInputs.length || result.outliers.length || result.photos.some(photo => photo.verdict.state !== 'clean'))) process.exitCode = 2;

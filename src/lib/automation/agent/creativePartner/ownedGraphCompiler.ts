@@ -210,8 +210,12 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       !subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region)))) return refused('unsupported');
     const ordered = usesOrderedAdjustmentStagesV1(graph);
     if (graph.operationOrder === 'request' && input.attemptOrigin !== 'local') return refused('unsupported');
-    if (ordered !== Boolean(ids.orderedAdjustments)
-      || (!ordered && (tier === 'S3' || tier === 'S4') !== (ids.adjustmentLayerId !== null))) return refused('ownership-changed');
+    // On S3/S4 whole-photo work needs its own adjustment layer above the existing graph. A graph with only area
+    // work may leave it out: the layer would carry no effects, and a person would find it, empty, in Layers.
+    const layered = tier === 'S3' || tier === 'S4';
+    if (ordered !== Boolean(ids.orderedAdjustments) || (!ordered && (layered
+      ? ids.adjustmentLayerId === null && graph.operations.some(operation => operation.scope.kind === 'whole-photo')
+      : ids.adjustmentLayerId !== null))) return refused('ownership-changed');
     const layerIds = adjustmentIds(ids).map(adjustment => adjustment.layerId);
     if (ids.protectionLayerId !== null) layerIds.push(ids.protectionLayerId);
     const baselineIds = new Set(source.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
@@ -314,8 +318,9 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
   const usesBase = ids.adjustmentLayerId === null && ids.orderedAdjustments === undefined;
   const protectedCount = ids.protectionLayerId === null ? 0 : 1;
   const start = layers.length - stack.length - protectedCount;
+  // Base effects sit on the only source layer; with none, an area-only stack may follow a layered source.
   if (compiled.code !== 'compiled' || compiled.strategy !== ids.strategy || start < 1
-    || (usesBase && start !== 1) || layers[0]?.id !== ids.baseLayerId) return false;
+    || (usesBase && ids.globalEffects.length > 0 && start !== 1) || layers[0]?.id !== ids.baseLayerId) return false;
   if (usesBase && ids.globalEffects.length > 0
     && !sameModel(layers[0]!.effects.slice(-ids.globalEffects.length).map(effect => effect.id), ids.globalEffects.map(entry => entry.effectId))) return false;
   for (const [index, adjustment] of stack.entries()) {

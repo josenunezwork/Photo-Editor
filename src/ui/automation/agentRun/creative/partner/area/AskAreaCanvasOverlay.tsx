@@ -26,7 +26,7 @@ import {
   useActiveAskArea,
   type AskAreaWashMask,
 } from './askAreaState';
-import { noteAskAreaPointPick } from './askAreaHideCover';
+import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { isAskAreaBrushStroke, noteAskAreaBrushStroke, resolveAskAreaBrushObject } from './askAreaBrushObject';
 
 const MAX_WASH_EDGE = 1536;
@@ -333,9 +333,11 @@ export function AskAreaCanvasOverlay({
     if (!showsArea || liveBrushMask || area.source !== 'selection' || !openDocument?.selection) return null;
     return selectionWashMask(openDocument.selection, openDocument.width, openDocument.height, SELECTION_WASH_EDGE);
   }, [area.source, liveBrushMask, openDocument, showsArea]);
-  const fullMask = liveBrushMask ?? (showsArea && area.source !== 'selection' ? area.featheredMask : null);
   const documentWidth = openDocument?.width ?? 0;
   const documentHeight = openDocument?.height ?? 0;
+  // After a hide request on a Point pick, the canvas shows the covered box that request edits, not the colour pick.
+  const shownMask = useAskAreaShownMask(showsArea && area.source !== 'selection' ? area.featheredMask : null, documentWidth, documentHeight);
+  const fullMask = liveBrushMask ?? shownMask;
   const fullWash = useMemo<AskAreaWashMask | null>(
     () => (fullMask ? { data: fullMask, width: documentWidth, height: documentHeight } : null),
     [documentHeight, documentWidth, fullMask],
