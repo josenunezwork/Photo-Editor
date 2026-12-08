@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ce686f2e1d9fc2cb18ca2207ea93219a49d8bbed",
-  "editorRevision": "ce686f2e1d9fc2cb18ca2207ea93219a49d8bbed",
+  "qualifiedBase": "a37b74f8653231399e0b47b9846d2d7397119a1c",
+  "editorRevision": "a37b74f8653231399e0b47b9846d2d7397119a1c",
   "files": [
     {
       "path": "index.html",
@@ -6456,8 +6456,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "cd4dc801157334e6b3b1deb59d6d16f455575d2798f718cd51768dc1f954d6a9",
-      "bytes": 86868
+      "sha256": "68b254b7f7d9641a4dc3d1b19b6397f36d178250c40fffdb2ba02f33952f56cd",
+      "bytes": 87745
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -6486,8 +6486,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/index.ts",
-      "sha256": "1b368503c35f89e5e9fb3daf209d647a0a8f4e4a3955b05e64110a86dcbc1b94",
-      "bytes": 2052
+      "sha256": "6945e6d32eb1ad348762ed14c54882f3569ca01ea10fa29b0b8c7ed7c0b30bb9",
+      "bytes": 2140
     },
     {
       "path": "src/lib/automation/generalImage/sources/inpaintSource.ts",
