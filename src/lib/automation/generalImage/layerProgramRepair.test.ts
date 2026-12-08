@@ -12,6 +12,7 @@ import {
   isLocalizedDoubtBox,
   nextRepair,
   nextRepairWithContext,
+  type NextRepairContext,
   prepareSurgicalDispatch,
   recordLayerProgramAttempt,
   repairLayerProgramDraft,
@@ -1398,5 +1399,52 @@ describe('removal residue is not painted flat (watch, editor)', () => {
     const local = spliceLayerProgramRepair(withTouchUp, 'l-cable', [{ ...layer, source: { inpaint: 'donor' } }], [], null,
       { ...attempt, rung: 'model:repair-layer', sourceKind: 'source:inpaint:donor' });
     expect(local.pre.map(item => item.id)).toEqual(['l-cable', 'l-cable_over_1', 'l-cable_over_1_over_2', 'l-tone']);
+  });
+});
+
+describe('whole-target finding after the first-pass competition (sneaker)', () => {
+  const layer = { id: 'l-sticker', kind: 'patch', where: { part: 'sticker' }, source: { inpaint: 'donor' }, detail: 'none' } as const;
+  const program = { intent: [{ id: 'i', layerId: 'l-sticker', say: 'Remove the sticker.' }], queries: [], reframe: null, attempts: [],
+    steerEpoch: 0, pre: [layer], post: [] } as unknown as LayerProgram;
+  const box = { left: 2000, top: 2000, right: 8000, bottom: 8000 };
+  const ghost: Doubt = { layerId: 'l-sticker', primitive: 'edit-effect', about: 'what', box, from: 'review', gating: true,
+    repairable: true, note: 'A faint ring of the sticker remains.' };
+  const runnerUp = (sourceKind: 'inpaint:lama' | 'op:remove-mark') => ({
+    candidateId: `l-sticker:${sourceKind}`, label: 'B' as const, detail: 'none' as const, sourceKind, rationale: 'runner-up',
+    measuredScore: 0.8, source: sourceKind === 'inpaint:lama' ? { inpaint: 'lama' as const }
+      : { op: 'remove-mark' as const, params: {} },
+  });
+  const competed = { 'l-sticker': [runnerUp('op:remove-mark'), runnerUp('inpaint:lama')] };
+  const whole: NextRepairContext = { competitionAlternatives: competed, removalCoverage: () => 0.7 };
+
+  it('goes to the one regional call instead of a donor touch-up over the donor draft', () => {
+    expect(nextRepairWithContext(program, ghost, whole)).toMatchObject({ kind: 'model-prompt', mode: 'generative-source' });
+  });
+
+  it.each<[string, NextRepairContext, Doubt]>([
+    ['a corner finding', { ...whole, removalCoverage: () => 0.15 }, ghost],
+    ['unknown coverage', { ...whole, removalCoverage: () => null }, ghost],
+    ['no image services', { ...whole, imageServicesAllowed: false }, ghost],
+    ['no first-pass competition', { removalCoverage: () => 0.7 }, ghost],
+    ['LaMa never competed', { ...whole, competitionAlternatives: { 'l-sticker': [runnerUp('op:remove-mark')] } }, ghost],
+  ])('keeps the local touch-up for %s', (_name, context, doubt) => {
+    expect(nextRepairWithContext(program, doubt, context))
+      .toMatchObject({ action: 'touch-up-over', rung: 'host:touch-up-over', patch: { source: { inpaint: 'donor' } } });
+  });
+
+  it('counts a refused LaMa as competed and keeps the paid step closed for protected detail, measured and unrepairable findings', () => {
+    const refused: NextRepairContext = { ...whole, competitionAlternatives: { 'l-sticker': [runnerUp('op:remove-mark')] },
+      unavailableSources: new Set(['source:inpaint:lama']) };
+    expect(nextRepairWithContext(program, ghost, refused)).toMatchObject({ mode: 'generative-source' });
+    expect(nextRepairWithContext(program, { ...ghost, primitive: 'protected-detail' }, whole)).not.toMatchObject({ mode: 'generative-source' });
+    expect(nextRepairWithContext(program, { ...ghost, from: 'measured' }, whole)).not.toMatchObject({ mode: 'generative-source' });
+    const { repairable: _repairable, ...unrepairable } = ghost;
+    expect(nextRepairWithContext(program, unrepairable, whole)).not.toMatchObject({ mode: 'generative-source' });
+  });
+
+  it('leaves a recolour layer on its own ladder', () => {
+    const recolor = { ...layer, source: { op: 'recolor-surface', params: { color: '#203040' } } } as const;
+    const recolorProgram = { ...program, pre: [recolor] } as unknown as LayerProgram;
+    expect(nextRepairWithContext(recolorProgram, ghost, whole)).not.toMatchObject({ mode: 'generative-source' });
   });
 });
