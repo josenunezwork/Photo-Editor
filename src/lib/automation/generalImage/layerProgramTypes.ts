@@ -485,7 +485,14 @@ export type StandardLayerEdgeReplay =
    * crop grid (`width` x `height`, RGB interleaved). Keep multiplies native pixels by the upsampled ratio so native
    * floor texture survives under the working-grid shadow.
    */
-  | Readonly<{ kind: 'ground-ratio'; ratio: Float32Array; width: number; height: number }>
+  | Readonly<{
+      kind: 'ground-ratio'; ratio: Float32Array; width: number; height: number;
+      /**
+       * `op:repair-glare` adds a linear offset per pixel and channel (same layout as `ratio`), so Keep computes
+       * `(native + eps)·ratio − eps + offset`: the solved veil subtracted from native pixels, not a blurred patch.
+       */
+      offset?: Float32Array;
+    }>
   /** `op:repair-compression` ran on native pixels for the preview; Keep reruns the same repair on the native grid. */
   | Readonly<{ kind: 'compression-repair' }>;
 

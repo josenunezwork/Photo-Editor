@@ -4,6 +4,7 @@ import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/method
 import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { repairGeneralImageCorner, replaceCornerInCrop, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
 import { repairCompressionArtefacts, repairCompressionOnNativeGrid } from '@/lib/automation/generalImage/compressionRepair';
+import { solveSpecularGlare } from '@/lib/automation/generalImage/glareRepair';
 import { fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -243,6 +244,11 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
         // The block grid is measured in crop coordinates, so any crop offset keeps its own phase.
         const repaired = repairCompressionArtefacts({ width, height, data: rgbCrop.data });
         return { width, height, roi: { ...roi }, data: repaired.data };
+      }
+      case 'repair-glare': {
+        // The compositor reads the same solve (keyed by this crop) to replay the veil on native pixels at Keep.
+        const repaired = solveSpecularGlare(rgbCrop);
+        return { width, height, roi: { ...roi }, data: repaired.data.slice() };
       }
     }
   },
