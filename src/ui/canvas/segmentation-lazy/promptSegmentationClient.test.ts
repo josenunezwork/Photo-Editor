@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
+import type { PromptMaskMath } from './promptSegmentationMath';
+import type { PromptSegmentationReply, PromptSegmentationRequest } from './promptSegmentationProtocol';
+
+// The real client talks to the real worker module and the real runtime; only LiteRT, the model bytes and the mask
+// rules are stand-ins, so these tests count encodes and decodes on the path the product runs.
+
+const counts = { compiles: 0, encodes: 0, decodes: 0, downloads: 0 };
+const control = { webgpu: true };
+
+vi.mock('./promptSegmentationMath', () => ({ PROMPT_MASK_MATH: {} })); // TEMP until core lands
+vi.mock('./promptSegmentationRuntime', async importOriginal => {
+  const real = await importOriginal<typeof import('./promptSegmentationRuntime')>();
+  const t = PROMPT_OBJECT_MODEL.tensors;
+  const tensor = () => ({ data: async () => new Float32Array(1), delete() {} });
+  const module = {
+    loadLiteRt: async () => undefined,
+    isWebGPUSupported: () => control.webgpu,
+    loadAndCompile: async (bytes: Uint8Array) => {
+      if (bytes[0] === 1) {
+        counts.compiles++;
+        return { isFullyAccelerated: true, delete() {}, getInputDetails: () => [{ shape: t.encoderInput }], getOutputDetails: () => [{ shape: t.imageEmbedding }, { shape: t.highResFeature1 }, { shape: t.highResFeature0 }], run: async () => { counts.encodes++; return [tensor(), tensor(), tensor()]; } };
+      }
+      return {
+        isFullyAccelerated: true, delete() {}, getInputDetails: () => [{ shape: t.imageEmbedding }, { shape: t.sparsePrompt }, { shape: t.highResFeature1 }, { shape: t.highResFeature0 }], getOutputDetails: () => [],
+        run: async () => { counts.decodes++; await new Promise(resolve => setTimeout(resolve, 5)); return [{ data: async () => new Float32Array(3 * 256 * 256), delete() {} }, { data: async () => new Float32Array(3), delete() {} }]; },
+      };
+    },
+    Tensor: class { delete() {} },
+  };
+  const math: PromptMaskMath = {
+    parseConstants: bytes => bytes,
+    sparsePrompt: () => new Float32Array(512),
+    strokePoints: path => [...path],
+    resolve: (_mode, _decodes, width, height) => new Uint8Array(width * height).fill(255),
+  };
+  class PromptSegmentationRuntime extends real.PromptSegmentationRuntime {
+    constructor(options: ConstructorParameters<typeof real.PromptSegmentationRuntime>[0] = {}) {
+      super({
+        ...options, loadModule: async () => module, math,
+        loadModelFiles: async ({ onProgress }) => {
+          counts.downloads++;
+          for (const loaded of [0, 40, 100]) onProgress?.({ loaded, total: 100 });
+          return { encoder: new Uint8Array([1]), decoder: new Uint8Array([2]), promptConst: new Uint8Array(4) };
+        },
+      });
+    }
+    override isCached() { return Promise.resolve(counts.downloads > 0); }
+  }
+  return { ...real, PromptSegmentationRuntime };
+});
+
+/** Wires a client-side worker handle to the worker module's `self`, with structured copies both ways. */
+async function connectedClient() {
+  const sent: PromptSegmentationRequest[] = [];
+  const handle = {
+    onmessage: null as ((event: MessageEvent<PromptSegmentationReply>) => void) | null,
+    onerror: null as ((event: ErrorEvent) => void) | null,
+    onmessageerror: null,
+    terminate: vi.fn(),
+    postMessage: (message: PromptSegmentationRequest) => { sent.push(message); setTimeout(() => workerSelf.onmessage?.({ data: structuredClone(message) } as MessageEvent)); },
+  };
+  const workerSelf = {
+    location: new URL('http://localhost/'),
+    onmessage: null as ((event: MessageEvent) => void) | null,
+    postMessage: (reply: PromptSegmentationReply) => { setTimeout(() => handle.onmessage?.({ data: structuredClone(reply) } as MessageEvent<PromptSegmentationReply>)); },
+  };
+  vi.stubGlobal('self', workerSelf);
+  await import('./promptSegmentation.worker');
+  const { PromptSegmentationClient } = await import('./promptSegmentationClient');
+  const createWorker = vi.fn(() => handle);
+  const client = new PromptSegmentationClient(createWorker as never, () => 'http://localhost/litert-wasm/');
+  return { client, createWorker, handle, sent };
+}
+
+const frame = () => ({ width: 4, height: 2, rgba: new Uint8Array(32).fill(90) });
+const output = { width: 40, height: 20 };
+
+afterEach(() => {
+  vi.unstubAllGlobals(); vi.resetModules();
+  Object.assign(counts, { compiles: 0, encodes: 0, decodes: 0, downloads: 0 }); control.webgpu = true;
+});
+
+describe('the object selector client', () => {
+  it('starts no worker and fetches nothing when imported or created', async () => {
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const Worker = vi.fn(); vi.stubGlobal('Worker', Worker);
+    const { promptSegmentationClient } = await import('./promptSegmentationClient');
+    promptSegmentationClient();
+    await promptSegmentationClient().release();
+    expect(Worker).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('downloads with progress, then encodes a photo once across a click and a stroke', async () => {
+    const { client, createWorker } = await connectedClient();
+    expect(await client.isCached()).toBe(false);
+    const progress: number[] = [];
+    const click = await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, onProgress: p => progress.push(p.loaded) });
+    expect(click.ok && click.value.alpha.length).toBe(800);
+    const stroke = await client.select({ sampleKey: 'photo-a', frame: () => { throw new Error('must not be read again'); }, points: [{ x: 1, y: 1 }, { x: 9, y: 9 }], mode: 'stroke', output });
+    expect(stroke.ok && stroke.value.decodes).toBe(2);
+    expect(progress).toEqual([0, 40, 100]);
+    expect(counts).toEqual({ compiles: 1, encodes: 1, decodes: 3, downloads: 1 });
+    expect(createWorker).toHaveBeenCalledOnce();
+    expect(await client.isCached()).toBe(true);
+  });
+
+  it('cancels one request without stopping the worker or losing the encoded photo', async () => {
+    const { client, handle, sent } = await connectedClient();
+    expect((await client.encode({ sampleKey: 'photo-a', frame: frame() })).ok).toBe(true);
+    const controller = new AbortController();
+    const cancelled = client.decode({ sampleKey: 'photo-a', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }], mode: 'stroke', output, signal: controller.signal });
+    setTimeout(() => controller.abort(), 2);
+    expect(await cancelled).toEqual({ ok: false, reason: 'cancelled' });
+    expect(sent.some(message => message.kind === 'cancel')).toBe(true);
+    const next = await client.decode({ sampleKey: 'photo-a', points: [{ x: 1, y: 1 }], mode: 'click', output });
+    expect(next.ok).toBe(true);
+    expect(handle.terminate).not.toHaveBeenCalled();
+    expect(counts.compiles).toBe(1);
+    expect(counts.encodes).toBe(1);
+    // The cancelled stroke stopped between decodes: fewer than its three, plus the click.
+    expect(counts.decodes).toBeLessThan(4);
+  });
+
+  it('returns typed reasons instead of throwing', async () => {
+    control.webgpu = false;
+    const { client } = await connectedClient();
+    expect(await client.prepare()).toEqual({ ok: false, reason: 'cpu-only' });
+    expect(await client.decode({ sampleKey: 'photo-a', points: [{ x: 1, y: 1 }], mode: 'click', output })).toEqual({ ok: false, reason: 'not-encoded' });
+    expect(await client.select({ sampleKey: 'photo-a', frame, points: [{ x: 1, y: 1 }], mode: 'click', output })).toEqual({ ok: false, reason: 'cpu-only' });
+    expect(counts.downloads).toBe(0);
+  });
+
+  it('fails pending calls and starts a fresh worker after a worker crash', async () => {
+    const { client, handle, createWorker } = await connectedClient();
+    const pending = client.prepare();
+    handle.onerror?.({} as ErrorEvent);
+    expect(await pending).toEqual({ ok: false, reason: 'failed' });
+    expect(handle.terminate).toHaveBeenCalledOnce();
+    await client.isCached();
+    expect(createWorker).toHaveBeenCalledTimes(2);
+  });
+});

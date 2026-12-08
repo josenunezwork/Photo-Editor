@@ -1,0 +1,343 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { PROMPT_OBJECT_MODEL, preprocessForPromptObject, type PromptObjectModelFile } from '@/lib/segmentation/promptObjectModel';
+import { browserUrl, loadWasmOnce } from './localSegmentationRuntime';
+import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
+import { PROMPT_MASK_MATH, type PromptMaskMath } from './promptSegmentationMath';
+import type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
+
+// The promptable object selector behind Ask's Point and Brush marks (SAM 2.1 Hiera-Tiny on LiteRT WebGPU). Runs in
+// its own worker. Nothing here runs at import: the download starts only from an explicit prepare/encode call.
+
+interface Disposable { delete(): void }
+interface TensorDetails { readonly shape: ArrayLike<number> }
+interface Tensor extends Disposable { data(): Promise<Float32Array | Uint8Array | Int32Array> }
+interface CompiledModel extends Disposable {
+  run(input: Disposable | Disposable[]): Promise<Tensor[]>;
+  getInputDetails(): readonly TensorDetails[];
+  getOutputDetails(): readonly TensorDetails[];
+  readonly isFullyAccelerated?: boolean;
+}
+export interface PromptLiteRtModule {
+  loadLiteRt(path: string): Promise<unknown>;
+  loadAndCompile(model: Uint8Array, options: { accelerator: 'webgpu' | 'wasm' }): Promise<unknown>;
+  Tensor: new (data: Float32Array, shape: number[]) => Disposable;
+  isWebGPUSupported(): boolean;
+}
+
+export class PromptSegmentationUnavailableError extends Error {
+  constructor(readonly reason: PromptUnavailableReason, detail?: string) {
+    super(detail ?? `The object selector is unavailable (${reason}).`);
+    this.name = 'PromptSegmentationUnavailableError';
+  }
+}
+
+/** Maps any thrown value to the typed reason the client reports; aborts read as `cancelled`. */
+export function promptUnavailableReason(error: unknown, signal?: AbortSignal): PromptUnavailableReason {
+  if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) return 'cancelled';
+  return error instanceof PromptSegmentationUnavailableError ? error.reason : 'failed';
+}
+
+type PromptFiles = typeof PROMPT_OBJECT_MODEL.files;
+type FileName = keyof PromptFiles;
+const FILE_NAMES: readonly FileName[] = ['encoder', 'decoder', 'promptConst'];
+type CacheLike = Pick<Cache, 'match' | 'put' | 'delete'>;
+
+export interface PromptModelLoadOptions {
+  readonly fetch?: typeof fetch;
+  readonly caches?: Pick<CacheStorage, 'open'> | null;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: PromptDownloadProgress) => void;
+  readonly files?: PromptFiles;
+}
+
+function cacheStorage(option: PromptModelLoadOptions['caches']): Pick<CacheStorage, 'open'> | null {
+  return option === undefined ? (typeof caches === 'undefined' ? null : caches) : option;
+}
+async function openCache(option: PromptModelLoadOptions['caches']): Promise<CacheLike | null> {
+  const storage = cacheStorage(option);
+  try { return storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { return null; }
+}
+async function intact(bytes: Uint8Array, file: PromptObjectModelFile): Promise<boolean> {
+  return bytes.byteLength === file.byteLength && await sha256Bytes(bytes) === file.sha256;
+}
+
+/** True when all three files sit in Cache Storage. Presence only: a full hash of 97 MB waits for the real load. */
+export async function promptModelFilesCached(options: Pick<PromptModelLoadOptions, 'caches' | 'files'> = {}): Promise<boolean> {
+  const cache = await openCache(options.caches);
+  if (!cache) return false;
+  const files = options.files ?? PROMPT_OBJECT_MODEL.files;
+  for (const name of FILE_NAMES) if (!await cache.match(files[name].url).catch(() => undefined)) return false;
+  return true;
+}
+
+/** Streams one response into a buffer of the pinned length, reporting each chunk; more bytes than pinned is corrupt. */
+async function readBody(response: Response, file: PromptObjectModelFile, onBytes: (count: number) => void): Promise<Uint8Array> {
+  if (!response.body) { const bytes = new Uint8Array(await response.arrayBuffer()); onBytes(bytes.byteLength); return bytes; }
+  const out = new Uint8Array(file.byteLength);
+  const reader = response.body.getReader();
+  let offset = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (offset + value.byteLength > out.byteLength) { await reader.cancel().catch(() => undefined); throw new PromptSegmentationUnavailableError('download-failed', 'The object selector model is larger than its pinned size.'); }
+    out.set(value, offset); offset += value.byteLength; onBytes(value.byteLength);
+  }
+  return offset === out.byteLength ? out : out.subarray(0, offset);
+}
+
+/**
+ * The three model files: from Cache Storage when intact, otherwise downloaded from their pinned URLs with no
+ * credentials, no referrer and nothing about any photograph. Progress counts cached files as already loaded and
+ * never decreases. Bytes that fail length or SHA-256 are never cached; a cached copy that fails is deleted.
+ */
+export async function loadPromptModelFiles(options: PromptModelLoadOptions = {}): Promise<Record<FileName, Uint8Array>> {
+  const files = options.files ?? PROMPT_OBJECT_MODEL.files;
+  const total = FILE_NAMES.reduce((sum, name) => sum + files[name].byteLength, 0);
+  const cache = await openCache(options.caches);
+  const result: Partial<Record<FileName, Uint8Array>> = {};
+  const missing: FileName[] = [];
+  let loaded = 0, reported = -1;
+  const report = () => {
+    const value = Math.min(total, loaded);
+    if (value > reported) { reported = value; options.onProgress?.({ loaded: value, total }); }
+  };
+  for (const name of FILE_NAMES) {
+    const file = files[name];
+    const hit = cache ? await cache.match(file.url).catch(() => undefined) : undefined;
+    if (hit) {
+      const bytes = new Uint8Array(await hit.arrayBuffer());
+      if (await intact(bytes, file)) { result[name] = bytes; loaded += file.byteLength; continue; }
+      await cache!.delete(file.url).catch(() => false);
+    }
+    missing.push(name);
+  }
+  report();
+  if (missing.length === 0) return result as Record<FileName, Uint8Array>;
+  options.signal?.throwIfAborted();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new PromptSegmentationUnavailableError('offline');
+  // One failed file stops the others, so a refused download does not keep 80 MB streaming in the background.
+  const stop = new AbortController();
+  const abort = () => stop.abort(options.signal?.reason);
+  options.signal?.addEventListener('abort', abort, { once: true });
+  try {
+    await Promise.all(missing.map(async name => {
+      const file = files[name];
+      let response: Response;
+      try {
+        response = await (options.fetch ?? fetch)(file.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', signal: stop.signal });
+      } catch (error) {
+        if (stop.signal.aborted) throw error;
+        // fetch rejects only when no response arrived at all: no network, DNS, or a blocked origin.
+        throw new PromptSegmentationUnavailableError('offline', error instanceof Error ? error.message : undefined);
+      }
+      if (!response.ok) throw new PromptSegmentationUnavailableError('download-failed', `The object selector model could not be downloaded (${response.status}).`);
+      const bytes = await readBody(response, file, count => { loaded += count; report(); });
+      if (!await intact(bytes, file)) throw new PromptSegmentationUnavailableError('download-failed', 'The object selector model failed its integrity check.');
+      result[name] = bytes;
+      // A full quota only costs the next session another download; the verified bytes are still used now.
+      if (cache) await cache.put(file.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
+    }));
+  } catch (error) {
+    stop.abort();
+    throw error;
+  } finally {
+    options.signal?.removeEventListener('abort', abort);
+  }
+  return result as Record<FileName, Uint8Array>;
+}
+
+export interface PromptSegmentationRuntimeOptions {
+  readonly loadModule?: () => Promise<PromptLiteRtModule>;
+  readonly wasmUrl?: string;
+  readonly fetch?: typeof fetch;
+  readonly caches?: Pick<CacheStorage, 'open'> | null;
+  /** Replaces the verified download, for tests of the runtime itself. */
+  readonly loadModelFiles?: (options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }) => Promise<Record<FileName, Uint8Array>>;
+  readonly math?: PromptMaskMath;
+  /** After this long with no request, embeddings and compiled models are released (GPU memory). */
+  readonly idleMs?: number;
+  readonly setTimer?: (callback: () => void, ms: number) => unknown;
+  readonly clearTimer?: (handle: unknown) => void;
+  readonly now?: () => number;
+}
+
+interface Compiled { module: PromptLiteRtModule; encoder: CompiledModel; decoder: CompiledModel; constants: unknown }
+interface Resident { sampleKey: string; outputs: Tensor[]; byShape: Map<string, Tensor> }
+
+const shapeKey = (shape: ArrayLike<number>) => Array.from(shape).join('x');
+const DEFAULT_IDLE_MS = 3 * 60_000;
+
+/**
+ * Holds the compiled encoder and decoder and at most one photo's embeddings (~17 MB, kept on the GPU and handed
+ * straight to the decoder). Work runs one request at a time; aborting a request never disposes either.
+ */
+export class PromptSegmentationRuntime {
+  private compiled: Promise<Compiled> | null = null;
+  private resident: Resident | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private idleHandle: unknown = null;
+  private broken: PromptUnavailableReason | null = null;
+  private disposed = false;
+  /** Counters for tests and receipts. */
+  readonly stats = { compiles: 0, encodes: 0, decodes: 0, idleReleases: 0 };
+
+  constructor(private readonly options: PromptSegmentationRuntimeOptions = {}) {}
+
+  private get math(): PromptMaskMath { return this.options.math ?? PROMPT_MASK_MATH; }
+  private now(): number { return (this.options.now ?? (() => performance.now()))(); }
+
+  isCached(): Promise<boolean> {
+    return promptModelFilesCached(this.options.caches !== undefined ? { caches: this.options.caches } : {});
+  }
+
+  private ready(signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<Compiled> {
+    if (this.disposed) return Promise.reject(new PromptSegmentationUnavailableError('failed', 'The object selector is disposed.'));
+    if (this.broken) return Promise.reject(new PromptSegmentationUnavailableError(this.broken));
+    this.compiled ??= (async () => {
+      const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as PromptLiteRtModule))();
+      // Without WebGPU the encoder takes ~15 s per photo on one CPU thread (measured); the classical pick is faster.
+      if (!module.isWebGPUSupported()) throw new PromptSegmentationUnavailableError('cpu-only');
+      await loadWasmOnce(module as never, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
+      const load = this.options.loadModelFiles ?? (o => loadPromptModelFiles({ ...o, ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}) }));
+      const bytes = await load({ ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
+      const encoder = await module.loadAndCompile(bytes.encoder, { accelerator: 'webgpu' }) as CompiledModel;
+      let decoder: CompiledModel | null = null;
+      try {
+        decoder = await module.loadAndCompile(bytes.decoder, { accelerator: 'webgpu' }) as CompiledModel;
+        // Without JSPI, LiteRT runs a model that has one unsupported WebGPU op entirely on the CPU.
+        if (encoder.isFullyAccelerated === false || decoder.isFullyAccelerated === false) throw new PromptSegmentationUnavailableError('cpu-only');
+        if (this.disposed) throw new PromptSegmentationUnavailableError('failed', 'The object selector is disposed.');
+      } catch (error) { decoder?.delete(); encoder.delete(); throw error; }
+      this.stats.compiles++;
+      return { module, encoder, decoder, constants: this.math.parseConstants(bytes.promptConst) };
+    })();
+    const attempt = this.compiled;
+    void attempt.catch(error => {
+      if (this.compiled === attempt) this.compiled = null;
+      // Capability answers do not change within a session; asking again would recompile 97 MB for the same no.
+      if (error instanceof PromptSegmentationUnavailableError && error.reason === 'cpu-only') this.broken = 'cpu-only';
+    });
+    return attempt;
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    this.cancelIdle();
+    const next = this.queue.then(work, work);
+    this.queue = next.then(() => this.scheduleIdle(), () => this.scheduleIdle());
+    return next;
+  }
+
+  private cancelIdle(): void {
+    if (this.idleHandle !== null) (this.options.clearTimer ?? clearTimeout)(this.idleHandle as ReturnType<typeof setTimeout>);
+    this.idleHandle = null;
+  }
+  private scheduleIdle(): void {
+    if (this.disposed) return;
+    this.cancelIdle();
+    this.idleHandle = (this.options.setTimer ?? setTimeout)(() => { this.idleHandle = null; void this.enqueue(async () => this.releaseAll()); }, this.options.idleMs ?? DEFAULT_IDLE_MS);
+  }
+  private async releaseAll(): Promise<void> {
+    this.dropResident();
+    const pending = this.compiled; this.compiled = null;
+    if (pending) { this.stats.idleReleases++; await pending.then(({ encoder, decoder }) => { encoder.delete(); decoder.delete(); }, () => undefined); }
+    this.cancelIdle();
+  }
+  private dropResident(): void {
+    this.resident?.outputs.forEach(output => output.delete());
+    this.resident = null;
+  }
+
+  /** Downloads (if needed) and compiles both models. */
+  prepare(signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<void> {
+    return this.enqueue(async () => { signal?.throwIfAborted(); await this.ready(signal, onProgress); });
+  }
+
+  /** Encodes `frame` under `sampleKey`, replacing any other resident photo. The same key again is free. */
+  encode(sampleKey: string, frame: PromptFrame, signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<{ encodeMs: number; reused: boolean }> {
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      if (this.resident?.sampleKey === sampleKey) return { encodeMs: 0, reused: true };
+      const state = await this.ready(signal, onProgress);
+      signal?.throwIfAborted();
+      const input = preprocessForPromptObject(frame.rgba, frame.width, frame.height);
+      signal?.throwIfAborted();
+      this.dropResident();
+      const started = this.now();
+      const tensor = new state.module.Tensor(input, [...PROMPT_OBJECT_MODEL.tensors.encoderInput]);
+      let outputs: Tensor[];
+      try { outputs = await state.encoder.run(tensor); } finally { tensor.delete(); }
+      this.stats.encodes++;
+      const byShape = new Map<string, Tensor>();
+      state.encoder.getOutputDetails().forEach((details, i) => { if (outputs[i]) byShape.set(shapeKey(details.shape), outputs[i]!); });
+      const t = PROMPT_OBJECT_MODEL.tensors;
+      if (![t.imageEmbedding, t.highResFeature1, t.highResFeature0].every(shape => byShape.has(shapeKey(shape)))) {
+        outputs.forEach(output => output.delete());
+        throw new PromptSegmentationUnavailableError('invalid-output', 'The object selector encoder returned unexpected outputs.');
+      }
+      // A caller that gave up while the encoder ran still leaves a usable resident photo for its next click.
+      this.resident = { sampleKey, outputs, byShape };
+      return { encodeMs: this.now() - started, reused: false };
+    });
+  }
+
+  /** One merged mask for `points` on the resident photo; `not-encoded` when `sampleKey` is not resident. */
+  decode(sampleKey: string, points: readonly PromptPoint[], mode: PromptMode, output: { readonly width: number; readonly height: number }, signal?: AbortSignal): Promise<PromptMask> {
+    return this.enqueue(async () => {
+      signal?.throwIfAborted();
+      if (points.length === 0 || !(output.width >= 1 && output.height >= 1)) throw new PromptSegmentationUnavailableError('failed', 'The object selector needs a point and an output size.');
+      const resident = this.resident;
+      if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+      const state = await this.ready(signal);
+      const prompts = mode === 'click' ? points.slice(0, 1) : this.math.strokePoints(points, output.width, output.height);
+      const t = PROMPT_OBJECT_MODEL.tensors;
+      const decodes: { point: PromptPoint; logits: Float32Array; iou: Float32Array }[] = [];
+      const started = this.now();
+      for (const point of prompts) {
+        signal?.throwIfAborted();
+        const sparse = this.math.sparsePrompt(state.constants, point, output.width, output.height);
+        const sparseTensor = new state.module.Tensor(sparse, [...t.sparsePrompt]);
+        let outs: Tensor[] = [];
+        try {
+          const inputs = state.decoder.getInputDetails().map(details => {
+            const key = shapeKey(details.shape);
+            const tensor = key === shapeKey(t.sparsePrompt) ? sparseTensor : resident.byShape.get(key);
+            if (!tensor) throw new PromptSegmentationUnavailableError('invalid-output', `The object selector decoder wants an unknown input ${key}.`);
+            return tensor;
+          });
+          outs = await state.decoder.run(inputs);
+          this.stats.decodes++;
+          let logits: Float32Array | null = null, iou: Float32Array | null = null;
+          for (const out of outs) {
+            const values = await out.data();
+            if (!(values instanceof Float32Array)) continue;
+            if (values.length === PROMPT_OBJECT_MODEL.candidates * PROMPT_OBJECT_MODEL.maskSize ** 2) logits = new Float32Array(values);
+            else if (values.length === PROMPT_OBJECT_MODEL.candidates) iou = new Float32Array(values);
+          }
+          // A GPU that cannot hold the model answers with garbage rather than an error; NaN is the cheap tell.
+          if (!logits || !iou || !allFinite(iou) || !allFinite(logits)) {
+            this.broken = 'invalid-output';
+            throw new PromptSegmentationUnavailableError('invalid-output');
+          }
+          decodes.push({ point, logits, iou });
+        } finally { outs.forEach(out => out.delete()); sparseTensor.delete(); }
+      }
+      signal?.throwIfAborted();
+      const alpha = this.math.resolve(mode, decodes, output.width, output.height);
+      if (!alpha) throw new PromptSegmentationUnavailableError('no-object');
+      return { width: output.width, height: output.height, alpha, decodes: decodes.length, decodeMs: this.now() - started };
+    });
+  }
+
+  /** Drops the resident photo (new document, closed photo). */
+  release(): Promise<void> { return this.enqueue(async () => this.dropResident()); }
+
+  dispose(): void {
+    if (this.disposed) return;
+    void this.enqueue(async () => this.releaseAll()).then(() => { this.disposed = true; this.cancelIdle(); });
+  }
+}
+
+function allFinite(values: Float32Array): boolean {
+  for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i]!)) return false;
+  return true;
+}
