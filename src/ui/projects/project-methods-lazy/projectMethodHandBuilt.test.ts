@@ -8,7 +8,7 @@ import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/genera
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { measureLocalProjectReferenceTone, runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 
 const settings = { name: 'Studio', request: 'Centred product', margin: 0.075, background: '#ffffff', shadow: 'keep' } as const;
 
@@ -216,7 +216,8 @@ async function engineAuthoredLook() {
 it('leaves an authored Look untouched when the person made no size choice', async () => {
   const authored = await engineAuthoredLook();
   expect(withPersonSizeChoice(authored, {})).toBe(authored);
-  expect(withPersonSizeChoice(authored, { ...settings })).toBe(authored);
+  const noSizeChoice: HandBuiltMethodSettings = { ...settings };
+  expect(withPersonSizeChoice(authored, noSizeChoice)).toBe(authored);
 });
 
 it('writes the person’s explicit too-small and enlargement choices over the engine’s own values', async () => {
