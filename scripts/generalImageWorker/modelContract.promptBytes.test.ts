@@ -214,11 +214,11 @@ describe('LayerProgram operations offer', () => {
 // hue-saturation and color-balance declarations (+497 B) and their one-line guidance, minus sepia, posterize, threshold,
 // invert-perceptual and the adjust-tone-colour patch op (schema -582 B, menu -188 B): net -113 to -760 B per turn.
 const PINNED = {
-  plan: { total: 23812, schema: 15576, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 21722, schema: 15445, declarations: 723, metadata: 2830 },
-  repair: { total: 14604, schema: 8094, declarations: 2522, metadata: 2013 },
-  'repair-findings': { total: 15271, schema: 8282, declarations: 2522, metadata: 2188 },
-  diff: { total: 23776, schema: 15195, declarations: 2522, metadata: 3328 },
+  plan: { total: 23630, schema: 15394, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 21540, schema: 15263, declarations: 723, metadata: 2830 },
+  repair: { total: 14422, schema: 7912, declarations: 2522, metadata: 2013 },
+  'repair-findings': { total: 15089, schema: 8100, declarations: 2522, metadata: 2188 },
+  diff: { total: 23594, schema: 15013, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -230,7 +230,12 @@ const PINNED = {
 // 16264, geometry 15309, unscoped 22966): repair and diff share part refs, rects and points under $defs (schema -530 B)
 // and offer the inner ring (px -64..-1); removal, mark, diff and unscoped repairs add sam-points, scattered-defects,
 // attached-shadow and color-region with one sentence each. Every repair and diff turn is smaller; plan is byte-identical.
-const FAMILY_PINNED = { removal: 14604, tone: 12469, mark: 15748, background: 14633, geometry: 13907, unscoped: 22861 };
+// tl5-vocabtraps (main b970cb84b: plan 23812, plan-narrow 21722, repair 14604, repair-findings 15271, diff 23776; tone
+// 12469, mark 15748, background 14633, geometry 13907, unscoped 22861): the capability-mask query variant left every
+// schema (no production host resolves it), -182 B on every turn that offers queries beyond find; a logo turn splits
+// corner-inset into its own source variant without finish or box (+148 B), so the mark repair is -34 B. Geometry
+// offers only find and is byte-identical, as are point and review.
+const FAMILY_PINNED = { removal: 14422, tone: 12287, mark: 15714, background: 14451, geometry: 13907, unscoped: 22679 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
