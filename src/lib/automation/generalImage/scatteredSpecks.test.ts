@@ -219,7 +219,7 @@ describe('crumbs on a glare patch', () => {
       tools: { segmentText: async noun => answers[noun] ?? [] },
     })!;
     const result = await s.groundPartQuery('crumbs', { kind: 'find', noun: 'crumbs on the table', count: 'all' }, undefined, {
-      goal: 'Remove the crumbs from the table, keep the mug exactly as it is.', primaryTarget: true, removalTarget: true,
+      goal: 'Remove the crumbs from the table, keep the mug exactly as it is.',
     });
     expect(result.status, result.status === 'missing' ? result.reason : '').toBe('resolved');
     const score = scoreGlare(f, s.getPart('crumbs')!.mask.resolveWorkingMask());
