@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "594835288f3dff161fe6f5a5d0f13ef0c7229bc3",
-  "editorRevision": "594835288f3dff161fe6f5a5d0f13ef0c7229bc3",
+  "qualifiedBase": "00f2f38d1577929f2235c2093937d9c3d75da0b6",
+  "editorRevision": "00f2f38d1577929f2235c2093937d9c3d75da0b6",
   "files": [
     {
       "path": "index.html",
@@ -16521,8 +16521,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "74edfb31f270b968a0f4d9e83be6552c5b8b32c5d20d7b0451dafe7631e56220",
-      "bytes": 212585
+      "sha256": "b6e2fe9f8182194f362d33c04d797642837de343eaa4e984b33fa542f6ee92c8",
+      "bytes": 213099
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -16791,8 +16791,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "8c5b8876000b96c63322945cf83b691caa5250fd59c86574d7c6526ba1a29e48",
-      "bytes": 16118
+      "sha256": "834f6dc90ddf96174a2a47a836e537787e2b34acb9c6563bda1747fd76f4be60",
+      "bytes": 18228
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -16826,13 +16826,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookChips.ts",
-      "sha256": "cc2cd01018be8ba59bccd659c56cb9c4fecc46b2a7b227ba4c9a7951764f9e8c",
-      "bytes": 5644
+      "sha256": "fd21b3c5534d27a6b755438831004f46243c176be75bfba978903ff29af77d1e",
+      "bytes": 6008
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "0aeed07cc6d7005caf2b076dddf84679d21bc808ed0df8e67b87bff66405cf43",
-      "bytes": 3674
+      "sha256": "fb4bb134c9049aeff8f374bfad8632ed86768f535fc6024c6eb453ac05099ba7",
+      "bytes": 4010
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -16861,13 +16861,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookChips.ts",
-      "sha256": "c699fc3152a3da094db3a438c6fd516fa73ac28a54a0622c5264fa629aa1229f",
-      "bytes": 5667
+      "sha256": "218584e763cfef7e09a000d9c2dfe700b0e287017687fce24e5a1c4a5b868ddf",
+      "bytes": 6437
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
-      "sha256": "18a28138276479079b647c184ca95cc7973e195516c1ebc0a520919a5f3291b6",
-      "bytes": 11815
+      "sha256": "f40cdfe1ed9b65bd9b134941de4b642346d4a5a5b473cb287b2f9be849863e5f",
+      "bytes": 12310
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookApply.ts",
@@ -17251,8 +17251,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "0902a818ace0845aee8f96748e818680adccf97e4c9918b8da5c8cadc68a8000",
-      "bytes": 123102
+      "sha256": "296c888c3cde0ea04fe7f88c36172f9e663b9fa32cf4b200258744b03b962588",
+      "bytes": 123366
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
