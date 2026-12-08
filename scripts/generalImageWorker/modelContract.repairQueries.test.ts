@@ -67,7 +67,7 @@ function matteIdioms(text: string): readonly Readonly<{ written: string; matte: 
 describe('repair and diff instructions agree with their schema', () => {
   it.each(['repair', 'diff'] as const)('validates every taught matte and query idiom against the %s schema', mode => {
     const contract = prepareGeneralImageModelContract(request(contexts[mode]), true);
-    const validate = new Ajv({ strict: false }).compile(contract.schema);
+    const validate = new Ajv().compile(contract.schema);
     const layer = (protect: unknown) => ({ id: 'fix', kind: 'patch', where: A, protect, source: { inpaint: 'lama' }, detail: 'none' });
     const reply = (queries: readonly unknown[], protect: unknown = null) => mode === 'repair'
       ? { kind: 'layer-program-repair', targetLayerId: 'fix', queries, replacementLayers: [layer(protect)], reframe: null, summary: 'Fix.' }
@@ -86,7 +86,7 @@ describe('repair and diff instructions agree with their schema', () => {
   });
 
   it.each(['repair', 'diff'] as const)('admits a ring px in the %s schema exactly when the parser does', mode => {
-    const validate = new Ajv({ strict: false }).compile(prepareGeneralImageModelContract(request(contexts[mode]), true).schema);
+    const validate = new Ajv().compile(prepareGeneralImageModelContract(request(contexts[mode]), true).schema);
     for (const px of [-65, -64, -3, -1, 0, 1, 64, 65]) {
       const protect = { ring: A, px };
       const replacement = { id: 'fix', kind: 'patch', where: A, protect, source: { inpaint: 'lama' }, detail: 'none' };
@@ -111,7 +111,7 @@ describe('cassette-shaped repair replies for the new query kinds', () => {
   it.each(Object.keys(CASSETTE_REPLIES))('admits a raw %s repair reply through the worker validator and the turn schema', kind => {
     const req = request(contexts.repair);
     const raw = JSON.parse(CASSETTE_REPLIES[kind]!) as { proposal: unknown };
-    expect(new Ajv({ strict: false }).compile(prepareGeneralImageModelContract(req, true).schema)(raw)).toBe(true);
+    expect(new Ajv().compile(prepareGeneralImageModelContract(req, true).schema)(raw)).toBe(true);
     const proposal = validateGeneralImageModelProposal(raw, req);
     expect(proposal.kind).toBe('layer-program-repair');
     if (proposal.kind !== 'layer-program-repair') return;

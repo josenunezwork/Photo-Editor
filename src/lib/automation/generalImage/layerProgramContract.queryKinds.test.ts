@@ -58,7 +58,7 @@ const QUERIES: Readonly<Record<string, unknown>> = {
 
 // Every family may retone its target with an adjust layer, so the reply differs between families only in its query.
 const retone = (id: string): Layer => ({ id, kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.1 }, opacity: 1 } });
-type Turn = Readonly<{ context: GeneralImageLayerProgramContext; reply: (query: unknown) => Record<string, unknown> }>;
+type Turn = Readonly<{ context: GeneralImageLayerProgramContext; reply: (query: unknown) => Readonly<{ kind: string }> & Record<string, unknown> }>;
 const turns: Readonly<Record<string, Turn>> = {
   plan: {
     context: { mode: 'plan', scene, refusedRungs: [] },
@@ -91,7 +91,7 @@ describe('LayerProgram query kinds per turn', () => {
   it('admits a query kind in the reply exactly when the turn schema offers it, in every mode and repair family', () => {
     const offered: Record<string, string[]> = {};
     for (const [name, turn] of Object.entries(turns)) {
-      const validate = new Ajv({ strict: false }).compile(generalImageLayerProgramSchema(turn.context, false, true));
+      const validate = new Ajv().compile(generalImageLayerProgramSchema(turn.context, false, true));
       offered[name] = [];
       for (const [kind, query] of Object.entries(QUERIES)) {
         const proposal = turn.reply(query);
