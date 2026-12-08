@@ -11,7 +11,8 @@ import type { AskMessage } from './askPresentationTypes';
 import { ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { askOperationChangesNothing } from './useAskKeep';
 import { useId, useState, type ReactNode, type Ref } from 'react';
-import { LoaderCircle } from 'lucide-react';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
@@ -134,11 +135,13 @@ export interface AskConversationProps {
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
 }
 
+const ASK_WORKING_ENERGY = energyView('working');
+
 /** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
 export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
   return <div data-ask-working="true" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-pop-in">
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
-      <LoaderCircle data-ask-working-mark="true" className="shrink-0 text-ask motion-safe:animate-spin" size={14} aria-hidden="true" />
+      <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
       <span>{line}</span>
     </p>
     {action}
