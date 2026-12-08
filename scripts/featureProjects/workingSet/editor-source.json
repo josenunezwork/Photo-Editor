@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c27828178279dd37066be2d196e511da4b037a94",
-  "editorRevision": "c27828178279dd37066be2d196e511da4b037a94",
+  "qualifiedBase": "770c85e8b6da3f903d8e6f2a8da7379941320e58",
+  "editorRevision": "770c85e8b6da3f903d8e6f2a8da7379941320e58",
   "files": [
     {
       "path": "index.html",
@@ -3336,8 +3336,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "2cd83a0ad8f2e86d75b887d807fdca6b96653a435622aca3794a20b79a5dfc2b",
-      "bytes": 36358
+      "sha256": "b98e6aaea0e06388a58ff5426d5551ca6cffe6fdfb33a0c9c546189ae449e0fa",
+      "bytes": 35612
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -10901,8 +10901,8 @@
     },
     {
       "path": "src/theme/energy.css",
-      "sha256": "2a8eaec600679ff163694843fa73fa04bb4097b1028dd7c22faa23d9cef49794",
-      "bytes": 10115
+      "sha256": "ae98d4e77c67f2233e9ae89f74594eb495a125d6786e1bed7188d52059990535",
+      "bytes": 10651
     },
     {
       "path": "src/theme/proseAdmission.ts",
@@ -16756,8 +16756,8 @@
     },
     {
       "path": "src/ui/primitives/energyEdge.tsx",
-      "sha256": "256eef1a3469c48132e12e233837abc49c8b452980da3f3cbb801b02bb71a2bc",
-      "bytes": 6729
+      "sha256": "fc34fe7c86b013441d9425bdce7c03a69e60729bee97eaf343df6f69edff4d93",
+      "bytes": 7527
     },
     {
       "path": "src/ui/primitives/index.ts",
@@ -16921,8 +16921,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridTile.tsx",
-      "sha256": "2ffc3bc8c07bff841f1971b612057183a61b193a763dd3dd1a11e6abf0b6168e",
-      "bytes": 16670
+      "sha256": "e3cd8906b325608d4ccf3eea3c985a091eb0f5801b96b626d7ba666687b5aab6",
+      "bytes": 18165
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
@@ -17141,8 +17141,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueBand.tsx",
-      "sha256": "5057c5d269fa3c6be5acddeabb19ad720ea598780a6368c94c4f8691a2d79189",
-      "bytes": 12831
+      "sha256": "fcf301aaf23b005116adcdeac80c3a41ac08a3a71f4ac7abe8f18e9bf9a854fb",
+      "bytes": 13769
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
@@ -17151,8 +17151,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "6861c7b79c970968a777e5625acb9e22b2be4cbe3bec36bb70e8a50f7357e687",
-      "bytes": 21369
+      "sha256": "bbba95253b92b240e7628e706b3f1bf78611d9f502cc25b3d5c75cd64980f96d",
+      "bytes": 21912
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -17206,8 +17206,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueStage.ts",
-      "sha256": "42ecb6911501c55921ba1f03640e34cb1806e96fe624ab2e51e0f8b96464b7e1",
-      "bytes": 11915
+      "sha256": "ec5aa64a39a1cdb5baab87e8e4361a3b272032ed26f904e8d6694552717f392a",
+      "bytes": 12375
     },
     {
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
@@ -17566,8 +17566,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "0a5377dcdfbb8dd92c479dbd77d36785c7e1b1a3c9be2c25853f48b5f3c291ee",
-      "bytes": 130670
+      "sha256": "a8b1dc40f2b42c7b3003b6dd3f507a3606fa3afee02f75204803b6e2d572df37",
+      "bytes": 130712
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -17581,8 +17581,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRunningView.tsx",
-      "sha256": "801e36277c561ab18577e9ad9aaa1337f31b54f321d044134042b227ab207bc2",
-      "bytes": 6869
+      "sha256": "d937f314d3fe3a00262a691608aa4d8d3ae590c86975f41506ecf9e90a2b0eee",
+      "bytes": 6995
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodSampleInspector.tsx",
@@ -18245,6 +18245,11 @@
       "bytes": 2979
     },
     {
+      "path": "src/ui/projects/projectTileEnergy.ts",
+      "sha256": "43eb63bb2d06b7f615709dc467aac3f93d081237f9da7f1fe28bdf4929e732cb",
+      "bytes": 1577
+    },
+    {
       "path": "src/ui/projects/projectToolbarStyles.ts",
       "sha256": "b703161fc780669a7a52acb088da013a06596d5eee52770b6b74eacb756a946b",
       "bytes": 672
@@ -18281,8 +18286,8 @@
     },
     {
       "path": "src/ui/projects/projectWaitingModel.ts",
-      "sha256": "d7ac7a7c7af1394acb74ee12819e68d09b904e43b10431e53581f5e33084b018",
-      "bytes": 20912
+      "sha256": "28869c6ee74a37721bda2d49a9bcc89dc173dea5808ca93e485f23027fca457b",
+      "bytes": 21186
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",

@@ -66,7 +66,7 @@ const TONE: Record<CatalogueTone, string> = { quiet: 'bg-muted', active: 'bg-acc
 
 /**
  * Stages that only wait for the person (results ready, a suggested look) keep a grey dot: colour on the band means
- * work is running or something needs attention (docs/adr/draft-energyrest.md). Import and export stay accent.
+ * work is running or something needs attention (docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md). Import and export stay accent.
  */
 const RESTING_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['ready', 'no-look', 'new-photos', 'sorting', 'settled', 'delivered', 'changed-since-export']);
 

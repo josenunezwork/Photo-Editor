@@ -880,7 +880,7 @@
 }
 
 /* Run dots on a tile caption: Waiting is a muted hollow ring, Working a still ring in the Ask hue (the energy light
-   around the photo is the one thing that moves, docs/adr/draft-energyrest.md), Ready stays a solid dot. */
+   around the photo is the one thing that moves, docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md), Ready stays a solid dot. */
 .project-tile-run-dot {
   box-sizing: border-box;
   display: inline-block;

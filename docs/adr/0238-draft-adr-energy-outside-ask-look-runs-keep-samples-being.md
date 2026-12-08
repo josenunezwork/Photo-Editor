@@ -1,4 +1,4 @@
-# Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)
+# ADR 0238 — Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)
 
 Status: draft (lane energyrest), 2026-12-08. Decided under the owner's delegation. Extends ADR 0235 and ADR 0236,
 which limited the energy language to Ask.
