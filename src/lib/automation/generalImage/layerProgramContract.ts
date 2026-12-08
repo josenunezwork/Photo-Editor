@@ -773,18 +773,29 @@ function compiledLevelsChannel(value: unknown): value is LevelsChannelState {
     && typeof v.clampInput === 'boolean' && typeof v.clampOutput === 'boolean';
 }
 
-/** A node already compiled by this parser (a saved or echoed program) re-parses to the same parameters. */
+/**
+ * A node already compiled by this parser (a saved or echoed program) re-parses to the same parameters. The editor's
+ * optional `space` (levels) and `overlap` (hue-saturation) are kept when present: Ask steering writes them.
+ */
 function parseCompiledAdjustParams(op: CompiledAdjustOp, raw: unknown): Record<string, AdjustmentParamValue> | null {
   if (op === 'levels') {
-    const v = readExactDataRecord(raw, { required: ['levels'] });
+    const v = readExactDataRecord(raw, { required: ['levels'], optional: ['space'] });
     const map = v && readExactDataRecord(v.levels, { required: [...LEVELS_CHANNELS] });
     if (!map || !LEVELS_CHANNELS.every(channel => compiledLevelsChannel(map[channel]))) return null;
-    return { levels: Object.fromEntries(LEVELS_CHANNELS.map(channel => [channel, { ...(map[channel] as LevelsChannelState) }])) as LevelsMap };
+    if (v.space !== undefined && v.space !== 'perceptual' && v.space !== 'linear') return null;
+    return {
+      levels: Object.fromEntries(LEVELS_CHANNELS.map(channel => [channel, { ...(map[channel] as LevelsChannelState) }])) as LevelsMap,
+      ...(v.space !== undefined ? { space: v.space } : {}),
+    };
   }
   if (op === 'hue-saturation') {
-    const v = readExactDataRecord(raw, { required: ['hue', 'saturation', 'lightness'] });
+    const v = readExactDataRecord(raw, { required: ['hue', 'saturation', 'lightness'], optional: ['overlap'] });
     if (!v || !unitArray(v.hue, 7) || !unitArray(v.saturation, 7) || !unitArray(v.lightness, 7)) return null;
-    return { hue: [...v.hue], saturation: [...v.saturation], lightness: [...v.lightness] };
+    if (v.overlap !== undefined && !finiteNum(v.overlap, 0, 1)) return null;
+    return {
+      hue: [...v.hue], saturation: [...v.saturation], lightness: [...v.lightness],
+      ...(v.overlap !== undefined ? { overlap: v.overlap as number } : {}),
+    };
   }
   const v = readExactDataRecord(raw, { required: ['cyanRed', 'magentaGreen', 'yellowBlue', 'preserveLuminosity'] });
   if (!v || !unitArray(v.cyanRed, 3) || !unitArray(v.magentaGreen, 3) || !unitArray(v.yellowBlue, 3)
