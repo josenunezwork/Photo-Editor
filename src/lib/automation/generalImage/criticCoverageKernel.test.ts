@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverReviewChanges, pixelRectToNormRect } from './criticCoverageKernel';
+import { coverReviewChanges, coverReviewChangesWithRemainder, pixelRectToNormRect } from './criticCoverageKernel';
 import type { CropPair, PixelRect, Raster } from './layerProgramTypes';
 
 function crop(raster: Raster, roi: PixelRect): CropPair['before'] {
@@ -81,5 +81,51 @@ describe('coverReviewChanges when the change needs more tiles than the ranked cr
     expect(crops[0]!.reason).toBe('peak-change');
     expect(crops[0]!.roi.x).toBeLessThanOrEqual(10);
     expect(crops[0]!.roi.x + crops[0]!.roi.width).toBeGreaterThanOrEqual(208);
+  });
+});
+
+describe('spare slots go to the changes a capped coverage tile dropped', () => {
+  // 2048 x 400 with 3 slots gives 683 px wide tiles: a change spanning 650 px is capped to one 512 px window.
+  const scene = () => {
+    const width = 2048, height = 400;
+    const before: Raster = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+    const after: Raster = { ...before, data: before.data.slice() };
+    paint(after, 30, 180, 20, 0);
+    paint(after, 640, 180, 20, 0);
+    return { before, after };
+  };
+  const shows = (crops: readonly CropPair[], x: number, y: number) => crops.some(crop => x >= crop.roi.x && y >= crop.roi.y
+    && x < crop.roi.x + crop.roi.width && y < crop.roi.y + crop.roi.height);
+
+  it('adds a second window so both ends are shown 1:1, never over the limit or 512 px', () => {
+    const { before, after } = scene();
+    const result = coverReviewChangesWithRemainder(before, after, [], 3, 'edit');
+    expect(result.crops).toHaveLength(2);
+    expect(result.crops.length).toBeLessThanOrEqual(3);
+    for (const crop of result.crops) { expect(crop.roi.width).toBeLessThanOrEqual(512); expect(crop.roi.height).toBeLessThanOrEqual(512); }
+    expect(shows(result.crops, 35, 185)).toBe(true);
+    expect(shows(result.crops, 645, 185)).toBe(true);
+    expect(result.uncovered).toEqual([]);
+    expect(new Set(result.crops.map(crop => crop.id)).size).toBe(2);
+  });
+
+  it('with no spare slot the output is the single capped window and the dropped end is reported', () => {
+    const { before, after } = scene();
+    const result = coverReviewChangesWithRemainder(before, after, [], 1, 'edit');
+    expect(result.crops).toHaveLength(1);
+    // Same single crop main returns, and the end it cut off is listed for the review text.
+    expect(shows(result.crops, 35, 185) !== shows(result.crops, 645, 185)).toBe(true);
+    expect(result.uncovered).toHaveLength(1);
+    expect(result.uncovered[0]!.changedPixels).toBe(400);
+    const tight = coverReviewChangesWithRemainder(before, after, [pair(before, after, 'r', 'control', { x: 1500, y: 0, width: 64, height: 64 })], 2, 'edit');
+    expect(tight.crops.length).toBeLessThanOrEqual(2);
+    expect(coverReviewChanges(before, after, [], 3, 'edit')).toEqual(coverReviewChangesWithRemainder(before, after, [], 3, 'edit').crops);
+  });
+
+  it('a scene with no capped tile is unchanged and reports nothing uncovered', () => {
+    const { before, after } = scene();
+    const result = coverReviewChangesWithRemainder(before, after, [], 4, 'edit');
+    expect(result.uncovered).toEqual([]);
+    expect(result.crops).toHaveLength(2);
   });
 });
