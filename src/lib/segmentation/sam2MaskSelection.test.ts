@@ -121,6 +121,25 @@ describe('stroke rule (E)', () => {
     expect(area).toBe(40 * 40);
   });
 
+  it('drops the tail of a stroke that ran off the object onto the table beside it', () => {
+    // As measured in the Ask browser proof: five sampled points on the mug give the mug; three past its edge give a
+    // table region that is object-sized, touches two frame edges and is under 3x the median coverage, so only the
+    // stroke-share rule (3/8 against 5/8) tells it apart.
+    const mug = (cx: number, cy: number): PromptPointDecode => ({ ...decodeOf([[80, 60, 160, 170], null, null], [0.9, 0.5, 0.5]), point: at(cx, cy) });
+    const table = (cx: number, cy: number): PromptPointDecode => ({ ...decodeOf([[160, 150, 256, 256], null, null], [0.8, 0.5, 0.5]), point: at(cx, cy) });
+    const choice = selectStrokePlane([mug(90, 70), mug(110, 90), mug(130, 110), mug(150, 130), mug(140, 150), table(180, 200), table(210, 220), table(240, 240)], W, H)!;
+    expect(choice.dropped).toBe(3);
+    let area = 0;
+    for (const v of choice.plane) if (v > 0) area++;
+    expect(area).toBe(80 * 110);
+  });
+
+  it('keeps both objects of a stroke split evenly between them, for the Brush gate to judge', () => {
+    const left = (cy: number): PromptPointDecode => ({ ...decodeOf([[20, 100, 80, 160], null, null], [0.9, 0.5, 0.5]), point: at(50, cy) });
+    const right = (cy: number): PromptPointDecode => ({ ...decodeOf([[150, 100, 210, 160], null, null], [0.9, 0.5, 0.5]), point: at(180, cy) });
+    expect(selectStrokePlane([left(110), left(130), right(110), right(130)], W, H)!.dropped).toBe(0);
+  });
+
   it('returns null when every stroke point is background', () => {
     const backdrop: PromptPointDecode = { ...decodeOf([[0, 0, 256, 256], [0, 0, 256, 256], [0, 0, 256, 256]], [0.9, 0.9, 0.9]), point: at(5, 5) };
     expect(selectStrokePlane([backdrop], W, H)).toBeNull();

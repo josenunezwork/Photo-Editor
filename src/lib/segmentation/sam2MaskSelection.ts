@@ -10,7 +10,11 @@
 //   best-scoring wall (the spike's argmax fallback let a white backdrop through on a white-on-white sneaker).
 // - Stroke, "rule E": one decode per sampled stroke point, the click rule per point, then the union. A point whose
 //   mask is frame-sized, touches three edges, or covers more than three times the median of the others landed on
-//   the background and is dropped.
+//   the background and is dropped. So is a point whose mask holds under three quarters as many of the stroke's
+//   points as the best one does: a stroke that runs off the object onto a table or floor (the spike's vase; the
+//   Ask proof's mug, 5 points on the mug and 3 on the table) leaves its tail on a neighbour the person did not mean,
+//   and a union would edit it. Dropping a minority part instead only shrinks the mask, and Ask's Brush gate then
+//   keeps the stroke as brushed. A stroke split evenly across two objects keeps both for that gate to judge.
 // - Both: holes enclosed by the mask and smaller than 1 % of its area are filled (model speckle in texture; a mug
 //   handle's hole is larger and stays), and loose islands under 1 % that hold no prompt point are removed.
 //
@@ -30,6 +34,8 @@ export const PROMPT_MASK_BACKGROUND_EDGES = 3;
 export const PROMPT_MASK_IOU_FLOOR = 0.65;
 export const PROMPT_MASK_IOU_MARGIN = 0.1;
 export const PROMPT_STROKE_OUTLIER_RATIO = 3;
+/** A stroke point's mask must hold at least this share of the stroke points the best point's mask holds. */
+export const PROMPT_STROKE_MIN_SHARE_RATIO = 0.75;
 export const PROMPT_MASK_HOLE_FRACTION = 0.01;
 export const PROMPT_MASK_ISLAND_FRACTION = 0.01;
 
@@ -119,20 +125,25 @@ export interface PromptPointDecode extends PromptDecode {
 }
 
 export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: number, height: number): PromptPlaneChoice | null {
-  const picks: { plane: Float32Array; coverage: number; index: number }[] = [];
+  const picks: { plane: Float32Array; coverage: number; index: number; share: number }[] = [];
+  const strokePoints = decodes.map((d) => d.point);
   for (const decode of decodes) {
     const stats = promptCandidateStats(decode, [decode.point], width, height);
     const k = pickClickCandidate(stats);
     if (k === null) continue;
     const s = stats[k]!;
     if (s.coverage > PROMPT_MASK_MAX_COVERAGE || s.edges >= PROMPT_MASK_BACKGROUND_EDGES) continue;
-    picks.push({ plane: candidatePlane(decode, k), coverage: s.coverage, index: k });
+    const plane = candidatePlane(decode, k);
+    const share = strokePoints.filter((p) => plane[planeIndex(p, width, height)]! > 0).length / strokePoints.length;
+    picks.push({ plane, coverage: s.coverage, index: k, share });
   }
   if (!picks.length) return null;
   const sorted = picks.map((p) => p.coverage).sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-  const kept = picks.filter((p) => p.coverage <= PROMPT_STROKE_OUTLIER_RATIO * median);
+  const sized = picks.filter((p) => p.coverage <= PROMPT_STROKE_OUTLIER_RATIO * median);
+  const best = Math.max(...sized.map((p) => p.share));
+  const kept = sized.filter((p) => p.share >= PROMPT_STROKE_MIN_SHARE_RATIO * best);
   // Per-pixel maximum of logits is the union of the thresholded masks and keeps the edges smooth for upsampling.
   const plane = kept[0]!.plane.slice();
   for (const p of kept.slice(1)) for (let i = 0; i < PLANE; i++) if (p.plane[i]! > plane[i]!) plane[i] = p.plane[i]!;

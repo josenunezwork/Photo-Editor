@@ -1,7 +1,9 @@
 import type { IsolatePointedObjectOptions } from '@/ui/projects/marketplace-batch-lazy/pointObjectCutout';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
+import type { AskAreaPoint } from './askAreaBrushRaster';
 import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
+import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -37,6 +39,12 @@ export interface PickObjectAtPointOptions {
   /** Called (and the pick returns null) when the reader could not read the photo's pixels. */
   readonly onNoSample?: () => void;
   readonly excludePeople?: boolean;
+  /**
+   * Try the on-device object selector first (Point click or Brush stroke, points in document pixels). Any answer that
+   * is not a mask (no GPU, offline, cancelled, a background click) falls through to the quick pick below, silently.
+   * Subject confirmations and a supplied cutout never set this, so their person and portrait rules stay as they are.
+   */
+  readonly selector?: { readonly mode: 'click' | 'stroke'; readonly points: readonly AskAreaPoint[] };
 }
 
 let anonymousSampleKeys = 0;
@@ -79,6 +87,31 @@ async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: 
   }
 }
 
+/** WebGPU is the selector's only fast path; without it the chunk is never loaded. */
+function selectorAvailable(options: PickObjectAtPointOptions): boolean {
+  return Boolean(options.selector) && !options.computeCutout && options.excludePeople !== true
+    && typeof navigator !== 'undefined' && 'gpu' in navigator && typeof Worker !== 'undefined';
+}
+
+/** The on-device selector's mask, or null for "use the quick pick". Never throws. */
+async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>): Promise<Float32Array | null> {
+  const token = {};
+  try {
+    const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
+    const result = await selectAskObject({
+      sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
+      read: options.sample, docWidth: options.docWidth, docHeight: options.docHeight,
+      points: selector.points, mode: selector.mode, signal: options.signal,
+      onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, cancel),
+    });
+    return result.ok ? result.mask : null;
+  } catch {
+    return null;
+  } finally {
+    endAskAreaSelectorDownload(token);
+  }
+}
+
 /**
  * Picks the object or background under `(docX, docY)` using the on-device Subject/Background
  * segmenter combined with adaptive colour-connected component isolation. The work runs in the subject-cutout
@@ -96,6 +129,11 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
     || docY >= docHeight
   ) {
     return null;
+  }
+  if (options.selector && selectorAvailable(options)) {
+    const selected = await selectWithModel(options, options.selector);
+    if (signal.aborted) return null;
+    if (selected) return selected;
   }
   if (canPickInWorker(options)) {
     const picked = await pickInWorker(options);
