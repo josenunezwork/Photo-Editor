@@ -40,6 +40,25 @@ describe('Ask conversation unmet-clause card', () => {
     expect(remaining.compareDocumentPosition(screen.getByRole('button', { name: 'Review' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('leaves out a step that "Undo that" set to zero, since it is no longer on the photo', async () => {
+    const view = await withUnmetClause();
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [
+      { ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } },
+      executable,
+      view.brief!.clauses[1]!,
+    ];
+    const undone = { ...exposure!, exposureMilliEv: 0 } as typeof exposure;
+    render(<AskConversation view={{
+      ...view, brief: { ...view.brief!, clauses },
+      currentDraft: { ...draft, graph: { ...draft.graph, operationOrder: 'request', operations: [warmth!, undone!, region!] } },
+    }} />);
+    const steps = screen.getByRole('region', { name: ASK_COPY.draftSteps });
+    expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording]);
+  });
+
   it('names what is still to address when the runtime did not report a partial result', async () => {
     // The R70 shape: a complete checked draft for this request, with one clause carried in from
     // an earlier submission still listed. The result is not partial, so the card must not say so.

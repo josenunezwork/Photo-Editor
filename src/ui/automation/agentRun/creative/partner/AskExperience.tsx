@@ -1070,8 +1070,9 @@ export function AskExperience(props: AskExperienceProps) {
   // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
   if (replyLine && !kept && !undone && !showProgressive && !currentFailure && replyStatus
     && (announcedReply.current?.key !== replyRequestKey || setReviewOpen)) announcedReply.current = { key: replyRequestKey, text: replyLine };
-  const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && announcedReply.current?.key === replyRequestKey
-    ? announcedReply.current.text : null;
+  // A discarded draft's description is no longer true of the photo, so the live region stops saying it.
+  const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && !latestMessage?.discarded
+    && announcedReply.current?.key === replyRequestKey ? announcedReply.current.text : null;
   // The live region's one sentence (CP1 §12), first match wins.
   const status = (text: string | null | undefined, key?: string) => text ? { text, key } : null;
   const statusMessage: { text: string; key?: string | undefined } | null = nativeSpotRequest ? null : setReviewOpen ? status(requestReply)

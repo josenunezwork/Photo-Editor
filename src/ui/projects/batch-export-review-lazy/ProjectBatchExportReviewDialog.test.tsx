@@ -982,6 +982,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.lookTitle })).toBeTruthy();
     expect(screen.getByText(PROJECT_COPY.photoScopeCount(scope, 2))).toBeTruthy();
     expect(screen.getByText(COPY.scopeAppearance(2, 0))).toBeTruthy();
+    // None in this scope needs a check, so the line does not say "0 photos still need a check".
+    expect(screen.getByText('2 photos with a kept look')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
