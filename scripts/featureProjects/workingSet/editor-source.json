@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c7119d3876c52d9e087848cb5a3f654c8719001b",
-  "editorRevision": "c7119d3876c52d9e087848cb5a3f654c8719001b",
+  "qualifiedBase": "ec689be1f46d1a35958d31cccd7f78c66b149481",
+  "editorRevision": "ec689be1f46d1a35958d31cccd7f78c66b149481",
   "files": [
     {
       "path": "index.html",
@@ -1951,8 +1951,8 @@
     },
     {
       "path": "scripts/inspect-client-privacy-dist.ts",
-      "sha256": "a3f6d8d8abea220a2319444836b60820b02dd4ec2ad3ec9aeb6233967cd7b619",
-      "bytes": 9870
+      "sha256": "9516dceae42d7674b0433fde076149bac9b58b2150b39312cc8966957b95f4f4",
+      "bytes": 9894
     },
     {
       "path": "scripts/inspect-hosted-dist.ts",
@@ -2036,8 +2036,8 @@
     },
     {
       "path": "scripts/measure-closure-ports.ts",
-      "sha256": "c7a0b958dffae4fa6fa4fae7b3df8cf76caacf597c45bee8568868b76b0ca17c",
-      "bytes": 13184
+      "sha256": "b6662c32df500dc9be89640285f8e82610f6f1c7a7e5a8521ebf606a1a411112",
+      "bytes": 13217
     },
     {
       "path": "scripts/minify-litert-runtime.ts",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "0fdc79219c5e26133260d92c8ad24c166a0db46e90bbbc87546d86fd35d92051",
-      "bytes": 147659
+      "sha256": "1cf7b10e9ccceef92efccd51020b20f3ce537a398dfb107a36e2d1749f4872c0",
+      "bytes": 149624
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
