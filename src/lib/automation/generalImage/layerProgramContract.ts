@@ -2513,7 +2513,10 @@ const MATTE_EXPR_SCHEMA = buildMatteExprSchema(1);
 /** The repair and diff matte: shared part refs, and the inner ring (negative px) that shrinks a protect or where. */
 const REPAIR_MATTE_EXPR_SCHEMA = buildMatteExprSchema(1, SHARED_PART_REF, SIGNED_RING_PX_SCHEMA);
 
-/** Query kinds a turn may offer; the first kind of each schema variant (`auto-hardware` also carries `interior-holes`). */
+/**
+ * Every parsed query kind, as the reply filter reads it (`auto-hardware` also carries `interior-holes`). Each schema
+ * variant offers its first kind; `capability-mask` has no variant, so no turn offers it.
+ */
 type OfferedQueryKind = 'find' | 'mark-stroke' | 'auto-people' | 'auto-hardware' | 'person-selection' | 'capability-mask'
   | 'sam-points' | 'scattered-defects' | 'attached-shadow' | 'color-region';
 
@@ -2563,12 +2566,6 @@ function partQueryVariants(
       required: ['kind', 'regionKey'],
       properties: { kind: { type: 'string', enum: ['person-selection'] }, regionKey: { type: 'string' } },
     },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'capabilityId'],
-      properties: { kind: { type: 'string', enum: ['capability-mask'] }, capabilityId: { type: 'string' } },
-    },
     // Repair and diff only: they aim at what a reviewed draft showed.
     {
       type: 'object',
@@ -2615,7 +2612,9 @@ function partQueryVariants(
   ];
 }
 
-const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection', 'capability-mask'];
+// capability-mask is not offered: no production host resolves it (every use grounds as missing). Saved role programs
+// still carry it, so parsePartQuery keeps reading it.
+const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection'];
 const PART_QUERY_SCHEMA = Object.freeze({
   anyOf: partQueryVariants(PART_REF_SCHEMA, NORM_RECT_SCHEMA, NORM_POINT_SCHEMA)
     .filter(variant => PLAN_QUERY_KINDS.includes(variant.properties.kind.enum[0]!)),
@@ -2665,7 +2664,7 @@ interface RepairFamilyScope {
   readonly reframe: boolean;
 }
 const EVERY_REPAIR_QUERY: readonly OfferedQueryKind[] = [...PLAN_QUERY_KINDS, 'sam-points', 'scattered-defects', 'attached-shadow', 'color-region'];
-const SURFACE_REPAIR_QUERIES: readonly OfferedQueryKind[] = ['find', 'auto-people', 'auto-hardware', 'person-selection', 'capability-mask'];
+const SURFACE_REPAIR_QUERIES: readonly OfferedQueryKind[] = ['find', 'auto-people', 'auto-hardware', 'person-selection'];
 // Adjust layers and (when offered) generative sources stay in every family: any failing layer may be retoned with an
 // adjust touch-up or regenerated. Only a geometry repair may emit a reframe; the others send reframe:null.
 const REPAIR_FAMILY_SCOPES: Readonly<Record<LayerProgramRepairFamily, RepairFamilyScope>> = {
@@ -2850,10 +2849,16 @@ function buildSourceSchema(
       required: ['asset', 'fit'],
       properties: {
         asset: { type: 'string' },
-        fit: { type: 'string', enum: ['contain', 'mark', 'corner-inset'] },
+        fit: { type: 'string', enum: ['contain', 'mark'] },
         finish: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['print', 'decal'] }] },
         box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
       },
+    }, {
+      // corner-inset places itself in the corner, so parseSource refuses a finish or box on it.
+      type: 'object',
+      additionalProperties: false,
+      required: ['asset', 'fit'],
+      properties: { asset: { type: 'string' }, fit: { type: 'string', enum: ['corner-inset'] } },
     });
   }
   if (imageServicesAllowed && scene.generativeEditAvailable && !refusedRungs.includes('source:generative')) {

@@ -47,13 +47,15 @@ describe('provider-neutral admitted model contract', () => {
     const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
+    // tl5-vocabtraps: the logo copy pairs box:null with contain only, since corner-inset takes no box.
     // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('aff882d667a9ac3caa18acacdc7969288328f6b4f2354d5f9e8eed2d7469a5da');
-    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('b107e5b303770a708f3d722b126db85b98ecd02f987e24560449243f7cb6d635');
+      .toBe('2cc1d00ef17d68f30e56ec28590cdb467e3d00adec2a2afbb324f3d99935dae7');
+    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('cbe98a383e68196ac05def12e867bf58c50ca4258f2ea3454b33384ecafafe63');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
     // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12059);
+    // tl5-vocabtraps: capability-mask left the query menu (-182 B) and corner-inset became its own logo variant (+148 B).
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12025);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);
