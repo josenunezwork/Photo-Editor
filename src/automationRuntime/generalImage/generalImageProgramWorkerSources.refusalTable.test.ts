@@ -118,7 +118,8 @@ describe('the refusal table rows added after the cascade', () => {
     const worker = refusingWorker(LAMA_NO_UNMASKED_CONTEXT);
     const { nativeOutcomes } = await compete('lama', worker.dispatch);
     expect(nativeOutcomes).toEqual(['inpaint:lama: fell through']);
-    expect(worker.sizes()).toEqual(['320x320', '128x128']);
+    // The working crop widens once to the whole working photo (tl6-refusaltile). Main: ['320x320', '128x128'].
+    expect(worker.sizes()).toEqual(['320x320', '128x128', '160x160']);
   });
 
   it.each([

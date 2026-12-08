@@ -1,5 +1,5 @@
 import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
-import { deterministicWorkerRefusal } from '@/lib/automation/generalImage/layerProgramRunner';
+import { deterministicWorkerRefusal, TileSourceRefusedError } from '@/lib/automation/generalImage/layerProgramRunner';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -29,6 +29,7 @@ import {
 } from '@/lib/automation/generalImage/compositeGenerativeGrounding';
 import { renderFeatheredSourceTiles, sliceLayerSourceMask } from '@/lib/automation/generalImage/layerSourceTiling';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { compressionRepairNativeRoi, compressionRepairNativeWindow } from '@/lib/automation/generalImage/compressionRepair';
 import { NATIVE_ROI_MAX_CONTEXT_PAD_PX, padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
 
 interface ProgramWorkerSources {
@@ -190,6 +191,28 @@ function namesPositiveMattePart(where: MatteExpr, name: string, pick: number | n
   if ('intersect' in where) return where.intersect.some(child => namesPositiveMattePart(child, name, pick));
   if ('minus' in where) return namesPositiveMattePart(where.minus[0], name, pick);
   return false;
+}
+
+/**
+ * Whether the stage still holds the source's own working pixels under everything the native compression repair reads
+ * for `roi` (its native window, mapped back to the working grid). The native reader returns the source photo, so after
+ * an earlier layer wrote there the preview would measure pixels Keep no longer has.
+ */
+export function stageUneditedUnderNativeRepair(
+  photo: Raster, original: Uint8Array, roi: PixelRect, native: Size | undefined,
+): boolean {
+  if (photo.data === original || !native) return true;
+  if (photo.data.length !== original.length) return false;
+  const window = compressionRepairNativeWindow(compressionRepairNativeRoi(roi, photo, native), native);
+  const x0 = Math.max(0, Math.floor((window.x * photo.width) / native.width));
+  const y0 = Math.max(0, Math.floor((window.y * photo.height) / native.height));
+  const x1 = Math.min(photo.width, Math.ceil(((window.x + window.width) * photo.width) / native.width));
+  const y1 = Math.min(photo.height, Math.ceil(((window.y + window.height) * photo.height) / native.height));
+  for (let y = y0; y < y1; y += 1) {
+    const from = (y * photo.width + x0) * 4, to = (y * photo.width + x1) * 4;
+    for (let i = from; i < to; i += 1) if (photo.data[i] !== original[i]) return false;
+  }
+  return true;
 }
 
 const DONOR_COMPETING_MARK_KINDS = ['text', 'mark', 'label', 'logo'] as const;
@@ -510,7 +533,10 @@ function workerSourcesForStage(
       if (!crop) throw new SourceUnavailableError('worker:layer-source', 'Could not encode a helper tile.');
       const request = build(crop, window, sliceLayerSourceMask(alpha, raster.width, window));
       if (!request) return tile;
-      return decodeWorkerCrop(await runLayerSource!(request, signal), { x: 0, y: 0, width: tile.width, height: tile.height });
+      const result = await runLayerSource!(request, signal);
+      // A tile's refusal says nothing about the other tiles or about the whole matte as one crop.
+      if (result.kind === 'refused') throw new TileSourceRefusedError(result.sourceKind, result.reason);
+      return decodeWorkerCrop(result, { x: 0, y: 0, width: tile.width, height: tile.height });
     }, signal, context);
     return Object.freeze({ width: roi.width, height: roi.height, roi: resultRoi,
       data: sliceDestinationRoi(output.raster, roi) });
@@ -522,6 +548,11 @@ function workerSourcesForStage(
     ({ ...roi, x: ctx.offX, y: ctx.offY });
   // Native-ROI stage rasters are already bounded to the scaled <= 1.5 MP context window.
   const contextPad = stage?.grid === 'native-roi' ? NATIVE_ROI_MAX_CONTEXT_PAD_PX : WORKER_SOURCE_CONTEXT_PAD_PX;
+  // One wider retry is bounded: never on the native ROI, only on a working photo that fits one wire crop, and only when
+  // the padded crop did not already hold the whole photo.
+  const canWidenCrop = (padded: Size) => stage?.grid !== 'native-roi'
+    && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
+    && (padded.width < photo.width || padded.height < photo.height);
   const dispatchWorkerRecolor = runLayerSource && activeWorkerLayerSources.has('recolor-surface')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
@@ -566,10 +597,8 @@ function workerSourcesForStage(
         const first = await runLayerSource!(request, signal);
         // A wider backdrop can support the fit when the initial crop is too tightly framed. A refusal for what the
         // region is repeats on any backdrop, so only context starvation and unlisted refusals widen.
-        if (first.kind === 'refused' && stage?.grid !== 'native-roi'
-          && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
-          && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
-          && (padded.width < photo.width || padded.height < photo.height)) {
+        if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
+          && canWidenCrop(padded)) {
           const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
           const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
           if (encodedFull) {
@@ -631,8 +660,20 @@ function workerSourcesForStage(
         }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('inpaint:lama', 'Could not encode LaMa inpaint crop.');
-        const res = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
-        return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
+        const first = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
+        // Context starvation is the one LaMa refusal a wider backdrop can answer; every other reason is sent once.
+        if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) === 'context'
+          && canWidenCrop(padded)) {
+          const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
+          const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
+          if (encodedFull) {
+            const retry = await runLayerSource!(buildRequest(encodedFull, full.embedMask(req.alpha)), signal);
+            return decodeWorkerCrop(retry, req.rgbCrop.roi,
+              { width: full.win.width, height: full.win.height, offX: full.offX, offY: full.offY });
+          }
+        }
+        return decodeWorkerCrop(first, req.rgbCrop.roi, padded);
       }
     : undefined;
   const dispatchWorkerGroundComposite = runLayerSource && activeWorkerLayerSources.has('ground-composite')
@@ -891,8 +932,11 @@ function workerSourcesForStage(
       nativeSize: stage?.frame?.requestedSize ?? nativeSize,
       fullPhoto: photo,
       signal,
-      // The working grid must be the photo's own grid scaled, so a reframed stage never reads native pixels.
+      // The working grid must be the photo's own grid scaled, so a reframed stage never reads native pixels; and the
+      // native photo must still be what the stage shows there, so a repair after an edit is measured where Keep makes it.
       ...(input.readNativeRoi && !stage?.frame && photo.width === source.width && photo.height === source.height
+        && (!('op' in src) || src.op !== 'repair-compression'
+          || stageUneditedUnderNativeRepair(photo, workingBytes, crop.roi, nativeSize))
         ? { readNativeRoi: input.readNativeRoi } : {}),
       resolveAsset: resolveAssetForSource,
       ...(markReplace ? { markReplace } : {}),
