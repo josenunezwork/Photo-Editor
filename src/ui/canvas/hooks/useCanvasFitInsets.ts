@@ -4,12 +4,16 @@ import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 
 const DRAFT_BAR = '[data-ask-draft-bar]';
+/** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
+const ASK_PANEL = '[data-creative-partner-host="true"]';
+/** The one-row draft bar's height, reserved before the first draft has shown its own. */
+const DRAFT_BAR_ROW_HEIGHT = 42;
 const RULER = '[data-canvas-horizontal-ruler]';
 const INSTANT_EFFECT_PILL = '[data-instant-effect-pill]';
 const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-controls], ${INSTANT_EFFECT_PILL}`;
 /** Bottom-row controls the draft bar must not cover; only the view bar also reserves fit space. */
 const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notification-seat], [data-automation-jobs-launcher]';
-const FIT_SEATS = `${BOTTOM_SEATS}, ${DRAFT_BAR}, ${RULER}, ${DRAFT_ROW_SEATS}`;
+const FIT_SEATS = `${BOTTOM_SEATS}, ${DRAFT_BAR}, ${RULER}, ${DRAFT_ROW_SEATS}, ${ASK_PANEL}`;
 /** `RulerOverlay`'s `w-7` vertical strip, present whenever the horizontal ruler is. */
 const VERTICAL_RULER_WIDTH_PX = 28;
 /** The fit inset eases over this long when the draft bar starts or stops needing room. */
@@ -32,6 +36,11 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     let transientFitBottom = 0;
     let draft: HTMLElement | null = null;
     let draftBottom = 0;
+    // Ask showing on `roomDocument`, and the tallest bar it has shown there: the room is reserved for that bar from
+    // the moment Ask opens until it closes or the photo changes, not per draft (which re-zoomed the photo each request).
+    let askOpen = false;
+    let roomDocument: string | null = null;
+    let roomHeight = 0;
     const observed = new Set<Element>();
     const publish = (insets: CanvasFitInsets) => {
       const state = useEditorStore.getState();
@@ -52,10 +61,13 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     function measure() {
       measureFrame = 0;
       draft = host.querySelector<HTMLElement>(DRAFT_BAR);
-      const ruler = draft ? host.querySelector<HTMLElement>(RULER) : null;
+      const ask = globalThis.document.querySelector<HTMLElement>(ASK_PANEL);
+      askOpen = draft !== null || (ask !== null && ask.getClientRects().length > 0);
+      const ruler = askOpen ? host.querySelector<HTMLElement>(RULER) : null;
       const seats = [...globalThis.document.querySelectorAll<HTMLElement>(BOTTOM_SEATS)];
       const elements = new Set<Element>(seats);
       if (draft) elements.add(draft);
+      if (ask) elements.add(ask);
       if (ruler) elements.add(ruler);
       for (const element of observed) if (!elements.has(element)) { resize.unobserve(element); observed.delete(element); }
       for (const element of elements) if (!observed.has(element)) { resize.observe(element); observed.add(element); }
@@ -66,24 +78,31 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         if (!seat.getClientRects().length) continue;
         (seat.matches(INSTANT_EFFECT_PILL) ? transientSeats : bottomSeats).push(seat.getBoundingClientRect());
       }
-      const canvas = draft || bottomSeats.length || transientSeats.length ? host.getBoundingClientRect() : null;
+      const canvas = askOpen || bottomSeats.length || transientSeats.length ? host.getBoundingClientRect() : null;
       const bottom = canvas ? canvasFitInsets(canvas, [], bottomSeats).bottom : 0;
       transientFitBottom = canvas ? canvasFitInsets(canvas, [], transientSeats).bottom : 0;
       const state = useEditorStore.getState();
       const from = state.canvasSize.fitInsets ?? ZERO_INSETS;
       const bottomInset = draft ? Math.max(bottom, transientFitBottom) : bottom;
       let nextDraftBottom = 0;
-      if (draft && canvas) {
+      const documentId = state.document?.id ?? null;
+      if (!askOpen || documentId !== roomDocument) { roomDocument = askOpen ? documentId : null; roomHeight = 0; }
+      if (askOpen && canvas) {
         // The bar floats in the bottom-centre seat. The photo keeps its fitted box unless the bar would cover it
         // there; then only the bottom inset grows, by exactly the bar.
-        const height = draft.getBoundingClientRect().height;
         const rowSeats = [...globalThis.document.querySelectorAll<HTMLElement>(DRAFT_ROW_SEATS)]
           .filter(seat => seat.getClientRects().length > 0).map(seat => seat.getBoundingClientRect());
-        const seat = canvasDraftSeat(canvas, ruler ? VERTICAL_RULER_WIDTH_PX : 0, height, rowSeats);
-        css('--canvas-draft-bottom', seat.bottom);
-        css('--canvas-draft-x', seat.centerX);
-        css('--canvas-draft-width', seat.width);
-        const bar = canvasDraftRect(canvas, seat, height);
+        const leftInset = ruler ? VERTICAL_RULER_WIDTH_PX : 0;
+        if (draft) {
+          const height = draft.getBoundingClientRect().height;
+          const seat = canvasDraftSeat(canvas, leftInset, height, rowSeats);
+          css('--canvas-draft-bottom', seat.bottom);
+          css('--canvas-draft-x', seat.centerX);
+          css('--canvas-draft-width', seat.width);
+          roomHeight = Math.max(roomHeight, height);
+        }
+        const height = roomHeight || DRAFT_BAR_ROW_HEIGHT;
+        const bar = canvasDraftRect(canvas, canvasDraftSeat(canvas, leftInset, height, rowSeats), height);
         if (state.document) {
           const fitted = fitViewport(state.document, { ...state.canvasSize, width: canvas.width, height: canvas.height, fitInsets: { top: 0, bottom: bottomInset } });
           const photo = photoSeatRect(canvas, fitted, state.document.width, state.document.height);
@@ -126,7 +145,7 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     mutations.observe(globalThis.document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     const unsubscribe = useEditorStore.subscribe((next, prev) => {
       // The bar's need for room is judged against the photo's fitted box, which follows the document's size.
-      if (draft && (next.viewportFollowsCanvas !== prev.viewportFollowsCanvas || next.document !== prev.document)) schedule();
+      if (askOpen && (next.viewportFollowsCanvas !== prev.viewportFollowsCanvas || next.document !== prev.document)) schedule();
     });
     window.addEventListener('resize', schedule);
     measure();

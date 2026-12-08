@@ -118,6 +118,8 @@ export interface AskPhotoPorts {
 }
 
 export interface AskSlots {
+  /** One quiet line about where this conversation is kept. It opens the conversation, directly above the first request, so it never stands alone at the top of the panel. */
+  readonly conversationNote?: ReactNode;
   readonly project?: ReactNode;
   readonly engineStatus?: ReactNode;
   readonly engineSetup?: ReactNode;
@@ -184,6 +186,13 @@ export interface AskExperienceProps {
   readonly sourceLabel?: string;
   /** A photo exists but has not been captured. Submit lets the host admit it explicitly. */
   readonly canAdmitCurrentPhoto?: boolean;
+  /** The open photo is being checked for a request already sent: it is a photo, not "no photo yet". */
+  readonly checkingPhoto?: boolean;
+  /**
+   * A first request the host has taken and not yet recorded in `messages`: its words (under the id the recorded
+   * message will take, so they do not remount) and the working line under them. Stop returns the words to the box.
+   */
+  readonly acknowledged?: Readonly<{ id: string; text: string; line: string; onStop: () => void }> | null;
   /** General Image owns the visible conversation body while its lazy task host is open. */
   readonly taskWorkspaceActive?: boolean;
   /** The live displayed progressive draft, if one is on screen right now. */

@@ -134,6 +134,21 @@ describe('Ask single decision and exact review presentation', () => {
 
   // MAGIC1 A2 item 6: the receipt's words ("Kept." and the change summary) are Ask's line in the conversation
   // (AskPhotoDraft.test.tsx); the slot keeps the receipt's heading and never a Keep that can only refuse.
+  it('offers no Keep for a draft the model still holds when nothing of it is on the photo', async () => {
+    // After Keep, then a follow-up that drafted nothing ("remove background" asking which product): the kept draft is
+    // still the current draft, the plain photo is showing, nothing is running or under review.
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const heldOffPhoto: CreativeAssignmentViewV1 = { ...checked, presentation: 'live-document', displayedFrame: null, publication: 'none', publicationReview: null,
+      execution: 'idle', decision: null, actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
+    expect(heldOffPhoto.currentDraft).not.toBeNull();
+    const rendered = render(<AskDecisionSlot {...props(heldOffPhoto)} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    expect(rendered.container.querySelector('[data-ask-decision]')).toBeNull();
+    // The same draft shown on the photo is something to keep.
+    rendered.rerender(<AskDecisionSlot {...props(checked)} />);
+    expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('a committed Keep leaves a receipt heading, not a Keep that can only refuse', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const kept: CreativeAssignmentViewV1 = { ...checked, publication: 'committed', publicationReview: null, displayedFrame: null,
