@@ -11,7 +11,6 @@ export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR 
   [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency 1–8]
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
   [--photo FILENAME …] [--dry-run] [--resume] [--on-error report-and-continue|fail]
-npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]   (audit a folder first; audit-set --help)
 Supply a spec, a hero photo, or both. Explicit spec fields win.
 Listing/spec preparation uses one editor session by default.
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
