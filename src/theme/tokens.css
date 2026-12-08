@@ -26,6 +26,17 @@
   --on-ask-action: #2a160e;
   /* The Ask composer's focus halo and working state only (docs/adr/0221-ask-glow-and-the-ask-composer-surface.md). */
   --ask-glow: rgba(255, 122, 80, 0.22);
+  /* Energy: light shown only while Ask works (docs/adr/draft-askenergy.md). A photo's own tones replace a and b inline. */
+  --energy-a: #ff9674;
+  --energy-b: #ffc27a;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
+  --energy-width: 3px;
+  --energy-reach: 22px;
+  --energy-turn: 3200ms;
+  --energy-settle: 240ms;
+  --energy-reveal: 520ms;
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
   --action: #0071e3;
   --action-hover: #0072e4;
@@ -114,6 +125,12 @@
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
   --ask-glow: rgba(255, 122, 80, 0.22);
+  /* Chrome tones darken for light panels; the three below sit on the canvas surround, dark in both appearances. */
+  --energy-a: #a63811;
+  --energy-b: #b45309;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;
@@ -157,6 +174,8 @@
     --motion-base: 1ms;
     --motion-slow: 1ms;
     --motion-glide: 0ms;
+    --energy-settle: 1ms;
+    --energy-reveal: 1ms;
     --motion-distance: 0px;
     --motion-scale: 1;
   }
