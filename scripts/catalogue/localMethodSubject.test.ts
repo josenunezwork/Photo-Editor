@@ -164,7 +164,8 @@ describe('method subject from the local segmenter', () => {
       const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: segmenter(answers).port }, subjectOverride: 'jar' });
       expect(result.status, reason).toBe('needs-check');
       expect(result.receipt.failures.join(), reason).toContain(failure);
-      expect(result.receipt.subjectAdmission?.attempts.map(attempt => attempt.reason), reason).toContain(reason);
+      const admission = 'subjectAdmission' in result.receipt ? result.receipt.subjectAdmission : undefined;
+      expect(admission?.attempts.map(attempt => attempt.reason), reason).toContain(reason);
     }
   });
   it('admits both parts of a matching pair without a saved noun and refuses a partial mask', async () => {
