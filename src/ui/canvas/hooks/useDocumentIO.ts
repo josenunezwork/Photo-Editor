@@ -157,7 +157,6 @@ import type {
   NewDocumentRequest,
   OpenLibrarySnapshotResult,
   ToastAction,
-  ToastTone,
 } from '@/ui/canvas/CanvasActionsContext';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
