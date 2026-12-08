@@ -28,6 +28,7 @@ import {
   measureRemovalDraftDefects,
   shouldEscalateRemoval,
   type RemovalDraftDefectOptions,
+  type RemovalDraftDefectWitness,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
 import type { Layer, MatteExpr, PartId, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -207,7 +208,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent, RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent, RegionalRepairMaskExtent, RegionalRepairTraceEvent, RegionalRepairWitnessRead } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -1516,6 +1517,13 @@ function regionalRemovalInstruction(
   return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
+/** One removal-witness read of a draft and the footprint it was read on (the grounded core, null when none, and the matte). */
+interface RemovalWitnessRead {
+  readonly defects: RemovalDraftDefectWitness;
+  readonly core: Uint8Array | null;
+  readonly matte: ResolvedMatte;
+}
+
 /** Which route takes a removal layer's pass-1 draft, read once per draft. */
 type Pass1WitnessRoute = 'none' | 'witness' | 'clean-plate' | 'review' | 'sham' | 'runner';
 const PASS1_WITNESS_ROUTE_REASON: Readonly<Record<Pass1WitnessRoute, string>> = {
@@ -2237,6 +2245,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly localExecution: LayerProgramExecutionResult;
     readonly source: PaidSource;
     readonly regionalRoute?: RegionalRepairTraceEvent['route'];
+    /**
+     * The pass-1 witness read of the local draft, kept only when it flagged the draft. The comparison judges this read
+     * and reads the paid draft on its core and matte: the next pass re-grounds the paid program, and the re-grounded
+     * core (no removal fringe for a generative source) can read the same local draft clean (w14/w15 backpack).
+     */
+    readonly pass1Read?: RemovalWitnessRead;
   }
   const withRetainedLocalLayers = (evidence: RemovalEvidence, repaired: LayerProgram, local: LayerProgram): { program: LayerProgram; localId: string } | null => {
     const memberIds = new Set(evidence.memberLayerIds ?? [evidence.layer.id]);
@@ -2685,16 +2699,50 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const removalDraftDefects = (
     active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined, other?: Raster,
     options?: RemovalDraftDefectOptions,
-  ) => {
+  ) => removalDraftRead(active, layerId, draft, other, options)?.defects ?? null;
+  /**
+   * removalDraftDefects with the footprint it was read on: the grounded core (null when the atlas has none) and the
+   * verification matte. The core comes from the atlas as grounded now; a later pass re-grounds the program, and a
+   * re-grounded paid program (a generative source) can register another core for the same part.
+   */
+  const removalDraftRead = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined, other?: Raster,
+    options?: RemovalDraftDefectOptions,
+  ): RemovalWitnessRead | null => {
     const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
     const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
     if (!draft || !patch || layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal') return null;
     const raster = other ?? (patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster);
     if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
-    const core = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
+    const grounded = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
+    const core = grounded?.some(Boolean) ? grounded : null;
     const matte = layerSourceVerificationMatte(layer.source, { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
-    return measureRemovalDraftDefects({ before: workingSource, draft: raster, matte, ...(core?.some(Boolean) ? { core } : {}) },
-      ...(options ? [options] as const : []));
+    return { core, matte, defects: measureRemovalDraftDefects({ before: workingSource, draft: raster, matte, ...(core ? { core } : {}) },
+      ...(options ? [options] as const : [])) };
+  };
+  /** Another raster (a paid draft) read on the footprint of an earlier read: the same core and matte. */
+  const removalDraftDefectsUnder = (read: RemovalWitnessRead, raster: Raster) =>
+    raster.width !== workingSource.width || raster.height !== workingSource.height ? null
+      : measureRemovalDraftDefects({ before: workingSource, draft: raster, matte: read.matte, ...(read.core ? { core: read.core } : {}) });
+  /** A witness read as receipt numbers: core and matte extent on the 0..10000 working grid, kinds and scores. */
+  const witnessReadNumbers = (draft: 'local' | 'paid', read: RemovalWitnessRead, defects: RemovalDraftDefectWitness): RegionalRepairWitnessRead => {
+    const extent = (alpha: Uint8Array): RegionalRepairMaskExtent => {
+      const { roi } = read.matte;
+      let pixels = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+      if (alpha.length === roi.width * roi.height) {
+        for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+          if (alpha[y * roi.width + x]! < 128) continue;
+          pixels += 1;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+      }
+      const { width, height } = workingSource;
+      const box = pixels ? Object.freeze({ left: Math.round((roi.x + x0) * 10000 / width), top: Math.round((roi.y + y0) * 10000 / height),
+        right: Math.round((roi.x + x1 + 1) * 10000 / width), bottom: Math.round((roi.y + y1 + 1) * 10000 / height) }) : null;
+      return Object.freeze({ box, pixels });
+    };
+    return Object.freeze({ draft, core: read.core ? extent(read.core) : null, matte: extent(read.matte.alpha),
+      kinds: Object.freeze([...defects.kinds]), scores: Object.freeze({ ...defects.scores }) });
   };
   /**
    * The target layer's matte for a repair turn's finding strip: its retained patch alpha (>= 128) on the full draft grid,
@@ -2778,10 +2826,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
     witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
-  /** `instruction` `{ note }`: a reviewer finding, briefed by regionalRemovalInstruction instead of its sentence. */
+  /** The pass-1 read a paid call carries to its comparison: only one that flagged the local draft. */
+  const carriedPass1Read = (read: RemovalWitnessRead | null | undefined): { pass1Read?: RemovalWitnessRead } =>
+    read && shouldEscalateRemoval(read.defects).escalate ? { pass1Read: read } : {};
+  /**
+   * `instruction` `{ note }`: a reviewer finding, briefed by regionalRemovalInstruction instead of its sentence.
+   * `pass1Read`: the pass-1 witness read of `draft` for the layer; carried to the comparison only when it flagged the draft.
+   */
   const dispatchRegionalRepair = async (
     route: RegionalRepairTraceEvent['route'], active: LayerProgram, layerId: string, instruction: string | Readonly<{ note: string }>,
-    draft: LayerProgramExecutionResult | null,
+    draft: LayerProgramExecutionResult | null, pass1Read?: RemovalWitnessRead | null,
   ): Promise<boolean> => {
     const trace = (gate: RegionalRepairGate | null, reason: string) => {
       input.onRegionalRepairTrace?.(Object.freeze({ route, layerId, admitted: gate === null, gate, reason }));
@@ -2839,7 +2893,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     pendingPaidRepair = { layer, section, roi: effectiveRoi, before: workingSource, core: effectiveCore, landmarks,
       incumbent: section === 'pre' ? draft!.preReframeRaster ?? draft!.raster : draft!.raster,
       matte: { roi: effectiveRoi, alpha: effectiveAlpha, band: effectiveBand, reliable: true },
-      localProgram: program, localExecution: draft!, source, regionalRoute: route };
+      localProgram: program, localExecution: draft!, source, regionalRoute: route, ...carriedPass1Read(pass1Read) };
     repairAttemptId = attempt.attemptId;
     program = repaired;
     repairSteps++;
@@ -3925,28 +3979,43 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             return null;
           };
           const localContour = contourOf(evidence.incumbent), paidContour = contourOf(composite);
+          // Both drafts are judged on one witness read. A pass-1 read that flagged the local draft is that read, and the
+          // paid draft is read on its core and matte: this pass re-grounded the paid program, whose generative source
+          // takes no removal fringe, so the atlas core can differ from the one the local draft was flagged on (w14/w15
+          // backpack: tonal ring 26% at pass 1, clean here). Otherwise both are read now, as before.
+          const { pass1Read } = evidence;
+          let localRead = undefined as RemovalWitnessRead | null | undefined;
+          let paidDefects = undefined as RemovalDraftDefectWitness | null | undefined;
+          const readLocal = () => localRead !== undefined ? localRead
+            : localRead = pass1Read ?? removalDraftRead(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+          const readPaid = () => {
+            if (paidDefects !== undefined) return paidDefects;
+            const local = readLocal();
+            return paidDefects = pass1Read ? removalDraftDefectsUnder(pass1Read, composite)
+              : local ? removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite) : null;
+          };
           const localWitness = localContour === null
-            ? removalDraftWitness(evidence.localProgram, evidence.layer.id, evidence.localExecution) : null;
+            ? (() => { const local = readLocal(); return local ? shouldEscalateRemoval(local.defects) : null; })() : null;
           // The contour measure reads only a same-sign step: a fill darker than the surround over a light object draws
           // the object's silhouette with the step inverted and measures 0. The witness reads that silhouette as a seam or
           // halo along the matte edge; when the paid draft, measured on the same matte, shows neither, the local
           // draft is the one still showing the object.
           const silhouetteKept = localContour !== null && localContour <= MARK_CONTOUR_LIMIT && (() => {
-            const local = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+            const local = readLocal()?.defects;
             const traced = local?.kinds.filter(kind => kind === 'halo'
               || (kind === 'seam' && local.scores.seamStep >= SILHOUETTE_MIN_SEAM_STEP)) ?? [];
             if (!traced.length) return false;
-            const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
-            return paid !== null && !traced.some(kind => paid.kinds.includes(kind));
+            const paid = readPaid();
+            return paid != null && !traced.some(kind => paid.kinds.includes(kind));
           })();
           // The witness that flagged the local draft, read on the paid draft under the same layer matte: when it flags the
           // local draft and calls the paid draft clean, the paid draft fixed what the call was for (live 15 sneaker: tonal
           // ring 33% kept on a quality tie, contour 0.016 vs 0).
           const localWitnessDefects = (() => {
-            const local = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+            const local = readLocal()?.defects;
             if (!local || !shouldEscalateRemoval(local).escalate) return undefined;
-            const paid = removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, composite);
-            return paid !== null && !shouldEscalateRemoval(paid).escalate ? local.kinds : undefined;
+            const paid = readPaid();
+            return paid != null && !shouldEscalateRemoval(paid).escalate ? local.kinds : undefined;
           })();
           const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
           const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
@@ -3966,6 +4035,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             input.onRegionalRepairTrace?.(Object.freeze({ route: evidence.regionalRoute, layerId: evidence.layer.id,
               admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
               ...(localWitness ? { witness: describeWitness(localWitness) } : {}),
+              witnessRead: pass1Read ? 'pass-1' as const : 'comparison' as const,
+              ...(() => {
+                const local = readLocal(), paid = local ? readPaid() : null;
+                return local ? { reads: Object.freeze([witnessReadNumbers('local', local, local.defects),
+                  ...(paid ? [witnessReadNumbers('paid', local, paid)] : [])]) } : {};
+              })(),
               reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}${silhouetteKept ? ' (silhouette kept)' : ''}, paid ${paidContour ?? 'n/a'}; `
                 + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}.` }));
           }
@@ -4331,7 +4406,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const pass1WitnessRoute = (layer: Layer, blocking: string) => {
           const draft = execution;
           if (!draft || layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) return null;
-          const witness = removalDraftWitness(activeProgram, layer.id, draft);
+          const read = removalDraftRead(activeProgram, layer.id, draft);
+          const witness = read ? shouldEscalateRemoval(read.defects) : null;
           const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true && cleanPlateCanWeigh(layer, draft);
           // The route the layer takes when the clean-plate pass leaves it (that pass may skip or decline the layer).
           const uncovered: Pass1WitnessRoute = blocking || witness?.escalate !== true ? 'none'
@@ -4339,7 +4415,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               : !removalDraftEditedMatte(activeProgram, layer.id, draft) ? 'sham'
                 : localRunnerPassesWitness(activeProgram, layer.id, draft) ? 'runner' : 'witness';
           const route: Pass1WitnessRoute = uncovered !== 'none' && coveredByPass1 ? 'clean-plate' : uncovered;
-          return { witness, route, uncovered };
+          return { witness, route, uncovered, read };
         };
         // A removal layer whose finalists all fail the witness (the draft is flagged and no checked local runner-up passes)
         // takes the one regional call whichever finalist wins, so ranking them would only spend model turns first. Only
@@ -4596,6 +4672,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const pass1Blocking = pass1BlockingReason();
         const pass1Witness = new Map<string, Readonly<{
           witness: ReturnType<typeof removalDraftWitness>; route: Pass1WitnessRoute; uncovered: Pass1WitnessRoute;
+          read: RemovalWitnessRead | null;
         }>>();
         if (!candidateWasPaid && !evaluatingRepair) {
           for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
@@ -4606,19 +4683,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // Witness trace: right after a local removal draft, record the witness verdict for each removal layer and which
         // route takes a flagged draft (the witness route, the clean-plate pass, or review), or why none can run yet.
         if (input.onRegionalRepairTrace) {
-          for (const [layerId, { witness, route }] of pass1Witness) {
+          for (const [layerId, { witness, route, read }] of pass1Witness) {
             input.onRegionalRepairTrace(Object.freeze({ route: 'witness' as const, layerId, admitted: false, gate: null,
               stage: 'pass-1' as const, witness: describeWitness(witness),
+              ...(read ? { reads: Object.freeze([witnessReadNumbers('local', read, read.defects)]) } : {}),
               reason: pass1Blocking ? `Paid rescue cannot run yet: ${pass1Blocking}.`
                 : !witness?.escalate ? 'The local draft shows no removal defect.'
                   : PASS1_WITNESS_ROUTE_REASON[route] }));
           }
         }
         let witnessDispatched = false;
-        for (const [layerId, { route }] of pass1Witness) {
+        for (const [layerId, { route, read }] of pass1Witness) {
           if (route !== 'witness') continue;
           witnessDispatched = await dispatchRegionalRepair('witness', activeProgram, layerId,
-            regionalRemovalBrief(activeProgram, layerId, scene), execution);
+            regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
           const halted = checkLive(program);
           if (halted) return halted;
           if (witnessDispatched) break;
@@ -4759,6 +4837,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               localProgram: program,
               localExecution: execution,
               source,
+              ...carriedPass1Read(pass1Witness.get(evidence.layer.id)?.read),
             };
             repairAttemptId = attempt.attemptId;
             program = repaired;
@@ -4780,14 +4859,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // (consent, service, capacity, spent, people, feasibility) applies again.
         let cleanPlateFallback = false;
         if (!candidateWasPaid && !pendingPaidRepair) {
-          for (const [layerId, { route, uncovered }] of pass1Witness) {
+          for (const [layerId, { route, uncovered, read }] of pass1Witness) {
             if (route !== 'clean-plate' || uncovered !== 'witness'
               || areaCappedRemovalLayers.has(layerId) || cleanPlateVetoedLayers.has(layerId)) continue;
             const layer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layerId);
             if (!layer || layer.kind !== 'patch'
               || isMarkUnmixSource(layer.source)) continue;
             cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
-              regionalRemovalBrief(activeProgram, layerId, scene), execution);
+              regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
             const halted = checkLive(program);
             if (halted) return halted;
             if (cleanPlateFallback) break;
