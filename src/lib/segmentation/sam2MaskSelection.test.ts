@@ -2,12 +2,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  clickFollowUpPoint,
   fillSmallHoles,
   pickClickCandidate,
   promptCandidateStats,
   removeSmallIslands,
   resolveClickMask,
+  resolveClickPairMask,
   resolveStrokeMask,
+  selectClickPairPlane,
+  selectClickPlane,
   selectStrokePlane,
   upsamplePromptLogits,
   type PromptCandidateStats,
@@ -168,6 +172,76 @@ describe('stroke rule (E)', () => {
     const backdrop: PromptPointDecode = { ...decodeOf([[0, 0, 256, 256], [0, 0, 256, 256], [0, 0, 256, 256]], [0.9, 0.9, 0.9]), point: at(5, 5) };
     expect(selectStrokePlane([backdrop], W, H)).toBeNull();
     expect(resolveStrokeMask([backdrop], W, H)).toBeNull();
+  });
+});
+
+describe('click follow-up (two positive points)', () => {
+  const W = 1536, H = 1024;
+  const at = (cx: number, cy: number) => ({ x: ((cx + 0.5) * W) / M, y: ((cy + 0.5) * H) / M });
+  const click = at(100, 60);
+  // The click alone: a bottle without its cap (body 80..120 x 40..200).
+  const body = decodeOf([[80, 40, 120, 200], null, null], [0.85, 0.6, 0.8]);
+  const pairOf = (boxes: Parameters<typeof decodeOf>[0], iou: readonly number[], far = at(100, 198)) =>
+    ({ ...decodeOf(boxes, iou), point: far, points: [click, far] });
+  const area = (plane: Float32Array) => plane.reduce((n, v) => n + (v > 0 ? 1 : 0), 0);
+
+  it('asks again at the interior cell of the mask farthest from the click', () => {
+    const far = clickFollowUpPoint(body, click, W, H)!;
+    // Farthest interior cell: one cell in from the body's far corner (x 81 or 118, y 198).
+    expect(Math.round((far.y * M) / H - 0.5)).toBe(198);
+    expect([81, 118]).toContain(Math.round((far.x * M) / W - 0.5));
+    const backdrop = decodeOf([[0, 0, 256, 256], [0, 0, 256, 256], [0, 0, 256, 256]], [0.9, 0.9, 0.9]);
+    expect(clickFollowUpPoint(backdrop, click, W, H)).toBeNull();
+  });
+
+  it('adds an attached part the click alone missed (the bottle cap)', () => {
+    const withCap = pairOf([[80, 30, 120, 200], null, null], [0.8, 0.5, 0.5]);
+    const decision = selectClickPairPlane(body, withCap, click, W, H);
+    expect(decision.reason).toBe('pair');
+    expect(area(decision.choice!.plane)).toBe(40 * 170);
+  });
+
+  it('takes the qualifying candidate the model rates highest', () => {
+    const two = pairOf([[80, 30, 120, 200], [80, 20, 120, 200], null], [0.4, 0.9, 0.5]);
+    expect(area(selectClickPairPlane(body, two, click, W, H).choice!.plane)).toBe(40 * 180);
+  });
+
+  it('keeps exactly the click alone when the second answer is not the same object plus a part', () => {
+    const alone = selectClickPlane(body, click, W, H)!.plane;
+    const cases: [string, Parameters<typeof decodeOf>[0]][] = [
+      // The table under it: more than doubles the mask.
+      ['grows-too-much', [[40, 40, 200, 240], null, null]],
+      // Reaches the frame's bottom edge, which the click alone did not touch (the lamp's base, measured).
+      ['more-frame-edges', [[80, 40, 120, 256], null, null]],
+      // A second object elsewhere in the frame, not touching the first.
+      ['detached', [[0, 0, 256, 0], null, null]],
+      // Shifted onto a neighbour: keeps under 90 % of the first.
+      ['loses-first', [[100, 40, 160, 200], null, null]],
+      // Nothing worth a change.
+      ['no-growth', [[80, 39, 120, 200], null, null]],
+      // Frame-sized: the background.
+      ['no-pair-candidate', [[0, 0, 256, 256], null, null]],
+    ];
+    for (const [reason, boxes] of cases) {
+      const second = reason === 'detached'
+        ? { ...pairOf([[80, 40, 120, 200], null, null], [0.8, 0.5, 0.5]), logits: (() => {
+          const d = decodeOf([[80, 30, 120, 200], null, null], [0.8, 0.5, 0.5]).logits;
+          for (let y = 100; y < 140; y++) for (let x = 180; x < 220; x++) d[y * M + x] = 8;
+          return d;
+        })() }
+        : pairOf(boxes, [0.8, 0.5, 0.5]);
+      const decision = selectClickPairPlane(body, second, click, W, H);
+      expect(decision.reason, reason).toBe(reason);
+      expect(decision.choice!.plane, reason).toEqual(alone);
+    }
+  });
+
+  it('is the click alone without a second decode, and nothing on a background click', () => {
+    expect(selectClickPairPlane(body, null, click, W, H)).toMatchObject({ reason: 'first-only' });
+    const small = { x: (click.x * 64) / W, y: (click.y * 48) / H };
+    expect(resolveClickPairMask(body, null, small, 64, 48)!.alpha).toEqual(resolveClickMask(body, small, 64, 48)!.alpha);
+    const backdrop = decodeOf([[0, 0, 256, 256], [0, 0, 256, 256], [0, 0, 256, 256]], [0.9, 0.9, 0.9]);
+    expect(selectClickPairPlane(backdrop, null, click, W, H)).toEqual({ choice: null, reason: 'no-object' });
   });
 });
 
