@@ -561,6 +561,33 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
       && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
 }
 
+/** Showdown outcomes that are a soft measured preference for the local draft, not a failed integrity check of the paid one. */
+const REVIEWER_DECIDED_SHOWDOWN_REASONS: ReadonlySet<string> = new Set(['no-measurable-improvement', 'seam-regressed']);
+
+/**
+ * Whether a paid draft that lost the measured showdown still goes to the reviewer instead of being dropped: only a
+ * call made for a reviewer's finding (the review already failed the local draft), and only on a soft outcome. Live
+ * (lane nb3remove, 2026-12-08): a cable removal's clean paid patch lost twice in three runs to a local draft of black
+ * ghost outlines on `seam-regressed` and `no-measurable-improvement`. Hard outcomes (failed checks, a retained mark,
+ * a corrupted landmark, hallucination, a no-op) and witness-route calls keep the measured result.
+ */
+export function reviewerDecidesPaidShowdown(route: RegionalRepairTraceEvent['route'] | undefined, reason: string): boolean {
+  return route === 'review-finding' && REVIEWER_DECIDED_SHOWDOWN_REASONS.has(reason);
+}
+
+/**
+ * Whether every named removal layer of the local program is filled by an inpainting source (LaMa or a same-photo
+ * donor). Such a draft holds no pixel recovered from under the removed object, so the paid detail-retention veto has
+ * nothing to protect in it; any other source (a mark unmix, a ring fill, an op) keeps the veto.
+ */
+export function localDraftIsInpaintOnly(program: LayerProgram, layerIds: readonly string[]): boolean {
+  const layers = [...program.pre, ...program.post];
+  return layerIds.length > 0 && layerIds.every(id => {
+    const layer = layers.find(item => item.id === id);
+    return layer?.kind === 'patch' && 'inpaint' in layer.source;
+  });
+}
+
 /** Use the retained raw patch and actual write alpha, matching Keep rather than blending a preview twice. */
 export function compositePaidPatchOverLocal(local: Raster, patch: Raster, roi: PixelRect, alpha: Uint8Array): Raster {
   const result = compositeDetailTransferPatch({ destination: local, roi, alpha, band: null, patch, detail: 'none' }).raster;
@@ -1479,6 +1506,18 @@ export function regionalAfterFreeTurnAllowed(
 export function isRemovalResidueFinding(doubt: Doubt): boolean {
   return doubt.from === 'review' && doubt.about !== 'intent'
     && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition' && doubt.primitive !== 'intent';
+}
+
+/**
+ * Whether a finding whose free rungs are spent, with nothing else open, may take its layer's one regional call before
+ * the flow stops: the same findings regionalAfterFreeTurnAllowed admits, once a free rung was really tried and no
+ * paid rung was.
+ */
+export function exhaustedFindingTakesRegionalCall(doubt: Doubt, tried: ReadonlySet<string>): boolean {
+  const rungs = [...tried];
+  if (!rungs.some(rung => !isPaidRepairRung(rung)) || rungs.some(isPaidRepairRung)) return false;
+  return regionalAfterFreeTurnAllowed(doubt, { freeAttemptMade: true, assessTogether: true,
+    freeMatteOrModelTried: rungs.some(rung => rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer' || rung === 'model:repair-findings') });
 }
 
 function isPaidRepairRung(rung: string): boolean {
@@ -3139,6 +3178,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     let execution: LayerProgramExecutionResult | null = null;
     let verdict: Verdict;
     let repairDoubt: Doubt | null;
+    /** The forced finding when its free rungs are exhausted and no other open finding follows it. */
+    let exhaustedForcedDoubt = null as Doubt | null;
 
     if (pendingForcedDoubt !== null) {
       // Person explicitly chose to repair an advisory `'look'` doubt: enter the monotonic repair ladder once.
@@ -3146,6 +3187,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       pendingForcedDoubt = null;
       verdict = workingVerdict ?? Object.freeze({ state: 'look' as const, doubts: Object.freeze([pending]) });
       repairDoubt = namedRepairFor(pending) || !findings.exhausted(pending, program) ? pending : nextDoubt(verdict, program);
+      if (repairDoubt === null) exhaustedForcedDoubt = pending;
     } else {
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
@@ -4199,7 +4241,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
             paid: composite, roi, admittedAlpha: evidence.matte.alpha });
-          const vetoed = detail.vetoed && !localShowsObject;
+          // The veto keeps structure the local draft recovered from under the mark (an unmix that brings back a glyph or
+          // seam). An inpainted fill recovers nothing: what it draws under an opaque object is its own invention, and
+          // its streaks are not detail a generated patch must keep (live: glasses on paper and a cup on marble lost a
+          // clean paid patch to a smeared or flat local fill, 3 of 5 comparisons).
+          const vetoed = detail.vetoed && !localShowsObject
+            && !localDraftIsInpaintOnly(evidence.localProgram, evidence.memberLayerIds ?? [evidence.layer.id]);
           // A witness read this run already took on exactly the showdown's own before, matte (roi and alpha) and core
           // goes with it, so paidPatchWins does not measure it again; any other read (another matte or core) stays out.
           const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: evidence.matte, core: evidence.core });
@@ -4231,7 +4278,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
           const halted = checkLive(program);
           if (halted) return halted;
-          if (comparison.winner === 'local') {
+          // The reviewer already failed the local draft and its free repair did not help. A soft measured preference
+          // for that draft does not end the matter: the paid draft goes to the same reviewer, unpinned, and is rolled
+          // back like any repair unless the review ranks it better.
+          const reviewerDecides = comparison.winner === 'local' && !vetoed && !measured.fastFailed && !escapedScope
+            && evaluatingRepair && bestExecution !== null
+            && reviewerDecidesPaidShowdown(evidence.regionalRoute, comparison.reason);
+          if (comparison.winner === 'local' && !reviewerDecides) {
             const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : 'The paid patch did not improve the checked removal.';
             if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
@@ -4270,7 +4323,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           paidRemovalComparisonReads.set(evidence.layer.id, Object.freeze({ source: evidence.source, read: readLocal }));
           if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
-          paidWonComparison = true;
+          paidWonComparison = !reviewerDecides;
           onProgram?.(program);
         }
         if (surgicalModelCheck && evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
@@ -5398,6 +5451,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     if (repairDoubt === null) {
+      // A grouped turn's named repair that was rolled back leaves its finding exhausted, and the other findings it
+      // answered `cannot` are closed: the loop ended here with the reviewed defect still in the draft and the layer's
+      // one regional call unspent (live: 5 of 18 removals stopped this way; a single-finding turn reaches the call
+      // through regionalAfterFreeTurn). The rolled-back repair was this finding's free attempt, so it may take the
+      // call now; every dispatch gate (consent, allowance, one call per layer, people, matte) still applies.
+      if (exhaustedForcedDoubt && bestExecution
+        && exhaustedFindingTakesRegionalCall(exhaustedForcedDoubt, findings.tried(exhaustedForcedDoubt))
+        && await dispatchRegionalRepair('review-finding', program, exhaustedForcedDoubt.layerId, { note: exhaustedForcedDoubt.note }, bestExecution)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        lastRepairTargetDoubt = exhaustedForcedDoubt;
+        evaluatingRepair = true;
+        onProgram?.(program);
+        continue;
+      }
       const reason = verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.';
       const retained = retainDraft(reason);
       if (retained) return retained;
