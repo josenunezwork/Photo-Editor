@@ -98,7 +98,7 @@ async function detectGlassPaneBank(
 /** One remembered mask: its metadata (alpha emptied, key order kept) and the gzip'd alpha bytes. */
 interface PackedSceneMask {
   readonly shape: SceneRawSegmentMask;
-  readonly packed: Buffer;
+  readonly packed: Uint8Array;
   readonly length: number;
 }
 
@@ -163,7 +163,8 @@ export class SceneSamMemo {
     if (this.maxEntries < 1) return;
     const packed = masks.map((mask): PackedSceneMask => ({
       shape: Object.freeze({ ...mask, alpha: EMPTY_ALPHA }),
-      packed: gzipSync(mask.alpha, { level: 1 }),
+      // Exact-size copy: gzipSync returns a slice of a 16 KB+ zlib chunk, and the budget must count what is pinned.
+      packed: Uint8Array.from(gzipSync(mask.alpha, { level: 1 })),
       length: mask.alpha.byteLength,
     }));
     const size = packed.reduce((sum, mask) => sum + mask.packed.byteLength, 0);
