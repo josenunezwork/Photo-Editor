@@ -50,6 +50,11 @@ export interface GeneralImageOperationScene {
   readonly localSkillSegmentation?: true;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   readonly glassPaneCount?: number;
+  /**
+   * The subject box comes from the mid-tone sweep test (a plain darker or tinted sweep the shared light-sweep
+   * cutout refuses), not from a framing matte: studio-shadow is offered, frame and replace-background are not.
+   */
+  readonly midToneSweep?: true;
 }
 
 interface OperationDefinition {
@@ -60,7 +65,7 @@ interface OperationDefinition {
   readonly available: (scene: GeneralImageOperationScene) => boolean;
 }
 
-const hasSubject = (scene: GeneralImageOperationScene) => scene.backdrop !== 'uncertain' && scene.subject !== null;
+const hasSubject = (scene: GeneralImageOperationScene) => scene.backdrop !== 'uncertain' && scene.subject !== null && !scene.midToneSweep;
 const hasLocalMatte = (scene: GeneralImageOperationScene) => scene.localSkills !== undefined
   && !scene.logoReference && (hasSubject(scene) || scene.localSkillSegmentation === true);
 const regionCoordinate = integer(0, GENERAL_IMAGE_REMOVAL_GRID);
@@ -183,8 +188,8 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
   'studio-shadow': {
     parameters: { light: choice('top-front', 'front-left', 'front-right'), strength: number(0.1, 1) },
     measurements: ['effect-present', 'outside-support-exact'],
-    executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
-    description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
+    executor: 'device', available: scene => (scene.backdrop === 'plain' || scene.midToneSweep === true) && scene.subject !== null,
+    description: 'Add a soft contact and drop shadow under a product on a plain studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
   },
   'repair-compression': {
     parameters: {},
@@ -495,7 +500,7 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'enabledTypedFamilies', 'glassPaneCount'] });
+    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'enabledTypedFamilies', 'glassPaneCount', 'midToneSweep'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
   const { backdrop, tilt, logoReference, upscale, glassPaneCount } = raw;
@@ -505,7 +510,8 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     || 'markRemoval' in raw && raw.markRemoval !== true
     || 'localSkills' in raw && raw.localSkills !== 'evaluation' && raw.localSkills !== 'qualified'
     || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)
-    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)) return null;
+    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)
+    || 'midToneSweep' in raw && (raw.midToneSweep !== true || backdrop === 'transparent' || raw.subject === null)) return null;
   let enabledTypedFamilies: readonly GeneralImageTypedCoverageFamily[] | undefined;
   if ('enabledTypedFamilies' in raw) {
     const rawFamilies = readDenseDataArray(raw.enabledTypedFamilies, GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.length);
@@ -530,7 +536,8 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}),
     ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}),
     ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}),
-    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
+    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}),
+    ...(raw.midToneSweep === true ? { midToneSweep: true } : {}) };
 }
 
 export function isMeasuredGlassPaneCount(value: unknown): value is number {

@@ -350,10 +350,34 @@ function assessStudioProductSet(alpha: Uint8Array, width: number, height: number
 }
 
 /**
+ * `mid-tone` admits a darker or tinted sweep border (only the studio-shadow offer passes it); every
+ * smoothness and clean-border test after the border gate stays as strict as the default.
+ */
+export interface StudioSweepFieldOptions { readonly profile?: 'mid-tone' }
+
+/**
+ * Darkest border median (linear luminance, about sRGB 89) the mid-tone profile fits. A vignetted border sits
+ * below the floor under the product; the caller checks that floor against the studio-shadow raster's own floor.
+ */
+const MID_TONE_SWEEP_MIN_LUMINANCE = 0.1;
+/** Widest channel spread of a tinted sweep border (kraft #c8a882 spreads 70). */
+const MID_TONE_SWEEP_MAX_CHROMA = 96;
+
+/** Linear relative luminance of an sRGB colour (0-255 channels). */
+export function sweepLinearLuminance(rgb: ArrayLike<number>): number {
+  const lin = (v: number) => { const c = Math.max(0, Math.min(255, v)) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(rgb[0]!) + 0.7152 * lin(rgb[1]!) + 0.0722 * lin(rgb[2]!);
+}
+
+function midToneSweepBorder(rgb: readonly [number, number, number], chroma: number): boolean {
+  return chroma <= MID_TONE_SWEEP_MAX_CHROMA && sweepLinearLuminance(rgb) >= MID_TONE_SWEEP_MIN_LUMINANCE;
+}
+
+/**
  * Fits a smooth harmonic illumination field to a pale studio sweep whose lighting falloff
  * exceeds constant-border thresholds while staying locally smooth along the frame perimeter.
  */
-export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField | null {
+export function estimateStudioSweepField(source: PixelBuffer, options?: StudioSweepFieldOptions): StudioSweepField | null {
   const { width, height, data: rgba } = source;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 160 || height < 160 || rgba.length !== width * height * 4) {
     return null;
@@ -378,7 +402,8 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
     return 255;
   }) as [number, number, number];
   const borderChroma = Math.max(...borderRgb) - Math.min(...borderRgb);
-  if (Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
+  if (options?.profile === 'mid-tone' ? !midToneSweepBorder(borderRgb, borderChroma)
+    : Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
 
   const win = Math.max(4, Math.min(32, Math.round(m / 160)));
   const pref = [new Float64Array(2 * m + 1), new Float64Array(2 * m + 1), new Float64Array(2 * m + 1)];
