@@ -25,6 +25,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
+import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
@@ -38,7 +39,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -703,12 +704,33 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
         if (!activeArea?.hasArea || !activeArea.featheredMask || activeArea.featheredMask.length !== width * height) return null;
+        // This request acts on the mark exactly as drawn; the canvas outline shows the stroke.
+        noteAskAreaBrushUse(activeArea.featheredMask, 'stroke');
         const out = new Uint8Array(width * height);
         let hasEditable = false, hasProtected = false;
         for (let i = 0; i < out.length; i += 1) {
           const byte = Math.round(Math.max(0, Math.min(1, activeArea.featheredMask[i]!)) * 255);
           out[i] = byte;
           if (byte > 0) hasEditable = true;
+          else hasProtected = true;
+        }
+        return hasEditable && hasProtected ? out : null;
+      };
+      // A rough Brush mark points at an object: requests about the object read the object it points at
+      // (askAreaBrushObject.ts has the rule). Null keeps the mark as brushed.
+      const readBrushedObjectAlpha8 = async (width: number, height: number): Promise<Uint8Array | null> => {
+        const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
+        const mark = activeArea?.source === 'ask' ? activeArea.featheredMask : null;
+        if (!mark || mark.length !== width * height) return null;
+        const object = await resolveAskAreaBrushObject(mark, signal);
+        if (!object || object.length !== mark.length) return null;
+        noteAskAreaBrushUse(mark, 'object');
+        const out = new Uint8Array(object.length);
+        let hasEditable = false, hasProtected = false;
+        for (let i = 0; i < out.length; i += 1) {
+          const value = Math.round(Math.max(0, Math.min(1, object[i]!)) * 255);
+          out[i] = value;
+          if (value > 0) hasEditable = true;
           else hasProtected = true;
         }
         return hasEditable && hasProtected ? out : null;
@@ -1063,8 +1085,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         for (const target of targets) {
           const isColorFillReplacement = target.target === 'background' && target.operations.some(op => op.kind === 'color-fill');
           const markedSubject = (target.target === 'subject' || target.target === 'background') && hasMarkedAskArea && !target.protectMarkedLettering
-            ? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height)
+            // Wording that names a part ("make the flap red") keeps the brushed mark exactly.
+            ? (target.recolor?.namesPart ? null : await readBrushedObjectAlpha8(request.attempt.source.width, request.attempt.source.height))
+              ?? readDraggedAreaAlpha8(request.attempt.source.width, request.attempt.source.height)
             : null;
+          if (signal.aborted) return refused('cancelled');
           const confirmedTargetAlpha = markedSubject
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
@@ -1214,7 +1239,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           && editWords.some(readsCreativeAssignmentAreaHideV1)
           ? askAreaHideCoverMask(activeAskArea.featheredMask!, request.attempt.source.width, request.attempt.source.height) : null;
         if (hasMarkedAskArea && isAskAreaPointPick(activeAskArea.featheredMask)) noteAskAreaPointEdit(activeAskArea.featheredMask!, pointMask !== null);
-        const markedMask = hasMarkedAskArea ? pointMask ?? activeAskArea.featheredMask : selection?.data;
+        // A brushed object lifted or copied onto its own layer takes the whole object the stroke points at.
+        const liftedObject = hasMarkedAskArea && !pointMask && activeAskArea.featheredMask
+          && editWords.some(words => readCreativeAssignmentLayerFromAreaV1(words) !== null)
+          ? await resolveAskAreaBrushObject(activeAskArea.featheredMask, signal) : null;
+        if (signal.aborted) return refused('cancelled');
+        const markedMask = hasMarkedAskArea ? pointMask ?? liftedObject ?? activeAskArea.featheredMask : selection?.data;
+        if (hasMarkedAskArea) noteAskAreaBrushUse(activeAskArea.featheredMask, liftedObject ? 'object' : 'stroke');
         if (selection && request.scope.kind === 'whole-photo' && !adoptMarked) return refused('needs-target');
         if (markedMask && request.scope.kind === 'whole-photo' && native && adoptMarked) {
           if (

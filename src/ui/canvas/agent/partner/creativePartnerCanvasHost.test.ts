@@ -19,6 +19,7 @@ import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } fr
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { noteAskAreaBrushStroke, readAskAreaBrushUse } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 
 const mocked = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@/ui/canvas/agent/creativePartnerCandidateAdapter', () => ({ createCreativePartnerCandidateAdapterV1: mocked.create }));
@@ -191,6 +192,23 @@ it.each(['Remove this text', 'Remove this', 'Remove this and keep everything els
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
 
+it('records that a brushed repair used the stroke exactly, so the outline shows the stroke', async () => {
+  const f = fixture(20, 10);
+  f.adapter.prepareMarkRemoval = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['prepareMarkRemoval']>>(async () => 'ready');
+  await f.session.admitSource(f.document);
+  const { id, revision, width, height } = f.document;
+  const mask = new Float32Array(width * height).fill(1, 43, 49);
+  const object = new Float32Array(width * height).fill(1, 40, 60);
+  const resolve = vi.fn(async () => object);
+  noteAskAreaBrushStroke(mask, width, height, resolve);
+  setAskMarkedArea({ documentId: id, revision, width, height }, mask);
+  expect(f.session.client.dispatch({ type: 'submit', text: 'Remove this', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]));
+  expect(readAskAreaBrushUse(mask)).toBe('stroke');
+  expect(f.adapter.prepareMarkRemoval).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.any(AbortSignal),
+    Uint8Array.from(mask, value => value * 255));
+});
+
 it('withdraws an in-flight brushed repair when the marked area is cleared', async () => {
   const f = fixture(20, 10);
   f.adapter.prepareMarkRemoval = vi.fn<NonNullable<CreativePartnerCandidateAdapterV1['prepareMarkRemoval']>>(
@@ -257,6 +275,37 @@ describe('source-bound subject proposals through the canvas host', () => {
       }
     },
   );
+
+  it('puts the object a brush stroke points at on white, and records that the edit used the object', async () => {
+    const width = 64, height = 64;
+    const f = fixture(width, height);
+    const product = (i: number) => i % width >= 8 && i % width < 37 && i >= 15 * width && i < 49 * width;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) data.set(product(i) ? [68, 91, 150, 255] : [141, 109, 53, 255], i * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region: CreativeAssignmentRegionV1 = { regionId: 'brushed-background', acceptanceId: 'brushed-acceptance',
+        source: attempt.source, referenceBranchId: 'source-branch', referenceFrameId: 'source-frame',
+        width, height, mapping: 'identity-v1', maskGeneration: 0, provenance: 'local-match', polarity: 'edit-inside',
+        maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)! };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
+      return { code: 'accepted', region, capability };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    // A rough stroke across the middle of the product.
+    const stroke = Float32Array.from({ length: width * height }, (_, i) => i % width >= 16 && i % width < 28 && i >= 28 * width && i < 34 * width ? 1 : 0);
+    const object = Float32Array.from({ length: width * height }, (_, i) => product(i) ? 1 : 0);
+    noteAskAreaBrushStroke(stroke, width, height, async () => object);
+    setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, stroke);
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Put it on white', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect(readAskAreaBrushUse(stroke)).toBe('object');
+    const [binding] = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]!;
+    expect(binding.alpha8).toEqual(Uint8Array.from(object, value => value ? 0 : 255));
+  });
 
   it.each([
     'No, keep the lockers, not the woman',

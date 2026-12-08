@@ -1,0 +1,6 @@
+{
+  "lane": "markobj",
+  "files": ["src/lib/marketplace/busySceneCutout.ts"],
+  "kind": "equivalent",
+  "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): a smaller candidate replaces the winner when they meet across a strong seam. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
+}

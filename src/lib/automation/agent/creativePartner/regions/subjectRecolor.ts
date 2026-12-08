@@ -319,6 +319,70 @@ function enclosedByFinish(mask: Uint8Array, width: number, height: number, pixel
   return coverage >= 128 * (2 * radius + 1) ** 2;
 }
 
+/** A marked object whose surface is at least this share neutral (white, grey) has a neutral finish, not a hue. */
+const NEUTRAL_FINISH_MIN_SHARE = 0.6;
+/** A neutral finish this light (mean sRGB luma) can carry a colour: its shading maps onto the named colour. */
+const NEUTRAL_FINISH_MIN_LUMA = 110;
+/** The lit tone of a neutral surface: this share of its pixels is darker. */
+const NEUTRAL_FINISH_LIT_PERCENTILE = 0.85;
+
+/**
+ * A white or pale grey object has no hue to shift, so a hue-matched recolour would take only its few tinted pixels
+ * (a warm reflection, the floor at its edge). Instead the neutral surface is painted by its luma: the finish's own
+ * mean luma lands on the named colour, its highlights and shading stay where they were, and tinted parts (a
+ * coloured sole, a logo) keep their colour. Returns undefined when the mark is not mostly neutral (the ordinary
+ * hue path decides), and null for a dark neutral finish, where painting by luma would come out muddy.
+ */
+function prepareNeutralFinishRecolor(
+  request: SubjectRecolorRequest,
+  { data: rgba }: FinishSample,
+  subject: Uint8Array,
+): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
+  let total = 0, neutral = 0, lumaSum = 0;
+  const lumaHistogram = new Float64Array(256);
+  for (let i = 0; i < subject.length; i++) {
+    const weight = subject[i]!;
+    if (!weight || rgba[i * 4 + 3] === 0) continue;
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+    total += weight;
+    if (Math.max(r, g, b) - Math.min(r, g, b) > NEUTRAL_CHROMA) continue;
+    neutral += weight;
+    const luma = srgbLuma709(r, g, b);
+    lumaSum += weight * luma;
+    lumaHistogram[Math.min(255, Math.round(luma))]! += weight;
+  }
+  if (total < 4 * 255 || neutral < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
+  const finishLuma = lumaSum / neutral;
+  if (finishLuma < NEUTRAL_FINISH_MIN_LUMA) return null;
+  // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
+  // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
+  // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
+  let litLuma = 255;
+  for (let level = 0, seen = 0; level < 256; level++) {
+    seen += lumaHistogram[level]!;
+    if (seen >= neutral * NEUTRAL_FINISH_LIT_PERCENTILE) { litLuma = level; break; }
+  }
+  const alpha8 = new Uint8Array(subject.length);
+  for (let i = 0; i < subject.length; i++) {
+    const weight = subject[i]!;
+    if (!weight || rgba[i * 4 + 3] === 0) continue;
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+    // Full paint up to the neutral limit, fading out over the next 12 levels of chroma; deep shadow fades too.
+    const chromaCover = Math.max(0, Math.min(1, (NEUTRAL_CHROMA + 12 - (Math.max(r, g, b) - Math.min(r, g, b))) / 12));
+    const luma = srgbLuma709(r, g, b);
+    const shadowCover = Math.max(0, Math.min(1, (luma - 40) / 40));
+    // Specular glints (well above the lit tone and near white) stay the light's colour, as on painted plastic.
+    const glintCover = Math.max(0, Math.min(1, (Math.max(litLuma + 12, 236) + 12 - luma) / 12));
+    alpha8[i] = Math.round(weight * chromaCover * shadowCover * glintCover);
+  }
+  const [redByte, greenByte, blueByte] = request.destinationRgb;
+  return { alpha8, operation: {
+    kind: 'recolor', redByte, greenByte, blueByte,
+    referenceLumaPermille: Math.max(1, Math.min(1000, Math.round(litLuma / 255 * 1000))),
+    amountPermille: 1000,
+  } };
+}
+
 /** Measures the admitted finish and chooses an editable treatment for that finish. */
 export function prepareSubjectRecolor(
   request: SubjectRecolorRequest,
@@ -334,6 +398,10 @@ export function prepareSubjectRecolor(
   if (request.namesPart && !marked) return null;
   const inMainSubject = marked ? null : mainSubjectCoverage(subject, width, height);
   if (!marked && !inMainSubject) return null;
+  if (marked && !request.source) {
+    const neutral = prepareNeutralFinishRecolor(request, sample, subject);
+    if (neutral !== undefined) return signal.aborted ? null : neutral;
+  }
   let sourceHue = request.source?.[0];
   if (sourceHue === undefined) {
     const hueBins = new Float64Array(12);

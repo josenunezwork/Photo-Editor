@@ -1,0 +1,136 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * A rough Brush mark points at an object; it is not a precise mask. For a request about the object itself (recolour
+ * it, cut it out or change its background, put it on its own layer) the mark is resolved to the object under it:
+ *
+ * 1. The seed is the marked pixel nearest the mark's weighted centre.
+ * 2. The same on-device pick that a subject confirmation uses (the subject matte, else the point-prompted
+ *    segmenter) outlines the object at that seed.
+ * 3. The object replaces the mark only when it contains at least {@link BRUSH_OBJECT_MIN_CONTAINMENT} of the mark's
+ *    weight and covers at most {@link BRUSH_OBJECT_MAX_COVERAGE} of the photo. A stroke spread across two objects,
+ *    or one that found only the backdrop, keeps the mark exactly as brushed.
+ *
+ * Requests where the exact stroke is the point (remove dust here, blur this, crop to this), Point picks, editor
+ * selections and keyboard boxes never come here, and neither does wording that names a part ("make the flap red").
+ */
+export const BRUSH_OBJECT_MIN_CONTAINMENT = 0.6;
+export const BRUSH_OBJECT_MAX_COVERAGE = 0.6;
+
+type ResolveObject = (seed: Readonly<{ x: number; y: number }>, signal: AbortSignal) => Promise<Float32Array | null>;
+
+interface BrushEntry {
+  readonly width: number;
+  readonly height: number;
+  readonly resolve: ResolveObject;
+  pending: Promise<Float32Array | null> | null;
+}
+
+const brushed = new WeakMap<Float32Array, BrushEntry>();
+
+/** Records that `mask` came from a Brush stroke; `resolve` outlines the object at a seed point, run only on demand. */
+export function noteAskAreaBrushStroke(mask: Float32Array, width: number, height: number, resolve: ResolveObject): Float32Array {
+  if (mask.length === width * height) brushed.set(mask, { width, height, resolve, pending: null });
+  return mask;
+}
+
+export function isAskAreaBrushStroke(mask: Float32Array | null | undefined): boolean {
+  return mask != null && brushed.has(mask);
+}
+
+/** The marked pixel (weight at least one half) nearest the mark's weighted centre, or null for an empty mark. */
+export function brushMarkSeed(mask: Float32Array, width: number): { x: number; y: number } | null {
+  let total = 0, sx = 0, sy = 0;
+  for (let i = 0; i < mask.length; i += 1) {
+    const v = mask[i]!;
+    if (v <= 0) continue;
+    total += v;
+    sx += v * (i % width);
+    sy += v * Math.floor(i / width);
+  }
+  if (total <= 0) return null;
+  const cx = sx / total, cy = sy / total;
+  let best = -1, bestDistance = Infinity;
+  for (let i = 0; i < mask.length; i += 1) {
+    if (mask[i]! < 0.5) continue;
+    const dx = (i % width) - cx, dy = Math.floor(i / width) - cy;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = i;
+    }
+  }
+  return best < 0 ? null : { x: (best % width) + 0.5, y: Math.floor(best / width) + 0.5 };
+}
+
+/** The rule in the module comment: the object must hold most of the mark and must not be the backdrop. */
+export function brushObjectHoldsMark(mark: Float32Array, object: Float32Array): boolean {
+  if (mark.length !== object.length || mark.length === 0) return false;
+  let markWeight = 0, inside = 0, objectPixels = 0;
+  for (let i = 0; i < mark.length; i += 1) {
+    const m = mark[i]!, o = object[i]!;
+    markWeight += m;
+    inside += Math.min(m, o);
+    if (o >= 0.5) objectPixels += 1;
+  }
+  return markWeight > 0 && objectPixels > 0
+    && inside / markWeight >= BRUSH_OBJECT_MIN_CONTAINMENT
+    && objectPixels / mark.length <= BRUSH_OBJECT_MAX_COVERAGE;
+}
+
+/**
+ * The object a Brush mark points at, or null when the mark is not a Brush stroke or the rule keeps the mark.
+ * The outline is computed once per mark and shared by every request that asks.
+ */
+export async function resolveAskAreaBrushObject(mask: Float32Array, signal: AbortSignal): Promise<Float32Array | null> {
+  const entry = brushed.get(mask);
+  if (!entry || signal.aborted) return null;
+  entry.pending ??= (async () => {
+    const seed = brushMarkSeed(mask, entry.width);
+    if (!seed) return null;
+    const object = await entry.resolve(seed, new AbortController().signal).catch(() => null);
+    return object && brushObjectHoldsMark(mask, object) ? object : null;
+  })();
+  const pending = entry.pending;
+  return new Promise(resolve => {
+    const abort = () => resolve(null);
+    signal.addEventListener('abort', abort, { once: true });
+    void pending.then(object => {
+      signal.removeEventListener('abort', abort);
+      resolve(signal.aborted ? null : object);
+    });
+  });
+}
+
+/**
+ * Which area the last understood request used for a Brush mark: `object` (the resolved object) or `stroke` (the
+ * mark exactly as brushed). The canvas outline follows it, so the outline always shows the area the edit uses.
+ */
+export type AskAreaBrushUse = 'object' | 'stroke';
+
+const uses = new WeakMap<Float32Array, AskAreaBrushUse>();
+const useListeners = new Set<() => void>();
+let useVersion = 0;
+
+/** Records the area a request used for the Brush mark `mask`; other marks are ignored. */
+export function noteAskAreaBrushUse(mask: Float32Array | null | undefined, use: AskAreaBrushUse): void {
+  if (!mask || !brushed.has(mask) || uses.get(mask) === use) return;
+  uses.set(mask, use);
+  useVersion += 1;
+  for (const listener of [...useListeners]) listener();
+}
+
+export function readAskAreaBrushUse(mask: Float32Array | null | undefined): AskAreaBrushUse | null {
+  return mask ? uses.get(mask) ?? null : null;
+}
+
+function subscribeBrushUse(listener: () => void): () => void {
+  useListeners.add(listener);
+  return () => useListeners.delete(listener);
+}
+
+/** The area the last understood request used for `mask`, or null before any request. */
+export function useAskAreaBrushUse(mask: Float32Array | null): AskAreaBrushUse | null {
+  useSyncExternalStore(subscribeBrushUse, () => useVersion, () => 0);
+  return readAskAreaBrushUse(mask);
+}
