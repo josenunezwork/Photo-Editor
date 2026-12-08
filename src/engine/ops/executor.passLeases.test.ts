@@ -27,7 +27,7 @@ function createHarness(context = false) {
   const framebuffer = (width: number, height: number, owner: Set<StubFramebuffer>): StubFramebuffer => {
     const made: StubFramebuffer = {
       bind: vi.fn(),
-      destroy: () => { owner.delete(made); },
+      destroy: () => { leased.delete(made); cacheFramebuffers.delete(made); },
       setSize: (w, h) => { made.texture.width = w; made.texture.height = h; },
       texture: texture(width, height),
     };
@@ -41,6 +41,14 @@ function createHarness(context = false) {
       acquire: (width: number, height: number) => framebuffer(width, height, leased),
       release: (target: StubFramebuffer) => {
         if (!leased.delete(target)) throw new Error('Released a framebuffer the pool did not lease.');
+      },
+      // A detached lease is a cache framebuffer from then on; an adopted one is idle pool stock.
+      detach: (target: StubFramebuffer) => {
+        if (!leased.delete(target)) throw new Error('Detached a framebuffer the pool did not lease.');
+        cacheFramebuffers.add(target);
+      },
+      adopt: (target: StubFramebuffer) => {
+        if (!cacheFramebuffers.delete(target)) throw new Error('Adopted a framebuffer no cache owned.');
       },
     },
     program: () => { step(); return { use: vi.fn(), setUniform: vi.fn() }; },

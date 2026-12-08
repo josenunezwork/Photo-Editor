@@ -29,6 +29,12 @@ function createExecutorStub(destroyed: string[]) {
     gl: { UNSIGNED_BYTE: 0x1401 },
     applyEffects: vi.fn((source: { width: number; height: number }) => ({ texture: source, framebuffer: null })),
     release: vi.fn(),
+    pool: {
+      detach: vi.fn(),
+      adopt: vi.fn(),
+      release: vi.fn(),
+    },
+    retainPassResult: (OpExecutor.prototype as unknown as { retainPassResult: () => StubFramebuffer }).retainPassResult,
     copyInto: vi.fn(),
     invalidateLayer: vi.fn((layerId: string) => {
       layerCache.delete(layerId);
@@ -251,7 +257,7 @@ describe('OpExecutor effected-layer cache', () => {
     expect(() => applyLayerEffects.call(stub, 'layer-a', { width: 400, height: 300 }, [enabledEffect('a')], 1))
       .toThrow('copy program failed');
     // The pool lease goes back, and the framebuffer allocated for an entry that never landed is not orphaned.
-    expect(stub.release.mock.calls).toEqual([[result]]);
+    expect(stub.pool.release.mock.calls).toEqual([[result.framebuffer]]);
     expect(destroyed).toEqual(['400x300']);
     expect(stub.layerCache.size).toBe(0);
   });
@@ -271,7 +277,6 @@ describe('OpExecutor effected-layer cache', () => {
     // layer-b left the map to make room; only this path can still free its framebuffer.
     expect(destroyed).toEqual(['4000x3000']);
     expect([...stub.layerCache.keys()]).toEqual(['layer-a']);
-    expect(stub.release).toHaveBeenCalledTimes(3);
   });
 
   it('makes the resident entry miss after a faulted in-place overwrite', () => {
@@ -290,5 +295,126 @@ describe('OpExecutor effected-layer cache', () => {
     expect(applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1)).toBe(first);
     expect(stub.applyEffects).toHaveBeenCalledTimes(3);
     expect(stub.createFramebuffer).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A pass result as `applyEffects` really returns it: a pool lease whose texture is the result. */
+function leasedResult(width: number, height: number, label: string, destroyed: string[]) {
+  const framebuffer: StubFramebuffer = {
+    destroy: () => destroyed.push(label),
+    setSize: () => undefined,
+    texture: { width, height, label },
+  };
+  return { texture: framebuffer.texture, framebuffer };
+}
+
+describe('OpExecutor effected-layer cache keeps the pass result instead of copying it', () => {
+  it('stores a first result with no copy pass and no second framebuffer', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const result = leasedResult(4000, 3000, 'pass-1', destroyed);
+    stub.applyEffects.mockReturnValueOnce(result as never);
+
+    const texture = applyLayerEffects.call(stub, 'layer-a', { width: 4000, height: 3000 }, [enabledEffect('a')], 1);
+
+    // One full-layer pass (the stack), not two: the lease itself is the cache entry.
+    expect(texture).toBe(result.texture);
+    expect(stub.copyInto).not.toHaveBeenCalled();
+    expect(stub.createFramebuffer).not.toHaveBeenCalled();
+    expect(stub.pool.detach.mock.calls).toEqual([[result.framebuffer]]);
+    expect(stub.pool.release).not.toHaveBeenCalled();
+    expect(stub.layerCache.get('layer-a')?.framebuffer).toBe(result.framebuffer);
+  });
+
+  it('trades the previous cache framebuffer back to the pool on every recompute, so neither side grows', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+    const results = [1, 2, 3].map((n) => leasedResult(4000, 3000, `pass-${String(n)}`, destroyed));
+    for (const result of results) stub.applyEffects.mockReturnValueOnce(result as never);
+
+    // Three slider ticks on one effected layer.
+    for (const [index, result] of results.entries()) {
+      expect(applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], index + 1)).toBe(result.texture);
+    }
+
+    expect(stub.copyInto).not.toHaveBeenCalled();
+    expect(stub.createFramebuffer).not.toHaveBeenCalled();
+    expect(stub.pool.detach).toHaveBeenCalledTimes(3);
+    expect(stub.pool.adopt.mock.calls).toEqual([[results[0]!.framebuffer], [results[1]!.framebuffer]]);
+    expect(destroyed).toEqual([]);
+  });
+
+  it('gives a stale entry of another size back to the driver rather than to the pool', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const small = leasedResult(400, 300, 'small', destroyed);
+    const large = leasedResult(800, 600, 'large', destroyed);
+    stub.applyEffects.mockReturnValueOnce(small as never).mockReturnValueOnce(large as never);
+
+    applyLayerEffects.call(stub, 'layer-a', { width: 400, height: 300 }, [enabledEffect('a')], 1);
+    applyLayerEffects.call(stub, 'layer-a', { width: 800, height: 600 }, [enabledEffect('a')], 2);
+
+    expect(destroyed).toEqual(['small']);
+    expect(stub.pool.adopt).not.toHaveBeenCalled();
+    expect(stub.layerCache.get('layer-a')?.framebuffer).toBe(large.framebuffer);
+  });
+
+  it('hands an evicted neighbour of the same size to the pool in exchange for the lease', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+    const results = ['a', 'b', 'c'].map((id) => leasedResult(4000, 3000, id, destroyed));
+    for (const result of results) stub.applyEffects.mockReturnValueOnce(result as never);
+
+    for (const id of ['a', 'b', 'c']) applyLayerEffects.call(stub, `layer-${id}`, size, [enabledEffect(id)], 1);
+
+    // layer-b is the budget victim; its framebuffer replaces the lease the pool gave up.
+    expect([...stub.layerCache.keys()]).toEqual(['layer-a', 'layer-c']);
+    expect(stub.pool.adopt.mock.calls).toEqual([[results[1]!.framebuffer]]);
+    expect(destroyed).toEqual([]);
+    expect(stub.copyInto).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpExecutor upstream prefix checkpoint keeps the pass result instead of copying it', () => {
+  it('dragging the top node of a two-node stack runs no copy pass at all', () => {
+    const destroyed: string[] = [];
+    let seq = 0;
+    const pool = { detach: vi.fn(), adopt: vi.fn(), release: vi.fn() };
+    const applyEffects = vi.fn((_source: unknown, effects: unknown[]) => leasedResult(4000, 3000, `pass-${String(++seq)}:${String(effects.length)}`, destroyed));
+    const copyInto = vi.fn();
+    const createFramebuffer = vi.fn();
+    const executor = Object.assign(Object.create(OpExecutor.prototype) as object, {
+      gl: { UNSIGNED_BYTE: 0x1401 },
+      formats: { type: 0x140b },
+      pool,
+      layerCache: new Map(),
+      prefixCache: new Map(),
+      cachedIntermediateBlur: null,
+      activeEffectInputContext: null,
+      docCoordFrame: null,
+      exactSpatialOps: false,
+      applyEffects,
+      copyInto,
+      createFramebuffer,
+    }) as unknown as OpExecutor;
+    const source = { width: 4000, height: 3000 } as unknown as Parameters<OpExecutor['applyLayerEffects']>[1];
+    const stack = (contrast: number) => [
+      { id: 'lower', type: 'exposure', enabled: true, params: { exposure: 0.5 } },
+      { id: 'top', type: 'brightness-contrast', enabled: true, params: { contrast } },
+    ] as unknown as Parameters<OpExecutor['applyLayerEffects']>[2];
+
+    for (const contrast of [0.1, 0.2, 0.3]) executor.applyLayerEffects('layer-a', source, stack(contrast), 1);
+
+    // Tick 1 builds the checkpoint (lower node) and runs the top node; ticks 2 and 3 run the top node only.
+    expect(applyEffects.mock.calls.map((call) => (call[1] as unknown[]).length)).toEqual([1, 1, 1, 1]);
+    expect(copyInto).not.toHaveBeenCalled();
+    expect(createFramebuffer).not.toHaveBeenCalled();
+    // Four leases kept (one checkpoint, three results); the two superseded results went back.
+    expect(pool.detach).toHaveBeenCalledTimes(4);
+    expect(pool.adopt).toHaveBeenCalledTimes(2);
+    expect(pool.release).not.toHaveBeenCalled();
+    expect(destroyed).toEqual([]);
   });
 });
