@@ -120,8 +120,22 @@ def build_text_union(flat_masks, accepted, score_values, height, width):
 def is_strict_prompt(text):
     return bool(STRICT_THRESHOLD_PROMPT_RE.search(text or ''))
 
+SINGLE_CONFIDENT_SCORE = 0.9
+MULTI_INSTANCE_WORD_RE = re.compile(r'\b(all|every|each|many|multiple|several|any)\b', re.IGNORECASE)
+
+def is_multi_instance_query(text):
+    # Plural nouns ("crumbs", "fuel cans") and quantifiers ask for every instance, so a tile pass can still add some.
+    words = re.findall(r"[a-z']+", (text or '').lower())
+    if MULTI_INSTANCE_WORD_RE.search(text or ''):
+        return True
+    return bool(words) and words[-1].endswith('s') and not words[-1].endswith(('ss', 'us', 'is', 'as'))
+
 def should_run_adaptive_text(accepted_boxes, width, height, text):
     if is_strict_prompt(text):
+        return False
+    # One confident (>= 0.9) primary-pass match for a singular name is the answer; tiling costs seconds. Measured on w15-backpack
+    # the primary box is only 0.80 (tiling lifts it to 0.935), so that photo still tiles: this does not claim it.
+    if len(accepted_boxes) == 1 and accepted_boxes[0]['score'] >= SINGLE_CONFIDENT_SCORE and not is_multi_instance_query(text):
         return False
     total_pixels = width * height
     if total_pixels < ADAPTIVE_MIN_PIXELS:
