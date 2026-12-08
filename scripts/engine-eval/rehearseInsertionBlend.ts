@@ -1016,8 +1016,9 @@ function observeDefaultRoutePlacement(input: {
     const oldBox = activeOld > 0 ? maskBoundingBox(effectiveOld, crop.width, crop.height, 1) : null;
     const oldQuad = oldBox ? logoPlacement.measureSurfacePanel?.(cleanPlate, effectiveOld, oldBox) ?? null : null;
     const fallbackSlot = oldQuad ?? logoPlacement.brandMarkBoxCorners(box);
+    const nameplate = panel && activeOld > 0 ? logoPlacement.oldMarkSubQuad(panel, effectiveOld, crop.width, crop.height) : null;
     const corners = panel
-      ? logoPlacement.fitSurfaceArtwork?.(asset, panel, 2) ?? null
+      ? (nameplate ? logoPlacement.fitSurfaceArtwork?.(asset, nameplate, 0) : logoPlacement.fitSurfaceArtwork?.(asset, panel, 2)) ?? null
       : logoPlacement.fitSurfaceArtwork?.(asset, fallbackSlot, 0) ?? null;
     if (corners) {
       const exteriorRing = cropBand.some(Boolean) ? cropBand : computeRing(cropAlpha, crop.width, crop.height, 12);
