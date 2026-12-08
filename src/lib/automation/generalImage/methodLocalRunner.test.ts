@@ -3415,8 +3415,10 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
     expect(busyRes.receipt.failures).toEqual(['capability-mask-not-on-plain-background']);
 
     // 3. Valid plain-background exclusion mask resolves the detached mark while keeping source.rgba byte-identical.
+    // Without the capability the corner piece is now set aside as a mark before the product count (batchlogo).
     const withoutCap = await runLocalMethod(base, studioPhoto);
-    expect(withoutCap.status).toBe('needs-check');
+    expect(withoutCap.status).toBe('checks-passed');
+    expect(withoutCap.receipt.subject?.cornerMarksSetAside).toBe(1);
     const withCap = await runLocalMethod(patchLook, studioPhoto, {}, undefined, { openCapabilitySandbox: openNode });
     expect(withCap.status).toBe('checks-passed');
     expect(studioPhoto.rgba).toEqual(originalBytesBefore);

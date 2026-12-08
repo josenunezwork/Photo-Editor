@@ -52,6 +52,8 @@ export interface SubjectAdmissionRecord {
   readonly classicalReason: string | null;
   readonly attempts: readonly Attempt[];
   readonly failedCapability?: LocalMethodFailedCapability;
+  /** Corner logo or badge pieces the classical matte left out before counting products. */
+  readonly cornerMarksSetAside?: number;
 }
 
 const PRODUCT_NOUNS = ['product', 'footwear', 'bottle', 'container', 'bag', 'item'] as const;
@@ -304,6 +306,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         classicalReason,
         attempts,
         ...(result.failedCapability ? { failedCapability: result.failedCapability } : {}),
+        ...(alpha && initial.cornerMarksSetAside ? { cornerMarksSetAside: initial.cornerMarksSetAside } : {}),
       },
     };
   };
