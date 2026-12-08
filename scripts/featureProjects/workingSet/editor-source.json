@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "64c856d564f2f47ac34384060bd3e37fb85b94da",
-  "editorRevision": "64c856d564f2f47ac34384060bd3e37fb85b94da",
+  "qualifiedBase": "1c9343a4ee0c62fad60ec1048561dfe9b2d76364",
+  "editorRevision": "1c9343a4ee0c62fad60ec1048561dfe9b2d76364",
   "files": [
     {
       "path": "index.html",
@@ -5851,8 +5851,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "c5d36c2c1a9b787b5ceb1db453ac64ae6a25ed50623cc4abeb05a847d9d25161",
-      "bytes": 83716
+      "sha256": "c3e390e6e836ac746cb345c56d02b20956e8178381efcd39ac380822888824c7",
+      "bytes": 84205
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",
@@ -6391,8 +6391,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "0dd91b0032d0e7d80eac222b83f87999d2cad8f2dffd1c33086b5a16e9c88b19",
-      "bytes": 191560
+      "sha256": "7420865a23dacf61d5469dfd6fa44420c50e9025f840aba7da30aea705772973",
+      "bytes": 192175
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",

@@ -1,14 +1,14 @@
 {
-  "base": "c09d32ca4af3ace6998800717bda1cf6e62f352999f9eee092389414ddae1fee",
-  "accepted": "03dcb964d718a04ded9b066f9fa4f66700314f42282d40e1ebee82040e518e7f",
+  "base": "03dcb964d718a04ded9b066f9fa4f66700314f42282d40e1ebee82040e518e7f",
+  "accepted": "049565c86068fb941d05d7a7c549a59115a20c719148fa996b6a0f2bab9ee92d",
   "declarations": [
     {
-      "lane": "tl4-sweepreach",
+      "lane": "tl9-tier0sweep",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
       ],
       "kind": "equivalent",
-      "reason": "estimateStudioSweepField gains an optional second argument { profile: 'mid-tone' } that only measureGeneralImageOperationScene (the studio-shadow offer) passes; with no argument the border gate (min channel < 150 or spread > 34 refuses) and every later step run exactly as before, and no saved-Look, catalogue or Make These Consistent caller passes the argument (git grep). sweepLinearLuminance is a new pure export. Every existing plainBackgroundCutout test passes unchanged, and the light-sweep studio-shadow digests in studioShadowRaster.tint.test.ts stay identical."
+      "reason": "deriveClassicalSubject now measures estimateStudioSweepField(working) explicitly and passes it to studioSweepCutout, which previously computed the same default argument itself, and returns that field as a new optional `sweep` result field. Evidence, mattes, working raster and every existing field are unchanged; methodLocalSubject, methodLocalCatalog and subjectBackgroundFill suites pass unedited and sceneModelBuilder.tier0Sweep.test.ts pins main's tier-0 models on six synthetic scenes."
     }
   ],
   "legacyIdentity": []
