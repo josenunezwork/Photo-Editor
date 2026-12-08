@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
+import { COLOR_NEUTRAL } from './colorTreatments';
+import { prepareSubjectRecolor, readSubjectRecolor } from './regions/subjectRecolor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_STEPS_V1, creativeAssignmentNamedTreatmentV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from './intentCompiler';
 import {
   CREATIVE_ASSIGNMENT_REPLY_COPY_V1, creativeAssignmentHistoryLabelV1, describeAlreadySatisfiedReplyV1, describeBalancedPhotoReplyV1,
   describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentGraphSummaryV1, describeCreativeAssignmentHintV1,
+  nameCreativeAssignmentKeepV1,
 } from './replyLine';
 
 const EMPTY: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null };
@@ -370,7 +373,54 @@ describe('one-gesture part-drag fallback hints', () => {
   });
 });
 
+describe('creativeAssignmentHistoryLabelV1 names a marked recolour by its new colour', () => {
+  const region = { ...creativeAssignmentRegionFixtureV1(), regionId: 'mark', provenance: 'local-match' as const };
+  const graphOf = (operation: CreativeAssignmentOperationValueV1): CreativeAssignmentGraphV1 => ({
+    ...EMPTY, regions: [region], operations: [{ ...operation, instanceId: 'recolor-1', scope: { kind: 'region', regionId: region.regionId } }],
+  });
+  // A saturated green and a warm red product both take "recolour the product blue" as a hue turn of their own colour range.
+  it.each([[[70, 150, 60], 'blue'], [[190, 40, 35], 'blue'], [[60, 70, 170], 'red'], [[200, 60, 50], 'green']] as const)(
+    'labels %j recoloured %s as that colour, not as the range it left', (finish, colour) => {
+      const data = new Uint8Array(Array.from({ length: 64 }, (_, i) => [...finish.map(v => v + (i % 5)), 255]).flat());
+      const prepared = prepareSubjectRecolor(readSubjectRecolor(`recolour the product ${colour}`)!, { width: 8, height: 8, data },
+        new Uint8Array(64).fill(255), new AbortController().signal, false)!;
+      expect(prepared.operation.kind).toBe('color-range');
+      expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe(`Ask: recoloured ${colour}`);
+    });
+
+  it('labels a marked "make this blue" by the colour it painted', () => {
+    const data = new Uint8Array(Array.from({ length: 64 }, (_, i) => [120 + (i % 5), 112, 48, 255]).flat());
+    const prepared = prepareSubjectRecolor(readSubjectRecolor('make this blue')!, { width: 8, height: 8, data },
+      new Uint8Array(64).fill(255), new AbortController().signal, true)!;
+    expect(creativeAssignmentHistoryLabelV1(graphOf(prepared.operation))).toBe('Ask: recoloured blue');
+  });
+
+  it('keeps a small hue nudge described as an adjusted range', () => {
+    const operation = { kind: 'color-range', ...COLOR_NEUTRAL, bluesHuePermille: -170 } as CreativeAssignmentOperationValueV1;
+    expect(creativeAssignmentHistoryLabelV1(graphOf(operation))).toBe('Ask: adjusted blues');
+  });
+});
+
 describe('creativeAssignmentHistoryLabelV1 and multi-operation kept summary', () => {
+  it('names a Keep with the words Ask gave it, only for that exact graph and only until it settles', () => {
+    const first = graphFor('blur this');
+    const second = { ...EMPTY, operations: [
+      { kind: 'pixelate' as const, instanceId: 'pix', scope: { kind: 'whole-photo' as const }, blockPixels: 69 },
+      ...first.operations,
+    ] };
+    const summary = creativeAssignmentHistoryLabelV1(second);
+    const release = nameCreativeAssignmentKeepV1(second, 'Ask: Pixelated, 69 px blocks');
+    // A parsed copy may order its keys differently; the content is what names it.
+    const reordered = JSON.parse(JSON.stringify({ protection: second.protection, regions: second.regions, operations: second.operations,
+      sourceDigest: second.sourceDigest, version: second.version })) as CreativeAssignmentGraphV1;
+    expect(creativeAssignmentHistoryLabelV1(reordered)).toBe('Ask: Pixelated, 69 px blocks');
+    // Any other Keep (an earlier graph, a batch) keeps the summary label.
+    expect(creativeAssignmentHistoryLabelV1(first)).toBe(creativeAssignmentHistoryLabelV1(first));
+    expect(creativeAssignmentHistoryLabelV1(first)).not.toBe('Ask: Pixelated, 69 px blocks');
+    release();
+    expect(creativeAssignmentHistoryLabelV1(second)).toBe(summary);
+  });
+
   it('ranks up to four plain-words changes by visual impact and appends "+N more" without internal op names', () => {
     const baseRegion = creativeAssignmentRegionFixtureV1();
     const bgRegion = { ...baseRegion, regionId: 'bg-region', provenance: 'local-match' as const, source: { ...baseRegion.source } };

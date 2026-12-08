@@ -33,10 +33,11 @@ import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusa
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskDraftBar, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { AskDraftBar, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { setHistoryCommandTitle } from '@/state/history';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { ChevronRight, SlidersHorizontal } from 'lucide-react';
@@ -134,6 +135,9 @@ const ASK_REFUSAL_EXAMPLE_STARTERS: Readonly<Record<CreativeAssignmentExampleSco
   'whole-photo': creativeAssignmentRefusalExamplesV1('whole-photo').map(example => Object.freeze({ id: `working-whole-photo-${example.id}`, label: example.label, text: example.text })),
   area: creativeAssignmentRefusalExamplesV1('area').map(example => Object.freeze({ id: `working-area-${example.id}`, label: example.label, text: example.text })),
 });
+
+/** A graph's edits by their operation instances, which an Undo that restores a Keep as the draft carries over. */
+const keptEdits = (graph: Readonly<{ operations: readonly Readonly<{ instanceId: string }>[] }>) => graph.operations.map(op => op.instanceId).join(' ');
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
@@ -622,13 +626,24 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
-  const keepControl = useAskKeep({ view, onKeep: review => {
+  const keepName = useRef<string | null>(null);
+  /** The newest Keep's name and edits, so Undo bringing that edit back as the draft brings its name back too. */
+  const lastKept = useRef<Readonly<{ edits: string; name: string }> | null>(null);
+  const keepControl = useAskKeep({ view, onKeep: async review => {
     const active = document.activeElement;
     // Publishing replaces the bar and the panel action. Only move focus when one of them still owns it.
     if (active?.matches('[data-ask-keep]') || (active !== null && active === draftBarRef.current)) {
       inputRef.current?.focus({ preventScroll: true });
     }
-    return onKeep(review);
+    // History names this Keep as the bar and the kept line do; a long name keeps its full form as the row's tooltip.
+    const graph = view.currentDraft?.graph, named = keepName.current ? askKeepHistoryName(keepName.current) : null;
+    const release = graph && named ? nameCreativeAssignmentKeepV1(graph, named.label) : null;
+    try {
+      await onKeep(review);
+      const command = useEditorStore.getState().history.undoStack.at(-1);
+      if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current };
+      if (named && command?.label === named.label && named.full !== named.label) setHistoryCommandTitle(command, named.full);
+    } finally { release?.(); }
   }, progressing: showProgressive || strengthPending, comparing: holding || pickingCorrectedSubject || (photo?.auditioning ?? false) });
   const submitComposer = () => {
     if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
@@ -672,20 +687,22 @@ export function AskExperience(props: AskExperienceProps) {
     ? describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true })
     : null;
   if (currentRequestDrafted && view.reply?.kind === 'draft') {
-    // A revived Keep is named by what its edits contain: the newest drafted reply may belong to a later step (an
-    // “Undo that” answers “Back to your photo.”) and say nothing about the edit now back on the photo.
+    // A revived Keep keeps the name it was kept under (the same edits, so the same operation instances); failing that,
+    // what its edits contain: the newest drafted reply may belong to a later step (an “Undo that” answers “Back to your
+    // photo.”) and say nothing about the edit now back on the photo.
+    const revived = lastKept.current && view.currentDraft && lastKept.current.edits === keptEdits(view.currentDraft.graph)
+      ? lastKept.current.name : null;
     draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
-      ? (graphSummary ?? lastSuccessfulDescription ?? null)
+      ? (revived ?? graphSummary ?? lastSuccessfulDescription ?? null)
       : view.reply.text;
   }
   if (view.currentDraft !== null) {
     // Only the requests that made this draft count: an earlier, already kept turn must not turn this Keep's line into
     // the bare graph summary ("Pixelated") while the bar and the reply said "Pixelated, 96 px blocks".
-    const draftRequestCount = messages.reduce((count, message) => count + (message.role === 'user' && message.unkept ? 1 : 0), 0);
-    const multiTurnOrUndo = draftRequestCount > 1
-      || draftName.current === null
-      || /^undid\b/iu.test(draftName.current);
-    keptSummary.current = multiTurnOrUndo ? (graphSummary ?? draftName.current) : (draftName.current ?? graphSummary);
+    // The bar, the kept line and History give one Keep one name: the bar's (askKeepHistoryName adds History's prefix).
+    keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
+      ? stripDraftBarTrailingPeriod(draftName.current) : graphSummary ?? draftName.current;
+    keepName.current = keptSummary.current;
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);

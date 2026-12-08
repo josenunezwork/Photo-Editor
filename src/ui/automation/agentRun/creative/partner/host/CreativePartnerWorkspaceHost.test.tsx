@@ -1069,6 +1069,53 @@ describe('Ask production workspace host', () => {
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'warmer', context: view.inputContext });
   });
 
+  async function keptSessionWithRestore() {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
+    const fixture = sessionFixture();
+    const restorable = { kept: 'snapshot' } as never;
+    const restoreUndoneKeep = vi.fn((_snapshot: unknown) => {
+      publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] } });
+      return true;
+    });
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      peekRestorableKeep: () => restorable,
+      restoreUndoneKeep,
+      keep: vi.fn(async review => {
+        const historyCommand = commitAskTestLayer();
+        publish({ ...checked, viewRevision: view.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keep); });
+    return { fixture, restorable, restoreUndoneKeep };
+  }
+
+  it('Cmd+Z or a History click on an Ask Keep brings the kept edit back as the draft, as Ask\'s own Undo does', async () => {
+    const { fixture, restorable, restoreUndoneKeep } = await keptSessionWithRestore();
+    act(() => useEditorStore.getState().undo());
+    await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledExactlyOnceWith(restorable));
+    expect(fixture.admitSource).toHaveBeenCalled();
+    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone)).length).toBeGreaterThan(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+  });
+
+  it('keeps Undo plain when later work waits in Redo, so keeping again cannot drop it', async () => {
+    const { restoreUndoneKeep } = await keptSessionWithRestore();
+    act(() => useEditorStore.getState().addLayer({ name: 'Moved afterwards' }));
+    act(() => { useEditorStore.getState().undo(); useEditorStore.getState().undo(); });
+    await new Promise(resolve => setTimeout(resolve, 320));
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(2);
+    for (const call of restoreUndoneKeep.mock.calls) expect(call[0]).toBeNull();
+  });
+
   it('clicking Undo beside Kept. restores the draft in sheet-review and settles a later Discard cleanly', async () => {
     const workspace = document.createElement('div');
     workspace.id = 'canvas-workspace';

@@ -6,7 +6,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSumma
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -464,4 +464,15 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
   rendered.rerender(<AskDraftBar {...input} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-ask-zero-outside-badge="true"]')).toBeNull();
+});
+
+describe('Ask Keep History name', () => {
+  it('names the step as the bar names the draft, shortened by the bar\'s own shortener, with the whole name kept', () => {
+    expect(askKeepHistoryName('Blurred, 7.2 px.')).toEqual({ label: 'Ask: Blurred, 7.2 px', full: 'Ask: Blurred, 7.2 px' });
+    const long = 'Warmer, +26 %, brighter, +12 %, more contrast, +8 %, sharper, 0.4 px';
+    const named = askKeepHistoryName(long);
+    expect(named.full).toBe(`Ask: ${long}`);
+    expect(named.label.length).toBeLessThan(named.full.length);
+    expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
+  });
 });

@@ -6,6 +6,8 @@ import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+/** For the adapter's crop Keep, which names its geometry step through this lazy module rather than loading replyLine eagerly. */
+export { creativeAssignmentHistoryLabelV1 };
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';

@@ -193,6 +193,17 @@ describe('Ask compact transcript', () => {
     expect(screen.getAllByText('Latest reply')).toHaveLength(1);
   });
 
+  it('names an earlier drafted turn as the bar did, with no closing period, and keeps a hint a sentence', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+      { id: 'one', role: 'user', text: 'blur it', reply: 'Blurred, 7.2 px', replyDrafted: true },
+      { id: 'two', role: 'user', text: 'add a balloon', reply: 'Needs the engine', replyDrafted: false },
+      { id: 'three', role: 'user', text: 'Latest request', reply: 'Latest reply' },
+    ]} reply="Latest reply" />);
+    expect(screen.getByText('Blurred, 7.2 px').getAttribute('title')).toBe('Blurred, 7.2 px');
+    expect(screen.queryByText('Blurred, 7.2 px.')).toBeNull();
+    expect(screen.getByText('Needs the engine.')).toBeTruthy();
+  });
+
   it('marks discarded exchanges without claiming their reply still applies', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
       { id: 'one', role: 'user', text: 'Discard this', reply: 'Old draft', discarded: true },

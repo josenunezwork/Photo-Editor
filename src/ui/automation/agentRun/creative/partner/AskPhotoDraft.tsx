@@ -72,6 +72,16 @@ export function askDraftBarReply(name: string, overflow: boolean): string {
   return DRAFT_BAR_AMOUNT_NOUN.exec(clean)?.[1] ?? clean;
 }
 
+/** Past this many characters a Keep's History step takes the bar's short form; the full name is its tooltip. */
+const HISTORY_NAME_MAX = 40;
+
+/** A Keep's History label and its full form, from the bar's name for the draft it keeps. */
+export function askKeepHistoryName(name: string): Readonly<{ label: string; full: string }> {
+  const clean = stripDraftBarTrailingPeriod(name);
+  return { label: ASK_DRAFT_BAR_COPY.historyLabel(clean.length > HISTORY_NAME_MAX ? askDraftBarReply(clean, true) : clean),
+    full: ASK_DRAFT_BAR_COPY.historyLabel(clean) };
+}
+
 function useElementWidth(host: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {

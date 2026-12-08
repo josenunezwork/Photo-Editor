@@ -75,6 +75,15 @@ export function formatAskReplySentence(text: string | null | undefined): string 
 }
 
 /**
+ * A settled turn's one-line draft name ("Blurred, 7.2 px") reads as the bar, the kept line and History name it, with no
+ * closing period; the live reply line stays a sentence, and a reply of more than one sentence stays one.
+ */
+export function formatAskDraftName(text: string | null | undefined): string | null {
+  const sentence = formatAskReplySentence(text);
+  return sentence && !/[.!?…]\s/u.test(sentence) ? sentence.replace(/(?<!\.\.)\.$/u, '') : sentence;
+}
+
+/**
  * What Ask says after the latest request: the view's own reply line (a description of the draft, or a hint when the
  * request changed nothing), formatted as a complete sentence. Kept and undone have their own lines; nothing while the
  * photo changed or a Keep settles.
@@ -186,7 +195,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       </details> : null}
       {/* An earlier exchange's reply is Ask's words, so it sits under the bubble at the left, not inside it. */}
       {message.discarded ? <p className="justify-self-stretch truncate px-1 text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="justify-self-stretch truncate px-1 text-[12px] leading-5 text-secondary">{formatAskReplySentence(message.reply)}</p> : null}
+        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply) ?? message.reply} className="justify-self-stretch truncate px-1 text-[12px] leading-5 text-secondary">{(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply)}</p> : null}
     </li>; })}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
