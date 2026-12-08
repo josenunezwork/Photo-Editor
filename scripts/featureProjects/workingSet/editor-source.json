@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "868cdce1630e7b55bfbcd71cdca81f93b6a61ee5",
-  "editorRevision": "868cdce1630e7b55bfbcd71cdca81f93b6a61ee5",
+  "qualifiedBase": "317cc12e920ccf9efcc9c9c9c13c6eaa15429aae",
+  "editorRevision": "317cc12e920ccf9efcc9c9c9c13c6eaa15429aae",
   "files": [
     {
       "path": "index.html",
@@ -6446,8 +6446,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "fa06966775532101a674f2e2a3e2bcb1597141ac706e009a18a33cec949a9b2d",
-      "bytes": 69107
+      "sha256": "3ffbe0d4a067b7633f60ce825e2da6c1e38da57b63d3318ab146862e730a8c2a",
+      "bytes": 73378
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -6468,6 +6468,11 @@
       "path": "src/lib/automation/generalImage/sources/generativeSource.ts",
       "sha256": "7613a639fc5191af222fc729af25d8d80a18699ef62c7392696366090ac92476",
       "bytes": 3799
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/guidedPatchFill.ts",
+      "sha256": "0eeafbf50f5850e91cce0099e7170a36a2608e689216fa9c97dbc8a864b40f4a",
+      "bytes": 15735
     },
     {
       "path": "src/lib/automation/generalImage/sources/index.ts",
@@ -11165,6 +11170,11 @@
       "bytes": 3689
     },
     {
+      "path": "src/ui/automation/agentRun/creative/partner/area/askAreaPointer.ts",
+      "sha256": "a98a1dba1cf903256547c34e3b285db10bbbaf06ebfd101f8c17716c50131cfc",
+      "bytes": 6757
+    },
+    {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSegmentation.ts",
       "sha256": "a7b3aa98bc29dba6b3e8f5acee518627ed3e3a6139c91d13eb53c79dcec81244",
       "bytes": 7612
@@ -11986,8 +11996,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "21772f9082967e64cc407ce61fe0124af528eaafaf1b2ebad1be6fb0ffec380e",
-      "bytes": 193884
+      "sha256": "6e34b54d14f59a6b85749e72c32efe2d7e6993e719571a984212c80c7100dec6",
+      "bytes": 195098
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
