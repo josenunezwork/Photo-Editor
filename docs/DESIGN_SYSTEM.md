@@ -193,6 +193,12 @@ Light mode uses `--ask: #a63811`, `--ask-hover: #8f2e0b`, `--ask-muted: #fbe6dc`
 action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
 
+Energy (ADR 0235, 0236, draft-energyrest) is the one way the app shows on-device or AI work in progress, in Ask and
+outside it: a Look run lights only the tiles it is making, with a small `EnergyEdge` (`size="small"`) beside the
+thumbnail; the project band's dot becomes `EnergyMark`, filling with the run's or Keep's share; a Look run's progress
+bars fill in `--ask`. Work that is not Ask's passes `ask={false}` so it never lights the Ask button. Waiting, done,
+skipped and failed tiles, and a band that only waits for the person, carry no colour.
+
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and
 folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Light controls stay
 opaque to retain text and icon contrast. Hover or focus inside each region restores

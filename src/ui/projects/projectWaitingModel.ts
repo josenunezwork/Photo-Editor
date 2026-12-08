@@ -21,6 +21,8 @@ export interface ProjectWaiting {
   readonly label: string;
   readonly compactLabel?: string;
   readonly leftToProcess?: number;
+  /** A live run's settled share of its photos (0..1), the same count its label says; absent once the run ends. */
+  readonly progress?: number;
   /** Unkept, unheld results of a finished run: the number in the label, for an action that keeps them all. */
   readonly readyCount?: number;
   /** Review offers Resume for this run, so the strip's action says so. */
@@ -266,6 +268,7 @@ function readWaitingRun(
   if (live && job.batchSummary?.candidateStorageBytes !== undefined) {
     return {
       waiting: { label: COPY.preparing(job.batchSummary.completed, targets.length),
+        progress: job.batchSummary.completed / Math.max(1, targets.length),
         destination: { kind: 'review' as const, jobId: job.id, section: 'progress' as const } },
       checkPhotoIds: [],
       settledPhotoIds: [],
@@ -327,7 +330,7 @@ function readWaitingRun(
   const review = (section: ProjectMethodReviewSection, label: string): ProjectWaiting => ({
     label, destination: { kind: 'review', jobId: job.id, section },
   });
-  if (live) return result(review('progress', COPY.preparing(done, targets.length)));
+  if (live) return result({ ...review('progress', COPY.preparing(done, targets.length)), progress: done / Math.max(1, targets.length) });
   // The run summary will carry why a run stopped (for example 'storage-full'); read it structurally until the field is typed.
   const recordedHold = (job.batchSummary as { readonly holdReason?: unknown } | undefined)?.holdReason;
   const holdReason = typeof recordedHold === 'string' ? recordedHold : undefined;

@@ -30,6 +30,27 @@ describe('energy presence', () => {
   });
 });
 
+describe('energy for work that is not Ask\'s', () => {
+  it('is lit the same way but never lights the Ask button', () => {
+    const view = render(<><Probe /><EnergyEdge view={energyView('working')} ask={false} size="small" /><EnergyMark view={energyView('working', 0.4)} ask={false} /></>);
+    expect(view.container.querySelector<HTMLElement>('[data-energy-live]')?.dataset.energySize).toBe('small');
+    expect(live(view.container)).toBe('false');
+  });
+
+  it('draws known progress beside words as a still filling ring, and unknown progress as the travelling mark', () => {
+    const view = render(<EnergyMark view={energyView('working', 0.25)} />);
+    const mark = () => view.container.querySelector<HTMLElement>('.energy-mark')!;
+    expect(mark().dataset.energyProgress).toBe('known');
+    expect(mark().style.getPropertyValue('--energy-arc')).toBe('0.25');
+    view.rerender(<EnergyMark view={energyView('working')} />);
+    expect(mark().dataset.energyProgress).toBeUndefined();
+    expect(mark().style.getPropertyValue('--energy-arc')).toBe('');
+    view.rerender(<EnergyMark view={energyView('drained', 0.5)} />);
+    expect(mark().dataset.energy).toBe('drained');
+    expect(mark().dataset.energyProgress).toBeUndefined();
+  });
+});
+
 describe('EnergyEdge shapes', () => {
   it('names its frame kind, cuts round bands on request, and follows an outline image when given one', () => {
     const view = render(<EnergyEdge view={energyView('working')} on="area" shape="round" />);

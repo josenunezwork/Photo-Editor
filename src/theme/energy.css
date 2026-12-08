@@ -139,6 +139,13 @@
   display: none;
 }
 
+/* A photo tile in a grid: the same light, scaled to the gap between tiles so it never reaches a neighbour. */
+.energy-edge[data-energy-size='small'] {
+  --energy-width: 2px;
+  --energy-bloom: 5px;
+  --energy-reach: 6px;
+}
+
 /* Unknown progress: a soft-tailed light with a near-white head that keeps travelling. Its length is the
    phase, not a clock. */
 .energy-edge-light {
@@ -187,6 +194,13 @@
   mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
   will-change: transform;
   animation: energy-travel calc(var(--energy-turn) / 2) linear infinite;
+}
+
+/* Known progress beside words (a Look run, a model download): still, filling clockwise over the grey ring. */
+.energy-mark[data-energy-progress='known'] {
+  background: conic-gradient(from 0deg, var(--ask) calc(var(--energy-arc, 0) * 1turn), var(--border-control) 0);
+  will-change: auto;
+  animation: none;
 }
 
 .energy-mark[data-energy='drained'] {
