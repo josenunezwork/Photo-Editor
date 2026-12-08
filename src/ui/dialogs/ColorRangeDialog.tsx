@@ -129,7 +129,7 @@ export function ColorRangeDialog({
             {submitError}
           </div>
         ) : null}
-        <DialogButtons actionLabel="Select" disabled={documentWidth === null} onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel="Select Colors" disabled={documentWidth === null} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

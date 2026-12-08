@@ -4,7 +4,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 export function fakeRunJob(
   photoIds: readonly string[],
   progress: { nextOrdinal: number; activeOrdinal: number | null },
-  status: 'running' | 'succeeded' = 'running',
+  status: 'running' | 'queued' | 'succeeded' = 'running',
   projectId = 'project',
 ): AutomationJobRecord {
   return {

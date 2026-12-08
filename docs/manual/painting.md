@@ -613,7 +613,7 @@ Both need an unlocked raster layer and an active selection.
 inpainting). Use it to remove an object: select it, run the command, and the hole is filled from
 nearby texture. Success toast: *Content-aware fill applied*. It commits as **Content-aware fill**.
 
-**Edit ▸ Smooth Fill (Poisson)** solves a smooth (harmonic) surface across the hole from its boundary
+**Edit ▸ Smooth Fill** solves a smooth (harmonic) surface across the hole from its boundary
 values. Use it for gradients, skies, and other areas with no texture to reproduce. Success toast:
 *Smooth fill applied*. It commits as **Smooth fill**.
 
@@ -689,7 +689,7 @@ bucket click that matched nothing, or any gesture run with **Opac** at 0 all lea
 A click without dragging is *not* one of these: pointer-down stamps a full dab, so a single click
 commits an ordinary stroke step.
 
-**Pixel provenance.** **View ▸ Inspect Pixel Provenance…** then a click on the canvas explains every
+**Pixel provenance.** **View ▸ Inspect Pixel Provenance** then a click on the canvas explains every
 stage that produced that one pixel, per layer, with each stage's color value and its perceptual
 contribution (ΔE). Stroke work shows up in the layer's first row, **Source sample** — paint, erase,
 clone, heal, smudge, blur/sharpen, bucket, gradient, and liquify are all destructive writes into the

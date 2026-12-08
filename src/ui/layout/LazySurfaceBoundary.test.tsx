@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Component, Suspense, type ReactNode } from 'react';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { render as renderReact } from '@testing-library/react';
@@ -85,7 +85,7 @@ describe('retryable lazy surfaces', () => {
     function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
     render(<LazySurfaceBoundary name="Export" checkpoint={checkpoint} reload={reload}><Missing /></LazySurfaceBoundary>);
     expect(screen.getByText(COPY.updated)).toBeTruthy();
-    const button = await screen.findByRole('button', { name: COPY.reload });
+    const button = await screen.findByRole('button', { name: COPY.reloadToUpdate });
     expect(screen.getByText(COPY.saved)).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(button);
@@ -100,6 +100,20 @@ describe('retryable lazy surfaces', () => {
       expect(screen.queryByText(COPY.saved)).toBeNull();
       expect(reload).not.toHaveBeenCalled();
     }
+  });
+
+  it.each([
+    [{ ok: true, saved: 1, failed: [] }, 'reloadToUpdate'],
+    [{ ok: false, saved: 0, failed: ['Portrait'] }, 'unsafeReload'],
+  ] as const)('cuts a stale download to what happened, what is safe and one reload (%j)', async (result, primaryKey) => {
+    function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
+    render(<LazySurfaceBoundary name="Export" checkpoint={vi.fn().mockResolvedValue(result)} reload={vi.fn()} onRetry={() => undefined} onClose={() => undefined}><Missing /></LazySurfaceBoundary>);
+    const primary = await screen.findByRole('button', { name: COPY[primaryKey] });
+    const frame = screen.getByRole('region', { name: 'Export' });
+    expect(frame.querySelectorAll('p')).toHaveLength(2);
+    expect(frame.textContent).not.toMatch(/8-bit|precision/u);
+    expect(within(frame).getAllByRole('button').map((button) => button.textContent)).toEqual([COPY[primaryKey], COPY.close]);
+    expect(primary.className).toContain('bg-action');
   });
 
   it('uses the mounted canvas writer and awaits even an explicitly accepted unsafe reload', async () => {
@@ -128,6 +142,33 @@ describe('retryable lazy surfaces', () => {
     render(<Outer><LazySurfaceBoundary name="Export"><Broken /></LazySurfaceBoundary></Outer>);
     expect(screen.getByText('broken render')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('keeps a rendering defect inside its closeable dialog and tries again when it is reopened', async () => {
+    let broken = true;
+    function Export({ open }: { open: boolean; onOpenChange?: (open: boolean) => void }) {
+      if (open && broken) throw new Error('broken render');
+      return <p>{open ? 'Open export' : 'Closed export'}</p>;
+    }
+    const Surface = retryableSurface<{ open: boolean; onOpenChange?: (open: boolean) => void }>(async () => ({ default: Export }), 'Export');
+    await Surface.preload();
+    const close = vi.fn();
+    const view = (open: boolean) => <><textarea defaultValue="Unsaved" /><Suspense fallback={null}><Surface open={open} onOpenChange={close} /></Suspense></>;
+    const rendered = render(view(true));
+    // The failed dialog is modal, so the editor behind it is hidden from role queries but must stay mounted.
+    const editor = rendered.container.querySelector('textarea');
+    expect(editor).not.toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(COPY.broken('Export'));
+    expect(screen.queryByRole('button', { name: COPY.retry })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.unsafeReload })).toBeNull();
+    fireEvent.click(screen.getByText(COPY.close, { selector: 'button' }));
+    expect(close).toHaveBeenCalledWith(false);
+    rendered.rerender(view(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    broken = false;
+    rendered.rerender(view(true));
+    expect(screen.getByText('Open export')).toBeTruthy();
+    expect(rendered.container.querySelector('textarea')).toBe(editor);
   });
 
   it('renders a preloaded surface synchronously without showing its Suspense fallback', async () => {

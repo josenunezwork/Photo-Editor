@@ -12,7 +12,8 @@ import { zoomRegionCopy as COPY } from './zoomRegionCopy';
 
 export interface ZoomRegionGesturePort {
   preparePointer: (pointerId: number) => void;
-  begin: (event: PointerEvent<HTMLElement>, point: LocalPoint, camera: Viewport) => void;
+  /** True when the press now owns a framing session (and the pointer capture). */
+  begin: (event: PointerEvent<HTMLElement>, point: LocalPoint, camera: Viewport) => boolean;
   move: (event: PointerEvent<HTMLElement>, point: LocalPoint) => boolean;
   end: (event: PointerEvent<HTMLElement>, point: LocalPoint, touchNavigationOwned: boolean) => boolean;
   cancel: (pointerId?: number) => boolean;
@@ -120,15 +121,15 @@ export function useZoomRegionGesture(ports: {
     if (lifecycleRef.current.retiredPointerId === pointerId) lifecycleRef.current.retiredPointerId = null;
   }, [cancel]);
 
-  const begin = useCallback((event: PointerEvent<HTMLElement>, point: LocalPoint, camera: Viewport): void => {
-    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+  const begin = useCallback((event: PointerEvent<HTMLElement>, point: LocalPoint, camera: Viewport): boolean => {
+    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return false;
     cancel();
     if (lifecycleRef.current.mounted) setPreview({ rect: null, message: '' });
     const live = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
     if (!lifecycleRef.current.mounted || !lifecycleRef.current.enabled || tabOperationBusyRef.current
       || !live.document || live.viewport !== camera || event.currentTarget !== containerRef.current
-      || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
     const session: Session = {
       pointerId: event.pointerId, source: new WeakRef(live.document), camera: new WeakRef(live.viewport),
       target: new WeakRef(event.currentTarget), epoch: live.documentReplacementEpoch,
@@ -136,7 +137,7 @@ export function useZoomRegionGesture(ports: {
       width: live.canvasSize.width, height: live.canvasSize.height, dpr: live.canvasSize.dpr,
       start: { ...point }, retired: false, publication: null, publishedCamera: null, cleanup: () => {},
     };
-    if (!sourceMatches(session) || session.width <= 0 || session.height <= 0) return;
+    if (!sourceMatches(session) || session.width <= 0 || session.height <= 0) return false;
     if (lifecycleRef.current.retiredPointerId === event.pointerId) lifecycleRef.current.retiredPointerId = null;
     sessionRef.current = session;
     const retire = () => {
@@ -181,9 +182,11 @@ export function useZoomRegionGesture(ports: {
     };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
-      if (!event.currentTarget.hasPointerCapture(event.pointerId)) { cancel(); return; }
-    } catch { cancel(); return; }
-    if (sessionRef.current === session) setPreview({ rect: normalizedRect(point, point, false, false), message: '' });
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) { cancel(); return false; }
+    } catch { cancel(); return false; }
+    if (sessionRef.current !== session) return false;
+    setPreview({ rect: normalizedRect(point, point, false, false), message: '' });
+    return true;
   }, [cancel, containerRef, tabOperationBusyRef]);
 
   const move = useCallback((event: PointerEvent<HTMLElement>, point: LocalPoint): boolean => {

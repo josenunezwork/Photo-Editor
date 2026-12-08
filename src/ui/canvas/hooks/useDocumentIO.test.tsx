@@ -38,7 +38,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage } from './openImportCopy';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -328,7 +328,49 @@ describe('useDocumentIO', () => {
     expect(openImage).toHaveBeenCalledTimes(1);
     expect(openImage).toHaveBeenCalledWith(image, 'open', expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(unsupportedDropMessage(1), 'info');
+    expect(showToast).toHaveBeenCalledWith(openBatchFailureMessage([{ name: 'notes.txt', reason: 'unsupported' }]), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+  });
+
+  it('names every failed file of a mixed drop in one application notice that outlives the opened tab', async () => {
+    const showToast = vi.fn();
+    const good = new File(['png'], 'good.png', { type: 'image/png' });
+    const damaged = new File([], 'damaged.png', { type: 'image/png' });
+    const text = new File(['text'], 'notes.txt', { type: 'text/plain' });
+    const openImage = vi.fn(async (file: File, _mode?: unknown, options?: { onOpenFailure?: (error: unknown) => void }) => {
+      if (file !== damaged) return true;
+      options?.onOpenFailure?.(new Error('decode failed'));
+      return false;
+    });
+    const { result } = renderHook(() => useDocumentIO({
+      activeDocumentTabIdRef: { current: 'tab-1' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+      isOpenable: (file) => file.type === 'image/png', isOpenableName: (name) => name.endsWith('.png'), isPhotoshop: () => false, isProjectArchive: () => false,
+      librarySnapshotIdentityMatches: () => true, openImage, openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+      remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+      snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+    }));
+
+    await result.current.handleCanvasDrop([good, damaged, text], []);
+
+    expect(openImage).toHaveBeenCalledTimes(2);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      '2 files were not opened: notes.txt (not a photo), damaged.png (empty or damaged). Your open work is unchanged.',
+      'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
+    );
+    expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');
+    expect(OPEN_BATCH_NOTICE_POLICY.ending).toEqual({ kind: 'timed', delayMs: 8000 });
+  });
+
+  it('caps a batch failure notice at three names', () => {
+    const failures = ['a.jpg', 'b.jpg', 'c.jpg', 'd.txt', 'e.txt'].map((name) => ({ name, reason: name.endsWith('.txt') ? 'unsupported' as const : 'damaged' as const }));
+    expect(openBatchFailureMessage(failures)).toBe(
+      '5 files were not opened: a.jpg (empty or damaged), b.jpg (empty or damaged), c.jpg (empty or damaged) and 2 more. Your open work is unchanged.',
+    );
+    expect(openBatchFailureMessage([{ name: 'huge.png', reason: 'too-large' }])).toBe(
+      '1 file was not opened: huge.png (too large for this device). Your open work is unchanged.',
+    );
   });
 
   it.each([true, false])('binds a single photo drop to Hub visibility %s before handles resolve', async (hubOpen) => {
@@ -915,6 +957,21 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
     expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
     expect(ports.showToast).toHaveBeenCalledWith(IO_COPY.openTab, 'error');
+  });
+
+  it('hands a batch-collected open failure to its collector instead of a document notice', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const failure = new Error('decoder failed');
+    const onFailure = vi.fn();
+
+    await expect(result.current.runAsNewDocumentTab('Damaged', async () => { throw failure; }, { onFailure })).resolves.toBe(false);
+
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(failure);
+    expect(ports.showToast).not.toHaveBeenCalled();
   });
 
   it('reports the exact permanent document owner during the tab transition', async () => {
@@ -2432,7 +2489,7 @@ describe('hub drop of several photos', () => {
     expect(request?.omitted).toBe(0);
     expect(openImage).not.toHaveBeenCalled();
     expect(readSkipped).not.toHaveBeenCalled();
-    expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, 6), 'info']]);
+    expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, 6), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
   });
 
   it('resolves dropped folders and loose files together before choosing the route and preserves every file handle', async () => {

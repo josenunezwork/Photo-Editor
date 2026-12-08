@@ -6,6 +6,7 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
+  eraseRoughBrushStroke,
   pickObjectAtPoint,
   rasterizeRoughBrushStroke,
   type AskAreaPoint,
@@ -13,6 +14,7 @@ import {
 } from './askAreaSegmentation';
 import {
   cancelAskAreaPendingRequest,
+  clearAskMarkedArea,
   completeAskAreaGroundingPoint,
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
@@ -91,12 +93,15 @@ export function AskAreaCanvasOverlay({
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
+  const [erasing, setErasing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokeRef = useRef<{
     pointerId: number;
     points: AskAreaPoint[];
     radiusDocPx: number;
     baseMask: Float32Array | null;
+    /** Alt held at pointer down: this stroke takes away from the area instead of adding to it. */
+    erase: boolean;
     docId: string;
     revision: number;
     width: number;
@@ -228,6 +233,10 @@ export function AskAreaCanvasOverlay({
     };
   };
 
+  const strokeMask = (stroke: NonNullable<typeof strokeRef.current>): Float32Array => stroke.erase && stroke.baseMask
+    ? eraseRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask)
+    : rasterizeRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask);
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!interactive || event.button !== 0 || area.finding) return;
     event.preventDefault();
@@ -330,20 +339,22 @@ export function AskAreaCanvasOverlay({
 
     const pointerId = event.pointerId ?? 0;
     event.currentTarget.setPointerCapture?.(pointerId);
-    const baseMask = area.pendingRequest === null && area.source === 'ask' ? area.featheredMask : null;
+    // A stroke refines the area that is already there, whether Ask marked it or the editor selection supplied it.
+    const baseMask = area.pendingRequest === null && area.hasArea ? area.featheredMask : null;
+    const erase = event.altKey && baseMask !== null;
+    setErasing(erase);
     strokeRef.current = {
       pointerId,
       points: [pt],
       radiusDocPx: brushRadiusDocPx,
       baseMask,
+      erase,
       docId: openDocument.id,
       revision: openDocument.revision,
       width: openDocument.width,
       height: openDocument.height,
     };
-    setLiveBrushMask(
-      rasterizeRoughBrushStroke([pt], brushRadiusDocPx, openDocument.width, openDocument.height, baseMask),
-    );
+    setLiveBrushMask(strokeMask(strokeRef.current));
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -351,6 +362,7 @@ export function AskAreaCanvasOverlay({
     const pt = clientToDocument(event);
     setCursorDoc(pt);
     const stroke = strokeRef.current;
+    if (!stroke) setErasing(event.altKey && area.pendingRequest === null && area.hasArea);
     const pointerId = event.pointerId ?? 0;
     if (!stroke || stroke.pointerId !== pointerId) return;
     event.preventDefault();
@@ -358,15 +370,7 @@ export function AskAreaCanvasOverlay({
     const prev = stroke.points[stroke.points.length - 1]!;
     if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < Math.max(1, stroke.radiusDocPx * 0.2)) return;
     stroke.points.push(pt);
-    setLiveBrushMask(
-      rasterizeRoughBrushStroke(
-        stroke.points,
-        stroke.radiusDocPx,
-        stroke.width,
-        stroke.height,
-        stroke.baseMask,
-      ),
-    );
+    setLiveBrushMask(strokeMask(stroke));
   };
 
   const finishBrushStroke = (pointerId: number, target: HTMLDivElement) => {
@@ -374,13 +378,7 @@ export function AskAreaCanvasOverlay({
     if (!stroke || stroke.pointerId !== pointerId) return;
     strokeRef.current = null;
     target.releasePointerCapture?.(pointerId);
-    const committed = rasterizeRoughBrushStroke(
-      stroke.points,
-      stroke.radiusDocPx,
-      stroke.width,
-      stroke.height,
-      stroke.baseMask,
-    );
+    const committed = strokeMask(stroke);
     setLiveBrushMask(null);
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
@@ -393,6 +391,9 @@ export function AskAreaCanvasOverlay({
       if (getAskAreaRawState().pendingRequest !== null) {
         completeAskAreaMarkedGesture(binding, committed);
         composerRef?.current?.focus({ preventScroll: true });
+      } else if (stroke.erase && !committed.some(weight => weight > 0.001)) {
+        // Brushed away entirely: there is no area left to keep.
+        clearAskMarkedArea(liveDoc);
       } else {
         setAskMarkedArea(binding, committed);
       }
@@ -446,6 +447,8 @@ export function AskAreaCanvasOverlay({
               fill="none"
               stroke="var(--ask)"
               strokeWidth="1.5"
+              strokeDasharray={erasing ? '4 3' : undefined}
+              data-ask-area-brush-erasing={erasing ? 'true' : undefined}
               vectorEffect="non-scaling-stroke"
             />
           </svg>

@@ -96,7 +96,7 @@ export function SelectionAdjustDialog({
             <button className="focus-ring min-h-8 rounded border border-border px-3 hover:bg-hover disabled:opacity-50" type="button" disabled={!refinement.ready || !selectionBounds} onClick={refinement.onSave}>{COPY.save}</button>
           </div>
           <p className="text-[11px] text-secondary">{COPY.retained}</p>
-        </> : <DialogButtons actionLabel="Apply" onCancel={() => onOpenChange(false)} />}
+        </> : <DialogButtons actionLabel="Apply to Selection" onCancel={() => onOpenChange(false)} />}
       </form>
   );
   if (refinement) return open ? content : null;

@@ -251,7 +251,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     return currentStateReason;
   }
 
-  if (title === 'Content-Aware Fill' || title === 'Smooth Fill (Poisson)') {
+  if (title === 'Content-Aware Fill' || title === 'Smooth Fill') {
     if (!activeLayer || activeLayer.type !== 'raster') {
       return 'Select a raster layer first';
     }

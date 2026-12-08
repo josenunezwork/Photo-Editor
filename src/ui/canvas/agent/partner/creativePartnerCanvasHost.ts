@@ -23,6 +23,7 @@ import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
@@ -1185,7 +1186,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (!interpreted) {
         let markedAreaRegion: CreativeAssignmentRegionV1 | null = null;
         const adoptMarked = native?.adoptLocalMarkedRegion;
-        const wholeFrame = readWholeFrameLook(request.text);
+        // The mark already says where: “here” and “this part” are not a second, unnamed target.
+        const wholeFrame = readWholeFrameLook(activeAskArea?.hasArea ? readAskAreaWordingV1(request.text) : request.text);
         const editWords = splitCreativeAssignmentSubmissionV1(wholeFrame.text, true);
         // This area is the default adjustment scope. Keep the editor's coverage, including
         // its authored feather, so Ask's display wash cannot widen the adjustment.

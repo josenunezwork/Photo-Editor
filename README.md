@@ -61,7 +61,8 @@ The feature counts below come from the runtime registries:
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
-**File formats.** Open PNG, JPEG and WebP, plus any other image type your browser can decode.
+**File formats.** Open PNG, JPEG, WebP and HEIC/HEIF (phone photos, decoded on the device with
+their colour profile), plus any other image type your browser can decode.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
 The native `.gimpshop` format keeps layers, masks, effect stacks, text and colour profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
@@ -75,6 +76,8 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
+No photos to hand? **Try with Sample Photos** draws a small product set on the device so you can
+walk the whole flow first.
 
 - **Import** files or a whole folder into a project without opening a tab for each one.
 - **Cull** in a full-screen view with star ratings, pick and reject flags, and keyboard navigation.
@@ -99,7 +102,9 @@ photos, run it on hundreds of photos on the device, review the results, then exp
 
 - In a project, **Make These Consistent** lets you choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
-  each result, choose **Keep**, and export the kept photos.
+  each result, choose **Keep**, and export the kept photos. While a look runs, the project page is
+  the progress display: each tile shows whether its photo is waiting, working, ready or needs a
+  check, and one status line above the grid names the next step.
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
   from labelled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
@@ -128,7 +133,7 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 **Ask** opens beside a photo. Type a request such as "too dark" or "noir with a vignette", or
 pick a suggested starting point. Ask shows a draft on the photo. Adjust it with "more" or "less",
-hold **Before** to compare, then choose **Keep** to apply editable operations at full size as one
+hold **Before** or drag the before-and-after divider on the photo to compare, then choose **Keep** to apply editable operations at full size as one
 undo step. By default Ask works on the device and uses no model provider.
 See [Ask](./docs/manual/ask.md).
 

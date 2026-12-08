@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
+
+const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+const engine = vi.hoisted(() => ({ phase: 'absent' }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
+  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  readMethodCandidate: async () => null,
+} }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+  get: () => ({ phase: engine.phase }), subscribe: () => () => undefined,
+} }));
+vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+const { CatalogueCheckStrip } = await import('./CatalogueCheckStrip');
+const { resetPendingProjectMethodFixes } = await import('@/ui/projects/project-methods-lazy/ProjectMethodFixMenu');
+
+const id = (ordinal: number) => `p${ordinal}`;
+const head = (ordinal: number) => ({ headTileDocumentId: `t-${ordinal}`, revisionAtAdd: null, versionCount: 0 });
+const check = (ordinal: number) => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: id(ordinal),
+  startedAt: 1, endedAt: 2, exportCount: 0, status: 'skipped', needsCheck: true, skipReason: 'x',
+  methodFailureSourceHead: head(ordinal), methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) });
+const photo = (ordinal: number) => ({ id: id(ordinal), title: `Photo ${ordinal}`, width: 640, height: 640, layerCount: 1, thumbnail: null, addedAt: 1,
+  source: { kind: 'snapshot', tileDocumentId: `t-${ordinal}` } });
+
+let project: LibraryProject;
+const handlers = { onPosition: vi.fn(), onClose: vi.fn(), onOpenFullReview: vi.fn(), onOpenInAsk: vi.fn(() => true) };
+async function setup(count: number, extra: Record<string, unknown> = {}) {
+  project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: Array.from({ length: count }, (_, ordinal) => photo(ordinal)) } as unknown as LibraryProject;
+  items.value = Array.from({ length: count }, (_, ordinal) => check(ordinal));
+  useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
+    plan: { projectMethod: { versionJson: JSON.stringify(await sampleTestVersion()), projectCreatedAt: 1,
+      targets: Array.from({ length: count }, (_, ordinal) => ({ documentRefId: id(ordinal), ...head(ordinal) })) } } } as unknown as AutomationJobRecord] });
+  render(<CatalogueCheckStrip project={project} jobId="job" {...handlers} {...extra} />);
+  if (count) await screen.findByText(/^Check \d of \d$/);
+}
+const strip = () => document.querySelector<HTMLElement>('[data-catalogue-check-strip]')!;
+const press = (key: string, init: KeyboardEventInit = {}) => act(() => { fireEvent.keyDown(document.activeElement ?? strip(), { key, ...init }); });
+const shown = () => document.querySelector('[data-catalogue-check-photo]')?.getAttribute('data-catalogue-check-photo');
+const progress = () => document.querySelector('[data-catalogue-check-progress]')?.textContent;
+const fixes = () => { const read = loadFixes(project); return read.ok ? read.fixes : null; };
+const decisions = () => { const read = createProjectMethodGroupDecisions(project).load('job'); return read.ok ? [...read.records.values()] : null; };
+
+beforeEach(() => { localStorage.clear(); resetPendingProjectMethodFixes(); engine.phase = 'absent'; for (const fn of Object.values(handlers)) fn.mockClear(); });
+afterEach(() => { cleanup(); useAutomationJobsStore.setState({ jobs: [] }); });
+
+describe('CatalogueCheckStrip: checks settled on the page, one key per photo', () => {
+  it('takes focus when it opens, shows one photo with its reason and a visible key legend', async () => {
+    await setup(3);
+    expect(document.activeElement).toBe(strip());
+    expect(strip().getAttribute('aria-label')).toMatch(/^Check 1 of 3: /);
+    expect(document.querySelector('[data-catalogue-check-reason]')?.textContent).toBeTruthy();
+    expect(shown()).toBe('p0');
+    for (const key of ['O', 'L', '←', '→', 'U', 'Esc']) expect([...strip().querySelectorAll('kbd')].some(kbd => kbd.textContent === key)).toBe(true);
+    expect(screen.getByRole('button', { name: new RegExp(COPY.original) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: new RegExp(COPY.leftOut) })).toBeTruthy();
+  });
+
+  it('O records what Review’s Use the Original records: the Fix ledger entry and the one-photo delivery decision', async () => {
+    await setup(3);
+    press('o');
+    expect(fixes()).toMatchObject([{ jobId: 'job', ordinal: 0, documentRefId: 'p0', kind: 'original' }]);
+    expect(decisions()).toMatchObject([{ ordinal: 0, documentRefId: 'p0', kind: 'original' }]);
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+    expect(shown()).toBe('p1');
+    expect(document.querySelector('[data-catalogue-check-message]')?.textContent).toBe(COPY.decided('Photo 0', 'original'));
+  });
+
+  it('L leaves the photo out, U takes the last decision back in both places and returns to that photo', async () => {
+    await setup(3);
+    press('l');
+    expect(fixes()).toMatchObject([{ ordinal: 0, kind: 'left-out' }]);
+    expect(decisions()).toMatchObject([{ ordinal: 0, kind: 'omit' }]);
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+    press('u');
+    expect(fixes()).toEqual([]);
+    expect(decisions()).toEqual([]);
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 3)));
+    expect(shown()).toBe('p0');
+  });
+
+  it('settles three photos with three keys and then closes itself', async () => {
+    await setup(3);
+    press('o');
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+    press('l');
+    await waitFor(() => expect(progress()).toBe(COPY.progress(1, 1)));
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    press('o');
+    await waitFor(() => expect(handlers.onClose).toHaveBeenCalledWith('settled'));
+    expect(decisions()).toHaveLength(3);
+  });
+
+  it('moves with the arrow keys and J/K, wrapping, and tells the page where it is', async () => {
+    await setup(3);
+    press('ArrowRight');
+    expect(shown()).toBe('p1');
+    press('j');
+    expect(shown()).toBe('p2');
+    press('ArrowRight');
+    expect(shown()).toBe('p0');
+    press('k');
+    expect(shown()).toBe('p2');
+    press('ArrowLeft');
+    expect(shown()).toBe('p1');
+    expect(handlers.onPosition).toHaveBeenLastCalledWith('p1');
+    expect(fixes()).toEqual([]);
+  });
+
+  it('leaves keys with a modifier alone, and stops the keys it uses from reaching the page', async () => {
+    await setup(2);
+    const outer = vi.fn();
+    window.addEventListener('keydown', outer);
+    press('o', { metaKey: true });
+    press('l', { ctrlKey: true });
+    expect(fixes()).toEqual([]);
+    expect(outer).toHaveBeenCalledTimes(2);
+    press('Escape');
+    expect(outer).toHaveBeenCalledTimes(2);
+    expect(handlers.onClose).toHaveBeenCalledWith('closed');
+    window.removeEventListener('keydown', outer);
+  });
+
+  it('A opens Ask on that photo through the page’s opener and moves to the next photo', async () => {
+    engine.phase = 'connected';
+    await setup(3);
+    press('a');
+    expect(handlers.onOpenInAsk).toHaveBeenCalledWith('p0');
+    // The page is told the next photo before Ask opens, so a remount returns there.
+    expect(handlers.onPosition.mock.calls.some(([refId]) => refId === 'p1')).toBe(true);
+    expect(shown()).toBe('p1');
+    // Nothing is recorded until the photo has a new saved head, as from Review's menu.
+    expect(fixes()).toEqual([]);
+    expect(progress()).toBe(COPY.progress(2, 3));
+  });
+
+  it('does not open Ask while Ask is not connected, and says why', async () => {
+    await setup(2);
+    press('a');
+    expect(handlers.onOpenInAsk).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe(COPY.askNotConnected);
+  });
+
+  it('starts on the photo the page remembered', async () => {
+    await setup(3, { initialRefId: 'p2' });
+    await waitFor(() => expect(progress()).toBe(COPY.progress(3, 3)));
+    expect(shown()).toBe('p2');
+  });
+
+  it('keeps the full Review one button away, and hands over when it opens with nothing left to check', async () => {
+    await setup(2);
+    fireEvent.click(screen.getByRole('button', { name: COPY.fullReview }));
+    expect(handlers.onOpenFullReview).toHaveBeenCalledTimes(1);
+    cleanup();
+    handlers.onClose.mockClear();
+    await setup(0);
+    await waitFor(() => expect(handlers.onClose).toHaveBeenCalledWith('nothing-here'));
+  });
+});

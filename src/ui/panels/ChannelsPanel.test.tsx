@@ -41,7 +41,7 @@ describe('ChannelsPanel', () => {
     expect(screen.queryByText(CHANNELS_NO_DOCUMENT_BODY)).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Show every channel and paint without restriction' })).not.toBeNull();
-    expect(screen.getByText(/Strokes write every colour channel\./)).not.toBeNull();
+    expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
   });
 
   it('keeps the paint restriction when the composite eyeball restores the full-colour view', async () => {
@@ -102,6 +102,6 @@ describe('ChannelsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'View Red and restrict painting to it' }));
     await user.click(screen.getByRole('button', { name: 'Show every channel and paint without restriction' }));
 
-    expect(screen.getByText(/Strokes write every colour channel\./)).not.toBeNull();
+    expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();
   });
 });

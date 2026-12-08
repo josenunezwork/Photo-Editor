@@ -198,20 +198,20 @@ export function PhotoActionDialog({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 flex-1 basis-48 text-[11px] leading-4 text-muted">
-            This bakes pixels into the layer. Undo from History is the way back.
+            This changes the layer’s pixels. Undo in History reverses it.
           </p>
           <button
             className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={atDefaults}
             onClick={() => onValuesChange({ ...table.defaults })}
-            title={atDefaults ? 'Already at defaults' : 'Restore this filter’s shipped values'}
+            title={atDefaults ? 'Already at defaults' : 'Restore the original values'}
             type="button"
           >
-            Reset to defaults
+            Reset to Defaults
           </button>
         </div>
 
-        <DialogButtons actionLabel="Apply" onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel="Apply Filter" onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

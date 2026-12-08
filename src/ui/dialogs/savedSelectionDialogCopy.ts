@@ -113,7 +113,7 @@ export function savedSelectionSaveOutcome(
 
 /** Name the button after the thing it does: replacing a stored entry is not saving. */
 export function savedSelectionSaveActionLabel(outcome: SavedSelectionSaveOutcome): string {
-  return outcome.kind === 'replace' ? 'Replace' : 'Save';
+  return outcome.kind === 'replace' ? 'Replace Selection' : 'Save Selection';
 }
 
 /** True when a save would need a slot the document does not have. */
