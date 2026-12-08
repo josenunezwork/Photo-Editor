@@ -91,7 +91,7 @@ import {
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
 } from './exportPreviewCopy';
-import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
+import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
@@ -1404,7 +1404,9 @@ describe('ExportDialog', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
-    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint));
+    const failedName = (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName;
+    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchFailureMessage(1, 1, 0, failedName, false));
+    expect(failedName).toBeTruthy();
     expect(screen.getByText('Disk access was denied.')).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalled();
     await waitFor(() => expect(
@@ -2240,7 +2242,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     });
     renderExportDialog({ onSubmit });
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint)));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchFailureMessage(1, 1, 0, (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName, false)));
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.notRequested)).toBeTruthy();
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.downloadRequested)).toBeNull();
   });
