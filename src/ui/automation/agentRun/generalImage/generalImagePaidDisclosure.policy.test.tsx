@@ -24,6 +24,7 @@ import {
   GENERAL_IMAGE_PAID_CONTROLLER_METHODS,
   GENERAL_IMAGE_PAID_ENTRY_POINTS,
   describePendingPaidAction,
+  formatPendingPaidActionDisclosure,
   formatSendCardPaidHoldDisclosure,
   generalImagePaidHoldSummary,
   pendingPaidActionSummary,
@@ -407,8 +408,9 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         fireEvent.click(screen.getByRole('button', { name: COPY.start }));
       });
       await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')).toBeTruthy());
+      // Let It See begins a Start turn, which the screens plan with the near-miss slot (g-nearmissui): one image, up to 2 tries.
       expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')?.textContent)
-        .toBe(generalImagePaidHoldSummary(1, 1_500_000));
+        .toBe(formatPendingPaidActionDisclosure({ images: 1, tries: 2, heldMicros: 1_500_000 + 200_000 }));
       expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent)
         .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)

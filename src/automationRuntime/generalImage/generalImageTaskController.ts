@@ -28,7 +28,8 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
+import { mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots } from '@/lib/automation/generalImage/paidTurnCalls';
+import { paidTurnExtraSlots } from '@/lib/automation/generalImage/paidActionDisclosure';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -119,10 +120,8 @@ export function createGeneralImageTaskController(
   // shown during that task; the control beside Start asks the same question of the input it would send. Corrections
   // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and only
   // for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
-  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => declaredExtraPaidSlots({
-    graphicPrintRetry: options.paidGraphicPrint !== false && turn !== null && turnMaySendGraphicPrint(turn),
-    nearMissRefine: start && options.nearMissSecondPaid === 'auto',
-  });
+  // One function with the paid controls (`paidTurnExtraSlots`), so a control and the turn it begins cannot differ.
+  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => paidTurnExtraSlots(turn, options, start);
   let startTurnExtraSlots = extraSlotsForTurn(null);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;

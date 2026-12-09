@@ -9,7 +9,8 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
-import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker, type GeneralImageFollowupPassTurn } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { GENERAL_IMAGE_SCREEN_PAID_ROUTES } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import {
@@ -196,7 +197,11 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
-      const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
+      // The paid routes the panel words its controls with (`GENERAL_IMAGE_SCREEN_PAID_ROUTES`); a one-call follow-up pass
+      // (begun from Ask's composer, which shows no paid line of its own) gets no near-miss slot.
+      const createController = (turn?: GeneralImageFollowupPassTurn) => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
+        ...GENERAL_IMAGE_SCREEN_PAID_ROUTES,
+        ...(turn?.oneCall ? { nearMissSecondPaid: 'off' as const } : {}),
         programMemoryForProject: memoryForProject,
         includeLocalVariants: !handoff,
         allowSharedGroundingQuestion: !handoff,
