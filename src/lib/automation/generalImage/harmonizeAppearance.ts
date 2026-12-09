@@ -757,7 +757,7 @@ function medianOf(values: Float64Array): number {
 }
 
 function validateGrid(width: number, height: number, rgba: ArrayLike<number>, subject: Uint8Array, protect: Uint8Array | undefined): void {
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8) throw new RangeError('harmonize image must be at least 8x8.');
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8) throw new RangeError('harmonize image must be at least 8 pixels on each side.');
   if (rgba.length !== width * height * 4) throw new RangeError('harmonize rgba length does not match the grid.');
   if (subject.length !== width * height) throw new RangeError('subject matte must be on the image grid.');
   if (protect && protect.length !== width * height) throw new RangeError('protect matte must be on the image grid.');
