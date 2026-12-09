@@ -85,14 +85,19 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
         if (!file) throw new Error('Local photo is unavailable.');
         // Snapshot export creates a fresh File timestamp; its immutable tile id supplies freshness instead.
         const fileKey = ref.source.kind === 'snapshot' ? sourceKey : photoMeasurementFileKey(file);
-        const evidence = reusableForRun(ref.photoMeasurements, sourceKey, fileKey, options.subject)
+        const measured = reusableForRun(ref.photoMeasurements, sourceKey, fileKey, options.subject)
           ? ref.photoMeasurements.evidence : await run(file, ref);
+        // A local model that is unavailable answers a null face; that must not replace a stored face, so the next run retries.
+        const old = ref.photoMeasurements;
+        const keepOld = options.subject === true && measured.faceDetected === null && old?.evidence.faceDetected === true
+          && reusablePhotoMeasurements(old, sourceKey, fileKey);
+        const evidence = keepOld ? old.evidence : measured;
         options.signal?.throwIfAborted();
         const saved = await mutateProject(projectId, current => {
           if (current.createdAt !== project.createdAt) return null;
           const live = current.documents.find(photo => photo.id === ref.id);
           if (!live || photoMeasurementSourceKey(live) !== sourceKey) return null;
-          if (reusableForRun(live.photoMeasurements, sourceKey, fileKey, options.subject)) return null;
+          if (keepOld || reusableForRun(live.photoMeasurements, sourceKey, fileKey, options.subject)) return null;
           return { ...current, documents: current.documents.map(photo => photo.id === ref.id
             ? { ...photo, photoMeasurements: { sourceKey, fileKey, evidence } } : photo) };
         });
