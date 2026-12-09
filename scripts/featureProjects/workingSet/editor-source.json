@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "000367816e435b5b2c6a75532adf8f295b43f2c7",
-  "editorRevision": "000367816e435b5b2c6a75532adf8f295b43f2c7",
+  "qualifiedBase": "53a97ee812df441049fc875207ec6903b90e049b",
+  "editorRevision": "53a97ee812df441049fc875207ec6903b90e049b",
   "files": [
     {
       "path": "index.html",
@@ -6426,8 +6426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/reviewContract.ts",
-      "sha256": "396c88273c94fe4a60aad68462ad23cb07bbccb6b1013fccf41f9920aac8faf5",
-      "bytes": 82629
+      "sha256": "746014dd3c992814bc7fddc5fc94dd05827dd57df759a802ccce531249cd539d",
+      "bytes": 84077
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
@@ -11266,8 +11266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "b463596b160bcf2486b84f1e0bd910cac00ab70954c9155e10be39851e179375",
-      "bytes": 131858
+      "sha256": "b27f052d7aac86afe4ea3f6f8d4cbd2cde65bbb6c34bec1af80fd0a0dda605df",
+      "bytes": 130118
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
