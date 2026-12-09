@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7e8f78030c60b931b130bda96a09ff99e0c33eef",
-  "editorRevision": "7e8f78030c60b931b130bda96a09ff99e0c33eef",
+  "qualifiedBase": "e8cd79c8a898c51025d3cd0d182410e913562733",
+  "editorRevision": "e8cd79c8a898c51025d3cd0d182410e913562733",
   "files": [
     {
       "path": "index.html",
@@ -8961,8 +8961,8 @@
     },
     {
       "path": "src/lib/library/bulkIngestRead.ts",
-      "sha256": "c27f463edd313f95d24c39391f71654b7b1037c101f430f2df6031a929becaa0",
-      "bytes": 18793
+      "sha256": "117d9e400086c6c8a46ee1c915aa9a88d93000c24a4f58c668a7d753df933f86",
+      "bytes": 19119
     },
     {
       "path": "src/lib/library/bulkIngestSummary.ts",
