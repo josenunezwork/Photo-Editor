@@ -233,7 +233,7 @@ it('Stop during a Retry puts the photo back to its error with Retry', async () =
   expect(storage.calls.get('tile-2')).toBe(3);
 });
 
-it('a skip clicked during a Retry stays skipped when the retry lands; a typed one is refused then', async () => {
+it('round 11: a skip, clicked or typed, is refused while a Retry runs; once it lands the skip applies', async () => {
   const hold = gate();
   storage.composite = async (id, call) => {
     if (id === 'tile-2' && call === 1) throw new Error('read failed');
@@ -247,16 +247,16 @@ it('a skip clicked during a Retry stays skipped when the retry lands; a typed on
   let accepted = 0;
   await act(async () => { expect(await result.current.handleFollowUp('skip #2', () => { accepted += 1; })).toBe(true); });
   expect(accepted).toBe(0);
-  expect(result.current.view.tiles[1]!.skipped).toBe(false);
   act(() => result.current.toggleSkipTile('photo-2'));
-  expect(result.current.view.tiles[1]).toMatchObject({ skipped: true, checked: false });
-  const skipNote = result.current.view.tiles[1]!.note;
+  expect(result.current.view.tiles[1]!.skipped).toBe(false);
 
   await act(async () => {
     hold.open();
     await new Promise(resolve => setTimeout(resolve, 30));
   });
-  expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', skipped: true, checked: false, note: skipNote });
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', skipped: false });
+  act(() => result.current.toggleSkipTile('photo-2'));
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', skipped: true, checked: false });
 });
 
 it('a retried photo gets the same blur check as the rest of the set', async () => {
@@ -354,7 +354,7 @@ it('Stop during a Retry puts the photo back to its error at once, while its read
   expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', afterUrl: landed.afterUrl, note: landed.note });
 });
 
-it('a skip clicked during a Retry that then fails keeps its skip note', async () => {
+it('round 11: a skip clicked during a Retry that then fails is refused; the photo shows its error with Retry', async () => {
   const hold = gate();
   storage.composite = async (id, call) => {
     if (id === 'tile-2' && call === 1) throw new Error('read failed');
@@ -369,14 +369,13 @@ it('a skip clicked during a Retry that then fails keeps its skip note', async ()
   act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
   await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
   act(() => result.current.toggleSkipTile('photo-2'));
-  const skipNote = result.current.view.tiles[1]!.note;
-  expect(result.current.view.tiles[1]).toMatchObject({ skipped: true });
+  expect(result.current.view.tiles[1]).toMatchObject({ skipped: false });
 
   await act(async () => {
     hold.open();
     await new Promise(resolve => setTimeout(resolve, 30));
   });
-  expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', skipped: true, checked: false, note: skipNote });
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', skipped: false, checked: false, prepRetry: true });
 });
 
 const failSecondFirstRead = () => {

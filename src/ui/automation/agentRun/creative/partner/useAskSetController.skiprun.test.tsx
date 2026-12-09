@@ -268,7 +268,7 @@ it('chat "skip #2" on a queued photo keeps its queue note for Include', async ()
   expect(result.current.view.tiles[1]).toMatchObject({ status: 'needs-engine', skipped: false, note: COPY.noteWaitingForEngine });
 });
 
-it('round 7 → 10: chat "skip #2" sent while a follow-up renders is refused; the skip clicked instead holds Photo 2 out of Run', async () => {
+it('round 7 → 11: "skip #2", the click and Run are refused while a follow-up renders; the skip clicked after holds Photo 2 out of Run', async () => {
   // Photo 1 has an on-device draft (its source alpha is the cutout); photos 2 and 3 are scenes for the engine.
   storage.composite = id => (id === 'tile-1'
     ? Uint8Array.from({ length: 1600 }, (_, i) => {
@@ -359,15 +359,19 @@ it('round 7 → 10: chat "skip #2" sent while a follow-up renders is refused; th
   // Refused, never accepted: no bubble, and the photo is not skipped behind the person's back later.
   expect(sent).toEqual([]);
   expect(result.current.view.tiles[1]!.skipped).toBe(false);
+  // Round 11: the click and the Run are refused too while the words render (one change at a time).
   act(() => result.current.toggleSkipTile(result.current.view.tiles[1]!.id));
-  expect(result.current.view.tiles[1]!.skipped).toBe(true);
-
+  expect(result.current.view.tiles[1]!.skipped).toBe(false);
   await act(() => result.current.startEngine(askSetEngineConsentKey(setup, workerStatus)));
-  expect(proposedAssetNames).not.toContain('Photo 2');
+  expect(proposedAssetNames).toEqual([]);
   release();
   await act(async () => { await warmer; expect(await skip).toBe(true); });
-  expect(result.current.view.tiles[1]!.skipped).toBe(true);
   expect(sent).toEqual(['f0:Updated #1 (make it warmer).']);
+  // Once the words land, the skip clicked holds Photo 2 out of Run.
+  act(() => result.current.toggleSkipTile(result.current.view.tiles[1]!.id));
+  expect(result.current.view.tiles[1]!.skipped).toBe(true);
+  await act(() => result.current.startEngine(askSetEngineConsentKey(setup, workerStatus)));
+  expect(proposedAssetNames).not.toContain('Photo 2');
 });
 
 // ── Round 9 → 10: a relative skip sent while a change renders ──────────────

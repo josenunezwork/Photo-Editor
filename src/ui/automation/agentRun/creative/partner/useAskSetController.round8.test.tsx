@@ -256,7 +256,15 @@ it('round 8: every path that resets the set, and Stop, goes through beginSetLife
   // Markers outside any useCallback (an effect, a bare function) would escape this check: there are none.
   const firstCallback = callbacks[0]!.start;
   for (const marker of markers) expect(marker.test(source.slice(0, firstCallback)), String(marker)).toBe(false);
-  expect([...paths].sort()).toEqual(['close', 'retire', 'runPreparation', 'stop']);
+  expect([...paths].sort()).toEqual(['close', 'retire', 'runPreparation', 'stop', 'tearDownReplacedSet']);
+  // Round 11: the old set's teardown lives in one function, called from one place: runPreparation's commit point,
+  // after its lifecycle moment and after its first read, so a new set stopped before then leaves the old set as it was.
+  paths.delete('tearDownReplacedSet');
+  const teardownCalls = callbacks.filter((_, index) => /\btearDownReplacedSet\(/u.test(bodyOf(index))).map(callback => callback.name);
+  expect(teardownCalls).toEqual(['runPreparation']);
+  const prepBody = bodyOf(callbacks.findIndex(callback => callback.name === 'runPreparation'));
+  expect(prepBody.match(/\btearDownReplacedSet\(/gu)).toHaveLength(1);
+  expect(prepBody.indexOf('tearDownReplacedSet(')).toBeGreaterThan(prepBody.indexOf('await refsWithLibraryThumbnailDataUrls'));
   for (const name of paths) {
     const index = callbacks.findIndex(callback => callback.name === name);
     const body = bodyOf(index);

@@ -169,18 +169,17 @@ it('round 7 → 10: "skip #2" typed while a follow-up renders is refused; sent o
   expect(hook.result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
 });
 
-it('round 7 → 10: a skip clicked while words render still wins over them', async () => {
+it('round 7 → 11: a skip clicked while words render is refused; the words reach every photo', async () => {
   const hook = await openSet('make every photo brighter', 2);
   const renders = holdFollowUpRenders();
   let a!: Promise<boolean>;
   act(() => { a = hook.result.current.handleFollowUp('make them all warmer'); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
   act(() => hook.result.current.toggleSkipTile('photo-2'));
-  expect(hook.result.current.view.tiles[1]!.skipped).toBe(true);
+  expect(hook.result.current.view.tiles[1]!.skipped).toBe(false);
   renders.release();
   await act(async () => { await a; });
-  // The words still reach #2's draft through the log; the click made after them is not undone by them.
-  expect(hook.result.current.view.tiles[1]).toMatchObject({ skipped: true, checked: false, note: COPY.noteSkippedManual });
+  expect(hook.result.current.view.tiles[1]).toMatchObject({ skipped: false, checked: true });
   expect(hook.result.current.view.tiles[1]!.warmthScore).toBe(hook.result.current.view.tiles[0]!.warmthScore);
   expect(hook.result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
 });

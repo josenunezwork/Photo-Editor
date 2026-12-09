@@ -336,9 +336,8 @@ it.each(WINDOW_PATHS)('round 9: messages and Retry sent while %s prepares the ne
   });
   act(() => { expect(hook.result.current.retryTile('photo-3')).toBe(false); });
   act(() => hook.result.current.toggleSkipTile('photo-1'));
-  expect(warmer.sent).toEqual([COPY.replyNewSetPreparing]);
-  expect(skip.sent).toEqual([COPY.replyNewSetPreparing]);
-  expect(keep.sent).toEqual([COPY.replyNewSetPreparing]);
+  // Round 11: refused under the one busy rule, unrecorded (the composer keeps the text), as during any change.
+  expect([warmer.accepted, skip.accepted, keep.accepted]).toEqual([0, 0, 0]);
   expect(hook.result.current.view.tiles.map(tile => [tile.id, tile.skipped, tile.note])).toEqual(oldTiles);
   thumbs.hold = null;
   held.open();

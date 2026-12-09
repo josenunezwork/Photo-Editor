@@ -42,8 +42,15 @@ vi.mock('@/lib/library/libraryDb', async importOriginal => {
   };
 });
 
+/** The cutout runtime's warm-up a background set waits on before its first photo; a step can hold it. */
+const warmUp = vi.hoisted(() => ({ hold: null as Promise<void> | null, waiting: 0 }));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
-  warmSubjectCutoutRuntime: async () => undefined,
+  warmSubjectCutoutRuntime: async () => {
+    if (warmUp.hold) {
+      warmUp.waiting += 1;
+      await warmUp.hold;
+    }
+  },
   computeSubjectCutout: async () => null,
 }));
 
@@ -86,6 +93,7 @@ const setPhotoCount = (count: number, titles?: readonly string[]) => {
 
 beforeEach(() => {
   thumbs.hold = null;
+  warmUp.hold = null;
   storage.composite = null;
   storage.calls.clear();
   useAgentWorkspaceStore.setState({ projectScopeId: null });
@@ -271,10 +279,13 @@ it('finding 5: a photo skipped while its Retry runs does not keep undone words a
   await act(() => hook.result.current.handleFollowUp('make them all warmer'));
   act(() => { expect(hook.result.current.retryTile(hook.result.current.view.tiles[1]!.id)).toBe(true); });
   await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
-  // Round 10: a typed message is refused while the Retry runs; the skip is clicked.
+  // Round 11: a skip, typed or clicked, is refused while the Retry runs; it is clicked once the Retry lands.
   act(() => hook.result.current.toggleSkipTile('photo-2'));
+  expect(hook.result.current.view.tiles[1]!.skipped).toBe(false);
   read.open();
-  await waitFor(() => expect(hook.result.current.view.tiles[1]).toMatchObject({ status: 'ready', skipped: true }));
+  await waitFor(() => expect(hook.result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  act(() => hook.result.current.toggleSkipTile('photo-2'));
+  expect(hook.result.current.view.tiles[1]!.skipped).toBe(true);
   await act(() => hook.result.current.handleFollowUp('undo that'));
   expect(hook.result.current.view.tiles[0]!.warmthScore).toBe(0);
   await retryAndLand(hook, 2);
@@ -482,6 +493,10 @@ it('round 6 low: a failed photo placeholder sharpness stays out of the set media
 // reads its thumbnails, and while the set run analyses a photo. After every step nothing is left preparing and a
 // closed set stays closed; at the end every ready, unskipped photo equals a never-failed photo given exactly
 // wordsFor(ordinal, log): no ready photo shows words different from what it rendered.
+// Round 11 adds: Stop, close and a new set during a new set's thumbnail read and during a background set's early
+// warm-up (tiles preparing, no photo read yet); a Stop during the read leaves the old set exactly as it was; every
+// Retry shown after those events, clicked, prepares the photo; and no click (Keep, Keep All, Undo, Retry, skip,
+// the checkbox, Run) runs while a change is in progress: each is refused with one line and changes nothing.
 
 type Verb = 'warmer' | 'darker';
 
@@ -540,12 +555,13 @@ const SEEDS = Array.from({ length: 32 }, (_, i) => 1009 + i * 7919);
 /** How often each race the property must survive was reached, across every seed. */
 const reached = {
   refusedWhileRendering: 0, refusedWhileRetrying: 0, clickWhileRendering: 0, stopWhileRendering: 0, closeWhileRendering: 0,
-  newWhileRendering: 0, scopeWhileRendering: 0, reuseWhileRendering: 0, stopDuringRead: 0, closeDuringRead: 0,
+  newWhileRendering: 0, scopeWhileRendering: 0, reuseWhileRendering: 0, stopDuringRead: 0, closeDuringRead: 0, newDuringRead: 0,
+  stopDuringWarmUp: 0, closeDuringWarmUp: 0, newDuringWarmUp: 0, shownRetriesProbed: 0,
   stopDuringAnalysis: 0, stoppedPhotosRetried: 0, retries: 0, allFailedSets: 0, undoThat: 0, compared: 0,
 };
 
-const STEP_KINDS = ['all', 'all', 'one', 'one', 'undo', 'undo', 'undo', 'undoN', 'skip', 'include', 'retry', 'retry', 'busy', 'busy',
-  'stop', 'close', 'new', 'scope', 'reuse', 'stopRead', 'closeRead', 'stopAnalysis'] as const;
+const STEP_KINDS = ['all', 'all', 'one', 'one', 'undo', 'undo', 'undo', 'undoN', 'skip', 'include', 'retry', 'retry', 'retry', 'retry', 'busy', 'busy',
+  'stop', 'close', 'new', 'scope', 'reuse', 'stopRead', 'closeRead', 'newRead', 'stopAnalysis', 'stopWarm', 'closeWarm', 'newWarm'] as const;
 
 async function runProperty(seed: number) {
   const rand = mulberry32(seed);
@@ -612,6 +628,55 @@ async function runProperty(seed: number) {
     expect(accepted, fail(`"${text}" sent while busy was accepted`)).toBe(0);
     expect(unrecorded.filter(line => line === COPY.replyChangeInProgress).length, fail(`"${text}" got no refusal line`)).toBe(refusalsBefore + 1);
     expect(tilesSnapshot(), fail(`"${text}" sent while busy changed the tiles`)).toBe(before);
+  };
+
+  /** No action runs while busy: a click (Keep, Keep All, Undo, Retry, skip, the checkbox, Run) is refused with one line. */
+  const clickRefused = async (n: number) => {
+    const id = view().tiles[n - 1]!.id;
+    const action = pick(['keep', 'keepAll', 'undo', 'retry', 'skip', 'check', 'run'] as const);
+    trace.push(`click ${action} #${n} (refused)`);
+    const before = tilesSnapshot();
+    const refusalsBefore = unrecorded.filter(line => line === COPY.replyChangeInProgress).length;
+    await act(async () => {
+      if (action === 'keep') await hook.result.current.keepTile(id);
+      if (action === 'keepAll') await hook.result.current.keepAll();
+      if (action === 'undo') await hook.result.current.undoTile(id);
+      if (action === 'retry') expect(hook.result.current.retryTile(id), fail('Retry ran while busy')).toBe(false);
+      if (action === 'skip') hook.result.current.toggleSkipTile(id);
+      if (action === 'check') hook.result.current.toggleChecked(id, !view().tiles[n - 1]!.checked);
+      if (action === 'run') await hook.result.current.startEngine('consent');
+    });
+    expect(unrecorded.filter(line => line === COPY.replyChangeInProgress).length, fail(`${action} while busy got no refusal line`))
+      .toBe(refusalsBefore + 1);
+    expect(tilesSnapshot(), fail(`${action} while busy changed the tiles`)).toBe(before);
+  };
+
+  /** Every Retry shown, clicked, prepares the photo: it never sits refused or stuck. */
+  const probeShownRetries = async (step: string) => {
+    for (const tile of view().tiles) {
+      if (tile.status !== 'error' || !tile.prepRetry || tile.skipped) continue;
+      reached.shownRetriesProbed += 1;
+      reached.retries += 1;
+      if (tile.note === COPY.noteStoppedDraft) reached.stoppedPhotosRetried += 1;
+      act(() => { expect(hook.result.current.retryTile(tile.id), fail(`a Retry shown after ${step} was refused`)).toBe(true); });
+      await waitFor(() => expect(view().tiles.find(item => item.id === tile.id)!.status, fail(`Retry after ${step}`)).not.toMatch(/preparing|error/u));
+    }
+  };
+
+  /** Starts a background set whose cutout warm-up is held (its tiles show preparing); returns its promise and the gate. */
+  const startHeldWarm = async () => {
+    const warmGate = gate();
+    const waitingBefore = warmUp.waiting;
+    warmUp.hold = warmGate.opened;
+    let preparation!: Promise<void>;
+    act(() => { preparation = hook.result.current.startSetDraft(request('make all the photos consistent on a pure white background', count)); });
+    await waitFor(() => expect(warmUp.waiting).toBe(waitingBefore + 1));
+    expect(view().tiles.every(tile => tile.status === 'preparing'), fail('tiles show preparing during the warm-up')).toBe(true);
+    return { preparation, release: async () => {
+      warmUp.hold = null;
+      warmGate.open();
+      await act(() => preparation);
+    } };
   };
 
   /** Sends words with their first follow-up render held; reports whether a render was actually held. */
@@ -689,7 +754,7 @@ async function runProperty(seed: number) {
       if (eligible.length === 0) continue;
       const tile = pick(eligible);
       const stopped = tile.note === COPY.noteStoppedDraft;
-      const during = rand() < 0.5;
+      const during = rand() < 0.7;
       trace.push(`retry #${tile.ordinal}${during ? ' (message sent while it retries)' : ''}`);
       reached.retries += 1;
       if (stopped) reached.stoppedPhotosRetried += 1;
@@ -701,6 +766,7 @@ async function runProperty(seed: number) {
         await waitFor(() => expect(storage.calls.get(tile.id.replace('photo-', 'tile-'))).toBe(callsBefore + 1));
         await sendRefused(anyMessage());
         reached.refusedWhileRetrying += 1;
+        if (rand() < 0.5) await clickRefused(pick(ordinals));
         reads.delete(tile.id.replace('photo-', 'tile-'));
         read.open();
       }
@@ -713,13 +779,9 @@ async function runProperty(seed: number) {
       if (run.held) {
         await sendRefused(anyMessage());
         reached.refusedWhileRendering += 1;
-        if (rand() < 0.5) {
-          const n = pick(ordinals);
-          if (!skippedNow(n)) {
-            act(() => hook.result.current.toggleSkipTile(view().tiles[n - 1]!.id));
-            reached.clickWhileRendering += 1;
-            trace.push(`click skip #${n}`);
-          }
+        if (rand() < 0.7) {
+          await clickRefused(pick(ordinals));
+          reached.clickWhileRendering += 1;
         }
       }
       await run.release();
@@ -764,6 +826,42 @@ async function runProperty(seed: number) {
         if (run.held) reached.reuseWhileRendering += 1;
         await run.release();
       }
+    } else if (kind === 'newRead') {
+      // A second new set while the first still reads: the first never shows, the second commits.
+      trace.push('new set, another new set during its thumbnail read');
+      const prep = await startHeldRead();
+      let second!: Promise<void>;
+      act(() => { second = hook.result.current.startSetDraft(brighter(count)); });
+      await prep.release();
+      await act(() => second);
+      reached.newDuringRead += 1;
+      newSet();
+      expect(view().open, fail('the second new set did not show')).toBe(true);
+    } else if (kind === 'stopWarm' || kind === 'closeWarm' || kind === 'newWarm') {
+      // Stop, close or a new set while a background set's tiles show preparing and its cutout runtime warms up.
+      trace.push(`background set, ${kind.replace('Warm', '')} during its warm-up`);
+      const prep = await startHeldWarm();
+      if (kind === 'stopWarm') {
+        act(() => hook.result.current.stop());
+        await prep.release();
+        reached.stopDuringWarmUp += 1;
+        expect(view().tiles.every(tile => tile.status === 'error' && tile.prepRetry), fail('photos Stop left during the warm-up offer Retry')).toBe(true);
+        await probeShownRetries(kind);
+      } else if (kind === 'closeWarm') {
+        act(() => hook.result.current.close());
+        await prep.release();
+        reached.closeDuringWarmUp += 1;
+        expect(view().open, fail('a set closed during its warm-up reopened')).toBe(false);
+      } else {
+        let next!: Promise<void>;
+        act(() => { next = hook.result.current.startSetDraft(brighter(count)); });
+        await prep.release();
+        await act(() => next);
+        reached.newDuringWarmUp += 1;
+      }
+      // The sequence goes on with a brighter set, as the oracle is.
+      if (kind !== 'newWarm') await act(() => hook.result.current.startSetDraft(brighter(count)));
+      newSet();
     } else if (kind === 'stopRead' || kind === 'closeRead') {
       trace.push(kind === 'stopRead' ? 'new set, Stop during its thumbnail read' : 'new set, close during its thumbnail read');
       const before = tilesSnapshot();
@@ -772,10 +870,11 @@ async function runProperty(seed: number) {
       await prep.release();
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
       if (kind === 'stopRead') {
-        // The new set never showed; the old set stays, unlocked, its log unchanged.
+        // The new set never showed; the old set stays, unlocked, its log unchanged, and its Retry still runs.
         reached.stopDuringRead += 1;
         expect(view().open, fail('Stop during the read closed the set')).toBe(true);
         expect(tilesSnapshot(), fail('Stop during the read changed the old tiles')).toBe(before);
+        if (rand() < 0.5) await probeShownRetries(kind);
       } else {
         reached.closeDuringRead += 1;
         expect(view().open, fail('a set closed during its read reopened')).toBe(false);
@@ -826,16 +925,17 @@ it.each(SEEDS)('property (seed %i): one change at a time; Stop and close at rand
 }, 60_000);
 
 it('the property sequences refused messages while words rendered and while a Retry ran', () => {
-  console.info(`refused while rendering: ${reached.refusedWhileRendering}, while retrying: ${reached.refusedWhileRetrying}, skip clicks while rendering: ${reached.clickWhileRendering}`);
+  console.info(`refused while rendering: ${reached.refusedWhileRendering}, while retrying: ${reached.refusedWhileRetrying}, refused clicks while rendering: ${reached.clickWhileRendering}`);
   expect(reached.refusedWhileRendering).toBeGreaterThanOrEqual(5);
   expect(reached.refusedWhileRetrying).toBeGreaterThanOrEqual(3);
   expect(reached.clickWhileRendering).toBeGreaterThanOrEqual(2);
 });
 
 it('the property sequences hit Stop and close while words rendered, during a new set\'s read and during analysis', () => {
-  console.info(`stop/close/new/scope/reuse while rendering: ${reached.stopWhileRendering}/${reached.closeWhileRendering}/${reached.newWhileRendering}/${reached.scopeWhileRendering}/${reached.reuseWhileRendering}; stop/close during read: ${reached.stopDuringRead}/${reached.closeDuringRead}; stop during analysis: ${reached.stopDuringAnalysis}`);
+  console.info(`stop/close/new/scope/reuse while rendering: ${reached.stopWhileRendering}/${reached.closeWhileRendering}/${reached.newWhileRendering}/${reached.scopeWhileRendering}/${reached.reuseWhileRendering}; stop/close/new during read: ${reached.stopDuringRead}/${reached.closeDuringRead}/${reached.newDuringRead}; stop/close/new during warm-up: ${reached.stopDuringWarmUp}/${reached.closeDuringWarmUp}/${reached.newDuringWarmUp}; shown Retries probed: ${reached.shownRetriesProbed}; stop during analysis: ${reached.stopDuringAnalysis}`);
   for (const key of ['stopWhileRendering', 'closeWhileRendering', 'newWhileRendering', 'scopeWhileRendering', 'reuseWhileRendering',
-    'stopDuringRead', 'closeDuringRead', 'stopDuringAnalysis'] as const) {
+    'stopDuringRead', 'closeDuringRead', 'newDuringRead', 'stopDuringWarmUp', 'closeDuringWarmUp', 'newDuringWarmUp', 'shownRetriesProbed',
+    'stopDuringAnalysis'] as const) {
     expect(reached[key], key).toBeGreaterThanOrEqual(2);
   }
 });

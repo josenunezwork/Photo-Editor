@@ -663,6 +663,17 @@ export function withdrawSetFollowUpWords(entry: SetFollowUpLogEntry): void {
   entry.undone = true;
 }
 
+/**
+ * The photos "undo that" would take words back from now: those the newest live entry applies to (of `count`
+ * photos), read from the log as it stands, never from a snapshot taken when the words were given. Null when no
+ * words are in effect.
+ */
+export function newestLiveSetFollowUpOrdinals(log: SetFollowUpLog, count: number): number[] | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entryIsLive) ?? null;
+  if (!newest) return null;
+  return Array.from({ length: count }, (_, i) => i + 1).filter(ordinal => entryAppliesTo(newest, ordinal));
+}
+
 /** "undo that": marks the newest live entry undone. Returns it, or null when no words are in effect. */
 export function undoNewestSetFollowUp(log: SetFollowUpLog): SetFollowUpLogEntry | null {
   const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entryIsLive) ?? null;

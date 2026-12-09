@@ -99,6 +99,7 @@ export const ASK_SET_REVIEW_COPY = {
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
   notePreparing: 'Measuring photo…',
   noteStoppedDraft: 'Stopped before this draft was finished. Retry to finish it.',
+  noteStoppedNoRetry: 'Stopped before this photo was prepared.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
   noteMatteUncertain: 'Check the edges against the original before keeping.',
   noteMoreThanOneProduct: 'Needs a check: more than one product',

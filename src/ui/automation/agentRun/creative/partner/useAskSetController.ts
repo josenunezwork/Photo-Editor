@@ -13,6 +13,7 @@ import {
 import {
   appendSetFollowUpWords,
   emptySetFollowUpLog,
+  newestLiveSetFollowUpOrdinals,
   resolveSetFollowUp,
   undoNewestSetFollowUp,
   undoNewestSetFollowUpFor,
@@ -240,6 +241,11 @@ interface InternalTileData {
   queuedNote?: string;
   /** Why this photo has no draft, shown again when a skipped error photo is included. */
   errorNote?: string;
+  /**
+   * The point the person chose the product with, stored when the point fix lands: a Retry cuts the photo again
+   * from it, so the retried draft is the photo the person made, not the automatic cutout.
+   */
+  chosenPoint?: { readonly point: { readonly x: number; readonly y: number }; readonly faceOverridden: boolean };
   defaultNote: string;
 }
 
@@ -262,18 +268,30 @@ function setSharpnessMedian(internals: Iterable<{ readonly sharpnessScore: numbe
   return scores.length > 0 ? scores[Math.floor(scores.length / 2)]! : 100;
 }
 
-/** What one set preparation run resolved once; a preparation Retry reuses it for one photo. */
+/** What a set run loads before its first photo: the cutout runtime, the tone planner and the reference look. */
+interface AskSetPrepInputs {
+  readonly segmentationMod: typeof import('@/ui/projects/marketplace-batch-lazy/subjectCutout') | null;
+  readonly toneMatchMod: typeof import('@/lib/marketplace/toneMatch') | null;
+  readonly referenceProfile: ReferenceLookProfile | null;
+  readonly unchangedReferenceTileId: string | null;
+}
+
+/**
+ * One set preparation run's shared inputs; a preparation Retry reuses it for one photo. It exists before any tile
+ * shows as preparing, so every photo Stop leaves unprepared can be retried: `inputs` is filled once the run has
+ * loaded them, and a Retry that comes first loads them itself with `loadInputs`.
+ */
 interface AskSetPrepContext {
   /** The run this context belongs to; a newer run (or Stop) aborts it. */
   readonly abort: AbortController;
   readonly compiled: AskSetCompiledIntent;
   readonly project: LibraryProject | null;
   readonly targets: readonly AskSetPrepTarget[];
-  readonly segmentationMod: typeof import('@/ui/projects/marketplace-batch-lazy/subjectCutout') | null;
-  readonly toneMatchMod: typeof import('@/lib/marketplace/toneMatch') | null;
   readonly toneBounds: { readonly matchWhiteBalance: boolean; readonly scope: AskSetCompiledIntent['toneScope'] };
-  readonly referenceProfile: ReferenceLookProfile | null;
-  readonly unchangedReferenceTileId: string | null;
+  inputs: AskSetPrepInputs | null;
+  readonly loadInputs: (signal: AbortSignal) => Promise<AskSetPrepInputs | null>;
+  /** The settle pass ran: every reached sibling carries the set's final tone target and its tone note. */
+  toneSettled: boolean;
   readonly collectedToneSamples: ProductToneSample[];
   readonly provisionalAdjustments: Map<string, ImageToneAdjustment>;
   readonly patchTile: (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => void;
@@ -571,8 +589,12 @@ function toneAgainstFrozenSet(
   const bounds = { matchWhiteBalance: intent.toneMatch === 'full', scope: intent.toneScope };
   if (intent.toneScope !== 'whole-set') {
     const reference = frozen.find(item => item.id === sample.id);
-    // A photo that failed before analysis has no frozen sample: it keeps its own group, as a never-failed photo would.
-    const tagged = { ...sample, productGroup: reference ? reference.productGroup : sample.productGroup, excludeFromTargets: true };
+    if (!reference) {
+      // A photo that failed before analysis has no frozen sample: it joins its own group's targets, as a
+      // never-failed photo would, so a two-photo group is matched rather than left with no peer.
+      return planSetToneMatch([...frozen, sample], bounds).adjustments.get(sample.id) ?? null;
+    }
+    const tagged = { ...sample, productGroup: reference.productGroup, excludeFromTargets: true };
     // Keep the original sample in the references while measuring the repaired foreground against them.
     const replacementId = sample.id + ':repair';
     const adjusted = planSetToneMatch([...frozen, { ...tagged, id: replacementId }], bounds).adjustments.get(replacementId);
@@ -849,11 +871,15 @@ export function useAskSetController(options: {
   const markDraftNotUpdated = useCallback((tileId: string, note: string) => {
     const internal = internalMapRef.current.get(tileId);
     if (!internal) return;
-    internal.prepFailed = true;
-    internal.errorNote = note;
     internal.revision += 1;
+    // Retry is offered only when it can run: the set's prep context must hold this photo. A photo Stop reached
+    // before any run could prepare it (a set still asking which photo is the reference) is plainly stopped.
+    const retryable = Boolean(prepContextRef.current?.targets.some(target => target.id === tileId));
+    const shown = retryable ? note : COPY.noteStoppedNoRetry;
+    internal.prepFailed = retryable;
+    internal.errorNote = shown;
     commitTiles(current => current.map(item => item.id === tileId ? {
-      ...item, status: 'error', checked: false, prepRetry: true, busyAction: null, note: item.skipped ? item.note : note,
+      ...item, status: 'error', checked: false, prepRetry: retryable, busyAction: null, note: item.skipped ? item.note : shown,
     } : item));
   }, [commitTiles]);
   const keepAbortRef = useRef<AbortController | null>(null);
@@ -896,10 +922,17 @@ export function useAskSetController(options: {
   /** The review's follow-up words, append-only; every draft reads its words from here with `wordsFor`. */
   const followUpLogRef = useRef<SetFollowUpLog>(emptySetFollowUpLog());
   /**
+   * What the newest change was: words (then "undo that" names the photos the newest live log entry applies to,
+   * read from the log as it stands) or a Keep (then it names the photos kept).
+   */
+  const lastChangeKindRef = useRef<'words' | 'keep' | null>(null);
+  /**
    * Set from the moment a new set or scope commits until its tiles show. The old tiles are still on screen then,
    * but they are locked: typed messages, per-photo actions and Retry are refused, never applied to them.
    */
   const newSetPendingRef = useRef<object | null>(null);
+  /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
+  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null } | null>(null);
   /**
    * The typed message running now, if any. One change at a time: while it (or Keep All, a Run, a point fix or a
    * Retry) is in progress, a new message is refused at once, never queued. Stop aborts it.
@@ -930,7 +963,10 @@ export function useAskSetController(options: {
     followUpTurnRef.current?.abort();
     followUpTurnRef.current = null;
     if (event !== 'stop') skipTogglesRef.current.clear();
-    if (event !== 'prepare') newSetPendingRef.current = null;
+    if (event !== 'prepare') {
+      newSetPendingRef.current = null;
+      bindingBeforeNewSetRef.current = null;
+    }
   }, []);
 
   const currentTargetProjectId = useCallback((): string | null => {
@@ -970,6 +1006,108 @@ export function useAskSetController(options: {
     }
   }, []);
 
+  const intentRef = useRef(intent);
+  intentRef.current = intent;
+  /**
+   * Ends every change in progress on the set on screen, as Stop does, and leaves nothing half-done: a photo the set
+   * run (or a Retry) had not prepared and a photo a stopped message had not redrafted show their error with Retry.
+   * Engine runs are not touched here. Stop calls it; so does a new set at its lifecycle moment, so that a new set
+   * stopped before its tiles show leaves the old set as a Stop would have.
+   */
+  const haltSetChanges = useCallback((turnRunning: boolean) => {
+    // A tone-matching run stopped before its settle pass leaves its reached drafts on the run's provisional
+    // targets, each matched to a different partial median: none of them is finished.
+    const ctx = prepContextRef.current;
+    const unsettledRun = Boolean(ctx && prepAbortRef.current === ctx.abort && !ctx.abort.signal.aborted
+      && ctx.compiled.toneMatch !== 'none' && !ctx.toneSettled);
+    prepAbortRef.current?.abort();
+    abortPrepRetries();
+    keepAbortRef.current?.abort();
+    fixAbortRef.current?.abort();
+    markPreparing(false);
+    setKeepingAll(false);
+    setKeepProgress(null);
+    const activeIntent = intentRef.current;
+    for (const tile of tilesRef.current) {
+      const internal = internalMapRef.current.get(tile.id);
+      if (!internal || isTileFrozen(tile.id) || tile.busyAction !== null) continue;
+      // A Retry still running has already shown its own error (its abort, above); these are the run's unreached photos.
+      if (tile.status === 'preparing' || (unsettledRun && tile.status === 'ready' && internal.drafted)) {
+        markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
+        continue;
+      }
+      if (!turnRunning || !activeIntent || tile.status !== 'ready' || !internal.drafted || tile.isReferenceSource) continue;
+      const words = wordsFor(internal.ordinal, followUpLogRef.current);
+      if (sameWords(words, internal.steerWords)) continue;
+      const candidate: AskSetReplanTileData = { ...internal, steerWords: words };
+      compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
+      if (JSON.stringify(candidate.operations) === JSON.stringify(internal.operations)) {
+        // The words change nothing on this photo: its draft just records them, as syncTileWords does.
+        internal.steerWords = words;
+        internal.undoDraftStack = candidate.undoDraftStack;
+        continue;
+      }
+      markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
+    }
+  }, [abortPrepRetries, isTileFrozen, markDraftNotUpdated, markPreparing]);
+
+  /**
+   * The one place a new set tears the old one down: called only at the commit point, when the new set's tiles
+   * replace the old ones. Until then the old set keeps its engine runs, its one spend assignment and spend line,
+   * its open engine questions and its Retry context, so a new set stopped or closed during its first read leaves
+   * the old set exactly as it was.
+   */
+  const tearDownReplacedSet = useCallback((preserveKept: boolean) => {
+    engineValidityEpochRef.current += 1;
+    abortEngineRuns(engineAbortsRef.current);
+    for (const controller of engineControllersRef.current) controller.dispose();
+    engineControllersRef.current.clear();
+    enginePollFenceRef.current += 1;
+    setEngineRunning(false);
+    setEngineStarted(false);
+    setEngineSpend(null);
+    setEngineSpendUnavailable(false);
+    clearPendingEngineReply();
+    abortPrepRetries();
+    prepContextRef.current = null;
+    prepSettledSharpRef.current = null;
+    pendingReferenceRef.current = null;
+    if (!preserveKept) keptRecordsRef.current.clear();
+    revokeAllUrls(preserveKept);
+    // Fences off anything of the old set still in flight (an Undo, an engine update): it lands on nothing.
+    reviewRevisionRef.current += 1;
+    internalMapRef.current.clear();
+    followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
+    followUpLogRef.current = emptySetFollowUpLog();
+    lastChangeKindRef.current = null;
+    referenceProfileRef.current = null;
+    frozenToneSamplesRef.current = [];
+    frozenToneTargetRef.current = null;
+    setInspection(null);
+    setStorageNotice(null);
+  }, [abortPrepRetries, clearPendingEngineReply, revokeAllUrls]);
+
+  /**
+   * One change at a time, for every action that changes the set (a typed message, Keep, Keep All, Run, a point fix,
+   * Retry, skip/include, the checkbox, Undo): while a new set or scope is pending, the set is preparing, a typed
+   * message runs, Keep All runs, a Run dispatches, a Retry runs, or a photo is being kept, undone or fixed, the
+   * action is refused with one plain line and changes nothing. One exception, named by `engineKeep`: keeping an
+   * engine draft while the engine run that made it is still dispatching other photos. Each photo lands as it
+   * finishes and is kept as it comes; the engine's own source gate orders that Keep after the run's reads.
+   */
+  const setBusy = useCallback((engineKeep = false): 'new-set' | 'change' | null => {
+    if (newSetPendingRef.current) return 'new-set';
+    return preparingRef.current || followUpTurnRef.current !== null || keepAbortRef.current !== null
+      || (engineRunActiveRef.current && !engineKeep)
+      || prepRetryAbortsRef.current.size > 0 || tilesRef.current.some(tile => tile.busyAction !== null) ? 'change' : null;
+  }, []);
+  const refuseWhileBusy = useCallback((engineKeep = false): boolean => {
+    const busy = setBusy(engineKeep);
+    if (!busy) return false;
+    captureReply()?.(busy === 'new-set' ? COPY.replyNewSetPreparing : COPY.replyChangeInProgress, false);
+    return true;
+  }, [captureReply, setBusy]);
+
   const retire = useCallback(() => {
     beginSetLifecycleEvent('retire');
     engineValidityEpochRef.current += 1;
@@ -982,6 +1120,7 @@ export function useAskSetController(options: {
     keepAbortRef.current?.abort();
     revokeAllUrls();
     internalMapRef.current.clear();
+    prepContextRef.current = null;
     commitTiles([]);
     pendingReferenceRef.current = null;
     followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
@@ -1147,7 +1286,7 @@ export function useAskSetController(options: {
     const revision = reviewRevisionRef.current;
     const engineValidityEpoch = engineValidityEpochRef.current;
     // A photo whose engine task is still open (asking a question) keeps that task; only photos without one start.
-    if (preparingRef.current || newSetPendingRef.current) return;
+    if (refuseWhileBusy()) return;
     const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped
       && !internalMapRef.current.get(tile.id)?.engineController);
     const words = intent ? askSetEngineWords(intent, targets) : null;
@@ -1490,7 +1629,7 @@ export function useAskSetController(options: {
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [commitTiles, intent, resolveLiveTileSource, withEngineSourceGate]);
+  }, [commitTiles, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
@@ -1500,14 +1639,20 @@ export function useAskSetController(options: {
    * against the frozen set instead of joining the provisional plan).
    */
   const prepareSetTile = useCallback(
-    async (entry: AskSetPrepTarget, ctx: AskSetPrepContext, signal: AbortSignal, mode: 'set' | 'retry'): Promise<AskSetPrepOutcome> => {
-      const {
-        compiled, project, segmentationMod, toneMatchMod, toneBounds, referenceProfile, unchangedReferenceTileId,
-        collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview,
-      } = ctx;
+    async (
+      entry: AskSetPrepTarget,
+      ctx: AskSetPrepContext,
+      inputs: AskSetPrepInputs,
+      signal: AbortSignal,
+      mode: 'set' | 'retry',
+    ): Promise<AskSetPrepOutcome> => {
+      const { compiled, project, toneBounds, collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview } = ctx;
+      const { segmentationMod, toneMatchMod, referenceProfile, unchangedReferenceTileId } = inputs;
       const internal = internalMapRef.current.get(entry.id);
       if (!internal) return 'dropped';
       internal.drafted = false;
+      // A Retry of a photo the person point-fixed cuts it again from the point they chose.
+      const chosen = mode === 'retry' ? internal.chosenPoint : undefined;
       try {
         // A Retry reads only the photo the library holds now, never the run's snapshot. A photo the library
         // replaced or removed is never drafted from the old snapshot: its draft could not be kept. While the
@@ -1527,9 +1672,10 @@ export function useAskSetController(options: {
 
         if (segmentationMod && !cutoutSeed) {
           try {
-            const cut = await cutTileSubject(segmentationMod, working, entry.id, signal);
+            const cut = await cutTileSubject(segmentationMod, working, entry.id, signal, chosen?.point);
             if (signal.aborted) return 'aborted';
             ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
+            if (chosen?.faceOverridden) hasFace = false;
           } catch {
             if (signal.aborted) return 'aborted';
           }
@@ -1545,6 +1691,7 @@ export function useAskSetController(options: {
             cutoutWidth: cutoutSeed?.workingWidth,
             cutoutHeight: cutoutSeed?.workingHeight,
             cutoutMethod,
+            ...(chosen ? { cutoutPoint: chosen.point } : {}),
             sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
             cutoutRefusalReason,
             hasFace,
@@ -1578,6 +1725,9 @@ export function useAskSetController(options: {
           };
         }
         internal.cutout = cutoutSeed;
+        // The chosen point still isolates the product: the person's choice stands, as the point fix decided it.
+        const pointLanded = Boolean(chosen && cutoutSeed && !hasFace && analyzed.matteConfidence !== 'low');
+        if (!pointLanded) internal.chosenPoint = undefined;
 
         const beforeUrl = makePngUrl(analyzed.beforePng);
 
@@ -1605,6 +1755,7 @@ export function useAskSetController(options: {
             beforeUrl,
             afterUrl: rejectedForProduct ? null : beforeUrl,
             subjectReview: rejectedForProduct ? 'scene-photo' : null,
+            productChosen: false,
             checked: false,
             skipped: !isRefSource,
             isReferenceSource: isRefSource,
@@ -1624,13 +1775,13 @@ export function useAskSetController(options: {
           && ((hasFace && !choosableFace) || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
         const chooseProduct = isProductCutout && (choosableFace || !cutoutSeed || analyzed.matteReason === 'more-than-one-product'
           || analyzed.matteReason === 'no-subject');
-        if (scene || chooseProduct) {
+        if (!pointLanded && (scene || chooseProduct)) {
           const pointable = !scene && analyzed.plainBackdrop;
           const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
           internal.defaultNote = note;
           internal.cutout = null;
           patchTile(entry.id, prev => ({
-            ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
+            ...prev, status: 'ready', beforeUrl, checked: false, hasFace, productChosen: false,
             matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
             pointRepairable: pointable,
             warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
@@ -1646,6 +1797,16 @@ export function useAskSetController(options: {
           const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
           provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
           if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
+        } else if (toneMatchMod && !ctx.toneSettled) {
+          // Stop ended the run before its settle pass: no set target exists, and the reached siblings carry the
+          // run's provisional drafts. The retried photo is matched as the run would have matched it next, from the
+          // samples the run gathered plus its own, and joins them for any later Retry.
+          const others = collectedToneSamples.filter(item => item.id !== entry.id);
+          collectedToneSamples.splice(0, collectedToneSamples.length, ...others, internal.toneSample);
+          provisionalTone = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds).adjustments.get(entry.id) ?? null;
+        } else if (toneMatchMod && pointLanded) {
+          // A point-fixed photo is planned from outside the frozen samples, exactly as its point fix planned it.
+          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, frozenToneSamplesRef.current, internal.toneSample, compiled);
         } else if (toneMatchMod) {
           // A retried photo is matched to the frozen set target exactly as its siblings were; the set is not
           // rewritten, so no other draft or kept photo moves. A photo whose render failed after it was analysed
@@ -1700,17 +1861,23 @@ export function useAskSetController(options: {
 
         const noChange = compiled.toneMatch === 'none' && !compiled.backgroundFill && operations.length === 0;
         let afterUrl = rendered.framingIssue || noChange ? null : makePngUrl(rendered.afterPng);
-        const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
+        // The chosen product reads as the point fix left it: high confidence, its point-fixed note.
+        const productChosen = pointLanded && !rendered.framingIssue;
+        if (pointLanded && !productChosen) internal.chosenPoint = undefined;
+        const framingConfidence = productChosen ? 'high' : rendered.framingIssue ? 'low' : analyzed.matteConfidence;
         if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
-        const defaultNote = analyzed.matteReason === 'more-than-one-product'
-          ? COPY.noteMoreThanOneProduct
-          : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
+        const defaultNote = productChosen
+          ? COPY.notePointFixed(describeDefaultTileNote(compiled, 'high'))
+          : analyzed.matteReason === 'more-than-one-product'
+            ? COPY.noteMoreThanOneProduct
+            : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
         internal.defaultNote = noChange ? ASK_SET_COPY.noChange : defaultNote;
         let checked = Boolean(afterUrl) && framingConfidence !== 'low';
         let deliveredNoChange = noChange;
         let toneOutcome: AskSetTileView['toneOutcome'];
-        if (mode === 'retry' && toneMatchMod && afterUrl) {
-          // The set's settle pass already ran; this photo gets the same tone note and outcome on its own.
+        if (mode === 'retry' && toneMatchMod && afterUrl && ctx.toneSettled) {
+          // The set's settle pass already ran; this photo gets the same tone note and outcome on its own. Before
+          // it ran (Stop), the photo shows its draft as its reached siblings do: no tone note, no tone outcome.
           const delivered = deliveredTileTone(internal, compiled, referenceProfile);
           internal.defaultNote = [...delivered.notes, internal.defaultNote].filter(Boolean).join(' · ');
           toneOutcome = delivered.outcome;
@@ -1731,6 +1898,7 @@ export function useAskSetController(options: {
           skipped: false,
           hasFace,
           matteConfidence: framingConfidence,
+          productChosen,
           subjectReview: framingConfidence === 'low' ? 'check-edges' : null,
           pointRepairable: isProductCutout && analyzed.plainBackdrop && !hasFace && !cutoutSeed?.sourceAlphaCutout,
           warmthScore: rendered.warmthScore,
@@ -1795,38 +1963,24 @@ export function useAskSetController(options: {
           ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
         });
       }
-      // The lifecycle moment: from here the old set is given up. The message running on it stops, its review
-      // revision moves on, its tiles are locked (preparing) and the window marker refuses messages and per-photo
-      // actions until the new tiles show, all before any read. Stop or close during the read ends the window.
+      // The lifecycle moment. The message, Keep, point fix, Retry or set run in progress on the old set ends as Stop
+      // ends it, and the window marker locks the old tiles (messages and per-photo actions are refused) until the
+      // new tiles show. Nothing of the old set's engine state or Retry context is touched here: that teardown
+      // happens only when the new tiles replace the old ones (tearDownReplacedSet below). A Stop or close during
+      // the read ends the window and leaves the old set exactly as it was.
+      const turnRunning = followUpTurnRef.current !== null;
+      const windowOpen = newSetPendingRef.current !== null;
       beginSetLifecycleEvent('prepare');
-      reviewRevisionRef.current += 1;
+      haltSetChanges(turnRunning);
       const newSetToken = {};
       newSetPendingRef.current = newSetToken;
       markPreparing(true);
-      engineValidityEpochRef.current += 1;
-      abortEngineRuns(engineAbortsRef.current);
-      for (const controller of engineControllersRef.current) controller.dispose();
-      engineControllersRef.current.clear();
-      enginePollFenceRef.current += 1;
-      setEngineRunning(false);
-      setEngineStarted(false);
-      setEngineSpend(null);
-      setEngineSpendUnavailable(false);
-      clearPendingEngineReply();
-      prepAbortRef.current?.abort();
-      abortPrepRetries();
-      keepAbortRef.current?.abort();
-      fixAbortRef.current?.abort();
-      setKeepingAll(false);
-      setKeepProgress(null);
       const abort = new AbortController();
       prepAbortRef.current = abort;
       let replyPending = false;
       abort.signal.addEventListener('abort', () => {
         if (replyPending) reply(COPY.replyPreparationStopped, false);
       }, { once: true });
-      setInspection(null);
-      setStorageNotice(null);
       const t0 = performance.now();
       const linkedLink = openDoc ? getProjectDocumentLink(openDoc.id) : null;
       const linkedProjectId = linkedLink?.projectId ?? null;
@@ -1868,7 +2022,10 @@ export function useAskSetController(options: {
 
       // The review is bound to the new set's project from this moment, not from when its tiles show: switching to
       // that project is what retires the old set, and it must not also fence the new set's first read. A project
-      // removed or rescoped during that read still retires it (and the fence after the read holds).
+      // removed or rescoped during that read still retires it (and the fence after the read holds). Stop during the
+      // read puts the old binding back (and retires the old set if it no longer belongs where the person is).
+      // A second new set during the first one's read keeps the binding from before the first: that is the set on screen.
+      if (!windowOpen) bindingBeforeNewSetRef.current = { projectId: sessionProjectIdRef.current };
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
       const rawTargets: AskSetPrepTarget[] = [];
 
@@ -1909,19 +2066,15 @@ export function useAskSetController(options: {
 
       // The tab scope reads nothing; a Stop or close before this point still ends the run here.
       if (prepAbortRef.current !== abort || abort.signal.aborted) return;
-      prepContextRef.current = null;
-      prepSettledSharpRef.current = null;
-      pendingReferenceRef.current = null;
+      // The reference-photo question is settled before the tiles show: a set that must ask has no run to retry.
+      let clarifyReference = false;
+      if (compiled.referenceLook?.target === 'current' && !referenceDocument) {
+        const selected = rawTargets.flatMap((target, index) => target.projectRefId && selectedIds.has(target.projectRefId) ? [index + 1] : []);
+        if (selected.length !== 1) clarifyReference = true;
+        else compiled = { ...compiled, referenceLook: { ...compiled.referenceLook, target: { ordinal: selected[0]! } } };
+      }
       const preserveKept = Boolean(prepOptions?.preserveKept);
-      if (!preserveKept) keptRecordsRef.current.clear();
-      revokeAllUrls(preserveKept);
-      // The revision already moved at the lifecycle moment; moving it again here fences off anything that captured
-      // it during the read above (every such path is refused while the window marker is set).
-      reviewRevisionRef.current += 1;
-      internalMapRef.current.clear();
-      followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
-      followUpLogRef.current = emptySetFollowUpLog();
-
+      tearDownReplacedSet(preserveKept);
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
       }
@@ -1932,9 +2085,101 @@ export function useAskSetController(options: {
       setScope(chosenScope);
       setProjectId(project?.id ?? null);
       setIntent(compiled);
-      referenceProfileRef.current = null;
-      frozenToneSamplesRef.current = [];
-      frozenToneTargetRef.current = null;
+      const activeCompiled = compiled;
+      const toneBounds = { matchWhiteBalance: compiled.toneMatch === 'full', scope: compiled.toneScope };
+      const collectedToneSamples: ProductToneSample[] = [];
+      const provisionalAdjustments = new Map<string, ImageToneAdjustment>();
+      let recordedFirstMs = null as number | null;
+      const patchTile = (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => {
+        commitTiles(current => current.map(item => (item.id === tileId ? updater(item) : item)));
+      };
+      const activeTabId = tabsState.activeTabId;
+      // What the run loads before its first photo. The run calls it once; a Retry that comes before the run got
+      // that far (Stop during the warm-up) calls it again under its own signal.
+      const loadInputs = async (signal: AbortSignal): Promise<AskSetPrepInputs | null> => {
+        const needsSegmentation = Boolean(activeCompiled.backgroundFill) || activeCompiled.subjectFilter !== 'all';
+        const segmentationMod = needsSegmentation ? await import('@/ui/projects/marketplace-batch-lazy/subjectCutout') : null;
+        if (signal.aborted) return null;
+        if (segmentationMod) {
+          try {
+            await segmentationMod.warmSubjectCutoutRuntime(signal);
+          } catch {
+            // Individual cutout calls report unavailable masks cleanly per photo.
+          }
+        }
+        if (signal.aborted) return null;
+        const toneMatchMod = activeCompiled.toneMatch !== 'none' ? await import('@/lib/marketplace/toneMatch') : null;
+        if (signal.aborted) return null;
+        // Resolve reference look profile when requested ("same warm look as this one", "match these to the first photo").
+        let referenceProfile: ReferenceLookProfile | null = null;
+        let unchangedReferenceTileId: string | null = null;
+        if (activeCompiled.referenceLook) {
+          const refSpec = activeCompiled.referenceLook;
+          if (refSpec.target === 'current' && referenceDocument && actionsRef.current?.sampleAskSetDocument) {
+            try {
+              const sampled = await actionsRef.current.sampleAskSetDocument(referenceDocument, 256);
+              referenceProfile = deriveReferenceLookProfile({
+                document: referenceDocument,
+                rgba: sampled.data,
+                width: sampled.width,
+                height: sampled.height,
+                extraWords: refSpec.extraWords,
+              });
+              if (!refSpec.extraWords) {
+                const linkedRefId = getProjectDocumentLink(referenceDocument.id)?.refId;
+                const matchEntry = rawTargets.find(t => t.tabId === activeTabId || (linkedRefId && t.projectRefId === linkedRefId));
+                if (matchEntry) unchangedReferenceTileId = matchEntry.id;
+              }
+            } catch {
+              // Fall back to first target in set below.
+            }
+          }
+          if (!referenceProfile) {
+            const refOrdinal = refSpec.target === 'first' || refSpec.target === 'current'
+              ? 1
+              : Math.max(1, Math.min(rawTargets.length, refSpec.target.ordinal));
+            const refEntry = rawTargets[refOrdinal - 1];
+            if (refEntry) {
+              try {
+                const refPixels = await readWorkingPixelsForTarget(refEntry, project);
+                const refStatsSample = downsampleBuffer(refPixels.data, refPixels.width, refPixels.height, 256);
+                referenceProfile = deriveReferenceLookProfile({
+                  name: refEntry.name,
+                  rgba: refStatsSample.data,
+                  width: refStatsSample.width,
+                  height: refStatsSample.height,
+                  extraWords: refSpec.extraWords,
+                });
+                if (!refSpec.extraWords) {
+                  unchangedReferenceTileId = refEntry.id;
+                }
+              } catch {
+                referenceProfile = deriveReferenceLookProfile({ extraWords: refSpec.extraWords });
+              }
+            }
+          }
+        }
+        if (signal.aborted) return null;
+        const loaded: AskSetPrepInputs = { segmentationMod, toneMatchMod, referenceProfile, unchangedReferenceTileId };
+        ctx.inputs = loaded;
+        if (prepContextRef.current === ctx) referenceProfileRef.current = referenceProfile;
+        return loaded;
+      };
+      // The prep context exists before any tile shows as preparing, so every photo Stop leaves unprepared offers a
+      // Retry that can run. A set that must first ask which photo is the reference has none: nothing ran yet.
+      const ctx: AskSetPrepContext = {
+        abort, compiled: activeCompiled, project, targets: rawTargets, toneBounds, inputs: null, loadInputs, toneSettled: false,
+        collectedToneSamples, provisionalAdjustments, patchTile,
+        noteFirstPreview: () => {
+          if (recordedFirstMs !== null) return;
+          recordedFirstMs = Math.round(performance.now() - t0);
+          setFirstPreviewMs(recordedFirstMs);
+        },
+      };
+      if (!clarifyReference && !engineOnly) {
+        prepContextRef.current = ctx;
+        frozenToneSamplesRef.current = collectedToneSamples;
+      }
 
       const initialViews: AskSetTileView[] = rawTargets.map((entry, idx) => {
         const ordinal = idx + 1;
@@ -2021,7 +2266,10 @@ export function useAskSetController(options: {
       setAllPreviewsMs(null);
       commitTiles(initialViews);
       setOpen(true);
-      if (newSetPendingRef.current === newSetToken) newSetPendingRef.current = null;
+      if (newSetPendingRef.current === newSetToken) {
+        newSetPendingRef.current = null;
+        bindingBeforeNewSetRef.current = null;
+      }
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         markPreparing(false);
@@ -2032,111 +2280,19 @@ export function useAskSetController(options: {
         return;
       }
 
-      if (compiled.referenceLook?.target === 'current' && !referenceDocument) {
-        const selected = rawTargets.flatMap((target, index) => target.projectRefId && selectedIds.has(target.projectRefId) ? [index + 1] : []);
-        if (selected.length !== 1) {
-          pendingReferenceRef.current = compiled;
-          markPreparing(false);
-          reply?.(COPY.replyClarifyOnce('this one', [], rawTargets.length), false);
-          return;
-        }
-        compiled = { ...compiled, referenceLook: { ...compiled.referenceLook, target: { ordinal: selected[0]! } } };
-        setIntent(compiled);
+      if (clarifyReference) {
+        pendingReferenceRef.current = compiled;
+        markPreparing(false);
+        reply?.(COPY.replyClarifyOnce('this one', [], rawTargets.length), false);
+        return;
       }
 
       replyPending = true;
       reply?.(COPY.preparingProgress(0, rawTargets.length), true);
 
-      const needsSegmentation = Boolean(compiled.backgroundFill) || compiled.subjectFilter !== 'all';
-      const segmentationMod = needsSegmentation
-        ? await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')
-        : null;
-      if (abort.signal.aborted) return;
-      if (segmentationMod) {
-        try {
-          await segmentationMod.warmSubjectCutoutRuntime(abort.signal);
-        } catch {
-          // Individual cutout calls report unavailable masks cleanly per photo.
-        }
-      }
-      if (abort.signal.aborted) return;
-
-      const toneMatchMod = compiled.toneMatch !== 'none'
-        ? await import('@/lib/marketplace/toneMatch')
-        : null;
-      const toneBounds = { matchWhiteBalance: compiled.toneMatch === 'full', scope: compiled.toneScope };
-      if (abort.signal.aborted) return;
-
-      // Resolve reference look profile when requested ("same warm look as this one", "match these to the first photo").
-      let referenceProfile: ReferenceLookProfile | null = null;
-      let unchangedReferenceTileId: string | null = null;
-      if (compiled.referenceLook) {
-        const refSpec = compiled.referenceLook;
-        if (refSpec.target === 'current' && referenceDocument && actionsRef.current?.sampleAskSetDocument) {
-          try {
-            const sampled = await actionsRef.current.sampleAskSetDocument(referenceDocument, 256);
-            referenceProfile = deriveReferenceLookProfile({
-              document: referenceDocument,
-              rgba: sampled.data,
-              width: sampled.width,
-              height: sampled.height,
-              extraWords: refSpec.extraWords,
-            });
-            if (!refSpec.extraWords) {
-              const linkedRefId = getProjectDocumentLink(referenceDocument.id)?.refId;
-              const matchEntry = rawTargets.find(t => t.tabId === tabsState.activeTabId || (linkedRefId && t.projectRefId === linkedRefId));
-              if (matchEntry) unchangedReferenceTileId = matchEntry.id;
-            }
-          } catch {
-            // Fall back to first target in set below.
-          }
-        }
-        if (!referenceProfile) {
-          const refOrdinal = refSpec.target === 'first' || refSpec.target === 'current'
-            ? 1
-            : Math.max(1, Math.min(rawTargets.length, refSpec.target.ordinal));
-          const refEntry = rawTargets[refOrdinal - 1];
-          if (refEntry) {
-            try {
-              const refPixels = await readWorkingPixelsForTarget(refEntry, project);
-              const refStatsSample = downsampleBuffer(refPixels.data, refPixels.width, refPixels.height, 256);
-              referenceProfile = deriveReferenceLookProfile({
-                name: refEntry.name,
-                rgba: refStatsSample.data,
-                width: refStatsSample.width,
-                height: refStatsSample.height,
-                extraWords: refSpec.extraWords,
-              });
-              if (!refSpec.extraWords) {
-                unchangedReferenceTileId = refEntry.id;
-              }
-            } catch {
-              referenceProfile = deriveReferenceLookProfile({ extraWords: refSpec.extraWords });
-            }
-          }
-        }
-      }
-      if (abort.signal.aborted) return;
-
-      const collectedToneSamples: ProductToneSample[] = [];
-      referenceProfileRef.current = referenceProfile;
-      frozenToneSamplesRef.current = collectedToneSamples;
-      const provisionalAdjustments = new Map<string, ImageToneAdjustment>();
-      let recordedFirstMs = null as number | null;
-
-      const patchTile = (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => {
-        commitTiles(current => current.map(item => (item.id === tileId ? updater(item) : item)));
-      };
-      const ctx: AskSetPrepContext = {
-        abort, compiled, project, targets: rawTargets, segmentationMod, toneMatchMod, toneBounds, referenceProfile,
-        unchangedReferenceTileId, collectedToneSamples, provisionalAdjustments, patchTile,
-        noteFirstPreview: () => {
-          if (recordedFirstMs !== null) return;
-          recordedFirstMs = Math.round(performance.now() - t0);
-          setFirstPreviewMs(recordedFirstMs);
-        },
-      };
-      prepContextRef.current = ctx;
+      const inputs = await loadInputs(abort.signal);
+      if (!inputs || abort.signal.aborted) return;
+      const { toneMatchMod, referenceProfile } = inputs;
 
       for (let idx = 0; idx < rawTargets.length; idx += 1) {
         if (abort.signal.aborted) return;
@@ -2149,7 +2305,7 @@ export function useAskSetController(options: {
           continue;
         }
 
-        const outcome = await prepareSetTile(entry, ctx, abort.signal, 'set');
+        const outcome = await prepareSetTile(entry, ctx, inputs, abort.signal, 'set');
         if (outcome === 'aborted') return;
         if (outcome === 'dropped') continue;
         setPreparedCount(idx + 1);
@@ -2161,7 +2317,10 @@ export function useAskSetController(options: {
 
       // Settle provisional drafts once all reference measurements are available.
       const medSharp = setSharpnessMedian(internalMapRef.current.values());
-      prepSettledSharpRef.current = { ctx, median: medSharp };
+      // A set whose every photo failed before analysis measured nothing: no median is frozen, and each Retry is
+      // judged against the photos measured by then, never the unmeasured fallback.
+      const measured = [...internalMapRef.current.values()].some(item => Number.isFinite(item.sharpnessScore));
+      prepSettledSharpRef.current = measured ? { ctx, median: medSharp } : null;
 
       if (toneMatchMod) {
         const finalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
@@ -2198,6 +2357,8 @@ export function useAskSetController(options: {
           };
         }));
       }
+      // From here a Retry is matched to the settled target and labelled as its siblings are.
+      ctx.toneSettled = true;
 
       if (abort.signal.aborted) return;
 
@@ -2220,8 +2381,8 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [abortPrepRetries, beginSetLifecycleEvent, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
-      prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
+    [beginSetLifecycleEvent, captureReply, commitTiles, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
+      prepareSetTile, readWorkingPixelsForTarget, tearDownReplacedSet],
   );
 
   const commitTileDraftChange = useCallback(
@@ -2893,10 +3054,9 @@ export function useAskSetController(options: {
 
   const keepTile = useCallback(
     async (tileId: string) => {
-      // The old set's tiles are locked while a new set or scope is prepared, as Keep All is.
-      if (!intent || keepingAll || preparingRef.current || newSetPendingRef.current) return;
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(t => t.id === tileId);
+      if (!intent || refuseWhileBusy(Boolean(tile?.engineDraft))) return;
       if (!internal || !tile) return;
       const capturedReviewRevision = reviewRevisionRef.current;
       const tileRevision = internal.revision;
@@ -2914,14 +3074,16 @@ export function useAskSetController(options: {
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
+        lastChangeKindRef.current = 'keep';
         if (tile.engineDraft) clearPendingEngineReply();
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
     },
-    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
+    [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, refuseWhileBusy, savedPhotosForTiles, withEngineSourceGate],
   );
 
-  const keepAll = useCallback(async () => {
+  /** Keep All itself; `keepAll` (a click) and "keep it" (a typed message, already the change in progress) call it. */
+  const keepAllNow = useCallback(async () => {
     if (!intent || keepingAll || preparingRef.current || keepAbortRef.current || newSetPendingRef.current) return;
     if (scopeRef.current !== 'tabs') {
       const boundProjectId = sessionProjectIdRef.current;
@@ -2990,7 +3152,10 @@ export function useAskSetController(options: {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
       if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
-        if (keptOrdinals.length > 0) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
+        if (keptOrdinals.length > 0) {
+          followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
+          lastChangeKindRef.current = 'keep';
+        }
         actionReply?.(
           COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
           false,
@@ -3007,10 +3172,14 @@ export function useAskSetController(options: {
     }
   }, [captureReply, clearPendingEngineReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles,
     withEngineSourceGate]);
+  const keepAll = useCallback(async () => {
+    if (!intent || refuseWhileBusy()) return;
+    await keepAllNow();
+  }, [intent, keepAllNow, refuseWhileBusy]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
-      if (keepingAll || newSetPendingRef.current) return;
+      if (refuseWhileBusy()) return;
       const tile = tilesRef.current.find(t => t.id === tileId);
       if (tile) {
         followUpStateRef.current = {
@@ -3023,11 +3192,11 @@ export function useAskSetController(options: {
         if (tile) actionReply?.(COPY.replyUndoneTiles([tile.ordinal]), false, createId('ask-set'));
       }
     },
-    [captureReply, keepingAll, undoSingleTileInternal],
+    [captureReply, refuseWhileBusy, undoSingleTileInternal],
   );
 
   const toggleChecked = useCallback((tileId: string, checked: boolean) => {
-    if (newSetPendingRef.current) return;
+    if (refuseWhileBusy()) return;
     commitTiles(current =>
       current.map(tile => {
         if (tile.id !== tileId || isTileFrozen(tile.id) || (checked && !canKeepSetTile({ ...tile, skipped: false }))) return tile;
@@ -3044,11 +3213,10 @@ export function useAskSetController(options: {
         };
       }),
     );
-  }, [commitTiles, isTileFrozen]);
+  }, [commitTiles, isTileFrozen, refuseWhileBusy]);
 
   const toggleSkipTile = useCallback((tileId: string) => {
-    // The old set's tiles are locked while a new set or scope is prepared.
-    if (newSetPendingRef.current) return;
+    if (refuseWhileBusy()) return;
     // Including a skipped queued photo puts it back in the engine queue: the bar offers Run again, as
     // queueTileForEngine does. Not while a run dispatches or the photo's task is open (the photo is held then).
     const before = tilesRef.current.find(tile => tile.id === tileId);
@@ -3080,7 +3248,7 @@ export function useAskSetController(options: {
       }),
     );
     if (requeued) setEngineStarted(false);
-  }, [commitTiles, isTileFrozen, recordSkipToggle]);
+  }, [commitTiles, isTileFrozen, recordSkipToggle, refuseWhileBusy]);
 
   /** Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. */
   const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean) => {
@@ -3157,7 +3325,9 @@ export function useAskSetController(options: {
     void (async () => {
       let outcome: AskSetPrepOutcome = 'failed';
       try {
-        outcome = await prepareSetTile(entry, retryCtx, retry.signal, 'retry');
+        // A Retry that comes before the run loaded its inputs (Stop during the warm-up) loads them itself.
+        const inputs = ctx.inputs ?? await ctx.loadInputs(retry.signal);
+        outcome = inputs && !retry.signal.aborted ? await prepareSetTile(entry, retryCtx, inputs, retry.signal, 'retry') : 'aborted';
       } catch {
         outcome = 'dropped';
       } finally {
@@ -3183,15 +3353,17 @@ export function useAskSetController(options: {
     return true;
   }, [commitTiles, isTileFrozen, prepareSetTile]);
 
-  const retryTile = useCallback((tileId: string) => internalMapRef.current.get(tileId)?.prepFailed
-    ? retryPreparedTile(tileId)
-    : queueTileForEngine(tileId, (tile, internal) => tile.status === 'error' && internal.engineFailed === true),
-  [queueTileForEngine, retryPreparedTile]);
+  const retryTile = useCallback((tileId: string) => {
+    if (refuseWhileBusy()) return false;
+    return internalMapRef.current.get(tileId)?.prepFailed
+      ? retryPreparedTile(tileId)
+      : queueTileForEngine(tileId, (tile, internal) => tile.status === 'error' && internal.engineFailed === true);
+  }, [queueTileForEngine, refuseWhileBusy, retryPreparedTile]);
 
   /** Sends a photo pointing cannot fix (no product isolated on a busy background) to the engine. */
-  const sendTileToEngine = useCallback((tileId: string) => queueTileForEngine(tileId,
+  const sendTileToEngine = useCallback((tileId: string) => !refuseWhileBusy() && queueTileForEngine(tileId,
     tile => isSendableToEngine(tile)),
-  [queueTileForEngine]);
+  [queueTileForEngine, refuseWhileBusy]);
 
   // ── 5. 100% Inspection & Point Fix ─────────────────────────────────────────
 
@@ -3316,6 +3488,7 @@ export function useAskSetController(options: {
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(item => item.id === tileId);
       const rgba = internal?.workingRgba;
+      if (refuseWhileBusy()) return;
       if (
         !intent?.backgroundFill || !internal || !rgba || !tile
         || preparingRef.current || newSetPendingRef.current || keepAbortRef.current || isTileFrozen(tileId)
@@ -3418,6 +3591,7 @@ export function useAskSetController(options: {
           cutout: { ...cut.seed, hasFace: pointedHasFace, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
           steerWords: wordsFor(internal.ordinal, followUpLogRef.current),
           drafted: true,
+          chosenPoint: { point: clamped, faceOverridden },
           defaultNote: COPY.notePointFixed(describeDefaultTileNote(activeIntent, 'high')),
         };
         compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
@@ -3475,7 +3649,7 @@ export function useAskSetController(options: {
       }
       if (fixed && inspectionTileRef.current === tileId) void inspectTile100(tileId);
     },
-    [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, markDraftNotUpdated, resolveLiveTileSource, syncTileWords],
+    [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, markDraftNotUpdated, refuseWhileBusy, resolveLiveTileSource, syncTileWords],
   );
 
   // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
@@ -3580,7 +3754,7 @@ export function useAskSetController(options: {
       if (isAskKeepConfirmation(text)) {
         if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
           reply?.(COPY.replyKeepUnavailable, false);
-        } else await keepAll();
+        } else await keepAllNow();
         return;
       }
 
@@ -3598,7 +3772,12 @@ export function useAskSetController(options: {
       }
 
       const descriptors = describeTiles(seq);
-      const resolved = resolveSetFollowUp(text, descriptors, followUpStateRef.current);
+      // "undo that" after words names the photos the newest words still in effect apply to, as the log stands now
+      // (an earlier "undo that", "undo #N" or a skip has moved it on since the words were given).
+      const liveTargets = lastChangeKindRef.current === 'words'
+        ? newestLiveSetFollowUpOrdinals(followUpLogRef.current, tilesRef.current.length) : null;
+      const resolved = resolveSetFollowUp(text, descriptors,
+        liveTargets ? { ...followUpStateRef.current, lastChangedOrdinals: liveTargets } : followUpStateRef.current);
       // Accepted when it was sent; if the set moved so far that it no longer reads as a set message, it does nothing.
       if (!resolved) return;
 
@@ -3685,6 +3864,7 @@ export function useAskSetController(options: {
         // "undo that" next takes these words back from every photo they apply to and that is still in the set.
         const appliedOrdinals = tilesRef.current.filter(tile => !keptOrdinals.includes(tile.ordinal) && !skippedAsSent(tile, seq)).map(tile => tile.ordinal);
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
+        lastChangeKindRef.current = 'words';
         const failedOrdinals = tilesRef.current.filter(tile => !skippedAsSent(tile, seq) && isAwaitingRetry(tile)).map(tile => tile.ordinal);
         const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
         if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
@@ -3721,7 +3901,19 @@ export function useAskSetController(options: {
         }).map(tile => tile.ordinal);
         // Words that apply to no open photo are never logged; logged words stay in effect until Undo marks them.
         const entry = openTiles.length > 0 ? appendSetFollowUpWords(log, openTiles.map(tile => tile.ordinal), words) : null;
-        if (entry) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: openTiles.map(tile => tile.ordinal) };
+        // Words given to a photo by its number bring it back into the set, as a draft or as its error with Retry:
+        // a photo that could not take them (a failed preview, a worker failure now) says so rather than hiding
+        // behind its skip, and "undo that" next reaches it. A skip clicked after the message still wins.
+        if (entry) {
+          const named = new Set(openTiles.filter(tile => !toggledSince(tile.id, seq)).map(tile => tile.id));
+          commitTiles(current => current.map(item => named.has(item.id) && item.skipped && !isTileFrozen(item.id) ? {
+            ...item, skipped: false, checked: false, note: includedTileNote(item, internalMapRef.current.get(item.id)),
+          } : item));
+        }
+        if (entry) {
+          followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: openTiles.map(tile => tile.ordinal) };
+          lastChangeKindRef.current = 'words';
+        }
         const changed = entry ? await syncAll((internal, _words, item) => ({
           skipped: false,
           checked: item.matteConfidence !== 'low' ? true : item.checked,
@@ -3768,7 +3960,8 @@ export function useAskSetController(options: {
           .map(tile => tile.id));
 
         for (const tile of matchedTiles) {
-          if (reviewRevisionRef.current !== activeReviewRevision) return;
+          // Stop ends the Undo between photos: at most the write already in flight completes.
+          if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
           const live = tilesRef.current.find(item => item.id === tile.id);
           if (live?.status !== 'kept') continue;
           if (await undoSingleTileInternal(tile.id)) {
@@ -3806,7 +3999,7 @@ export function useAskSetController(options: {
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAll, open, runPreparation, scope, skippedAsSent,
+    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal],
   );
   /**
@@ -3827,17 +4020,11 @@ export function useAskSetController(options: {
   const classifyFollowUpRef = useRef(classifyFollowUp);
   classifyFollowUpRef.current = classifyFollowUp;
   /**
-   * Whether a change is in progress: a typed message running, Keep All, a Run dispatching, a point fix, a single
-   * Keep or Undo, or a Retry. One change at a time, so a message sent now could never act on a set that is about to
-   * move under it.
-   */
-  const changeInProgress = useCallback(() => followUpTurnRef.current !== null || keepAbortRef.current !== null
-    || engineRunActiveRef.current || prepRetryAbortsRef.current.size > 0 || tilesRef.current.some(tile => tile.busyAction !== null), []);
-  /**
-   * One change at a time. A set message sent while a change is in progress is refused at once with one line and
-   * never recorded: `onAccepted` is not called, so the composer keeps the text and the person sends it again once
-   * the change finishes. Otherwise `onAccepted` records the message and clears the composer, and it runs at once.
-   * A handled message resolves true, so the host never starts a new set from it.
+   * One change at a time. A set message sent while a change is in progress (setBusy: a new set or the set itself
+   * preparing included) is refused at once with one line and never recorded: `onAccepted` is not called, so the
+   * composer keeps the text and the person sends it again once the change finishes. Otherwise `onAccepted` records
+   * the message and clears the composer, and it runs at once. A handled message resolves true, so the host never
+   * starts a new set from it.
    */
   const handleFollowUp = useCallback(
     (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
@@ -3845,15 +4032,9 @@ export function useAskSetController(options: {
       if (sorted === 'unhandled') return Promise.resolve(false);
       // A new set or scope is being prepared: the tiles on screen are the old set's, and so are the ordinals the
       // person read. The message is refused, never applied to the old tiles nor held for the new set.
-      if (newSetPendingRef.current) {
-        (onAccepted?.() ?? captureReply())?.(COPY.replyNewSetPreparing, false);
-        return Promise.resolve(true);
-      }
+      if (setBusy() === 'new-set') return Promise.resolve(refuseWhileBusy());
       if (sorted === 'silent') return Promise.resolve(true);
-      if (changeInProgress()) {
-        captureReply()?.(COPY.replyChangeInProgress, false);
-        return Promise.resolve(true);
-      }
+      if (refuseWhileBusy()) return Promise.resolve(true);
       const reply = onAccepted?.() ?? captureReply();
       const seq = ++followUpSeqRef.current;
       const turn = new AbortController();
@@ -3869,7 +4050,7 @@ export function useAskSetController(options: {
         throw error;
       });
     },
-    [captureReply, changeInProgress],
+    [captureReply, refuseWhileBusy, setBusy],
   );
   /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
@@ -3889,39 +4070,26 @@ export function useAskSetController(options: {
    * words nor a spinner left running. The words stay on the log, so Retry drafts with them.
    */
   const stop = useCallback(() => {
+    if (newSetPendingRef.current) {
+      // A new set or scope is still reading, before its tiles show: Stop stops that preparation alone. The old
+      // set's own changes already ended at the lifecycle moment, and its engine runs, spend and Retry stay as they are.
+      const before = bindingBeforeNewSetRef.current;
+      beginSetLifecycleEvent('stop');
+      prepAbortRef.current?.abort();
+      markPreparing(false);
+      if (before) {
+        sessionProjectIdRef.current = before.projectId;
+        const exists = useLibraryStore.getState().projects.some(item => item.id === before.projectId);
+        if (before.projectId !== null && (currentTargetProjectId() !== before.projectId || !exists)) retire();
+      }
+      return;
+    }
     const turnRunning = followUpTurnRef.current !== null;
     beginSetLifecycleEvent('stop');
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.stop();
-    prepAbortRef.current?.abort();
-    abortPrepRetries();
-    keepAbortRef.current?.abort();
-    fixAbortRef.current?.abort();
-    markPreparing(false);
-    setKeepingAll(false);
-    setKeepProgress(null);
-    for (const tile of tilesRef.current) {
-      const internal = internalMapRef.current.get(tile.id);
-      if (!internal || isTileFrozen(tile.id) || tile.busyAction !== null) continue;
-      // A Retry still running has already shown its own error (its abort, above); these are the run's unreached photos.
-      if (tile.status === 'preparing') {
-        markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
-        continue;
-      }
-      if (!turnRunning || !intent || tile.status !== 'ready' || !internal.drafted || tile.isReferenceSource) continue;
-      const words = wordsFor(internal.ordinal, followUpLogRef.current);
-      if (sameWords(words, internal.steerWords)) continue;
-      const candidate: AskSetReplanTileData = { ...internal, steerWords: words };
-      compileTileOperations(candidate, intent, referenceProfileRef.current);
-      if (JSON.stringify(candidate.operations) === JSON.stringify(internal.operations)) {
-        // The words change nothing on this photo: its draft just records them, as syncTileWords does.
-        internal.steerWords = words;
-        internal.undoDraftStack = candidate.undoDraftStack;
-        continue;
-      }
-      markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
-    }
-  }, [abortPrepRetries, beginSetLifecycleEvent, intent, isTileFrozen, markDraftNotUpdated, markPreparing]);
+    haltSetChanges(turnRunning);
+  }, [beginSetLifecycleEvent, currentTargetProjectId, haltSetChanges, markPreparing, retire]);
 
   const resumeEnginePhoto = async (
     tileId: string,
@@ -3974,12 +4142,17 @@ export function useAskSetController(options: {
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     reviewRevisionRef.current += 1;
+    // The closed set leaves nothing behind, as retire does: no tile stays preparing, and Retry has nothing to run.
+    prepContextRef.current = null;
+    internalMapRef.current.clear();
+    commitTiles([]);
+    revokeAllUrls();
     markPreparing(false);
     setKeepingAll(false);
     setKeepProgress(null);
     setOpen(false);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, markPreparing]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, commitTiles, markPreparing, revokeAllUrls]);
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);
