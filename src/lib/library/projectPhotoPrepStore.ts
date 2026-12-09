@@ -31,6 +31,8 @@ export interface PreparedClassicalSubject {
   readonly workingAlpha: Matte | null;
   readonly hasAlpha: boolean;
   readonly busy: boolean;
+  /** Written only when true; a row without it (every row written before it existed) reads as not quiet. */
+  readonly quietBusy?: true;
 }
 
 export type PreparedObjectProbability = Omit<SalientObjectProbability, 'alpha'> & { readonly alpha: Matte };
