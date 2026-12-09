@@ -276,7 +276,7 @@ export async function createGimpshopArchive({
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
 
   for (const layer of document.layers) {
-    if (layer.adjustmentSelection !== undefined && (!selectionIgnoringLayerType(layer.type) || layer.adjustmentSelection !== 'ignore')) {
+    if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
       throw new Error('Invalid adjustment selection behavior in document.');
     }
     const rasterAsset = layer.type === 'raster' ? `layers/${layer.id}.png` : null;
@@ -413,7 +413,9 @@ export async function createGimpshopArchive({
   const carriesTextRuns = document.layers.some((layer) => (layer.text?.runs?.length ?? 0) > 0);
   const carriesParagraphTypography = document.layers.some((layer) => Boolean(layer.text)
     && (textCarriesParagraphTypography(layer.text!) || textCarriesRunDecoration(layer.text!)));
-  const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore');
+  // A node kept for the whole layer is the same compositing claim as a selection-independent adjustment.
+  const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore'
+    || layer.effects.some(effect => effect.selection === 'ignore'));
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
@@ -862,15 +864,10 @@ export function parseAnnotations(value: unknown, width: number, height: number):
   return annotations;
 }
 
-/** An adjustment layer's mask, or a raster layer's kept effects (ADR draft j-askmarquee), may ignore the live selection. */
-function selectionIgnoringLayerType(type: Layer['type']): boolean {
-  return type === 'adjustment' || type === 'raster';
-}
-
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const record = expectRecord(value, 'layer');
   const type = parseLayerType(record.type);
-  if (record.adjustmentSelection !== undefined && (!selectionIgnoringLayerType(type) || record.adjustmentSelection !== 'ignore')) {
+  if (record.adjustmentSelection !== undefined && (type !== 'adjustment' || record.adjustmentSelection !== 'ignore')) {
     throw new Error('Invalid adjustment selection behavior in project.');
   }
   const blendIf = parseBlendIf(record.blendIf);
@@ -1318,6 +1315,9 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     if (entry.params !== undefined && !isRecord(entry.params)) {
       throw new Error(projectEffectAdmissionCopy.malformedParams);
     }
+    if (entry.selection !== undefined && entry.selection !== 'ignore') {
+      throw new Error(projectEffectAdmissionCopy.malformedParams);
+    }
     const specs = getOpDefinition(entry.type).params;
     const entries: Array<[string, AdjustmentParamValue]> = [];
     for (const [key, value] of Object.entries(entry.params ?? {})) {
@@ -1347,6 +1347,7 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       params,
       enabled: booleanValue(entry.enabled, true),
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
+      ...(entry.selection === 'ignore' ? { selection: 'ignore' as const } : {}),
     });
   }
 

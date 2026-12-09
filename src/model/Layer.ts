@@ -995,10 +995,7 @@ export interface Layer {
   clipToBelow: boolean;
   /** Meaningful for adjustment layers; normalized to backdrop for every other layer type. */
   adjustmentScope: AdjustmentScope;
-  /**
-   * A self-contained adjustment mask may replace the live document selection. On a raster layer it means the
-   * layer's effects were kept whole (an Ask look) and a marquee drawn later does not clip them.
-   */
+  /** A self-contained adjustment mask may replace the live document selection. */
   adjustmentSelection?: 'ignore';
   collapsed: boolean;
   colorLabel: LayerColorLabel;

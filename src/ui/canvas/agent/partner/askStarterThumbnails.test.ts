@@ -667,8 +667,9 @@ it('compiles every local look as one masked native stack with identical operatio
     const masked = compileAskLightBackgroundGraphDocumentV1(document, graph);
     expect(masked, starter.text).not.toBeNull();
     const effects = masked!.document.layers.find(layer => layer.id === masked!.maskLayerId)!.effects;
-    expect(effects.map(({ id: _id, ...effect }) => effect), starter.text)
-      .toEqual(global.layers.flatMap(layer => layer.effects).map(({ id: _id, ...effect }) => effect));
+    // The global compile marks its kept nodes whole-photo (selection: 'ignore'); the masked stack has its own mask.
+    expect(effects.map(({ id: _id, selection: _selection, ...effect }) => effect), starter.text)
+      .toEqual(global.layers.flatMap(layer => layer.effects).map(({ id: _id, selection: _selection, ...effect }) => effect));
     expect(masked!.document.layers[0]!.effects).toEqual(document.layers[0]!.effects);
   }
 });

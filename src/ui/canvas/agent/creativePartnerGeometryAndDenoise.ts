@@ -330,11 +330,8 @@ export function installOrderedFrameEffectsV1(
     trailing.push(effect);
     return false;
   });
-  // The photo layer keeps the compile's selection marker, so its kept look is not clipped by a later marquee.
-  const photoSelection = compiled.layers[0]?.adjustmentSelection;
-  const layers = after.layers.map((layer, index) => index === 0
-    ? { ...layer, ...(photoSelection ? { adjustmentSelection: photoSelection } : {}), effects: beforeOnly(compiled.layers[0]?.effects ?? layer.effects) }
-    : layer);
+  const layers = after.layers.map((layer, index) =>
+    index === 0 ? { ...layer, effects: beforeOnly(compiled.layers[0]?.effects ?? layer.effects) } : layer);
   const size = { w: after.width, h: after.height };
   for (const layer of compiled.layers.slice(after.layers.length)) {
     const effects = beforeOnly(layer.effects);

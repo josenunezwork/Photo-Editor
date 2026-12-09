@@ -700,8 +700,8 @@ describe('render-only audition', () => {
 
 describe('j-askmarquee a kept whole-photo look on a one-layer photo', () => {
   // A kept "warmer" vanished outside a marquee drawn after Keep: its effects sat on the photo layer, and a layer's
-  // effects followed the live selection. Keep now marks the photo layer's effects whole.
-  it('keeps the look on the photo layer, marked so a later marquee does not clip it', async () => {
+  // effects followed the live selection. Keep now marks Ask's own nodes whole.
+  it('keeps the look on the photo layer, its nodes marked so a later marquee does not clip them', async () => {
     const h = await harness(); const before = useEditorStore.getState().document!;
     expect(before.layers).toHaveLength(1); expect(before.selection).toBeNull();
     const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
@@ -711,12 +711,12 @@ describe('j-askmarquee a kept whole-photo look on a one-layer photo', () => {
     expect((await h.adapter.keep(review)).code).toBe('committed');
     const kept = useEditorStore.getState().document!;
     expect(kept.layers).toHaveLength(1);
-    expect(kept.layers[0]).toMatchObject({ type: 'raster', adjustmentSelection: 'ignore' });
-    expect(kept.layers[0]!.effects.map(effect => effect.type)).toEqual(['color-temperature']);
-    // A marquee drawn afterwards: no layer whose effects read the selection (Compositor.documentReadsSelectionTexture).
+    expect(kept.layers[0]!.adjustmentSelection).toBeUndefined();
+    expect(kept.layers[0]!.effects.map(effect => [effect.type, effect.selection])).toEqual([['color-temperature', 'ignore']]);
+    // A marquee drawn afterwards: no enabled node reads the selection (Compositor.documentReadsSelectionTexture).
     useEditorStore.getState().setDocument({ ...kept, selection: rasterizeRectangle({ x: 1, y: 0, w: 1, h: 2 }, { width: 2, height: 2, antialias: false }) });
-    expect(useEditorStore.getState().document!.layers.filter(layer => layer.effects.some(effect => effect.enabled)
-      && layer.adjustmentSelection !== 'ignore')).toEqual([]);
+    expect(useEditorStore.getState().document!.layers.flatMap(layer => layer.effects)
+      .filter(effect => effect.enabled && effect.selection !== 'ignore')).toEqual([]);
     h.adapter.dispose();
   });
 });

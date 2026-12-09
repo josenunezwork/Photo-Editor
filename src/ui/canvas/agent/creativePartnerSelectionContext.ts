@@ -88,14 +88,21 @@ export function createCreativePartnerSelectionNeutralCompilerV1(compiler: Creati
       // whole-photo stage (a kept "warmer" otherwise vanished outside a marquee drawn later).
       const owned = new Set([...compiled.proofStages.map(stage => stage.adjustmentLayerId),
         ...compiled.affectedLayerIds.filter(id => compiled.document.layers.some(layer => layer.id === id && layer.type === 'adjustment'))]);
-      // A whole-photo look appended to the photo layer itself, drafted with no live selection, marks that layer's effects
-      // whole too, so a marquee drawn after Keep does not clip them (ADR draft j-askmarquee). With a live selection the
-      // look keeps following it, as before; the complement proof relies on that.
+      // A whole-photo look appended to the photo layer itself, drafted with no live selection, marks only its own new
+      // nodes whole, so a marquee drawn after Keep does not clip them (ADR draft j-askmarquee). The person's own effects
+      // on that layer are untouched, and a look drafted inside a live selection keeps following it (the complement
+      // proof relies on that), even when the layer already carries an earlier kept look.
+      const ownEffects = selection === null ? new Set(compiled.affectedEffectIds) : new Set<string>();
       const photo = compiled.document.layers[0];
-      if (selection === null && photo?.type === 'raster' && photo.effects.length > 0 && compiled.affectedLayerIds.includes(photo.id)) owned.add(photo.id);
-      if (selection === null && owned.size === 0) return compiled;
-      const layers = owned.size === 0 ? compiled.document.layers
-        : compiled.document.layers.map(layer => owned.has(layer.id) ? { ...layer, adjustmentSelection: 'ignore' as const } : layer);
+      const marksPhoto = photo !== undefined && photo.type !== 'adjustment'
+        && photo.effects.some(effect => ownEffects.has(effect.id) && effect.selection !== 'ignore');
+      if (selection === null && owned.size === 0 && !marksPhoto) return compiled;
+      const layers = compiled.document.layers.map((layer, index) => {
+        const marked = index === 0 && marksPhoto
+          ? { ...layer, effects: layer.effects.map(effect => ownEffects.has(effect.id) ? { ...effect, selection: 'ignore' as const } : effect) }
+          : layer;
+        return owned.has(layer.id) ? { ...marked, adjustmentSelection: 'ignore' as const } : marked;
+      });
       return Object.freeze({ ...compiled, document: { ...compiled.document, layers, selection } });
     },
     matchesPreparedGraph(preview, committed, remap) {
