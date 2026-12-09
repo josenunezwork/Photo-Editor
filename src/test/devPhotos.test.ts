@@ -1,11 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEV_PHOTOS_ENV, devPhotosPath, mainCheckoutRoot } from './devPhotos';
 
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
 describe('devPhotosPath', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   let dir = '';
   let main = '';
   let linked = '';
@@ -61,7 +67,50 @@ describe('devPhotosPath', () => {
     ]);
   });
 
-  it('resolves this repository without throwing', () => {
-    expect(devPhotosPath('smb').endsWith(join('tests', 'fixtures', 'photos', 'smb'))).toBe(true);
+  it('resolves this repository without reading the ambient override', () => {
+    vi.stubEnv(DEV_PHOTOS_ENV, '/ambient/override');
+    expect(devPhotosPath('smb', {})).toBe(join(mainCheckoutRoot(), 'tests/fixtures/photos/smb'));
+  });
+
+  it('refuses every held-out spelling', () => {
+    for (const bad of ['held-out/a', 'hold-out/a', 'held_out/a', 'hold_out/a', 'HeldOut/a', 'holdout/a']) {
+      expect(() => devPhotosPath(bad, { [DEV_PHOTOS_ENV]: '/x/photos' }), bad).toThrow(/held-out/u);
+    }
+  });
+
+  it('refuses an override or a sub-path whose real target is held-out', async () => {
+    await mkdir(join(REPO_ROOT, '.tmp'), { recursive: true });
+    const tmp = await realpath(await mkdtemp(join(REPO_ROOT, '.tmp', 'dev-photos-guard-')));
+    try {
+      const target = join(tmp, 'held_out');
+      await mkdir(target);
+      await symlink(target, join(tmp, 'photos-link'));
+      await mkdir(join(tmp, 'ok'));
+      await symlink(target, join(tmp, 'ok', 'smb'));
+      expect(() => devPhotosPath('', { [DEV_PHOTOS_ENV]: join(tmp, 'photos-link') })).toThrow(/held-out/u);
+      expect(() => devPhotosPath('lockers/a.jpg', { [DEV_PHOTOS_ENV]: join(tmp, 'photos-link') })).toThrow(/held-out/u);
+      expect(() => devPhotosPath('smb/a.jpg', { [DEV_PHOTOS_ENV]: join(tmp, 'ok') })).toThrow(/held-out/u);
+      expect(devPhotosPath('lockers/a.jpg', { [DEV_PHOTOS_ENV]: join(tmp, 'ok') })).toBe(join(tmp, 'ok', 'lockers/a.jpg'));
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to the repository root, not src/test, when git cannot run', () => {
+    vi.stubEnv('PATH', '');
+    expect(mainCheckoutRoot()).toBe(REPO_ROOT);
+  });
+
+  it('ignores ambient GIT_DIR, GIT_COMMON_DIR and GIT_WORK_TREE', async () => {
+    const outside = await realpath(await mkdtemp(join(tmpdir(), 'dev-photos-gitenv-')));
+    try {
+      vi.stubEnv('GIT_DIR', join(main, '.git'));
+      vi.stubEnv('GIT_COMMON_DIR', join(main, '.git'));
+      vi.stubEnv('GIT_WORK_TREE', main);
+      expect(mainCheckoutRoot(outside)).toBe(outside);
+      expect(await realpath(mainCheckoutRoot(linked))).toBe(main);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });
