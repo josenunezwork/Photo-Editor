@@ -21,6 +21,8 @@ export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth:
  * at the per-submission eight and erase dispositions a legitimate brief really has (R111).
  */
 export const CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1 = 16;
+export const CREATIVE_ASSIGNMENT_GRAPH_OPERATION_LIMIT_V1 = 8;
+export const CREATIVE_ASSIGNMENT_GRAPH_REGION_LIMIT_V1 = 3;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 type Data = Record<string, unknown>;
@@ -150,7 +152,8 @@ type CreativeAssignmentPlanInputV1 = Omit<CreativeAssignmentGraphV1, 'version' |
 function planFields(value: Data, sourceSha256: unknown): boolean {
   if (!digest(sourceSha256)
     || (value.operationOrder !== undefined && value.operationOrder !== 'request')
-    || !list(value.operations, 8, item => operation(item, true)) || !list(value.regions, 3, region)) return false;
+    || !list(value.operations, CREATIVE_ASSIGNMENT_GRAPH_OPERATION_LIMIT_V1, item => operation(item, true))
+    || !list(value.regions, CREATIVE_ASSIGNMENT_GRAPH_REGION_LIMIT_V1, region)) return false;
   const regions = value.regions as Data[];
   const operations = value.operations as Data[];
   if (new Set(regions.map(item => item.regionId)).size !== regions.length || new Set(regions.map(item => item.acceptanceId)).size !== regions.length
