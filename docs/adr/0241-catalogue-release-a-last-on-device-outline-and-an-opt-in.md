@@ -1,4 +1,4 @@
-# ADR draft — catalogue release: a last on-device outline, and an opt-in paid outline
+# ADR 0241 — catalogue release: a last on-device outline, and an opt-in paid outline
 
 Drafted by the heldroute lane (Claude Fable 5.2), 2026-12-08. The paid part adds a way for photos to
 leave the device and for money to be spent, so it needs the owner's review before it is treated as

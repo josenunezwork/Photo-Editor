@@ -1,11 +1,11 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 7,
+  "epoch": 8,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "7c2daabefeb67c201ffd7050ddbfacd1098e44fc8f83f8b7aaf73e31d323c4b1",
-      "accepted": "7c2daabefeb67c201ffd7050ddbfacd1098e44fc8f83f8b7aaf73e31d323c4b1"
+      "row": "90f7ad576a925cf8410ca69ceedfd7c54b819af161f7498073720543468f3964",
+      "accepted": "90f7ad576a925cf8410ca69ceedfd7c54b819af161f7498073720543468f3964"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -19,8 +19,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "row": "4602f48eee2fba1b9e5d1131fb2fc2f49dcf1b3ffe2bd091bad87f73ff5eeb50",
-      "accepted": "4602f48eee2fba1b9e5d1131fb2fc2f49dcf1b3ffe2bd091bad87f73ff5eeb50"
+      "row": "4fc0286a1af137661440574286299118cc1ae34989d5555b9d6ce3344f1b7255",
+      "accepted": "4fc0286a1af137661440574286299118cc1ae34989d5555b9d6ce3344f1b7255"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -549,8 +549,8 @@
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
-      "row": "7d912ee70bf8de0dccdfdab05ef49dcb03cdbd7095445a7f798256db161a0e1f",
-      "accepted": "7d912ee70bf8de0dccdfdab05ef49dcb03cdbd7095445a7f798256db161a0e1f"
+      "row": "4db93e4f2ca54c19b387cbcdd3166d04b3933608fe6d08d7b3c2d691ff95e19d",
+      "accepted": "4db93e4f2ca54c19b387cbcdd3166d04b3933608fe6d08d7b3c2d691ff95e19d"
     },
     {
       "file": "src/lib/selection/groundedContactShadow.ts",

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ccc2e39ffc5c3a3f4e1d1c67e4fa9f41205fbe44",
-  "editorRevision": "ccc2e39ffc5c3a3f4e1d1c67e4fa9f41205fbe44",
+  "qualifiedBase": "37ec905b74c1a1ef021fa26af9ba345ca951bd3c",
+  "editorRevision": "37ec905b74c1a1ef021fa26af9ba345ca951bd3c",
   "files": [
     {
       "path": "index.html",
@@ -5841,7 +5841,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "5d53f88ff4d520f1a3f1b100e56057458975849f7a4193ce01ea20d2d1370ad1",
+      "sha256": "ecb7038b662d991459bef19c18705aa0472fee451715367befb31a54853c97a0",
       "bytes": 14613
     },
     {
@@ -5881,13 +5881,18 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "7c2daabefeb67c201ffd7050ddbfacd1098e44fc8f83f8b7aaf73e31d323c4b1",
-      "bytes": 110007
+      "sha256": "90f7ad576a925cf8410ca69ceedfd7c54b819af161f7498073720543468f3964",
+      "bytes": 110597
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "4602f48eee2fba1b9e5d1131fb2fc2f49dcf1b3ffe2bd091bad87f73ff5eeb50",
-      "bytes": 28874
+      "sha256": "4fc0286a1af137661440574286299118cc1ae34989d5555b9d6ce3344f1b7255",
+      "bytes": 30103
+    },
+    {
+      "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+      "sha256": "345de669dd439752a56b925c065cfc5c71584c540a6970549278b59c8c7541ea",
+      "bytes": 4272
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -6166,8 +6171,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidOutlineMatte.ts",
-      "sha256": "813bc7013ceb44373421fc8d62bc3aaf403852d9188267521454a34a8c607f0b",
-      "bytes": 21856
+      "sha256": "91dceac2553f4a6c43216651c7e54d253d6c3e5698619cf603110536a48e2d27",
+      "bytes": 24564
     },
     {
       "path": "src/lib/automation/generalImage/paidPatchPrompt.ts",
@@ -9360,6 +9365,11 @@
       "bytes": 19136
     },
     {
+      "path": "src/lib/marketplace/smoothBackdropCutout.ts",
+      "sha256": "8b145907c29266c8598da71ebbedef6947dae0da1886f490670d4551fc67307b",
+      "bytes": 30156
+    },
+    {
       "path": "src/lib/marketplace/subject.ts",
       "sha256": "72d5584adb9112defe3d55bd5172c3b31a49299c14cd673d06c1d816d76b352b",
       "bytes": 9116
@@ -10021,8 +10031,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "7d912ee70bf8de0dccdfdab05ef49dcb03cdbd7095445a7f798256db161a0e1f",
-      "bytes": 57719
+      "sha256": "4db93e4f2ca54c19b387cbcdd3166d04b3933608fe6d08d7b3c2d691ff95e19d",
+      "bytes": 63969
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
