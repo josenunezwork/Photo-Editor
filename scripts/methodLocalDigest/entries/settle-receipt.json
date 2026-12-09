@@ -1,16 +1,17 @@
 {
-  "base": "822ec90ee9482630f518ed80c46bbeda95b28fa754006cb725e1cc704665ef5c",
-  "accepted": "6ce3cfa7cd1f91f27981812a765a04bf4759bc6e20cd969beddf65095974bdf4",
+  "base": "6ce3cfa7cd1f91f27981812a765a04bf4759bc6e20cd969beddf65095974bdf4",
+  "accepted": "ee321166e6e1c22a0e1436a8f423bfef44ea464bae6161f99a078afc46713b31",
   "declarations": [
     {
-      "lane": "compat-r3",
+      "lane": "perf-open",
       "files": [
-        "src/lib/image/decodeImageSurface.ts",
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/tiffIcc.ts"
+        "src/lib/image/pngDecoder.ts",
+        "src/lib/image/open.ts",
+        "src/lib/image/decodeWorkerClient.ts",
+        "src/lib/image/decode.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "One additive condition: an animated PNG (acTL before IDAT, isAnimatedPng) joins AVIF on the straight getImageData readback of the same sRGB canvas instead of its premultiplied bitmap; values are identical for opaque pixels and partial-alpha pixels are no longer darkened (compat bench apng-animated.png dE 39.9 -> pass on the handle surface). Still PNGs, JPEG, WebP, TIFF and AVIF take the unchanged path (isAnimatedPng unit test; the bench reports every previously passing file passing on both surfaces). The TIFF profile and float changes live in tiffDecoder.ts (not covered) and tiffIcc.ts (newly listed because colorProfile.ts now imports it), and change only TIFFs with a non-sRGB embedded profile or float samples (float TIFFs were refused before). colorProfile.ts (also edited by compat-r1's review fix 0bd90f951, which added extractTiffProfileSummary): only TIFF inputs (container 'unknown' with a TIFF header and tag 34675) change, and only their document colour summary and kept profile bytes, never pixels. A profile the TIFF decoder applies is summarised as embedded; a fallback keeps compat-r1's 'Embedded profile not applied (treated as sRGB)'. PNG, JPEG and WebP extraction is unchanged."
+      "reason": "pngDecoder.ts: decodePngPixels now unfilters rows as they are inflated instead of holding the whole scanline stream; decoded RGBA is byte-identical to the previous decoder (sha-256 equal on 36 PNGs: 28 converted from 10 photos in RGB/RGBA/L/LA/8-bit and 4-bit palette/1-bit, 8 synthetic 3-48 MP incl. Adam7) and the error raised is identical on 2,800 corrupted streams. open.ts: a new optional sourceSha256 lets a caller that already hashed the file skip the provenance re-hash; only the provenance fingerprint source changes (same SHA-256 value), pixels and decode path are untouched, and no caller passes it unless it computed that hash, so no saved Look can produce different output. decodeWorkerClient.ts/decode.worker.ts/open.ts (second commit): the worker decode now receives the bytes the open already read (transferred) and runs decodeImageSurface on them instead of re-reading the same File, a large open's preview and full-size decodes share one worker, and the no-worker PNG ImageData views the decoded pixels instead of copying them; the decoder input bytes and decode functions are unchanged, so pixels are identical (tests compare against decodePngPixels) and no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
