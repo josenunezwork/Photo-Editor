@@ -47,7 +47,9 @@ const perspective = 'perspective-insertion';
 const defaultRouteBank = 'default-route-v2';
 const legacyFamilies = ['surface-graphic-add', 'mark-replace', 'cutout-composite-blend', 'layer-paste-harmonize'] as const;
 const defaultRouteFamilies = ['surface-graphic-add', 'mark-replace', 'flat-control'] as const;
-const families = [...legacyFamilies, perspective, 'flat-control'] as const;
+const gapsBank = 'bank-gaps-v1';
+const gapFamilies = ['layer-paste-crossscene', 'studio-softedge', 'studio-softbase'] as const;
+const families = [...legacyFamilies, perspective, 'flat-control', ...gapFamilies] as const;
 type Family = typeof families[number];
 type Route = 'assetSource' | typeof perspective | 'ground-composite' | 'studio-shadow' | 'match-reference-look' | 'masked-tone' | 'harmonize-appearance' | 'ask-default' | 'catalogue-default';
 type Split = 'fit' | 'test';
@@ -72,7 +74,7 @@ interface Item {
   };
 }
 interface Manifest extends Size {
-  readonly schema: 1 | 2;
+  readonly schema: 1 | 2 | 3;
   readonly bank?: string;
   readonly assetWidth: number;
   readonly assetHeight: number;
@@ -123,8 +125,44 @@ export async function developmentPath(raw: string, newFile = false): Promise<str
   throw new Error('Too many development path redirects.');
 }
 
-function readManifest(data: Buffer): Manifest {
+/** The opt-in gap bank: 120 cases, 10 per split, size regime and gap family. */
+function readGapsManifest(manifest: Manifest): Manifest {
+  if (manifest.cases?.length !== 120) throw new Error('Expected the 120-case gap bank.');
+  const ids = new Set<string>();
+  const photoSplits = new Map<string, Split>();
+  const counts = new Map<string, number>();
+  const idPattern = /^\d{2}-(layer-paste-crossscene|studio-softedge|studio-softbase)-[0-3]$/u;
+  for (const item of manifest.cases) {
+    const needed = item.family === 'layer-paste-crossscene' ? ['foreground', 'plate', 'inside', 'subject']
+      : ['studio', 'floor', 'shadow', 'subject', 'authorized'];
+    if (!idPattern.test(item.id) || item.file !== `${item.id}.bin` || ids.has(item.id)
+      || !(gapFamilies as readonly string[]).includes(item.family) || !item.id.includes(item.family)
+      || !['fit', 'test'].includes(item.split) || !['vendor', 'native'].includes(item.regime)
+      || !/^[a-f0-9]{64}$/u.test(item.sourceSha256) || needed.some(name => !Object.hasOwn(item.layout, name))) {
+      throw new Error('Invalid gap bank case registration.');
+    }
+    if (photoSplits.has(item.sourceSha256) && photoSplits.get(item.sourceSha256) !== item.split) {
+      throw new Error('A gap bank source crossed splits.');
+    }
+    photoSplits.set(item.sourceSha256, item.split);
+    ids.add(item.id);
+    const cell = `${item.split}/${item.regime}/${item.family}`;
+    counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  }
+  if (counts.size !== 12 || [...counts.values()].some(count => count !== 10)) {
+    throw new Error('The gap bank must be balanced by split, size regime and family.');
+  }
+  return manifest;
+}
+
+export function readManifest(data: Buffer): Manifest {
   const manifest = JSON.parse(data.toString('utf8')) as Manifest;
+  if (manifest.schema === 3 && manifest.bank === gapsBank) {
+    if (manifest.width !== 320 || manifest.height !== 256 || manifest.assetWidth !== 96 || manifest.assetHeight !== 48) {
+      throw new Error('Expected the 320 x 256 gap bank grid.');
+    }
+    return readGapsManifest(manifest);
+  }
   const defaultRoute = manifest.schema === 2 && manifest.bank === defaultRouteBank;
   const perspectiveBank = manifest.schema === 1 && manifest.cases?.length === 80;
   if (manifest.width !== 320 || manifest.height !== 256
@@ -186,7 +224,7 @@ function readManifest(data: Buffer): Manifest {
   return manifest;
 }
 
-function openPacket(packet: Buffer, item: Item, size: Size) {
+export function openPacket(packet: Buffer, item: Item, size: Size) {
   if (digest(packet) !== item.sha256) throw new Error(`Checksum mismatch for ${item.id}.`);
   const pixels = size.width * size.height;
   const bytes = (name: string, length: number): Uint8Array => {
@@ -1430,7 +1468,7 @@ export function renderRehearsalKeep(
   return renderLayerProgramPublication(source, retained.programSteps!, allowed, retained.productInterior);
 }
 
-async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route, inspectPrefix?: string) {
+export async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route, inspectPrefix?: string) {
   if (route === perspective) return replayPerspective(item, packet, size, assetSize, inspectPrefix);
   if (route === 'ask-default' || route === 'catalogue-default') {
     return replayDefaultRoute(item, packet, size, assetSize, route, inspectPrefix);
@@ -1441,8 +1479,12 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
   const subject = packet.mask('subject');
   const floor = packet.optionalMask('floor');
   const shadow = packet.optionalMask('shadow');
-  const allowed = route === 'studio-shadow' ? floor!.map((value, i) => subject[i] ? 0 : value) : packet.mask('authorized');
-  const protect = route === 'studio-shadow' ? subject
+  // The gap studio families measure the soft matte band: it stays in the floor the route may shade, and only
+  // fully covered pixels are protected. The legacy studio-shadow cases keep excluding any nonzero coverage.
+  const softMatte = item.family === 'studio-softedge' || item.family === 'studio-softbase';
+  const allowed = route === 'studio-shadow'
+    ? floor!.map((value, i) => subject[i] && !(softMatte && subject[i] < 255) ? 0 : value) : packet.mask('authorized');
+  const protect = route === 'studio-shadow' ? (softMatte ? subject.map(value => value === 255 ? 255 : 0) : subject)
     : route === 'ground-composite' ? subject.map(value => value >= 128 ? 255 : 0) : packet.optionalMask('protected');
   const masks = {
     allowed, protect, shadow,
@@ -1480,7 +1522,8 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
     routeCalls.studioShadow++;
   } else if (route === 'masked-tone') {
     const { exposureEv } = item.parameters;
-    if (exposureEv !== 1.2 && exposureEv !== -1.2) throw new Error('Missing planted exposure offset.');
+    if (item.family === 'layer-paste-crossscene' ? !Number.isFinite(exposureEv) || !exposureEv
+      : exposureEv !== 1.2 && exposureEv !== -1.2) throw new Error('Missing planted exposure offset.');
     // A supplied EV isolates the existing exposure correction from lighting
     // inference. Colour and grain offsets remain hidden in this control.
     operation = { op: 'masked-tone', params: { exposureMilliEv: -1_000 * exposureEv } };
@@ -1664,6 +1707,7 @@ async function main() {
   const manifestBytes = await readFile(manifestPath);
   const manifest = readManifest(manifestBytes);
   const isDefaultRouteBank = manifest.schema === 2 && manifest.bank === defaultRouteBank;
+  const isGapsBank = manifest.schema === 3 && manifest.bank === gapsBank;
   if (inspectId && !manifest.cases.some(item => item.id === inspectId && (isDefaultRouteBank || item.family === perspective))) {
     throw new Error('The inspection case must be a registered perspective or default-route input.');
   }
@@ -1701,8 +1745,9 @@ async function main() {
     const packet = openPacket(bytes, item, size);
     const caseRoutes: Route[] = isDefaultRouteBank
       ? ['ask-default', 'catalogue-default']
+      : item.family === 'studio-softedge' || item.family === 'studio-softbase' ? ['studio-shadow']
       : item.family === 'cutout-composite-blend' ? ['ground-composite', 'studio-shadow', 'harmonize-appearance']
-        : item.family === 'layer-paste-harmonize' ? ['match-reference-look', 'masked-tone', 'harmonize-appearance']
+        : item.family === 'layer-paste-harmonize' || item.family === 'layer-paste-crossscene' ? ['match-reference-look', 'masked-tone', 'harmonize-appearance']
           : item.family === perspective ? [perspective] : ['assetSource'];
     const { id, family, split, regime, sourceSha256 } = item;
     for (const route of caseRoutes) {
@@ -1719,8 +1764,9 @@ async function main() {
   console.table(table);
   console.log(JSON.stringify({ routeCalls, perspectiveCalls, defaultRouteCalls, markReplaceGateCalls, paths: pathCounts }));
   await writeFile(receipt, JSON.stringify({
-    schema: isDefaultRouteBank ? 2 : 1,
+    schema: isGapsBank ? 3 : isDefaultRouteBank ? 2 : 1,
     ...(isDefaultRouteBank ? { bank: defaultRouteBank } : {}),
+    ...(isGapsBank ? { bank: gapsBank } : {}),
     label, head, mainRevision, engineDiff: engineDiff ? engineDiff.split('\n') : [],
     bankSha256: digest(manifestBytes), workerHelperSha256: GENERAL_IMAGE_HOST_PYTHON_SHA256,
     routeCalls, perspectiveCalls, defaultRouteCalls, markReplaceGateCalls, paths: pathCounts, table, rows,
