@@ -7,7 +7,7 @@
  * usage: npx vite-node scripts/engine-eval/hallucinationBurstReplay.ts -- <out dir> <archive folder>...
  * An archive folder is walked for `call-*` directories holding `checks-0.json` and `plane-*.png`.
  */
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { withAlignedBurstRule, type AlignedBurstObservation, type AlignedBurstRule } from '@/lib/automation/generalImage/generativeHallucination';

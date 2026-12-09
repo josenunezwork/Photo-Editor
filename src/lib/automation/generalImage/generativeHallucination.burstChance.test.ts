@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alignedStrokeChains, chanceAwareBurstMinimum, measureGenerativeHallucination, withAlignedBurstRule,
+  chanceAwareBurstMinimum, measureGenerativeHallucination, withAlignedBurstRule,
   type AlignedBurstObservation,
 } from './generativeHallucination';
 import type { PixelRect } from './layerProgramTypes';
