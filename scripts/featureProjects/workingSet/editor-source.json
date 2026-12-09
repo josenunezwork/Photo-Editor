@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "94e4a2d529f9cdf31b89a54d7867221e6bf128f6",
-  "editorRevision": "94e4a2d529f9cdf31b89a54d7867221e6bf128f6",
+  "qualifiedBase": "68eaac94bae0aee0f843d3678cbad2e9c9c971c8",
+  "editorRevision": "68eaac94bae0aee0f843d3678cbad2e9c9c971c8",
   "files": [
     {
       "path": "index.html",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "a5ea9ed9ec0016929c583f1bb5b33fd123f67434cdc54cb20a63779280d63220",
-      "bytes": 172519
+      "sha256": "b70e0d79cf6e8aa2999f223ab16a5dd0f51f6a87fe3d59aee18b328511532384",
+      "bytes": 174949
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2871,8 +2871,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "5b9eb6ca73345905fcf123d24be321fd347b73e7abf779d10c06f2855d834e6d",
-      "bytes": 89228
+      "sha256": "91015f5422f5d056bce99efc5d10b27e9e18f3ebec2433ba2ae140c45644c427",
+      "bytes": 89631
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskDelivery.ts",
@@ -11216,8 +11216,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "38ee8e7e5cd90389e6ceb0a0b53d63c09348d3713a40a538eea622e6e61307a5",
-      "bytes": 128352
+      "sha256": "318f7b20a6fa58c47153177a9716e7f47d02ed4756d9af9e83146961136d5302",
+      "bytes": 129146
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -11396,8 +11396,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "2fb18670f44a22ba0302bea7059644e1db5454bfa8a77678d958d49ded199986",
-      "bytes": 36628
+      "sha256": "4c6e415d06285e9800071a0630a73b311176f54ba4fafa1df527da96c3b2d644",
+      "bytes": 37169
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
