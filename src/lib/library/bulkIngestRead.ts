@@ -10,6 +10,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
+import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
 import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
@@ -155,6 +156,8 @@ async function decodeScaledJpegThumbnail(file: File): Promise<{ width: number; h
   if (!Decoder || typeof document === 'undefined' || typeof createImageBitmap !== 'function' || typeof file.stream !== 'function') return null;
   const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
   if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) return null;
+  // Browsers ignore XMP-only orientation; decode the same bytes the open path does so size and pixels agree.
+  file = await jpegFileWithXmpOrientation(file);
   const natural = await probeImageDimensionsFast(file);
   if (!natural || Math.max(natural.width, natural.height) <= LIBRARY_THUMBNAIL_MAX_EDGE) return null;
   // The same fit the full decode uses (open.ts `fitWithinTextureLimit`).
