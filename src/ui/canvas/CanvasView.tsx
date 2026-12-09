@@ -98,10 +98,13 @@ import {
   engineContextValidatingState,
   engineDegradedState,
   engineErrorPresentation,
+  engineResumedAtCheckpointNotice,
   engineFailureState,
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
+import { restoreContextFromCheckpoint } from './contextRestoreApply';
+import { contextCheckpointDelayMs } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -1681,7 +1684,11 @@ export function CanvasView() {
     signature: string;
     pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
+    /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
+    tabs: readonly DocumentTabSession[];
+    activeTabId: string;
   } | null>(null);
+  const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
@@ -3052,20 +3059,26 @@ export function CanvasView() {
       let exactContextRestore = false;
 
       if (restoringContext) {
-        const checkpoint = resourceCheckpointRef.current;
-        const currentSignature = resourceCheckpointSignature(documentTabsRef.current);
-
-        const resourceOwner = contextResourceOwnerRef.current;
-        if (checkpoint && resourceOwner && checkpoint.signature === currentSignature && checkpoint.pagedSignature === resourceOwner.pagedResourceSignature()) {
-          try {
-            compositor.restoreResourceSnapshot(
-              checkpoint.snapshot,
-              CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
-            );
-            resourceOwner.transferPagedResourcesTo(compositor.resources);
-            contextResourceOwnerRef.current = null;
-            exactContextRestore = true;
-          } catch { /* The recovery notice below offers the saved copy. */ }
+        // Exact checkpoint first; a stale one resumes every tab at the moment it was captured.
+        const outcome = restoreContextFromCheckpoint({
+          checkpoint: resourceCheckpointRef.current,
+          resourceOwner: contextResourceOwnerRef.current,
+          target: {
+            restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
+            adoptPagedResources: (owner) => owner.transferPagedResourcesTo(compositor.resources),
+          },
+          currentSignature: resourceCheckpointSignature(documentTabsRef.current),
+          currentTabs: documentTabsRef.current,
+          currentActiveTabId: activeDocumentTabIdRef.current,
+          currentActiveHistory: useEditorStore.getState().history,
+          tabTransitionActive: tabTransitionRef.current,
+          publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+          publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+        });
+        if (outcome.kind !== 'none') {
+          contextResourceOwnerRef.current = null;
+          exactContextRestore = true;
+          if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
         }
       }
 
@@ -3224,7 +3237,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -4861,6 +4874,7 @@ export function CanvasView() {
       }, delay);
     }
   }, [document?.id]);
+  contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
   useEffect(() => {
     if (selectionOutlineFailed) showToast(selectionOutlineLoadFailure, 'error', { label: selectionRetryLabel, run: retrySelectionOutline });
   }, [retrySelectionOutline, selectionOutlineFailed, showToast]);
@@ -5437,6 +5451,8 @@ export function CanvasView() {
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
+      const tabsBeforeCapture = documentTabsRef.current;
+      const activeTabIdBeforeCapture = activeDocumentTabIdRef.current;
 
       // The raw GPU checkpoint is the most expensive part of an autosave: float32
       // readback, 16 B/px, of whatever changed among the live resources and
@@ -5459,6 +5475,7 @@ export function CanvasView() {
           // returned last time, so that one stops being restorable the moment the
           // next capture starts. Its signature is already stale, so nothing is lost.
           resourceCheckpointRef.current = null;
+          const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
@@ -5469,7 +5486,11 @@ export function CanvasView() {
               signature: signatureBeforeCapture,
               pagedSignature,
               snapshot,
+              tabs: tabsBeforeCapture,
+              activeTabId: activeTabIdBeforeCapture,
             };
+            // Read by the context-loss proof to judge the cost of the early first checkpoint.
+            try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
         } catch {
           // Release a stale checkpoint rather than implying an oversized or changed
@@ -5715,7 +5736,7 @@ export function CanvasView() {
       }
       void autosaveRecovery();
     };
-    timer = window.setTimeout(runOrDefer, 2500);
+    timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
   }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
