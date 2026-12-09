@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "579f84cd2adac600b02fa95b619345153ed7cafb",
-  "editorRevision": "579f84cd2adac600b02fa95b619345153ed7cafb",
+  "qualifiedBase": "089b72ab30d9ba6483d8ae990c3b491c65bf8f98",
+  "editorRevision": "089b72ab30d9ba6483d8ae990c3b491c65bf8f98",
   "files": [
     {
       "path": "index.html",
@@ -3981,8 +3981,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts",
-      "sha256": "0d1a359f36e12327c119f5a60725b90b59830aa4200228ef995a12240a4b6d4b",
-      "bytes": 11371
+      "sha256": "f17f177279546f9a087976dd319d4f0b1d9f5032fc9798d47aa5c02ae192c0dc",
+      "bytes": 13295
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/regionAdmission.ts",
@@ -17481,8 +17481,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts",
-      "sha256": "11ad2286b8fa161206914b7b2265ea871c92e38157d44beb9a4ae89eb9438aa8",
-      "bytes": 19255
+      "sha256": "e042ac5ec63cef0634697751c694bfd8ec6aaa807a9c7f861c2fe88a8c6a5008",
+      "bytes": 19763
     },
     {
       "path": "src/ui/projects/openProjectPhotoGuard.ts",
