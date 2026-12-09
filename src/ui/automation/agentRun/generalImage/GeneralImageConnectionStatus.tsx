@@ -86,7 +86,7 @@ export function GeneralImageConnectionStatus({
 
   // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command.
   const fixKind = compact || unavailable ? undefined : ENGINE_FIX_COMMANDS[phase];
-  const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
+  const fix = fixKind === undefined || setupVisible ? null
     : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
       : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
 

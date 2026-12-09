@@ -88,6 +88,12 @@ it('distinguishes a reachable engine with no model from an unreachable one', () 
   expect(screen.queryByText(COPY.connected)).toBeNull();
   expect(screen.queryByText(COPY.checking)).toBeNull();
 });
+it('shows the doctor command once when the setup panel is open', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, providerReady: false };
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(screen.getAllByRole('button', { name: COPY.copyDoctor, hidden: true })).toHaveLength(1);
+});
 it('names true capacity exhaustion instead of engine absence', () => {
   absent.phase = 'capacity';
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);

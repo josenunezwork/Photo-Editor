@@ -230,9 +230,17 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   // refusing every later request for the life of the engine.
   let halted = false;
   let haltedAt = 0;
-  const halt = () => { haltedAt = performance.now(); halted = true; };
+  // Each consecutive halt doubles the cooling-off (capped at one hour); only a turn that ends clean resets it,
+  // so a persistently stuck process is re-spawned logarithmically often, not once per period forever.
+  let consecutiveHalts = 0;
+  const cooldownNow = () => Math.min(3_600_000, haltCooldownMs * 2 ** Math.min(Math.max(consecutiveHalts - 1, 0), 12));
+  const halt = () => {
+    if (!halted) consecutiveHalts += 1;
+    haltedAt = performance.now();
+    halted = true;
+  };
   const stillHalted = () => {
-    if (halted && performance.now() - haltedAt >= haltCooldownMs) {
+    if (halted && performance.now() - haltedAt >= cooldownNow()) {
       halted = false;
       verified = null;
     }
@@ -345,6 +353,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           processReceipt = result.receipt;
           sessionReused = false;
           if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halt();
+          else if (!halted) consecutiveHalts = 0;
           if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
           if (signal.aborted) throw aborted();
           if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
