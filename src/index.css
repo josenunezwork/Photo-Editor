@@ -879,19 +879,8 @@
   }
 }
 
-/* A tile being worked on: a thin accent edge that travels along the bottom of its photo. */
-.project-tile-working-edge {
-  background: linear-gradient(90deg, transparent 0%, var(--accent, currentColor) 50%, transparent 100%);
-  background-size: 50% 100%;
-  background-repeat: no-repeat;
-  animation: project-tile-edge-travel calc(var(--motion-slow) * 6) var(--ease-out) infinite;
-}
-@keyframes project-tile-edge-travel {
-  from { background-position: -100% 0; }
-  to { background-position: 200% 0; }
-}
-
-/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a turning accent ring, Ready stays a solid dot. */
+/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a still ring in the Ask hue (the energy light
+   around the photo is the one thing that moves, docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md), Ready stays a solid dot. */
 .project-tile-run-dot {
   box-sizing: border-box;
   display: inline-block;
@@ -902,13 +891,8 @@
   border: 1px solid var(--text-muted);
 }
 .project-tile-run-dot-working {
-  width: 0.5rem;
-  height: 0.5rem;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--accent);
-  animation: project-tile-dot-spin calc(var(--motion-slow) * 3) linear infinite;
+  border: 1.5px solid var(--ask);
 }
-@keyframes project-tile-dot-spin { to { transform: rotate(360deg); } }
 
 /* The band's Details popover reads as one quiet list: the same row padding, hairlines between rows, no inner cards. */
 [data-catalogue-band-details-panel] [data-catalogue-band-detail] + [data-catalogue-band-detail] { border-top: 1px solid var(--border); }
@@ -919,8 +903,6 @@
 [data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
 
 @media (prefers-reduced-motion: reduce) {
-  .project-tile-run-dot-working { animation: none; border-color: var(--accent); }
-  .project-tile-working-edge { animation: none; background-size: 100% 100%; }
   .engine-photo-sheen-band,
   .engine-result-reveal {
     animation: none !important;

@@ -615,6 +615,30 @@ function nearestCleanSubstrate(rgb: Float32Array, unknown: Uint8Array, width: nu
 }
 // ── 3. Blind Ink, Opacity, and Substrate Recovery ──────────────────────────────
 
+/** Excess (8-bit levels) beyond the gamut that sensor noise, JPEG ringing and a specular edge cannot explain. */
+const IMPOSSIBLE_TRANSMISSION_EXCESS = 40;
+const MAX_IMPOSSIBLE_TRANSMISSION_SHARE = 0.05;
+
+/** Share of the mark whose through-ink inversion lands far outside [0, 255]: physically impossible for translucent ink. */
+export function impossibleTransmissionShare(
+  srcRgb: Float32Array,
+  mark: Uint8Array,
+  alpha: number,
+  ink: readonly [number, number, number],
+): number {
+  const transmit = Math.max(1 - alpha, 0.12);
+  let total = 0, impossible = 0;
+  for (let p = 0; p < mark.length; p++) {
+    if (!mark[p]) continue;
+    total++;
+    for (let c = 0; c < 3; c++) {
+      const clean = (srcRgb[p * 3 + c]! - alpha * ink[c]!) / transmit;
+      if (clean < -IMPOSSIBLE_TRANSMISSION_EXCESS || clean > 255 + IMPOSSIBLE_TRANSMISSION_EXCESS) { impossible++; break; }
+    }
+  }
+  return total ? impossible / total : 0;
+}
+
 /**
  * Estimate translucent ink colour and peak opacity blindly from (source, draft, overlayMask)
  * using shadow-invariant deviation from scalar darkening and two-pass Tukey-biweight IRLS.
@@ -1009,6 +1033,11 @@ function estimateBlindInkAndAlpha(
   // Without a measured transmission slope from substrate variance, blind inversion cannot separate
   // achromatic embossed/engraved shading or near-opaque marks from real hardware under translucent ink.
   if (aMin > 0.78 || rgbChromaNorm(ink) < 24 || rgbChromaNorm(im0) < 16 || rgbChromaDelta(im0, bm0) < 18) {
+    return { valid: false, alphaScalar: alpha, inkRgb: ink, medianResidual: 99, usedFallback: true, samples: coreIdx.length };
+  }
+  // Ink that transmits cannot leave a pixel outside what that ink gives over black or white. A mark where a real share of
+  // pixels inverts far outside the gamut carries its own opaque print (a sticker's lettering), and nothing shows through it.
+  if (impossibleTransmissionShare(srcRgb, inkRegion, alpha, ink) > MAX_IMPOSSIBLE_TRANSMISSION_SHARE) {
     return { valid: false, alphaScalar: alpha, inkRgb: ink, medianResidual: 99, usedFallback: true, samples: coreIdx.length };
   }
   const fbCheck = medianInkRegionResidual(alpha, ink);

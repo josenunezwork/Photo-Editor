@@ -17,6 +17,8 @@ import {
 } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
+import { energyView } from '@/ui/primitives/energy';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { GHOST, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDocuments';
@@ -61,6 +63,16 @@ export function useCatalogueDelivery(
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
 
 const TONE: Record<CatalogueTone, string> = { quiet: 'bg-muted', active: 'bg-accent', attention: 'bg-warn' };
+
+/**
+ * Stages that only wait for the person (results ready, a suggested look) keep a grey dot: colour on the band means
+ * work is running or something needs attention (docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md). Import and export stay accent.
+ */
+const RESTING_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['ready', 'no-look', 'new-photos', 'sorting', 'settled', 'delivered', 'changed-since-export']);
+
+function restTone(model: CatalogueStage): string {
+  return model.tone === 'active' && RESTING_STAGES.has(model.stage) ? TONE.quiet : TONE[model.tone];
+}
 
 export interface CatalogueBandHandlers {
   readonly onOpenWaiting: (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => void;
@@ -155,7 +167,9 @@ export function CatalogueBand({ model, details, primaryDisabled = false, quickEx
       data-project-method-band="true"
       data-project-waiting={waitingDestination ? '' : undefined}
       data-project-new-photos={isNewPhotos ? '' : undefined}>
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${TONE[model.tone]}`} data-catalogue-band-dot />
+      {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
+        <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
+      </span> : <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${restTone(model)}`} data-catalogue-band-dot />}
       <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         <span>{model.headline}</span>

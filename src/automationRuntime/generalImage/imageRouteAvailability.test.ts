@@ -30,6 +30,8 @@ it('reads the transport through the Nano Banana 3 and hard-mask suffixes', () =>
   expect(geminiTransportRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1')).toBe('gemini-image-jpeg-full-frame-auto-v4');
   expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1')).toBe(true);
   expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1')).toBe(true);
+  expect(geminiTransportRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1')).toBe('gemini-image-jpeg-full-frame-auto-v4');
+  expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1')).toBe(true);
   expect(isGemini2KRevision('gemini-image-jpeg-full-frame-2k-v2-nb3-v1-mask-v1')).toBe(true);
   // A mask suffix without the model suffix is not a known revision and keeps matching nothing.
   expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-mask-v1')).toBe(false);

@@ -1883,7 +1883,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               role="progressbar"
             >
               <div
-                className="h-full rounded-full bg-action transition-[width] duration-150"
+                className="h-full rounded-full bg-ask transition-[width] duration-150"
+                data-energy-progress="known"
                 style={{ width: `${Math.min(100, Math.round((activity.done / Math.max(1, activity.total)) * 100))}%` }}
               />
             </div>

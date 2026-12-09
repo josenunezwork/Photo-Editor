@@ -561,6 +561,8 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
       && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
 }
 
+/** Halo of a removal's second paid draft: twice the first draft's (REMOVAL_ZONE_HALO_PX = 16). */
+const SECOND_DRAFT_HALO_PX = 32;
 /** Showdown outcomes that are a soft measured preference for the local draft, not a failed integrity check of the paid one. */
 const REVIEWER_DECIDED_SHOWDOWN_REASONS: ReadonlySet<string> = new Set(['no-measurable-improvement', 'seam-regressed']);
 
@@ -825,6 +827,12 @@ export interface LayerProgramFlowInput {
   readonly onDeferredLocalVariant?: (winner: LayerProgramExecutionResult, replay: ReplayLayerProgramLocalVariant) => void;
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
+  /**
+   * Whether the host admits one more paid image call in this turn after one has already gone. Absent or false keeps a
+   * removal to its single paid call. True lets a removal whose paid draft was refused on device, or lost to the local
+   * draft, send one second draft on a wider zone. The call still takes its own hold and every other gate.
+   */
+  readonly maySendAnotherPaidCall?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
 }
@@ -2376,6 +2384,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
      * core (no removal fringe for a generative source) can read the same local draft clean (w14/w15 backpack).
      */
     readonly pass1Read?: RemovalWitnessRead;
+    /** What the regional call was asked, kept so a second draft can ask again. */
+    readonly instruction?: string | Readonly<{ note: string }>;
   }
   const withRetainedLocalLayers = (evidence: RemovalEvidence, repaired: LayerProgram, local: LayerProgram): { program: LayerProgram; localId: string } | null => {
     const memberIds = new Set(evidence.memberLayerIds ?? [evidence.layer.id]);
@@ -2423,6 +2433,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     roi: PixelRect,
     core: Uint8Array,
     admitted: Uint8Array,
+    haloPx?: number,
   ): PaidRemovalZone | null => {
     const { width, height } = atlas.workingSize;
     const count = width * height;
@@ -2508,6 +2519,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       plaques: hasPlaques ? plaques : null,
       people,
       relightPer1024Px: PAID_REMOVAL_RELIGHT_PER_1024_PX,
+      ...(haloPx === undefined ? {} : { haloPx }),
     });
   };
   /** This run's removal witness reads: a repeat read of the same draft on the same footprint returns the earlier one. */
@@ -2803,7 +2815,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) {
       return ['removal-layer', 'Only an on-device removal layer can use a regional repair.'];
     }
-    if (spentRemovalLayers.has(layerId)) return ['spent', 'This removal already used its regional image call.'];
+    if (spentRemovalLayers.has(layerId) && secondDraftLayer !== layerId) return ['spent', 'This removal already used its regional image call.'];
     const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
     if (!draft || !patch?.workingSource || draft.reframeFrame || active.reframe
       || removalPrecedesAssetLayer(active, patch.section, layerId)) {
@@ -2818,6 +2830,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     return null;
   };
+  /** The layer whose second paid draft is being dispatched now; it passes the spent check once. */
+  let secondDraftLayer = null as string | null;
+  /** Layers that have had their second draft: there is no third. */
+  const secondDraftSent = new Set<string>();
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
   /**
@@ -3084,7 +3100,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     });
     const repaired = spliceLayerProgramRepair(program, layerId, [{ ...layer, source, detail: 'none' }], [], null, attempt);
     if (!parseLayerProgram(repaired)) return trace('program', 'The regional repair could not be built.');
-    const removalZone = buildPaidRemovalZoneForLayer(active, layer, roi, core, admitted);
+    const secondDraft = secondDraftLayer === layerId;
+    // A second draft asks for a wider zone: a refused or losing first draft most often left a ring or a shadow at its edge.
+    const removalZone = buildPaidRemovalZoneForLayer(active, layer, roi, core, admitted, secondDraft ? SECOND_DRAFT_HALO_PX : undefined);
     const effectiveRoi = removalZone ? removalZone.roi : roi;
     const effectiveAlpha = removalZone ? removalZone.zone : admitted;
     const effectiveCore = removalZone ? removalZone.core : core;
@@ -3105,12 +3123,33 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     pendingPaidRepair = { layer, section, roi: effectiveRoi, before: workingSource, core: effectiveCore, landmarks,
       incumbent: section === 'pre' ? draft!.preReframeRaster ?? draft!.raster : draft!.raster,
       matte: { roi: effectiveRoi, alpha: effectiveAlpha, band: effectiveBand, reliable: true },
-      localProgram: program, localExecution: draft!, source, regionalRoute: route, ...carriedPass1Read(pass1Read) };
+      localProgram: program, localExecution: draft!, source, regionalRoute: route, instruction, ...carriedPass1Read(pass1Read) };
     repairAttemptId = attempt.attemptId;
     program = repaired;
     repairSteps++;
     input.onRepairStarted?.();
     return trace(null, 'One regional image call inside the removal matte.');
+  };
+  /**
+   * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
+   * another paid call. `failed` is the pending repair as it stood before `restored` put the local program back. Returns
+   * true when the second draft is now pending; the caller then runs it like the first.
+   */
+  const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
+    const layerId = failed.layer.id;
+    if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
+      || secondDraftSent.has(layerId) || input.maySendAnotherPaidCall?.() !== true) return false;
+    secondDraftSent.add(layerId);
+    secondDraftLayer = layerId;
+    try {
+      program = restored;
+      if (!await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
+    } finally {
+      secondDraftLayer = null;
+    }
+    resumedLocalExecution = undefined;
+    evaluatingRepair = wasEvaluating;
+    return true;
   };
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
@@ -4024,7 +4063,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const refusedHalted = checkLive(program);
         if (refusedHalted) return refusedHalted;
         if (pendingPaidRepair) {
+          const failed: PendingPaidRepair = pendingPaidRepair, wasEvaluating = evaluatingRepair;
           program = restorePaidIncumbent(program, error.message);
+          if (await sendSecondPaidDraft(failed, program, wasEvaluating)) onProgram?.(program);
           continue;
         }
         if (replayingRecipe) {
@@ -4288,7 +4329,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : 'The paid patch did not improve the checked removal.';
             if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
+            const wasEvaluating = evaluatingRepair;
             program = restorePaidIncumbent(program, reason);
+            if (await sendSecondPaidDraft(evidence, program, wasEvaluating)) onProgram?.(program);
             continue;
           }
           if (keepLocal) {

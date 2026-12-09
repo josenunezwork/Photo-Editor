@@ -60,7 +60,7 @@ it('says a run stopped by a closed tab can resume only when Review offers Resume
 
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
-  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), progress: 0.8, destination: { kind: 'review', jobId: 'a', section: 'progress' } });
   expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), readyCount: 1, leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
