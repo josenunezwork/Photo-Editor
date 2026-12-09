@@ -44,6 +44,12 @@ export interface ReleasePersonPorts {
 }
 
 /**
+ * Below this share of the frame a person mask is a speck, not a hand: set aside when SAM 3.1 confidently sees no person
+ * or animal. Measured: product specks 0.0012 (batchrun headphones2-v23); persons 0.128 to 0.887 (20 calibration photos).
+ */
+export const RELEASE_PERSON_SPECK_SHARE = 0.01;
+
+/**
  * One original: the person model on the source, then Method's own corroboration (`withCorroboratedPeople`): a mask lying
  * almost wholly on the product is set aside only when SAM 3.1 confidently finds no person or animal. Without SAM or the
  * object model the mask keeps the hold.
@@ -60,6 +66,9 @@ export async function readReleasePerson(source: Frame, ports: ReleasePersonPorts
   // keeps the mask whatever the product measures, so the object model runs only when its measure can still matter.
   const samSeesPerson = await ports.samSeesPerson(source).catch(() => null);
   if (samSeesPerson !== false) return { verdict: 'person', personShare, samSeesPerson };
+  // A speck SAM confidently calls no person is set aside wherever it lies (a 0.12% speck by a corner badge held a plain
+  // headphone shot); the smallest real hand or person measured 12.8% of the frame.
+  if (personShare < RELEASE_PERSON_SPECK_SHARE) return { verdict: 'set-aside', personShare, samSeesPerson };
   const corroborated = withCorroboratedPeople({ segmentObject: ports.segmentObject, segmentPeople: async () => people }, async () => samSeesPerson);
   await corroborated.segmentObject(source);
   const kept = await corroborated.segmentPeople(frame);

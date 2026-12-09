@@ -52,6 +52,15 @@ describe('release person check', () => {
     expect(await readReleasePerson(source, stub.built)).toMatchObject({ verdict: 'person', samSeesPerson: false });
     expect(stub.segmentObject).toHaveBeenCalledTimes(1);
   });
+  it('sets aside a speck off the product only when SAM confidently sees no person', async () => {
+    const speck = square(0, 0, 4, 4); // 16 of 4096 pixels: 0.4% of the frame, beside the product
+    const stub = ports(speck, false);
+    expect(await readReleasePerson(source, stub.built)).toMatchObject({ verdict: 'set-aside', samSeesPerson: false });
+    expect(stub.segmentObject).not.toHaveBeenCalled();
+    for (const sam of [true, null, undefined] as const) expect((await readReleasePerson(source, ports(speck, sam).built)).verdict).toBe('person');
+    // A small hand beside the product (above the speck share) is still held.
+    expect((await readReleasePerson(source, ports(square(0, 0, 8, 8), false).built)).verdict).toBe('person');
+  });
   it('holds a person mask when the object model is off (no product to measure it against)', async () => {
     const stub = ports(square(20, 20, 44, 44), false, false);
     expect(await readReleasePerson(source, stub.built)).toMatchObject({ verdict: 'person' });
