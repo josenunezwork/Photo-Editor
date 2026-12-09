@@ -9,7 +9,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
@@ -430,7 +431,8 @@ describe('LayersPanel document and row presentation', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: FIND_COPY.reveal }));
   });
 
-  it('explains the no-document state and exposes actionable disabled reasons', () => {
+  it('explains the no-document state and exposes actionable disabled reasons', async () => {
+    const user = userEvent.setup();
     renderPanel();
 
     expect(screen.getByText('No document')).toBeTruthy();
@@ -439,7 +441,9 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('button', { name: FIND_COPY.reveal })).toBeTruthy();
     revealFindLayers();
-    expect(screen.getByRole('button', { name: 'Open or create a document to copy layer stack summary' }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
+    expect(screen.getByRole('menuitem', { name: /^Copy summary/ }).getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
     const groupMeta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
     expect(screen.getByRole('button', { name: groupMeta.ariaLabel }).getAttribute('aria-disabled')).toBe('true');
@@ -1192,7 +1196,9 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Hero Glow').getAttribute('title')).toBe('Clear filters to reorder layers');
     expect(screen.getByText('1/4')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Background Plate' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy filtered layer stack summary' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Copy summary' })).toBeTruthy();
+    await user.keyboard('{Escape}');
 
     await user.click(screen.getByRole('button', { name: 'Clear layer search' }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -1589,7 +1595,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel({ showToast });
     revealFindLayers();
 
-    await user.click(screen.getByRole('button', { name: 'Copy layer stack summary' }));
+    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writtenText[0]).toContain('Document: Campaign Board');
     expect(writtenText[0]).toContain('Visible layers: 3');
@@ -1597,7 +1604,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(showToast).toHaveBeenCalledWith('Copied layer stack summary (4 layers).', 'success');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
-    await user.click(screen.getByRole('button', { name: 'Copy filtered layer stack summary' }));
+    await user.click(screen.getByRole('button', { name: 'More layer actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writtenText[1]).toContain('Stack scope: Filtered layers (1/4 rows)');
     expect(writtenText[1]).not.toContain('Background Plate');
@@ -1888,6 +1896,32 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toContain('New layer in Retouch Group');
+  });
+
+  it('adds the registry shortcuts to the footer tooltips', async () => {
+    const { base } = installStandardDocument();
+    useEditorStore.getState().setActiveLayer(base.id);
+    renderPanel();
+
+    fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain(shortcutGlyphLabel(SHORTCUTS.newLayer));
+    fireEvent.pointerMove(screen.getByRole('button', { name: /^Duplicate layer/ }));
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain(shortcutGlyphLabel(SHORTCUTS.duplicateLayer)));
+  });
+
+  it('shows adjustment scope as a checkable submenu without a text tick', async () => {
+    const { document } = installStandardDocument();
+    const adjustment = createAdjustmentLayer({ name: 'Tone', width: 10, height: 10, effects: [] });
+    useEditorStore.setState({ document: { ...document, layers: [...document.layers, adjustment] } });
+    useEditorStore.getState().setActiveLayer(adjustment.id);
+    renderPanel();
+
+    await openContextMenu('Tone');
+    await openContextSubmenu('Clipping & Scope');
+    const backdrop = screen.getByRole('menuitemcheckbox', { name: 'Scope: Backdrop' });
+    expect(backdrop.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: /^Scope: Parent Group/ }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByText(/✓/)).toBeNull();
   });
 
   it('opens a closed destination group when a row is dropped inside it', async () => {

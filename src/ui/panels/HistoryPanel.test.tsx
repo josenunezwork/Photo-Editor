@@ -286,7 +286,8 @@ describe('HistoryRow visual scrub interaction', () => {
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     await user.type(revealHistoryFind(), HISTORY_BASELINE_LABEL);
-    await user.click(screen.getByRole('button', { name: 'Clear 1 history state from history' }));
+    await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Clear 1 history state from history' }));
     await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
     expect(screen.getByText(HISTORY_BASELINE_LABEL)).not.toBeNull();
@@ -662,18 +663,22 @@ describe('h1 — the recipe refusal stays reachable', () => {
     return screen.findByRole('menuitem', { name: RECIPE_NAME });
   }
 
-  it('moves the recipe action out of the panel body into the overflow beside Clear and Copy', () => {
+  it('keeps Undo and Redo standing alone and holds Record recipe, Copy summary and Clear history in the overflow', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Overflow seat'));
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    const user = userEvent.setup();
     renderPanel();
 
     expect(screen.queryByRole('button', { name: RECIPE_NAME })).toBeNull();
-    const more = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
-    const copy = screen.getByRole('button', { name: 'Copy history summary' });
-    const clear = screen.getByRole('button', { name: /^Clear 1 history state/ });
-    // One row: the overflow is a sibling of Clear and Copy, not a row of its own.
-    expect(more.parentElement).toBe(copy.parentElement);
-    expect(more.parentElement).toBe(clear.parentElement);
+    expect(screen.queryByRole('button', { name: 'Copy history summary' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Clear 1 history state/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /redo/i })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
+    expect(await screen.findByRole('menuitem', { name: RECIPE_NAME })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Copy history summary' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^Clear 1 history state/ })).toBeTruthy();
   });
 
   it('keeps the recipe refusal reachable when there is nothing to record', async () => {
@@ -1107,13 +1112,13 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    const clear = screen.getByRole('button', { name: 'Clear 1 history state from history' });
-    await user.click(clear);
+    const more = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
+    await user.click(more);
+    await user.click(await screen.findByRole('menuitem', { name: 'Clear 1 history state from history' }));
     await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
     await waitFor(() => {
-      expect(globalThis.document.activeElement).toBe(clear);
-      expect(clear.getAttribute('aria-disabled')).toBe('true');
+      expect(globalThis.document.activeElement).toBe(more);
     });
   });
 
@@ -1197,7 +1202,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
       return frames.length;
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
-    const copy = screen.getByRole('button', { name: 'Copy history summary' });
+    const copy = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
     act(() => frames.shift()?.(0));
     copy.focus();
     expect(globalThis.document.activeElement).toBe(copy);

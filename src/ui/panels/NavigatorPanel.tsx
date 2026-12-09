@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Layers3, Maximize2, Scan } from 'lucide-react';
 
-import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import {
@@ -11,19 +10,16 @@ import {
   navigatorNudgePan,
   navigatorRecenterPan,
   navigatorThumb,
-  navigatorViewCopyMeta,
-  navigatorViewCopyPayload,
   navigatorViewRect,
   navigatorViewSummary,
   type NavigatorPanDirection,
   type NavigatorRect,
 } from '@/lib/shell/navigator';
 import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
-import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
+import { zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Slider, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 import { NavigatorViewMemory } from './NavigatorViewMemory';
@@ -84,12 +80,10 @@ function NavigatorActionButton({
 }
 
 export function NavigatorPanel() {
-  const actions = useCanvasActions();
   const bridge = useEditorStore((state) => state.resourceBridge);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
-  const documentName = useEditorStore((state) => state.document?.name ?? null);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
@@ -106,14 +100,6 @@ export function NavigatorPanel() {
   const summary = hasDocument
     ? navigatorViewSummary(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport)
     : null;
-  const zoomOutMeta = {
-    label: viewportZoomActionLabel('zoom-out', hasDocument),
-    tooltip: viewportZoomActionTooltip('zoom-out', hasDocument),
-  };
-  const zoomInMeta = {
-    label: viewportZoomActionLabel('zoom-in', hasDocument),
-    tooltip: viewportZoomActionTooltip('zoom-in', hasDocument),
-  };
   const fitMeta = {
     label: viewportZoomActionLabel('fit', hasDocument),
     tooltip: viewportZoomActionTooltip('fit', hasDocument),
@@ -123,7 +109,6 @@ export function NavigatorPanel() {
     label: viewportActualSizeButtonLabel(hasDocument),
     tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
   };
-  const copyMeta = navigatorViewCopyMeta(hasDocument);
   const canFitSelection = hasDocument && selectionBounds !== null;
   const canFitLayer = hasDocument && activeLayer !== null && activeLayer.type !== 'group' && activeLayer.size.w > 0 && activeLayer.size.h > 0;
   const fitSelectionMeta = canFitSelection
@@ -307,10 +292,6 @@ export function NavigatorPanel() {
     setViewport(navigatorNudgePan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport, direction, fraction));
   }, []);
 
-  const stepZoom = useCallback((direction: 'in' | 'out') => {
-    stepViewportZoomAtCenter(useEditorStore.getState, direction);
-  }, []);
-
   const fitTarget = useCallback((target: NavigatorRect | null) => {
     const { canvasSize: currentCanvasSize, document, setViewport } = useEditorStore.getState();
 
@@ -344,23 +325,6 @@ export function NavigatorPanel() {
 
     fitTarget(layerDocumentBounds(layer));
   }, [fitTarget]);
-
-  const copyNavigatorViewSummary = useCallback(() => {
-    if (!hasDocument || !documentName) {
-      actions?.showToast('Open or create a document before copying Navigator view summary', 'error');
-      return;
-    }
-
-    const payload = navigatorViewCopyPayload(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport, {
-      documentName,
-    });
-
-    void copyTextToClipboard(payload.text)
-      .then(() => actions?.showToast(payload.successMessage, 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy Navigator view summary.'), 'error');
-      });
-  }, [actions, canvasSize.height, canvasSize.width, documentHeight, documentName, documentWidth, hasDocument, viewport]);
 
   return (
     <div className="flex flex-col items-center gap-2 p-2">
@@ -428,16 +392,6 @@ export function NavigatorPanel() {
             />
           </div>
           <div className="flex w-full max-w-[240px] items-center justify-between gap-1">
-            <TooltipIconButton
-              className="border-border bg-input hover:bg-hover"
-              label={zoomOutMeta.label}
-              onClick={() => stepZoom('out')}
-              side="top"
-              size="sm"
-              tooltip={zoomOutMeta.tooltip}
-            >
-              <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
-            </TooltipIconButton>
             {/*
               A roleless span is role=generic, where ARIA 1.2 PROHIBITS aria-label — Chromium
               discards the name, so the sentence this readout carried never reached a screen
@@ -448,16 +402,6 @@ export function NavigatorPanel() {
               <span aria-hidden="true">{summary?.zoomLabel}</span>
               <span className="sr-only">{summary?.ariaLabel}</span>
             </span>
-            <TooltipIconButton
-              className="border-border bg-input hover:bg-hover"
-              label={zoomInMeta.label}
-              onClick={() => stepZoom('in')}
-              side="top"
-              size="sm"
-              tooltip={zoomInMeta.tooltip}
-            >
-              <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
-            </TooltipIconButton>
             <TooltipIconButton
               className="border-border bg-input hover:bg-hover"
               label={fitMeta.label}
@@ -478,16 +422,6 @@ export function NavigatorPanel() {
                 100%
               </button>
             </Tooltip>
-            <TooltipIconButton
-              className="border-border bg-input hover:bg-hover"
-              label={copyMeta.ariaLabel}
-              onClick={copyNavigatorViewSummary}
-              side="top"
-              size="sm"
-              tooltip={copyMeta.tooltip}
-            >
-              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-            </TooltipIconButton>
           </div>
           <div className="grid w-full max-w-[240px] grid-cols-2 gap-1">
             <NavigatorActionButton
