@@ -112,7 +112,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   noPairing: 'Enter a pairing address before starting.',
   maskDimensions: 'Mask dimensions must match the source.',
   maskCoverage: 'A mask needs transparent protected and nontransparent editable pixels.',
-  possibleFollowupHold: (hold: string) => `If the image service runs · ${hold}`,
+  // Summaries start capitalised; after the dot they read as a continuation.
+  possibleFollowupHold: (hold: string) => `If the image service runs · ${hold.charAt(0).toLowerCase()}${hold.slice(1)}`,
   selectionCaptureInvalid: 'The captured selection could not be used. Capture the current photo again.',
   taskAssetLimit: 'The photo, mask and reference images exceed the supported size or count.',
   decodeFailed: 'This image could not be decoded.',
