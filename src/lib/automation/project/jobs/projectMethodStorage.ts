@@ -19,6 +19,7 @@ import { methodCandidateByteLength, validateMethodCandidate } from './projectMet
 import { adoptEncodedCandidate, decodeStoredCandidate, encodeStoredCandidate, takeEncodedCandidate, type EncodedStoredCandidate } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
+import { classifyProjectMethodStorage } from './projectMethodStorageReclaim';
 import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
@@ -831,5 +832,121 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         return { status: 'updated', job: next };
       });
     },
+
+    /**
+     * Frees the prepared results of this project's stopped Look runs: every un-kept result of an interrupted, failed
+     * or cancelled run that no tab holds, and a finished run's result a newer run already re-prepared for the same
+     * photo. A running, queued or paused run and any photo with a Keep in flight or kept are never touched. This
+     * deletes stored data, so it runs only from a person's explicit action that showed the size; `dryRun` reads
+     * the same selection without writing so the button can show it first.
+     */
+    async releaseStoppedRunCandidates(projectId: string, options: { readonly dryRun?: boolean } = {}): Promise<ProjectMethodStoppedRunRelease> {
+      const project = await readProject(projectId).catch(() => null);
+      const listJobs = (jobs: IDBObjectStore) => requestResult(jobs.getAll()).then(raw => (raw as unknown[])
+        .map(value => decodeAutomationJobRecord(value))
+        .filter((job): job is AutomationJobRecord => job !== null && releasableProjectJob(job, projectId)));
+      const jobIds = await ports.transact(AUTOMATION_JOBS_STORE, 'readonly', ({ store }) => listJobs(store(AUTOMATION_JOBS_STORE)))
+        .then(jobs => jobs.map(job => job.id));
+      const undoneByJob = new Map<string, ReadonlyMap<number, string>>();
+      for (const jobId of jobIds) undoneByJob.set(jobId, await settledUndoRows(jobId));
+      const dryRun = options.dryRun === true;
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], dryRun ? 'readonly' : 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+        const now = ports.now();
+        // Re-read inside this transaction: a run that resumed or took a lease since the first read is left alone.
+        const records = (await listJobs(jobs)).filter(job => undoneByJob.has(job.id));
+        const itemsByJob = new Map<string, AutomationJobItem[]>();
+        for (const record of records) {
+          const rows: AutomationJobItem[] = [];
+          for (let i = 0; i < (record.batchSummary?.total ?? 0); i += 1) {
+            const item = decodeAutomationJobItem(await requestResult(items.get([record.id, i])));
+            if (item) rows.push(item);
+          }
+          itemsByJob.set(record.id, rows);
+        }
+        const superseded = new Set<string>();
+        if (project && project.id === projectId) {
+          const classified = classifyProjectMethodStorage({ jobs: records, itemsByJob, liveProjects: new Map([[project.id, project.createdAt]]), now });
+          for (const row of classified.reclaimable) {
+            if (row.reason === 'superseded') for (const ordinal of row.ordinals) superseded.add(JSON.stringify([row.jobId, ordinal]));
+          }
+        }
+        let bytes = 0, released = 0;
+        const freedJobs = new Set<string>();
+        for (const record of records) {
+          const undone = undoneByJob.get(record.id)!;
+          const stopped = record.status !== 'succeeded';
+          const rows = itemsByJob.get(record.id)!;
+          let removedBytes = 0;
+          const nextRows = rows.map(item => {
+            if (item.status !== 'succeeded' || !item.methodResult || hasActiveKeep(item, undone)) return item;
+            if (!stopped && !superseded.has(JSON.stringify([record.id, item.ordinal]))) return item;
+            removedBytes += item.methodResult.storageBytes;
+            released += 1;
+            const freed: AutomationJobItem = {
+              jobId: record.id,
+              ordinal: item.ordinal,
+              attachmentId: item.attachmentId,
+              documentRefId: item.documentRefId,
+              status: 'skipped',
+              startedAt: item.startedAt ?? now,
+              endedAt: now,
+              exportCount: 0,
+              skipReason: PROJECT_METHOD_RELEASED_REASON,
+            };
+            return freed;
+          });
+          if (!removedBytes) continue;
+          bytes += removedBytes;
+          freedJobs.add(record.id);
+          if (dryRun) continue;
+          for (const [index, item] of rows.entries()) {
+            const next = nextRows[index]!;
+            if (next === item) continue;
+            await requestResult(candidates.delete(item.methodResult!.candidateId));
+            await requestResult(items.put(next));
+          }
+          const summary = record.batchSummary!;
+          let processed = 0, skipped = 0, needsCheck = 0;
+          for (const item of nextRows) {
+            if (item.status === 'succeeded') processed += 1;
+            else if (item.status === 'skipped') { skipped += 1; if (item.needsCheck) needsCheck += 1; }
+          }
+          const nextSummary = {
+            ...summary,
+            candidateStorageBytes: sumCandidateBytes(nextRows),
+            processed,
+            skipped,
+            ...(summary.needsCheck !== undefined || needsCheck > 0 ? { needsCheck } : {}),
+          };
+          await requestResult(jobs.put(validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary })));
+        }
+        if (!dryRun && bytes) {
+          const storedBytes = await readCandidateStorageTotal(items, candidates, requestResult);
+          if (bytes > storedBytes) throw new Error('The staged candidate storage total is invalid.');
+          await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes - bytes }));
+        }
+        return { runs: freedJobs.size, results: released, bytes };
+      });
+    },
   };
+}
+
+/** What freeing stopped runs gives back: how many runs, prepared results and bytes. */
+export interface ProjectMethodStoppedRunRelease {
+  readonly runs: number;
+  readonly results: number;
+  readonly bytes: number;
+}
+
+/** The skip reason left on a photo whose prepared result was freed; a new run prepares it again. */
+export const PROJECT_METHOD_RELEASED_REASON = 'Prepared result removed to free space. Run the look again to prepare this photo.';
+
+/** A Look run of this project that no tab holds and that can no longer prepare more results by itself. */
+function releasableProjectJob(job: AutomationJobRecord, projectId: string): boolean {
+  return job.plan.kind === PROJECT_METHOD_JOB_KIND && job.plan.target.kind === 'project' && job.plan.target.projectId === projectId
+    && !job.lease && !!job.batchSummary && job.batchSummary.activeOrdinal === null
+    && (job.status === 'interrupted' || job.status === 'failed' || job.status === 'cancelled' || job.status === 'succeeded');
 }
