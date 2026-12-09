@@ -15,6 +15,7 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
   const L = PROJECT_METHOD_FIX_COPY.leftOut;
   switch (kind) {
     case 'busy-background': return ask('Fix with Ask', `${O} keeps its own background, or ${L}.`);
+    case 'low-contrast': return `The product is too close in tone to its background to cut out. ${KEEP_OR_OUT}.`;
     case 'multiple-products': return ask('Fix with Ask', `${O} keeps every product in it, or ${L}.`);
     case 'outline-uncertain': return ask('Fix with Ask', `${O} skips the cutout, or ${L}.`);
     case 'no-product-found': return ask('Fix with Ask', `${O} if it belongs in the catalogue, or ${L}.`);

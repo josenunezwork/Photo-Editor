@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer } from './methodLocalSmoothBackdrop';
+import { deriveSmoothBackdropSubject, LOW_CONTRAST_REASON, smoothBackdropMayAnswer, smoothBackdropRefusalReason } from './methodLocalSmoothBackdrop';
 
 const classical = (route: string, reason: string | null, hasAlpha = false) =>
   ({ evidence: { alpha: null, confidence: 0, reason, route, borderContact: 0 }, hasAlpha });
@@ -60,5 +60,40 @@ describe('deriveSmoothBackdropSubject', () => {
     const cut = box(110, 150, 210, H);
     const clipped = deriveSmoothBackdropSubject({ width: W, height: H }, photo((x, y) => (cut(x, y) ? [215, 210, 200] : null)));
     expect(clipped.status).toBe('refused');
+  });
+
+  it('names a product too close in tone to a quiet backdrop as low contrast, and a cluttered room as not', () => {
+    const inside = box(110, 90, 210, 240);
+    // Two levels above the vignette it sits on: the outer band is quiet and no outline closes.
+    const faint = deriveSmoothBackdropSubject({ width: W, height: H }, photo((x, y) => {
+      if (!inside(x, y)) return null;
+      const fall = 1 - 0.5 * Math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2)) ** 2;
+      return [130 * fall + 2, 150 * fall + 2, 200 * fall + 2];
+    }));
+    expect(faint).toMatchObject({ status: 'refused', reason: 'not-separated', quietBackdrop: true, lowContrast: true });
+    if (faint.status !== 'refused') throw new Error('admitted');
+    expect(smoothBackdropRefusalReason(faint)).toBe(LOW_CONTRAST_REASON);
+
+    // A room: hard-edged objects everywhere, the frame's outer band included.
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const things = Array.from({ length: 60 }, () => {
+      const x = Math.floor(rand() * W), y = Math.floor(rand() * H), w = 8 + Math.floor(rand() * 40), h = 8 + Math.floor(rand() * 40);
+      return { test: box(x, y, x + w, y + h), rgb: [rand() * 255, rand() * 255, rand() * 255] as [number, number, number] };
+    });
+    const room = deriveSmoothBackdropSubject({ width: W, height: H }, photo((x, y) => things.find(thing => thing.test(x, y))?.rgb ?? null));
+    expect(room.status).toBe('refused');
+    if (room.status !== 'refused') throw new Error('admitted');
+    expect(room.lowContrast).toBeUndefined();
+    expect(smoothBackdropRefusalReason(room)).toBe('not-separated');
+  });
+
+  it('keeps every other refusal and every admission as it was', () => {
+    const left = box(50, 100, 130, 230), right = box(190, 100, 270, 230);
+    const two = deriveSmoothBackdropSubject({ width: W, height: H }, photo((x, y) => (left(x, y) || right(x, y) ? [215, 210, 200] : null)));
+    if (two.status !== 'refused') throw new Error('admitted');
+    expect(smoothBackdropRefusalReason(two)).toBe('more-than-one-product');
+    const one = box(110, 90, 210, 240);
+    expect(deriveSmoothBackdropSubject({ width: W, height: H }, photo((x, y) => (one(x, y) ? [215, 210, 200] : null))).status).toBe('admitted');
   });
 });
