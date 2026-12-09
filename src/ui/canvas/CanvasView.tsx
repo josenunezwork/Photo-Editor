@@ -5572,7 +5572,7 @@ export function CanvasView() {
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
