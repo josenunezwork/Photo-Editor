@@ -210,6 +210,20 @@ function smallerRelease(row: MethodRunRow | undefined, frame: ReleaseFrame | und
   return { width, height, note: `released in ${of} at native scale, not enlarged${fill}: source too small` };
 }
 
+/**
+ * The hold groups a held row is listed under. A row needing a larger original is listed only under source-too-small,
+ * and a room scene the Method saw as a busy scene only under room-scene, so each counts once where its fix lies.
+ * room-scene without the busy-scene route keeps every group: a product on a vignette can be mis-tagged a room scene,
+ * and hiding it there would hide a fixable not-separated hold.
+ */
+function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string[] {
+  const groups = [...new Set(row.reasons.map(reasonGroup))];
+  const route = (method?.execution as { subjectAdmission?: { route?: unknown } } | undefined)?.subjectAdmission?.route;
+  if (groups.includes('room-scene') && route === 'busy-scene') return ['room-scene'];
+  if (groups.includes('source-too-small')) return ['source-too-small'];
+  return groups;
+}
+
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string,
   skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame) {
   const expected = heldReleaseSources(prepared);
@@ -253,7 +267,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     };
   });
   const groups = new Map<string, string[]>();
-  for (const row of rows.filter(row => row.status === 'held')) for (const group of new Set(row.reasons.map(reasonGroup))) {
+  for (const row of rows.filter(row => row.status === 'held')) for (const group of holdGroupsOf(row, method.find(m => sourceName(m.source) === row.source))) {
     groups.set(group, [...(groups.get(group) ?? []), row.source]);
   }
   const held = rows.filter(row => row.status === 'held').length;

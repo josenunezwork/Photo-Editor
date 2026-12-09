@@ -17,6 +17,7 @@ const method = (source: string, status: MethodRunRow['status'], failures: string
   source, status, failures, sourceSha256: 'a'.repeat(64), originalUnchanged: true,
   outputs: status === 'written' ? [{ path: source + '.png', sha256: 'c'.repeat(64), verified: true }] : [], ...extra,
 });
+const routed = (route: string) => ({ execution: { subjectAdmission: { route, classicalReason: null, attempts: [] } } });
 const frame = { width: 2000, height: 2000 };
 
 describe('release on a smaller frame', () => {
@@ -52,6 +53,28 @@ describe('release on a smaller frame', () => {
     expect(parseReleaseArgs(['--in', 'a', '--out', 'b', '--no-smaller'])).toEqual({ input: resolve('a'), out: resolve('b'), noSmaller: true });
     expect(parseReleaseArgs(['--in', 'a', '--out', 'b'])).not.toHaveProperty('noSmaller');
     expect(() => parseReleaseArgs(['--in', 'a', '--out', 'b', '--no-smaller', '--no-smaller'])).toThrow();
+  });
+});
+
+describe('release hold group precedence', () => {
+  it('lists a too-small photo only under source-too-small and a busy room scene only under room-scene', () => {
+    const rows = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'].map(source => prepared(source, 'held', ['segmentation']));
+    const report = combineReleaseReport(rows, [
+      method('a.jpg', 'needs-check', ['source-enlargement-required']),
+      { ...method('b.jpg', 'needs-check', ['not-separated'], routed('busy-scene')), holdReason: 'room-scene:lifestyle-source' },
+      // A candle on a radial vignette, mis-tagged a room scene: its route is not busy-scene, so it stays visible.
+      { ...method('c.jpg', 'needs-check', ['not-separated'], routed('smooth-backdrop')), holdReason: 'room-scene:lifestyle-source' },
+      method('d.jpg', 'needs-check', ['not-separated']),
+    ], undefined, [], undefined, frame);
+    expect(report.holdGroups).toEqual([
+      { reason: 'not-separated', count: 2, photos: ['c.jpg', 'd.jpg'] },
+      { reason: 'room-scene', count: 2, photos: ['b.jpg', 'c.jpg'] },
+      { reason: 'segmentation', count: 2, photos: ['c.jpg', 'd.jpg'] },
+      { reason: 'source-too-small', count: 1, photos: ['a.jpg'] },
+    ]);
+    // The rows keep every reason; only the grouping changed.
+    expect(report.rows[0]?.reasons).toEqual(['segmentation', 'source-enlargement-required']);
+    expect(report.rows[1]?.reasons).toEqual(['segmentation', 'room-scene:lifestyle-source', 'not-separated']);
   });
 });
 
