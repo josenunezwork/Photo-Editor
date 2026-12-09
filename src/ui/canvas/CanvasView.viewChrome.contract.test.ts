@@ -129,7 +129,7 @@ describe('canvas bottom-right view bar', () => {
   });
 
   it('gives every interactive control in the bar the 44 px coarse floor', () => {
-    // On a tablet this bar is the only zoom, fit, compare, rulers and pixel-grid
+    // On a tablet this bar is the only zoom, fit and compare
     // route in the product, and every control in it shipped at 28x28 or 32x32.
     // The strings are byte for byte the crop pair's two hundred lines above.
     //
@@ -150,10 +150,10 @@ describe('canvas bottom-right view bar', () => {
       // The zoom field's wrapper is the focusable stand-in when disabled.
       + (bar.match(/role=\{!hasDocument \? 'spinbutton' : undefined\}/gu) ?? []).length;
 
-    expect(openers).toBe(8);
-    // Six square icon buttons; the zoom field and the 100% button are not square.
-    expect(iconSeats).toHaveLength(6);
-    expect(squareSeats).toHaveLength(6);
+    expect(openers).toBe(6);
+    // Four square icon buttons; the zoom field and the 100% button are not square.
+    expect(iconSeats).toHaveLength(4);
+    expect(squareSeats).toHaveLength(4);
     expect(coarseButtonClass().split(' ').sort()).toEqual(['[@media(pointer:coarse)]:h-11', '[@media(pointer:coarse)]:w-11']);
     expect(actualSize.match(/<button(?![\w-])/gu) ?? []).toHaveLength(1);
     expect(actualSize.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(1);
@@ -169,7 +169,7 @@ describe('canvas bottom-right view bar', () => {
     const bar = bottomControlsBar();
     const glyphs = [...bar.matchAll(/ icon=\{([A-Z][A-Za-z0-9]*)\}/g)].map((match) => match[1]);
 
-    expect(glyphs.length).toBeGreaterThan(4);
+    expect(glyphs).toHaveLength(4);
     expect(new Set(glyphs).size).toBe(glyphs.length);
     // Scan is the selection-fit glyph. It must not reappear on a zoom action.
     expect(glyphs).not.toContain('Scan');
