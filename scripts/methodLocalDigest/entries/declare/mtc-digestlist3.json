@@ -1,0 +1,12 @@
+{
+  "lane": "mtc-digestlist3",
+  "files": [
+    "src/lib/automation/generalImage/capability/capabilityProof.ts",
+    "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+    "src/lib/automation/generalImage/methodOutputs.ts",
+    "scripts/catalogue/methodBrandMarkFile.ts",
+    "scripts/catalogue/roleProgramCatalogue.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "List additions only, no bytes changed. git log 05952d0046..HEAD and 05952d0046..main (the digest constant last moved at 05952d0046, 2026-12-09 10:13) are empty for all five files, so every Look qualified at the current digest ran on these exact bytes. capabilityProof: isVerifiedSavedEmptySelfTestDefinition admits capability definitions in capabilityProtocol (hold). catalogueLayerRunner: catalogue role-program render plus atlas and outside-matte measurements behind outlier holds. methodOutputs: encodes result.png and the .gimpshop output. methodBrandMarkFile: admits or refuses an imported brand-mark set that drives mark removal. roleProgramCatalogue: renders and writes catalogue role-program outputs."
+}
