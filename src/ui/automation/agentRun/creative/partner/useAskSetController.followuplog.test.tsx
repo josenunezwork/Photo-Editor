@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   appendSetFollowUpWords,
   emptySetFollowUpLog,
+  newestLiveSetFollowUpOrdinals,
   resolveSetFollowUp,
   undoNewestSetFollowUp,
   undoNewestSetFollowUpFor,
@@ -594,9 +595,8 @@ async function runProperty(seed: number) {
   const view = () => hook.result.current.view;
   await act(() => hook.result.current.startSetDraft(brighter(count)));
 
-  // The model: the log, and the photos the newest words were given to (what "undo that" names).
+  // The model: the log. "undo that" names the photos the newest words still in effect apply to, read from it live.
   let log = emptySetFollowUpLog();
-  let lastChanged: readonly number[] = [];
   const skippedNow = (n: number) => view().tiles[n - 1]!.skipped;
   const words = (): { text: string; apply: () => void } => {
     const verb: Verb = pick(['warmer', 'darker']);
@@ -604,21 +604,18 @@ async function runProperty(seed: number) {
       const text = `make them all ${verb}`;
       return { text, apply: () => {
         appendSetFollowUpWords(log, 'all', storedWords(text, count));
-        lastChanged = ordinals.filter(n => !skippedNow(n));
       } };
     }
     const n = pick(ordinals);
     const text = `make #${n} ${verb}`;
     return { text, apply: () => {
       appendSetFollowUpWords(log, [n], storedWords(text, count));
-      lastChanged = [n];
     } };
   };
   /** Any typed message, for sending while a change is in progress (it must be refused). */
   const anyMessage = () => pick([words().text, `skip #${pick(ordinals)}`, `include #${pick(ordinals)}`, `undo #${pick(ordinals)}`, 'undo that', 'keep it']);
   const newSet = () => {
     log = emptySetFollowUpLog();
-    lastChanged = [];
   };
   const tilesSnapshot = () => JSON.stringify(view().tiles.map(tile => [tile.id, tile.status, tile.skipped, tile.checked, tile.note, tile.afterUrl]));
 
@@ -738,10 +735,9 @@ async function runProperty(seed: number) {
       w.apply();
       await act(() => hook.result.current.handleFollowUp(w.text));
     } else if (kind === 'undo') {
-      const probe = structuredClone(log);
-      if (!undoNewestSetFollowUp(probe) || !lastChanged.some(n => !skippedNow(n))) continue;
+      if (!(newestLiveSetFollowUpOrdinals(log, count) ?? []).some(n => !skippedNow(n))) continue;
       trace.push('undo that');
-      undoNewestSetFollowUp(log);
+      undoNewestSetFollowUp(log, count);
       reached.undoThat += 1;
       await act(() => hook.result.current.handleFollowUp('undo that'));
     } else if (kind === 'undoN') {
@@ -749,7 +745,7 @@ async function runProperty(seed: number) {
       if (withWords.length === 0) continue;
       const n = pick(withWords);
       trace.push(`undo #${n}`);
-      undoNewestSetFollowUpFor(log, n);
+      undoNewestSetFollowUpFor(log, n, count);
       await act(() => hook.result.current.handleFollowUp(`undo #${n}`));
     } else if (kind === 'skip' || kind === 'include') {
       const n = pick(ordinals);

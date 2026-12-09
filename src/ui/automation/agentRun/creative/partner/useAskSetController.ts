@@ -13,7 +13,8 @@ import {
 import {
   appendSetFollowUpWords,
   emptySetFollowUpLog,
-  newestLiveSetFollowUpOrdinals,
+  newestLiveSetFollowUp,
+  reserveSetFollowUpSeq,
   resolveSetFollowUp,
   undoNewestSetFollowUp,
   undoNewestSetFollowUpFor,
@@ -246,6 +247,11 @@ interface InternalTileData {
    * from it, so the retried draft is the photo the person made, not the automatic cutout.
    */
   chosenPoint?: { readonly point: { readonly x: number; readonly y: number }; readonly faceOverridden: boolean };
+  /**
+   * The Keep that kept this photo, in the follow-up log's order (one Keep All shares one place). "undo that" names
+   * the newest Keep's photos still kept when that Keep is newer than the newest words in effect.
+   */
+  keptSeq?: number;
   defaultNote: string;
 }
 
@@ -842,6 +848,8 @@ export function useAskSetController(options: {
     Boolean(internalMapRef.current.get(tile.id)?.prepFailed) && (tile.status === 'error' || tile.status === 'preparing'), []);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
+  /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
+  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null } | null>(null);
   const prepAbortRef = useRef<AbortController | null>(null);
   /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
   const prepContextRef = useRef<AskSetPrepContext | null>(null);
@@ -921,20 +929,47 @@ export function useAskSetController(options: {
   /** The review's follow-up words, append-only; every draft reads its words from here with `wordsFor`. */
   const followUpLogRef = useRef<SetFollowUpLog>(emptySetFollowUpLog());
   /**
-   * What the newest change was: words (then "undo that" names the photos the newest live log entry applies to,
-   * read from the log as it stands) or a Keep (then it names the photos kept).
-   */
-  const lastChangeKindRef = useRef<'words' | 'keep' | null>(null);
-  /** The photos the newest Keep kept; "undo that" names those of them still kept (none once Undo took them back). */
-  const lastKeptIdsRef = useRef<readonly string[]>([]);
-  /**
    * Set from the moment a new set or scope commits until its tiles show. The old tiles are still on screen then,
    * but they are locked: typed messages, per-photo actions and Retry are refused, never applied to them.
    */
   const newSetPendingRef = useRef<object | null>(null);
-  /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
-  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null } | null>(null);
+  /** Work of the old set held while a new set is pending (engine dispatch); woken when the window ends. */
+  const newSetWindowWaitersRef = useRef(new Set<() => void>());
+  /** Ends the new-set window (the new tiles show, or Stop, close or retire cancelled it) and wakes held work. */
+  const endNewSetWindow = useCallback(() => {
+    newSetPendingRef.current = null;
+    bindingBeforeNewSetRef.current = null;
+    const waiters = [...newSetWindowWaitersRef.current];
+    newSetWindowWaitersRef.current.clear();
+    for (const wake of waiters) wake();
+  }, []);
   /**
+   * Holds the old set's paid engine work while a new set is pending. It resumes when the window ends: after a commit
+   * the old set's engine fence has moved (tearDownReplacedSet runs before the window ends), so nothing continues
+   * into a replaced set; Stop, close and retire abort the run, which also wakes it.
+   */
+  const holdWhileNewSetPending = useCallback((signal: AbortSignal) => new Promise<void>(resolve => {
+    if (!newSetPendingRef.current || signal.aborted) {
+      resolve();
+      return;
+    }
+    const wake = () => {
+      signal.removeEventListener('abort', wake);
+      newSetWindowWaitersRef.current.delete(wake);
+      resolve();
+    };
+    newSetWindowWaitersRef.current.add(wake);
+    signal.addEventListener('abort', wake, { once: true });
+  }), []);
+  /**
+   * An old-set write (a Keep, an Undo) may land only while its review is current and no new set is pending: a new
+   * set's lifecycle moment refuses it until the window ends; a new set stopped or closed before its tiles show
+   * leaves the old set's actions working again, and its commit moves the review (tearDownReplacedSet).
+   */
+  const oldSetWritable = useCallback((reviewRevision: number) =>
+    reviewRevisionRef.current === reviewRevision && newSetPendingRef.current === null, []);
+  /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
+    /**
    * The typed message running now, if any. One change at a time: while it (or Keep All, a Run, a point fix or a
    * Retry) is in progress, a new message is refused at once, never queued. Stop aborts it.
    */
@@ -964,11 +999,8 @@ export function useAskSetController(options: {
     followUpTurnRef.current?.abort();
     followUpTurnRef.current = null;
     if (event !== 'stop') skipTogglesRef.current.clear();
-    if (event !== 'prepare') {
-      newSetPendingRef.current = null;
-      bindingBeforeNewSetRef.current = null;
-    }
-  }, []);
+    if (event !== 'prepare') endNewSetWindow();
+  }, [endNewSetWindow]);
 
   const currentTargetProjectId = useCallback((): string | null => {
     const projectScopeId = readEffectiveAskProjectScopeId();
@@ -1083,8 +1115,6 @@ export function useAskSetController(options: {
     internalMapRef.current.clear();
     followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
     followUpLogRef.current = emptySetFollowUpLog();
-    lastChangeKindRef.current = null;
-    lastKeptIdsRef.current = [];
     referenceProfileRef.current = null;
     frozenToneSamplesRef.current = new Map();
     frozenToneTargetRef.current = null;
@@ -1382,6 +1412,9 @@ export function useAskSetController(options: {
       void poll();
       await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, async () => {
         while (current()) {
+          // A new set pending: no next photo is captured or charged until it is cancelled (a commit ends this run).
+          await holdWhileNewSetPending(abort.signal);
+          if (!current()) return;
           const tile = targets[next++];
           if (!tile) return;
           const internal = internalMapRef.current.get(tile.id);
@@ -1508,7 +1541,11 @@ export function useAskSetController(options: {
                 return callback(canvas, target, () => internal.engineExpectedTarget === target && useEditorStore.getState().document === document);
               },
             });
-            const dispatchCurrent = async () => current() && await sourceCurrent() && current();
+            const dispatchCurrent = async () => {
+              // Every paid call of the old set waits out a pending new set; after a commit current() is false.
+              await holdWhileNewSetPending(abort.signal);
+              return current() && await sourceCurrent() && current();
+            };
             const taskWorker = { ...pinnedWorker,
               async propose(request: Parameters<typeof pinnedWorker.propose>[0], signal: AbortSignal) {
                 if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
@@ -1636,7 +1673,7 @@ export function useAskSetController(options: {
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [commitTiles, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
+  }, [commitTiles, holdWhileNewSetPending, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
@@ -2062,10 +2099,10 @@ export function useAskSetController(options: {
       const windowOpen = newSetPendingRef.current !== null;
       beginSetLifecycleEvent('prepare');
       haltSetChanges(turnRunning);
-      // The old set is frozen from here: an edit still in flight on it (a Keep's write, an Undo, a point fix, a
-      // follow-up render) finds the review moved on and lands nothing, even if this new set is stopped before its
-      // tiles show. Its engine state is a separate fence (engineValidityEpochRef) and stays until the commit point.
-      reviewRevisionRef.current += 1;
+      // From here until the window ends, an old-set write still in flight (a Keep, an Undo) is refused at its next
+      // write point (oldSetWritable), and the old set's engine work is held (holdWhileNewSetPending); the message,
+      // Keep All, point fix and Retry were aborted above. The review itself moves only at the commit point, so a new
+      // set stopped or closed before its tiles show leaves every old-set action working.
       const newSetToken = {};
       newSetPendingRef.current = newSetToken;
       markPreparing(true);
@@ -2289,6 +2326,8 @@ export function useAskSetController(options: {
           keptIdRemap.set(preserved.internal.id, entry.id);
           const adaptedInternal: InternalTileData = {
             ...preserved.internal,
+            // Its Keep belongs to the old set's log; on the new set it is no "undo that" target.
+            keptSeq: undefined,
             id: entry.id,
             ordinal,
             name: entry.name,
@@ -2367,10 +2406,7 @@ export function useAskSetController(options: {
       setAllPreviewsMs(null);
       commitTiles(initialViews);
       setOpen(true);
-      if (newSetPendingRef.current === newSetToken) {
-        newSetPendingRef.current = null;
-        bindingBeforeNewSetRef.current = null;
-      }
+      if (newSetPendingRef.current === newSetToken) endNewSetWindow();
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
         if (unkeptTargetCount === 0 && carriedTone && prepContextRef.current === ctx && activeCompiled.toneMatch !== 'none') {
@@ -2492,7 +2528,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [applySetBlur, beginSetLifecycleEvent, captureReply, commitTiles, freezeSetTone, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
+    [applySetBlur, beginSetLifecycleEvent, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
       prepareSetTile, readWorkingPixelsForTarget, tearDownReplacedSet],
   );
 
@@ -2679,8 +2715,11 @@ export function useAskSetController(options: {
       );
       const keptRevision = ++internal.revision;
 
+      /** The Keep still belongs to the set on screen: its outcome (kept, or its error) is shown on the photo. */
       const isStillCurrent = () =>
         reviewRevisionRef.current === targetReviewRevision && internalMapRef.current.get(tileId) === internal;
+      /** The Keep may write: it is current and no new set is pending. */
+      const mayWrite = () => isStillCurrent() && oldSetWritable(targetReviewRevision);
 
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
@@ -2701,7 +2740,7 @@ export function useAskSetController(options: {
       const applyDraft = async (expectedDocument = useEditorStore.getState().document,
         expectedDocumentId = expectedDocument?.id ?? null, mutation?: DocumentMutationOptions,
         persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
-        if (!isStillCurrent() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
+        if (!mayWrite() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
         if (!internal.engineController) return await actions.applyAskSetFullSize!({
           ...applyRequest,
           expectedDocument: expectedDocument ?? undefined,
@@ -2733,7 +2772,7 @@ export function useAskSetController(options: {
 
       const reviewedSource = async () => {
         const source = await resolveLiveTileSource(internal);
-        if (!isStillCurrent() || !internal.sourceStamp || source.stamp !== internal.sourceStamp) {
+        if (!mayWrite() || !internal.sourceStamp || source.stamp !== internal.sourceStamp) {
           throw new Error(ASK_SET_COPY.changed);
         }
         return source;
@@ -2812,7 +2851,7 @@ export function useAskSetController(options: {
             expectedPhoto = published;
             const command = commandPublishedForDocument(published);
             try {
-              const current = () => !signal?.aborted && isStillCurrent() && internal.revision === keptRevision;
+              const current = () => !signal?.aborted && mayWrite() && internal.revision === keptRevision;
               if (!current()) throw new Error(ASK_SET_COPY.changed);
               // Same rule as a Method Keep: never install a head under an editor open in another tab.
               const locked = await withProjectPhotoWrite(project.id, beforeRef.id,
@@ -2986,11 +3025,11 @@ export function useAskSetController(options: {
         transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
-    [commitTiles, currentTargetProjectId, resolveLiveTileSource, retire],
+    [commitTiles, currentTargetProjectId, oldSetWritable, resolveLiveTileSource, retire],
   );
 
   const undoSingleTileInternal = useCallback(async (tileId: string, reviewRevision = reviewRevisionRef.current): Promise<boolean> => withEngineSourceGate(async () => {
-    if (reviewRevisionRef.current !== reviewRevision) return false;
+    if (!oldSetWritable(reviewRevision)) return false;
     const actions = actionsRef.current;
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
@@ -3016,6 +3055,7 @@ export function useAskSetController(options: {
         const tabUndo = receipt.tabUndo;
         if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
         await actions.switchDocumentTab(tabUndo.tabId);
+        if (!oldSetWritable(reviewRevision)) throw new Error(COPY.noteUndoRefused);
         const command = tabUndo.command;
         const state = useEditorStore.getState();
         if (!command || !state.document || state.history.undoStack.at(-1) !== command
@@ -3067,6 +3107,11 @@ export function useAskSetController(options: {
         try {
           // Undo moves the head too, so it is refused under an editor open in another tab like Keep.
           const locked = await withProjectPhotoWrite(pr.projectId, pr.refId, () => mutateProjectTileReferences(pr.projectId, fresh => {
+            // The write point: a new set pending or committed since the Undo began refuses it, the stored photo untouched.
+            if (!oldSetWritable(reviewRevision)) {
+              refusal = 'superseded';
+              return null;
+            }
             const plan = revert.planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
             refusal = plan.refusal;
             if (plan.project) {
@@ -3092,6 +3137,7 @@ export function useAskSetController(options: {
       }
 
       internal.undoReceipt = null;
+      internal.keptSeq = undefined;
       internal.originalProjectPhoto = undefined;
       internal.keptProjectLook = undefined;
       if (internal.engineController) {
@@ -3157,7 +3203,7 @@ export function useAskSetController(options: {
         }
       }
     }
-  }), [commitTiles, resolveLiveTileSource, withEngineSourceGate]);
+  }), [commitTiles, oldSetWritable, resolveLiveTileSource, withEngineSourceGate]);
 
   const savedPhotosForTiles = useCallback((ids: readonly string[]): readonly StoredAskSavedPhoto[] =>
     tilesRef.current.flatMap(tile => ids.includes(tile.id) && tile.status === 'kept' && tile.projectId && tile.projectRefId
@@ -3185,8 +3231,7 @@ export function useAskSetController(options: {
         && reviewRevisionRef.current === capturedReviewRevision
       ) {
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: [tile.ordinal] };
-        lastChangeKindRef.current = 'keep';
-        lastKeptIdsRef.current = [tileId];
+        internal.keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
         if (tile.engineDraft) clearPendingEngineReply();
         actionReply?.(COPY.replyKeptSet(1, 1), false, createId('ask-set'), savedPhotosForTiles([tileId]));
       }
@@ -3263,11 +3308,17 @@ export function useAskSetController(options: {
         reply(COPY.keepingAll(i + 1, batchSnapshots.length), false);
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
+      // The photos this Keep All kept share one place in the log's order, a Stop part-way included.
+      if (reviewRevisionRef.current === batchReviewRevision && keptOrdinals.length > 0) {
+        const keptSeq = reserveSetFollowUpSeq(followUpLogRef.current);
+        for (const { tile } of batchSnapshots) {
+          const kept = keptOrdinals.includes(tile.ordinal) ? internalMapRef.current.get(tile.id) : undefined;
+          if (kept) kept.keptSeq = keptSeq;
+        }
+      }
       if (!controller.signal.aborted && reviewRevisionRef.current === batchReviewRevision) {
         if (keptOrdinals.length > 0) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: keptOrdinals };
-          lastChangeKindRef.current = 'keep';
-          lastKeptIdsRef.current = batchSnapshots.filter(({ tile }) => keptOrdinals.includes(tile.ordinal)).map(({ tile }) => tile.id);
         }
         actionReply?.(
           COPY.replyKeptSet(keptOrdinals.length, batchSnapshots.length),
@@ -3880,14 +3931,19 @@ export function useAskSetController(options: {
       }
 
       const descriptors = describeTiles(seq);
-      // "undo that" names what the newest change still in effect reached, read from live state, never from a snapshot:
-      // the photos the newest Keep kept that are still kept; else the photos the newest live log entry applies to
-      // (an earlier "undo that", "undo #N" or a skip has moved it on since the words were given); else, with no
-      // Keep and no words in effect, the set's own request on every unkept photo.
-      const stillKept = lastChangeKindRef.current === 'keep'
-        ? tilesRef.current.filter(tile => tile.status === 'kept' && lastKeptIdsRef.current.includes(tile.id)).map(tile => tile.ordinal) : [];
-      const undoTargets = stillKept.length > 0 ? stillKept
-        : newestLiveSetFollowUpOrdinals(followUpLogRef.current, tilesRef.current.length) ?? undefined;
+      // "undo that" names the newest change still in effect, read from live state, never from a snapshot: of the
+      // newest Keep whose photos are still kept and the newest words still in effect on some photo (an "undo that",
+      // "undo #N" on every photo, or an Undo of a Keep moves them on), whichever came last in the log's order; else,
+      // with no Keep and no words in effect, the set's own request on every unkept photo.
+      const keptNow = tilesRef.current.flatMap(tile => {
+        const keptSeq = tile.status === 'kept' ? internalMapRef.current.get(tile.id)?.keptSeq : undefined;
+        return keptSeq === undefined ? [] : [{ ordinal: tile.ordinal, keptSeq }];
+      });
+      const newestKeepSeq = keptNow.length > 0 ? Math.max(...keptNow.map(item => item.keptSeq)) : null;
+      const newestWords = newestLiveSetFollowUp(followUpLogRef.current, tilesRef.current.length);
+      const undoTargets = newestKeepSeq !== null && (!newestWords || newestKeepSeq > newestWords.seq)
+        ? keptNow.filter(item => item.keptSeq === newestKeepSeq).map(item => item.ordinal)
+        : newestWords?.ordinals;
       const resolved = resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets });
       // Accepted when it was sent; if the set moved so far that it no longer reads as a set message, it does nothing.
       if (!resolved) return;
@@ -3983,7 +4039,6 @@ export function useAskSetController(options: {
         // "undo that" next takes these words back from every photo they apply to and that is still in the set.
         const appliedOrdinals = tilesRef.current.filter(tile => !keptOrdinals.includes(tile.ordinal) && !skippedAsSent(tile, seq)).map(tile => tile.ordinal);
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
-        lastChangeKindRef.current = 'words';
         const failedOrdinals = tilesRef.current.filter(tile => !skippedAsSent(tile, seq) && isAwaitingRetry(tile)).map(tile => tile.ordinal);
         const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
         if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
@@ -4031,7 +4086,6 @@ export function useAskSetController(options: {
         }
         if (entry) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: openTiles.map(tile => tile.ordinal) };
-          lastChangeKindRef.current = 'words';
         }
         const changed = entry ? await syncAll((internal, _words, item) => ({
           skipped: false,
@@ -4066,12 +4120,12 @@ export function useAskSetController(options: {
         const wordsBefore = new Map(tilesRef.current.map(tile => [tile.id, wordsFor(tile.ordinal, log)]));
         const unmarked: AskSetTileView[] = [];
         if (action.last) {
-          if (!matchedTiles.some(tile => tile.status === 'kept') && !undoNewestSetFollowUp(log)) unmarked.push(...matchedTiles);
+          if (!matchedTiles.some(tile => tile.status === 'kept') && !undoNewestSetFollowUp(log, tilesRef.current.length)) unmarked.push(...matchedTiles);
         } else {
           for (const tile of matchedTiles) {
             const live = tilesRef.current.find(item => item.id === tile.id) ?? tile;
             if (live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null) continue;
-            if (!undoNewestSetFollowUpFor(log, tile.ordinal)) unmarked.push(live);
+            if (!undoNewestSetFollowUpFor(log, tile.ordinal, tilesRef.current.length)) unmarked.push(live);
           }
         }
         const wordsChanged = new Set(tilesRef.current

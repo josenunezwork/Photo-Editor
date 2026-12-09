@@ -631,8 +631,14 @@ function entryAppliesTo(entry: SetFollowUpLogEntry, ordinal: number): boolean {
   return !entry.undone && !entry.excluded.includes(ordinal) && (entry.target === 'all' || entry.target.includes(ordinal));
 }
 
-function entryIsLive(entry: SetFollowUpLogEntry): boolean {
-  return !entry.undone && (entry.target === 'all' || entry.target.some(ordinal => !entry.excluded.includes(ordinal)));
+/**
+ * The entry still applies to some photo. With `count` (the set's photos) a whole-set entry every photo of which was
+ * excluded ("undo #N" on each) is no longer in effect; without it a whole-set entry counts as live.
+ */
+function entryIsLive(entry: SetFollowUpLogEntry, count?: number): boolean {
+  if (entry.undone) return false;
+  if (entry.target !== 'all') return entry.target.some(ordinal => !entry.excluded.includes(ordinal));
+  return count === undefined || Array.from({ length: count }, (_, i) => i + 1).some(ordinal => !entry.excluded.includes(ordinal));
 }
 
 /** The words in effect on photo `ordinal`: every live entry that applies to it, in the order given. */
@@ -664,19 +670,32 @@ export function withdrawSetFollowUpWords(entry: SetFollowUpLogEntry): void {
 }
 
 /**
- * The photos "undo that" would take words back from now: those the newest live entry applies to (of `count`
- * photos), read from the log as it stands, never from a snapshot taken when the words were given. Null when no
+ * The newest words in effect on any of `count` photos, read from the log as it stands, never from a snapshot taken
+ * when the words were given: their place in the log's order (`seq`) and the photos they apply to. Null when no
  * words are in effect.
  */
-export function newestLiveSetFollowUpOrdinals(log: SetFollowUpLog, count: number): number[] | null {
-  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entryIsLive) ?? null;
+export function newestLiveSetFollowUp(log: SetFollowUpLog, count: number): { readonly seq: number; readonly ordinals: number[] } | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryIsLive(entry, count)) ?? null;
   if (!newest) return null;
-  return Array.from({ length: count }, (_, i) => i + 1).filter(ordinal => entryAppliesTo(newest, ordinal));
+  return { seq: newest.seq, ordinals: Array.from({ length: count }, (_, i) => i + 1).filter(ordinal => entryAppliesTo(newest, ordinal)) };
+}
+
+/** The photos "undo that" would take words back from now (see newestLiveSetFollowUp). Null when no words are in effect. */
+export function newestLiveSetFollowUpOrdinals(log: SetFollowUpLog, count: number): number[] | null {
+  return newestLiveSetFollowUp(log, count)?.ordinals ?? null;
+}
+
+/**
+ * A change made outside the log (a Keep) takes the next place in the log's order, so "undo that" can tell which
+ * of the newest words and the newest Keep came last.
+ */
+export function reserveSetFollowUpSeq(log: SetFollowUpLog): number {
+  return log.nextSeq++;
 }
 
 /** "undo that": marks the newest live entry undone. Returns it, or null when no words are in effect. */
-export function undoNewestSetFollowUp(log: SetFollowUpLog): SetFollowUpLogEntry | null {
-  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entryIsLive) ?? null;
+export function undoNewestSetFollowUp(log: SetFollowUpLog, count?: number): SetFollowUpLogEntry | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryIsLive(entry, count)) ?? null;
   if (newest) newest.undone = true;
   return newest;
 }
@@ -685,10 +704,10 @@ export function undoNewestSetFollowUp(log: SetFollowUpLog): SetFollowUpLogEntry 
  * "undo #N": the newest entry in effect on photo N, compared by `seq` across whole-set and numbered words, stops
  * applying to N. Other photos keep it. Returns the entry, or null when N has no words in effect.
  */
-export function undoNewestSetFollowUpFor(log: SetFollowUpLog, ordinal: number): SetFollowUpLogEntry | null {
+export function undoNewestSetFollowUpFor(log: SetFollowUpLog, ordinal: number, count?: number): SetFollowUpLogEntry | null {
   const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryAppliesTo(entry, ordinal)) ?? null;
   if (!newest) return null;
   newest.excluded.push(ordinal);
-  if (!entryIsLive(newest)) newest.undone = true;
+  if (!entryIsLive(newest, count)) newest.undone = true;
   return newest;
 }
