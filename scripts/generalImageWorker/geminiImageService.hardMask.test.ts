@@ -153,38 +153,49 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     }
   });
 
-  it('keeps the envelope for a non-opaque crop, for additions and relighting, and under the default envelope', async () => {
-    for (const run_ of [run({ mode: 'hard-mask', opaque: false }), run({ mode: 'hard-mask', kind: 'add-integrate' }), run({ mode: 'hard-mask', kind: 'composite-relight' }), run({ mode: 'envelope' }), run({})]) {
+  it('keeps the envelope for a non-opaque crop, for additions and relighting, and when the envelope is forced', async () => {
+    for (const run_ of [run({ mode: 'hard-mask', opaque: false }), run({ mode: 'hard-mask', kind: 'add-integrate' }), run({ mode: 'hard-mask', kind: 'composite-relight' }), run({ mode: 'envelope' }), run({ opaque: false })]) {
       const { body } = await run_;
       expect(body).not.toBeNull();
       expect(images(body!).some(part => part.annotations)).toBe(false);
       expect(body!.response_format.mime_type).toBe('image/jpeg');
     }
-    expect((await run({})).revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
-    expect(JSON.stringify((await run({})).body)).toBe(JSON.stringify((await run({ mode: 'envelope' })).body));
+    expect((await run({ mode: 'envelope' })).revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
   });
 
-  it('sends removals only with the hard mask under auto, under its own revision', async () => {
-    const removal = await run({ mode: 'auto' }), forced = await run({ mode: 'hard-mask' });
+  it('sends removals with the hard mask by default, under its own revision, and nothing else', async () => {
+    const removal = await run({}), forced = await run({ mode: 'hard-mask' });
     expect(removal.revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1');
     expect(forced.revision).not.toBe(removal.revision);
-    // The auto removal body is exactly the forced hard-mask body: tagged base and mask, PNG reply.
+    // The default removal body is exactly the forced hard-mask body: tagged base and mask, PNG reply.
     expect(JSON.stringify(removal.body)).toBe(JSON.stringify(forced.body));
     expect(images(removal.body!).map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
     for (const kind of ['clean-plate', 'surgical-repair', 'add-integrate', 'composite-relight'] as const) {
-      const other = await run({ mode: 'auto', kind });
+      const other = await run({ kind });
       expect(images(other.body!).some(part => part.annotations), kind).toBe(false);
       expect(other.body!.response_format.mime_type, kind).toBe('image/jpeg');
     }
   });
 
-  it('steps an auto removal aside to the envelope when the hold does not cover the native crop', async () => {
+  it('sends the hard mask with the soft zone still intact after the neighbour check, and the envelope when a neighbour touches the target', async () => {
+    const width = 1400, height = 1000, zone = new Uint8Array(width * height * 4);
+    for (let y = 460; y < 510; y++) for (let x = 640; x < 730; x++) zone[(y * width + x) * 4] = 255;
+    const softZone = () => asset('soft-zone', width, height, Uint8Array.from(zone));
+    const alone = await run({ mode: 'auto', extra: { softZone: softZone() } });
+    expect(String(alone.error)).not.toMatch(/editable|could not read/iu);
+    expect(images(alone.body!).map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
+    // A second mark right beside the target is a neighbour the mask would cut: the call goes as the envelope.
+    const crowded = await run({ mode: 'auto', marks: [{ x: 640, y: 460, w: 90, h: 50 }, { x: 733, y: 440, w: 80, h: 90 }], extra: { softZone: softZone() } });
+    expect(images(crowded.body!).some(part => part.annotations)).toBe(false);
+  });
+
+  it('steps a default removal aside to the envelope when the hold does not cover the native crop', async () => {
     const big = { size: { width: 1600, height: 1200 }, marks: [{ x: 300, y: 300, w: 1000, h: 700 }] };
     const at = async (mode: GeminiRegionalMaskMode | undefined, maxCostMicros: number) => run({ ...(mode ? { mode } : {}), ...big, extra: { maxCostMicros, quality: undefined } });
-    const held = await at('auto', 135_000), envelopeHeld = await at('envelope', 135_000);
+    const held = await at(undefined, 135_000), envelopeHeld = await at('envelope', 135_000);
     expect(JSON.stringify(held.body)).toBe(JSON.stringify(envelopeHeld.body));
     expect(String(held.error)).toBe(String(envelopeHeld.error));
-    expect((await at('auto', 140_000)).body!.response_format).toMatchObject({ mime_type: 'image/png', image_size: '2K' });
+    expect((await at(undefined, 140_000)).body!.response_format).toMatchObject({ mime_type: 'image/png', image_size: '2K' });
   });
 
   it('leaves 2.1 and Lite bodies and identities untouched by the mode', async () => {
@@ -262,6 +273,59 @@ describe('hard-mask planning and mask content', () => {
     expect(at(100, 100)).toBe(0);
     expect(at(500, 300)).toBe(0);
     expect(plane.rgba.every((value, i) => i % 4 === 3 ? value === 255 : value === 0 || value === 255)).toBe(true);
+  });
+
+  describe('neighbour-safe plane', () => {
+    const w = 600, h = 600;
+    // A blue target at (250..350, 250..300) inside a write zone that is a 120 px grown blob, as the engine builds it.
+    const scene = (paint: (source: Uint8Array, core: Uint8Array) => void) => {
+      const source = opaque(w, h), mask = new Uint8Array(w * h * 4), core = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) source.set([200, 200, 200], i * 4);
+      for (let y = 250; y < 300; y++) for (let x = 250; x < 350; x++) { core[y * w + x] = 255; source.set([30, 30, 200], (y * w + x) * 4); }
+      for (let y = 130; y < 420; y++) for (let x = 130; x < 470; x++) mask[(y * w + x) * 4 + 3] = 255;
+      paint(source, core);
+      const safe = geminiHardMaskPlane(source, mask, w, h, { core, protectedPixels: null }, true);
+      const grown = geminiHardMaskPlane(source, mask, w, h, { core, protectedPixels: null });
+      return { safe, grown, at: (plane: { rgba: Uint8Array }, x: number, y: number) => plane.rgba[(y * w + x) * 4]! };
+    };
+    const block = (source: Uint8Array, x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) source.set([120, 60, 20], (y * w + x) * 4);
+    };
+
+    it('leaves a neighbour inside the write zone out of the mask, where the grown mask covered it', () => {
+      const { safe, grown, at } = scene(source => block(source, 390, 240, 450, 320));
+      expect(at(grown, 420, 280)).toBe(255);
+      expect(at(safe, 420, 280)).toBe(0);
+      expect(at(safe, 300, 275)).toBe(255);
+      expect(at(safe, 360, 275)).toBe(255); // the margin around the target stays editable
+      expect(safe.neighbourOverlap).toBe(false);
+    });
+
+    it('reports an overlap when a neighbour touches the target, and keeps the neighbour out of the mask', () => {
+      const { safe, at } = scene(source => block(source, 352, 240, 430, 320));
+      expect(safe.neighbourOverlap).toBe(true);
+      expect(at(safe, 362, 275)).toBe(0);
+      expect(at(safe, 300, 275)).toBe(255);
+    });
+
+    it('reports a cast shadow lying apart from the target, which the mask would leave behind', () => {
+      const band = (level: number) => scene(source => { for (let y = 350; y < 380; y++) for (let x = 240; x < 360; x++) source.set([level, level, level], (y * w + x) * 4); });
+      const shadowed = band(120);
+      expect(shadowed.safe.detachedShadow).toBe(true);
+      expect(shadowed.at(shadowed.safe, 300, 365)).toBe(0);
+      expect(band(190).safe.detachedShadow).toBe(false);
+      expect(scene(() => undefined).safe.detachedShadow).toBe(false);
+    });
+
+    it('keeps what the target encloses in the mask, and reports what it wraps without enclosing', () => {
+      // A ring: the hole is enclosed, so it goes with the target.
+      const ring = scene((source, core) => { for (let y = 262; y < 288; y++) for (let x = 280; x < 320; x++) { core[y * w + x] = 0; source.set([240, 230, 180], (y * w + x) * 4); } });
+      expect(ring.at(ring.safe, 300, 275)).toBe(255);
+      expect(ring.safe.neighbourOverlap).toBe(false);
+      // A dish open at the top with a bar standing above its rim: a tight mask would cut the bar in half.
+      const dish = scene((source, core) => { for (let y = 190; y < 288; y++) for (let x = 270; x < 330; x++) { core[y * w + x] = 0; source.set([240, 230, 180], (y * w + x) * 4); } });
+      expect(dish.safe.neighbourOverlap).toBe(true);
+    });
   });
 });
 

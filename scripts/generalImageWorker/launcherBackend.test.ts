@@ -144,7 +144,7 @@ describe('General Image launcher recipient configuration', () => {
       provider: 'gemini',
       model: 'gemini-nano-banana-3',
       maxCostMicrosPerCall: 1_500_000,
-      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1',
+      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1',
     });
     // A saved configuration that names 2.1 keeps 2.1 and its unchanged revision.
     const saved = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-image-model', 'nano-banana-2.1']);
@@ -156,10 +156,10 @@ describe('General Image launcher recipient configuration', () => {
     const masked = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'hard-mask']);
     const maskedBackend = createGeneralImageLauncherBackend({ ...masked, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
     expect((await maskedBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1');
-    // --gemini-regional-mask auto opts removals only into the hard mask, under a third revision.
-    const envelope = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'auto']);
+    // --gemini-regional-mask envelope turns the default removal hard mask off, back to the plain Nano Banana 3 revision.
+    const envelope = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'envelope']);
     const envelopeBackend = createGeneralImageLauncherBackend({ ...envelope, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
-    expect((await envelopeBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1');
+    expect((await envelopeBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'always'])).toThrow('--gemini-regional-mask');
   });
 

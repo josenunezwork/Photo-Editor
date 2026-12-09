@@ -191,23 +191,24 @@ export interface GeminiImageServiceOptions {
   /**
    * Nano Banana 3 regional removals, clean plates and repairs only (2.1 and Lite never change). 'envelope' sends the
    * mask picture and its sentence on an aspect canvas; 'hard-mask' sends the crop at native size as a tagged base image
-   * with a tagged binary mask and asks for a PNG reply; 'auto' uses the hard mask for removals only
-   * (GEMINI_HARD_MASK_AUTO_PATCH_KINDS). The default is 'envelope'.
+   * with a tagged binary mask and asks for a PNG reply; 'auto' (default) uses the hard mask for removals only
+   * (GEMINI_HARD_MASK_AUTO_PATCH_KINDS).
    * A crop the hard mask cannot take (photo under 512 px a side, over the 2K budget, not opaque) keeps the envelope.
    */
   readonly regionalMask?: GeminiRegionalMaskMode;
 }
 /**
- * The kinds 'auto' sends with the hard mask: removals. 'auto' is opt-in. The hard mask sends the envelope's crop grown
- * with real photo to at least 512 px a side, at the crop's own resolution as PNG, with the binary mask on every call.
- * Live (2026-12-08, 6 scenes x 3) it lost to the envelope: the model erases every object under the sent mask, so a
- * neighbour the mask touches is cut. A crop the hard mask cannot take, or whose price bound exceeds the call's hold,
- * keeps the envelope.
+ * The kinds 'auto' (the default) sends with the hard mask: removals (owner decision 2026-12-08, for a mask that is not
+ * worse than the envelope). The mask is neighbour-safe: the target and its shadow with a margin, never a neighbouring
+ * object; a call whose target a neighbour overlaps goes as the envelope. The hard mask sends the envelope's crop grown
+ * with real photo to at least 512 px a side, at the crop's own resolution as PNG, with the binary mask. A crop it
+ * cannot take, or whose price bound exceeds the call's hold, keeps the envelope; `regionalMask: 'envelope'` forces the
+ * envelope for every kind. Clean plates and repairs stay on the envelope unless 'hard-mask' is set.
  */
 export const GEMINI_HARD_MASK_AUTO_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set<PaidPatchKind>(['remove']);
 /** 'auto' sends a different set of kinds with the hard mask than 'hard-mask' does, so receipts and caches tell them apart. */
 export const GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX = '-mask-remove-v1';
-export const GEMINI_REGIONAL_MASK_DEFAULT: GeminiRegionalMaskMode = 'envelope';
+export const GEMINI_REGIONAL_MASK_DEFAULT: GeminiRegionalMaskMode = 'auto';
 
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
@@ -1276,7 +1277,13 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               : paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: w, height: h, frameEdges: focusWindowFrameCutSides(mask!, width, height, hardCandidate) });
             const price = geminiHardMaskImageSize(w, h) === '2K' ? geminiRegional2KCostBound : geminiRegionalLowCostBound;
             const bound = price(imageModel, w, h, geminiRegionalPromptBytes(w, h, brief, []) + graphicReferenceTokens, thinkingLevel, 0);
-            return bound !== null && bound <= reservedMicros;
+            if (bound === null || bound > reservedMicros) return false;
+            if (graphicPrint) return true; // a print's outline is planned on the device and has no envelope form
+            // A neighbour that touches the target, something the target wraps, or a cast shadow lying apart from it
+            // would be cut or left behind by the mask: the envelope takes the call.
+            const zonePlanes = softZoneRgba ? geminiSoftZonePlanes(Uint8Array.from(softZoneRgba), hardCandidate) : null; // the planes call zeroes its input
+            const plane = geminiHardMaskPlane(cropGeminiFocusWindow(source, hardCandidate), cropGeminiFocusWindow(mask!, hardCandidate), w, h, zonePlanes, true);
+            return !plane.neighbourOverlap && !plane.detachedShadow;
           })() ? hardCandidate : null;
           // A graphic print has no envelope form: without a tagged-mask window its hold covers, nothing is sent.
           if (graphicPrint && !hardWindow) {
@@ -1363,11 +1370,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           plane.rgba.fill(0);
           abortIfNeeded(signal);
           const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: effectiveImageSize, background: 'opaque' } });
-          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: 0 } };
+          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: 0, hardMaskNeighbourPixels: 0 } };
         }
         if (hardMask) {
           // Tagged base (lossless, native size) and tagged binary mask; the reply is a PNG at the base's own dimensions.
-          const plane = geminiHardMaskPlane(target.source, target.mask!, target.width, target.height, softZone);
+          const plane = geminiHardMaskPlane(target.source, target.mask!, target.width, target.height, softZone, true);
           if (plane.editablePixels === 0) throw new ImageServiceFailure('input', 'notSent', 'The hard mask has no editable pixels.', undefined, 'invalid-input');
           const png = (data: Uint8Array) => Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data })).toString('base64');
           const maskPng = png(plane.rgba);
@@ -1381,7 +1388,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             : { ...part, annotations: [{ type: 'image_metadata', reference_type: images++ === 0 ? 'base_image' : 'mask' }] });
           abortIfNeeded(signal);
           const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: effectiveImageSize, background: 'opaque' } });
-          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: plane.shadowPixels } };
+          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: plane.shadowPixels, hardMaskNeighbourPixels: plane.neighbourPixels } };
         }
         const preparedMask = mask ? (mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y)) : null;
         // Regional crops travel as JPEG q=92 (Gemini answers in JPEG; the device re-registers and pixel-locks the reply).
