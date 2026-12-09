@@ -27,11 +27,6 @@ export interface GeneralImageTaskControllerOptions {
   readonly taskTimeoutMs?: number;
   /** Interval between worker spend-ledger polls while stopped holds are settling (default 250ms). */
   readonly spendLedgerPollMs?: number;
-  /**
-   * Automatic paid image-service retries allowed after the first paid call (default 0; strictly capped at
-   * GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS = 1). Every retry starts from clean source, never a generated JPEG.
-   */
-  readonly maxAutoImageRepairs?: number;
   /** Delivery gate policy (person identity and host checks). */
   readonly deliveryPolicy?: Readonly<{
     bestEffort?: boolean;

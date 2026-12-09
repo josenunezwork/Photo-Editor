@@ -1575,7 +1575,10 @@ export function createGeneralImageProgramTask<RequestToken>(
           throw firstError;
         }
         if (canRetryEmpty) {
-          ports.spend.releaseTurnPaidCallSlot();
+          // A one-call turn gives the empty reply's place back once; in a longer turn the retry must fit a slot still shown.
+          if (!ports.spend.releaseTurnPaidCallSlot() && !ports.imageServiceCapacity(cropOnly)) {
+            throw new SourceUnavailableError('source:generative', classified?.message || 'Paid image service refused the request.');
+          }
           ports.journal('experiment', 'Retrying once after an empty provider reply.');
         } else {
           ports.journal('experiment', 'Retrying once automatically after a transient upstream failure.');

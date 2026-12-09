@@ -1,51 +1,71 @@
 import { describe, expect, it } from 'vitest';
+import { REGIONAL_2K_RESERVATION_MICROS } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import {
   GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN,
-  declaredPaidCallsPerTurn,
+  PAID_REGIONAL_SLOT_HOLD_MICROS,
+  declaredExtraPaidSlots,
   mayDispatchPaidCallThisTurn,
-  paidTurnCallBlocker,
-  plannedPaidCallsForTurn,
+  paidSlotHoldMicros,
+  paidTurnSlotFor,
+  plannedExtraSlotHolds,
 } from './paidTurnCalls';
 
-describe('paid image calls per turn', () => {
-  it('declares one call unless a route says why it needs another, and never more than the ceiling', () => {
+const WHOLE = 1_500_000;
+
+describe('paid image call slots per turn', () => {
+  it('declares no extra slot unless a route says why it needs another call, and never passes the ceiling', () => {
     expect(GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN).toBe(3);
-    expect(declaredPaidCallsPerTurn()).toBe(1);
-    expect(declaredPaidCallsPerTurn({ autoImageRepairs: 0, graphicPrintRetry: false })).toBe(1);
-    expect(declaredPaidCallsPerTurn({ graphicPrintRetry: true })).toBe(2);
-    expect(declaredPaidCallsPerTurn({ autoImageRepairs: 1 })).toBe(2);
-    expect(declaredPaidCallsPerTurn({ autoImageRepairs: 1, graphicPrintRetry: true })).toBe(3);
-    expect(declaredPaidCallsPerTurn({ autoImageRepairs: 9, graphicPrintRetry: true })).toBe(3);
-    expect(declaredPaidCallsPerTurn({ autoImageRepairs: -2 })).toBe(1);
-    expect(declaredPaidCallsPerTurn({ autoImageRepairs: Number.NaN })).toBe(1);
+    expect(declaredExtraPaidSlots()).toEqual([]);
+    expect(declaredExtraPaidSlots({ graphicPrintRetry: false })).toEqual([]);
+    expect(declaredExtraPaidSlots({ graphicPrintRetry: true })).toEqual(['regional']);
   });
 
-  it('plans only as many calls as worst-case holds the allowance covers, and never fewer than one', () => {
-    const hold = 1_500_000;
-    expect(plannedPaidCallsForTurn({ declaredCalls: 3, perCallHoldMicros: hold, headroomMicros: 4_500_000 })).toBe(3);
-    expect(plannedPaidCallsForTurn({ declaredCalls: 3, perCallHoldMicros: hold, headroomMicros: 4_499_999 })).toBe(2);
-    expect(plannedPaidCallsForTurn({ declaredCalls: 2, perCallHoldMicros: hold, headroomMicros: 2_999_999 })).toBe(1);
-    expect(plannedPaidCallsForTurn({ declaredCalls: 2, perCallHoldMicros: hold, headroomMicros: 0 })).toBe(1);
-    expect(plannedPaidCallsForTurn({ declaredCalls: 2, perCallHoldMicros: hold, headroomMicros: -5 })).toBe(1);
-    expect(plannedPaidCallsForTurn({ declaredCalls: 9, perCallHoldMicros: 1, headroomMicros: 1_000 })).toBe(3);
-    // A one-call turn is planned as one whatever the allowance: dispatch refuses the call it cannot cover.
-    for (const headroomMicros of [0, hold - 1, hold, 10 * hold, null, undefined]) {
-      expect(plannedPaidCallsForTurn({ declaredCalls: 1, perCallHoldMicros: hold, headroomMicros })).toBe(1);
-    }
-    // Without a hold or an allowance nothing can be shown or sent; the declared number stands.
-    expect(plannedPaidCallsForTurn({ declaredCalls: 2, perCallHoldMicros: null, headroomMicros: 0 })).toBe(2);
-    expect(plannedPaidCallsForTurn({ declaredCalls: 2, perCallHoldMicros: hold, headroomMicros: null })).toBe(2);
+  it('holds a regional slot at the largest regional reservation and a whole-photo slot at the service hold', () => {
+    expect(PAID_REGIONAL_SLOT_HOLD_MICROS).toBe(REGIONAL_2K_RESERVATION_MICROS);
+    expect(paidSlotHoldMicros('regional', WHOLE)).toBe(200_000);
+    expect(paidSlotHoldMicros('regional', 120_000)).toBe(120_000);
+    expect(paidSlotHoldMicros('whole-photo', WHOLE)).toBe(WHOLE);
   });
 
-  it('lets a call go only inside the planned calls and only when its own hold is covered now', () => {
-    const turn = { callsSent: 1, plannedCalls: 2, holdMicros: 150_000, headroomMicros: 150_000 };
-    expect(mayDispatchPaidCallThisTurn(turn)).toBe(true);
-    expect(paidTurnCallBlocker({ ...turn, callsSent: 2 })).toBe('call-limit');
-    expect(paidTurnCallBlocker({ ...turn, headroomMicros: 149_999 })).toBe('allowance-exhausted');
-    expect(paidTurnCallBlocker({ ...turn, holdMicros: 0 })).toBe('allowance-exhausted');
-    expect(paidTurnCallBlocker({ ...turn, headroomMicros: Number.NaN })).toBe('allowance-exhausted');
-    // No plan, however large, passes the engine-wide ceiling.
-    expect(mayDispatchPaidCallThisTurn({ callsSent: 3, plannedCalls: 99, holdMicros: 1, headroomMicros: 1_000 })).toBe(false);
-    expect(mayDispatchPaidCallThisTurn({ callsSent: 0, plannedCalls: 0, holdMicros: 1, headroomMicros: 1_000 })).toBe(false);
+  it('plans the extra slots, in order, that fit the allowance beside the first call', () => {
+    const plan = (declared: readonly ('regional' | 'whole-photo')[], headroomMicros: number | null, firstCallHoldMicros = WHOLE) =>
+      plannedExtraSlotHolds({ declared, firstCallHoldMicros, maxCallHoldMicros: WHOLE, headroomMicros });
+    // The default $2.00 allowance covers a whole-photo first call and one regional retry.
+    expect(plan(['regional'], 2_000_000)).toEqual([200_000]);
+    expect(plan(['regional'], 1_700_000)).toEqual([200_000]);
+    expect(plan(['regional'], 1_699_999)).toEqual([]);
+    expect(plan(['regional'], 0)).toEqual([]);
+    expect(plan(['regional', 'regional'], 1_900_000)).toEqual([200_000, 200_000]);
+    expect(plan(['regional', 'regional'], 1_899_999)).toEqual([200_000]);
+    expect(plan(['whole-photo'], 2_999_999)).toEqual([]);
+    expect(plan(['whole-photo'], 3_000_000)).toEqual([WHOLE]);
+    // A slot that does not fit ends the plan: a later, smaller one is not pulled forward past it.
+    expect(plan(['whole-photo', 'regional'], 2_000_000)).toEqual([]);
+    // A regional first call (a marked area) leaves more room.
+    expect(plan(['regional'], 350_000, 150_000)).toEqual([200_000]);
+    expect(plan(['regional'], 349_999, 150_000)).toEqual([]);
+    // Never more slots than the ceiling leaves beside the first call.
+    expect(plan(['regional', 'regional', 'regional', 'regional'], 100_000_000)).toHaveLength(2);
+    // An unknown remainder shows every declared slot; an unknown hold shows none.
+    expect(plan(['regional'], null)).toEqual([200_000]);
+    expect(plannedExtraSlotHolds({ declared: ['regional'], firstCallHoldMicros: null, maxCallHoldMicros: WHOLE, headroomMicros: 9e9 })).toEqual([]);
+    expect(plannedExtraSlotHolds({ declared: ['regional'], firstCallHoldMicros: WHOLE, maxCallHoldMicros: null, headroomMicros: 9e9 })).toEqual([]);
+    expect(plannedExtraSlotHolds({ declared: undefined, firstCallHoldMicros: WHOLE, maxCallHoldMicros: WHOLE, headroomMicros: 9e9 })).toEqual([]);
+  });
+
+  it('gives the first call the turn\'s own slot and any later call only an extra slot that covers its hold', () => {
+    expect(paidTurnSlotFor({ firstFree: true, freeExtraHolds: [200_000] }, WHOLE)).toBe('first');
+    expect(paidTurnSlotFor({ firstFree: true, freeExtraHolds: [200_000] }, 150_000)).toBe('first');
+    expect(paidTurnSlotFor({ firstFree: false, freeExtraHolds: [200_000] }, 150_000)).toBe(0);
+    expect(paidTurnSlotFor({ firstFree: false, freeExtraHolds: [200_000] }, 200_000)).toBe(0);
+    // A whole-photo call never lands in a regional slot.
+    expect(paidTurnSlotFor({ firstFree: false, freeExtraHolds: [200_000] }, 200_001)).toBeNull();
+    expect(mayDispatchPaidCallThisTurn({ firstFree: false, freeExtraHolds: [200_000] }, WHOLE)).toBe(false);
+    // The smallest slot that fits is taken, so a larger one stays for a larger call.
+    expect(paidTurnSlotFor({ firstFree: false, freeExtraHolds: [WHOLE, 200_000] }, 150_000)).toBe(1);
+    expect(paidTurnSlotFor({ firstFree: false, freeExtraHolds: [WHOLE, 200_000] }, WHOLE)).toBe(0);
+    expect(mayDispatchPaidCallThisTurn({ firstFree: false, freeExtraHolds: [] }, 1)).toBe(false);
+    expect(mayDispatchPaidCallThisTurn({ firstFree: true, freeExtraHolds: [] }, 0)).toBe(false);
+    expect(mayDispatchPaidCallThisTurn({ firstFree: true, freeExtraHolds: [] }, Number.NaN)).toBe(false);
   });
 });
