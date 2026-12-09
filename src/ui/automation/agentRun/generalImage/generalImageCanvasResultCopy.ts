@@ -8,7 +8,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   draftPreviewFailed: 'This draft couldn’t be shown on your photo.',
   resultAlt: 'The result, shown over your photo',
   before: 'Before',
-  holdBefore: 'Hold for Before',
+  holdBefore: 'Hold to See Before',
   after: 'After',
   compare: 'Compare',
   keep: 'Keep',
