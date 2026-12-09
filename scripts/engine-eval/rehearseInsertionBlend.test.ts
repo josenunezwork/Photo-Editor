@@ -17,6 +17,8 @@ import {
   renderRehearsalKeep,
   replayDefaultRoute,
   score,
+  shadowShape,
+  SHADOW_SHAPE_SUPPORT_THRESHOLD,
   type ScoreMasks,
 } from './rehearseInsertionBlend';
 
@@ -616,5 +618,57 @@ describe('rehearseInsertionBlend v2 default-route production callers', () => {
     expect(after.catalogueSurfaceNative - before.catalogueSurfaceNative).toBe(1);
     expect(after.catalogueSandwichSurfaceNative - before.catalogueSandwichSurfaceNative).toBe(1);
     expect(after.catalogueFlatFallback - before.catalogueFlatFallback).toBe(1);
+  });
+});
+
+describe('studio-shadow shape score', () => {
+  const width = 40, height = 30;
+  const make = (fill: (x: number, y: number) => number): RgbaImage => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const v = fill(x, y);
+      data.set([v, v, v, 255], 4 * (y * width + x));
+    }
+    return { width, height, data } as RgbaImage;
+  };
+  const input = make(() => 250);
+  const region = new Uint8Array(width * height).fill(255);
+  const blob = (cx: number, cy: number, depth: number) => (x: number, y: number) =>
+    250 - Math.round(depth * Math.max(0, 1 - (Math.abs(x - cx) + Math.abs(y - cy)) / 8));
+  const masks = (shapeRegion?: Uint8Array): ScoreMasks => ({
+    allowed: region, inside: region, protect: null, halo: null, shadow: region, grain: null,
+    ...(shapeRegion ? { shapeRegion } : {}),
+  });
+
+  it('scores a x2 scaled shadow as perfect shape with a large MAE', () => {
+    const truth = make(blob(20, 15, 20));
+    const render = make(blob(20, 15, 40));
+    const metrics = score(input, render, truth, masks(region), false);
+    expect(metrics.shadowShape!.correlation!).toBeGreaterThan(0.999);
+    expect(metrics.shadowShape!.iou).toBe(1);
+    expect(metrics.shadowShape!.contactOffsetPx).toBe(0);
+    expect(metrics.insideRgbMae!).toBeGreaterThan(0.5);
+    expect(score(input, truth, truth, masks(region), false).insideRgbMae).toBe(0);
+  });
+
+  it('reports a non-zero contact offset for a shifted shadow', () => {
+    const truth = make(blob(20, 15, 30));
+    const render = make(blob(20, 20, 30));
+    const shape = shadowShape(input, render, truth, region)!;
+    expect(shape.contactOffsetPx).toBe(5);
+    expect(shape.correlation!).toBeLessThan(1);
+    expect(SHADOW_SHAPE_SUPPORT_THRESHOLD).toBe(2);
+  });
+
+  it('returns null fields for flat maps and leaves existing fields unchanged', () => {
+    const flat = shadowShape(input, input, input, region)!;
+    expect(flat).toEqual({ correlation: null, iou: null, contactOffsetPx: null });
+    const truth = make(blob(20, 15, 20));
+    const render = make(blob(21, 15, 25));
+    const without = score(input, render, truth, masks(), false);
+    const withShape = score(input, render, truth, masks(region), false);
+    expect('shadowShape' in without).toBe(false);
+    const { shadowShape: _omit, ...rest } = withShape;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(without));
   });
 });

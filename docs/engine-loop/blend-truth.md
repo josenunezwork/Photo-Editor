@@ -63,6 +63,18 @@ The generator self-scores each truth against its source and target. The rehearsa
 
 The receipt records the Git revisions, engine diff, bank hash, worker helper hashes, route counters and per-attempt scores and raster hashes. A `main` label requires byte-equivalent tracked runtime source, worker files and package manifests at the recorded `origin/main`. A `candidate` label records the differing paths. Compare matched cases and route-level refusals alongside means. The summaries average per-case MAE across cases with a metric.
 
+### Studio-shadow shape score (pre-registered 2026-12-09, before the bank run)
+
+MAE on the studio-shadow route measures distance to the photo's own faint shadow, so a deliberately visible shadow scores as a regression. The route therefore also reports a shape score beside MAE (never replacing it). It is computed on the floor region (`floor` minus any subject coverage, the route's `allowed` mask) from two drop maps: `drop(x) = max(0, L(input) - L(x))`, with `L` the BT.709 luma of encoded RGB bytes, for `x` = render and `x` = truth.
+
+| Field | Definition |
+| --- | --- |
+| `shadowShapeCorrelation` | Pearson correlation of the two drop maps over the region. `null` if either map has zero variance. Scale-invariant: a render that is the truth drop times 2 scores 1. |
+| `shadowShapeIou` | Intersection over union of the supports `drop >= 2` luma levels (threshold `SHADOW_SHAPE_SUPPORT_THRESHOLD = 2`). `null` if both supports are empty. |
+| `shadowContactOffsetPx` | Euclidean distance between the peak positions of the two maps: the row where the per-row sum of drop is largest and the column where the per-column sum is largest (first index on ties). `null` if either map is all zero. Pixels on the crop grid. |
+
+Reading: correlation near 1 and IoU near 1 with a large MAE means the shadow has the right shape and a different strength (a deliberately visible shadow). A non-zero contact offset means the shadow sits in the wrong place. No pass bar is set from these numbers; they are diagnostics. The fields appear only on `studio-shadow` rows (preview and native) and as `shadowShape*Mean` in that route's summary rows; every other receipt field is unchanged.
+
 ## Baseline
 
 Main revision `6a90b4ad9862879ad900801326348c54db269394`, measured from rehearsal commit `cde9b6f16922a3d81e1676967990682817f34598` with an empty engine diff. Bank manifest SHA-256 `1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d`. The receipt from that run has SHA-256 `b07c36a192a7360a3aa365944372397b05611239ccc040068a5c5251e6934e50`.
