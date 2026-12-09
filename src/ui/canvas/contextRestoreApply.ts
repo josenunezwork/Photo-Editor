@@ -12,7 +12,12 @@ import type { HistoryState } from '@/state/history';
 
 import {
   contextRestoreTabSession,
+  planContextReopen,
   planContextRestore,
+  type ContextReopenDocument,
+  type ContextReopenEntry,
+  type ContextReopenPlan,
+  type ContextReopenRefusal,
   type ContextRestoreCheckpoint,
   type ContextRestoreRefusal,
   type ContextRestoreTab,
@@ -174,4 +179,172 @@ export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends C
     return rollback();
   }
   return { kind: 'checkpoint', undoCleared: fresh.size > 0 };
+}
+
+/** The live state a re-open reads, taken fresh before and again after its await. */
+export interface ContextReopenState<Snapshot, Tab extends ContextRestoreTab> {
+  readonly checkpoint: ContextRestoreCheckpointRecord<Snapshot, Tab> | null;
+  /** The live tab signature; it must not move across the await. */
+  readonly signature: string;
+  readonly currentTabs: readonly Tab[];
+  readonly currentActiveTabId: string;
+  readonly currentActiveDocument: ContextReopenDocument | null;
+  readonly currentActiveHistory: HistoryState | null;
+  readonly currentSavedSelections?: unknown;
+  readonly tabTransitionActive: boolean;
+  readonly storeBusy: boolean;
+}
+
+export interface ContextReopenRequest<Snapshot, PagedOwner, Tab extends ContextRestoreTab, Prepared> {
+  readonly readState: () => ContextReopenState<Snapshot, Tab>;
+  /**
+   * The context the re-open started on is still the live one, not lost again,
+   * and still halted under this restore (nothing else resumed or degraded it).
+   */
+  readonly stillAllowed: () => boolean;
+  readonly resourceOwner: (PagedOwner & { pagedResourceSignature(): string }) | null;
+  readonly target: ContextRestoreTarget<Snapshot, PagedOwner>;
+  readonly reopenSourceRevision: (documentId: string) => number | null;
+  /** Decodes a document's recorded source. Awaits only; no GPU writes. */
+  readonly prepare: (documentId: string) => Promise<Prepared>;
+  /** Uploads a prepared source under the live document's layer ids. Throws on any mismatch. */
+  readonly install: (prepared: Prepared, document: ContextReopenDocument) => void;
+  readonly release: (prepared: Prepared) => void;
+  readonly publishActiveSession: (session: TabSession<Tab>) => void;
+  readonly captureActiveSession?: () => TabSession<Tab>;
+  readonly publishTabs: (tabs: Tab[], activeTabId: string) => void;
+}
+
+export type ContextReopenOutcome =
+  | { readonly kind: 'reopened'; readonly reopenedTabIds: readonly string[]; readonly undoCleared: boolean }
+  | { readonly kind: 'none'; readonly reason: ContextReopenRefusal | 'tab-transition' | 'store-busy' | 'superseded' | 'reopen-failed' };
+
+function planReopenFrom<Snapshot, PagedOwner, Tab extends ContextRestoreTab, Prepared>(
+  request: ContextReopenRequest<Snapshot, PagedOwner, Tab, Prepared>,
+  state: ContextReopenState<Snapshot, Tab>,
+): ContextReopenPlan<Tab> | ContextReopenOutcome {
+  if (state.tabTransitionActive) return { kind: 'none', reason: 'tab-transition' };
+  if (state.storeBusy) return { kind: 'none', reason: 'store-busy' };
+  const owner = request.resourceOwner;
+  return planContextReopen<Tab>({
+    checkpoint: state.checkpoint,
+    hasResourceOwner: owner !== null,
+    currentPagedSignature: owner ? owner.pagedResourceSignature() : null,
+    currentTabs: state.currentTabs,
+    currentActiveTabId: state.currentActiveTabId,
+    currentActiveDocument: state.currentActiveDocument,
+    currentActiveHistory: state.currentActiveHistory,
+    currentSavedSelections: state.currentSavedSelections,
+    reopenSourceRevision: request.reopenSourceRevision,
+  });
+}
+
+/** True when the live state would let {@link reopenContextFromSources} start. */
+export function contextReopenAvailable<Snapshot, PagedOwner, Tab extends ContextRestoreTab, Prepared>(
+  request: ContextReopenRequest<Snapshot, PagedOwner, Tab, Prepared>,
+): boolean {
+  return planReopenFrom(request, request.readState()).kind === 'reopen';
+}
+
+function sameReopenSet(first: readonly ContextReopenEntry[], second: readonly ContextReopenEntry[]): boolean {
+  return first.length === second.length
+    && first.every((entry, index) => entry.tabId === second[index]?.tabId && entry.document === second[index]?.document);
+}
+
+/**
+ * Rebuilds the tabs no checkpoint covers from what they were opened from, and
+ * resumes covered tabs from the checkpoint, all or nothing.
+ *
+ * The only await is the decode, and it writes nothing to the context. After it
+ * the request must still be allowed and a fresh plan must name the same tabs,
+ * the same live documents and the same tab signature; otherwise nothing is
+ * written. The writes then run synchronously: snapshot, re-open uploads, the
+ * store session and tab list (only when a covered tab moved past the
+ * checkpoint), cold pages last. Any refusal puts back both stores and clears
+ * the new context, which the caller reports as the degraded state.
+ */
+export async function reopenContextFromSources<Snapshot, PagedOwner, Tab extends ContextRestoreTab, Prepared>(
+  request: ContextReopenRequest<Snapshot, PagedOwner, Tab, Prepared>,
+): Promise<ContextReopenOutcome> {
+  const startState = request.readState();
+  const startPlan = planReopenFrom(request, startState);
+  if (startPlan.kind !== 'reopen') return startPlan as ContextReopenOutcome;
+
+  const prepared: Prepared[] = [];
+  const releaseAll = () => {
+    for (const entry of prepared) {
+      try { request.release(entry); } catch { /* Released as far as possible. */ }
+    }
+  };
+  try {
+    const settled = await Promise.allSettled(startPlan.reopen.map((entry) => request.prepare(entry.document.id)));
+    for (const result of settled) if (result.status === 'fulfilled') prepared.push(result.value);
+    if (settled.some((result) => result.status === 'rejected')) return { kind: 'none', reason: 'reopen-failed' };
+
+    // Everything below is synchronous: nothing can move between these checks and the writes.
+    if (!request.stillAllowed()) return { kind: 'none', reason: 'superseded' };
+    const state = request.readState();
+    if (state.signature !== startState.signature) return { kind: 'none', reason: 'superseded' };
+    const plan = planReopenFrom(request, state);
+    if (plan.kind !== 'reopen') return plan as ContextReopenOutcome;
+    if (!sameReopenSet(startPlan.reopen, plan.reopen) || plan.restoreSnapshot !== startPlan.restoreSnapshot) {
+      return { kind: 'none', reason: 'superseded' };
+    }
+    return applyReopenPlan(request, state, plan, prepared);
+  } finally {
+    releaseAll();
+  }
+}
+
+function applyReopenPlan<Snapshot, PagedOwner, Tab extends ContextRestoreTab, Prepared>(
+  request: ContextReopenRequest<Snapshot, PagedOwner, Tab, Prepared>,
+  state: ContextReopenState<Snapshot, Tab>,
+  plan: Extract<ContextReopenPlan<Tab>, { kind: 'reopen' }>,
+  prepared: readonly Prepared[],
+): ContextReopenOutcome {
+  const clearTarget = () => {
+    try { request.target.clearRestoredResources(); } catch { /* Degraded either way; the context stays halted. */ }
+  };
+  const fresh = new Set(plan.freshHistoryTabIds);
+  const coveredIds = new Set(state.currentTabs.filter((tab, index) => plan.tabs[index] !== tab).map((tab) => tab.id));
+  const tabs = plan.tabs.map((tab): Tab => {
+    if (!tab.session || !coveredIds.has(tab.id)) return tab;
+    const session = withoutDrafts(contextRestoreTabSession(tab.session as TabSession<Tab>, fresh.has(tab.id)));
+    return session === tab.session ? tab : { ...tab, session };
+  });
+  const activeCovered = coveredIds.has(plan.activeTabId);
+  const active = activeCovered ? tabs.find((tab) => tab.id === plan.activeTabId) : undefined;
+
+  let rollbackSession = null as TabSession<Tab> | null;
+  let sessionAttempted = false;
+  let tabsAttempted = false;
+  const rollback = (): ContextReopenOutcome => {
+    if (sessionAttempted && rollbackSession) {
+      try { request.publishActiveSession(rollbackSession); } catch { /* The tab list is still put back. */ }
+    }
+    if (tabsAttempted) {
+      try { request.publishTabs([...state.currentTabs], state.currentActiveTabId); } catch { /* Degraded either way. */ }
+    }
+    clearTarget();
+    return { kind: 'none', reason: 'reopen-failed' };
+  };
+  try {
+    if (plan.restoreSnapshot) request.target.restoreResourceSnapshot(state.checkpoint!.snapshot);
+    plan.reopen.forEach((entry, index) => request.install(prepared[index]!, entry.document));
+    if (plan.publish) {
+      if (active?.session) {
+        rollbackSession = request.captureActiveSession?.()
+          ?? (state.currentTabs.find((tab) => tab.id === state.currentActiveTabId)?.session as TabSession<Tab> | null | undefined)
+          ?? null;
+        sessionAttempted = true;
+        request.publishActiveSession(active.session as TabSession<Tab>);
+      }
+      tabsAttempted = true;
+      request.publishTabs(tabs, plan.activeTabId);
+    }
+    if (request.resourceOwner) request.target.adoptPagedResources(request.resourceOwner);
+  } catch {
+    return rollback();
+  }
+  return { kind: 'reopened', reopenedTabIds: plan.reopen.map((entry) => entry.tabId), undoCleared: fresh.size > 0 };
 }
