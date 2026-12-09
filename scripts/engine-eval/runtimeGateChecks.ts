@@ -1346,7 +1346,8 @@ export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResu
       posts: report.scenarios.reduce((sum, item) => sum + item.posts, 0),
       acceptedReplies: accepted,
       refusedReplies: report.scenarios.length - accepted,
-      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2).length,
+      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2 && item.transport !== 'hard-mask').length,
+      hardMaskCalls: report.scenarios.filter(item => item.transport === 'hard-mask').length,
     };
     const metrics = { networkCalls: report.networkCalls, issues: report.issues.length };
     if (executed.posts !== report.scenarios.length) return { reason: `Paid dry run sent ${executed.posts} POSTs for ${report.scenarios.length} scenarios.`, executed, metrics };
