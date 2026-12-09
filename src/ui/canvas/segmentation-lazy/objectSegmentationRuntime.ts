@@ -37,7 +37,7 @@ const PROGRESS_STEP = 1 << 20;
  * collected bytes are exactly what `arrayBuffer()` would return; the hash check after this decides whether they are
  * the model.
  */
-async function readModelBody(response: Response, onProgress?: (progress: ObjectModelDownload) => void): Promise<Uint8Array> {
+async function readModelBody(response: Response, onProgress?: (progress: ObjectModelDownload) => void): Promise<Uint8Array<ArrayBuffer>> {
   const total = SALIENT_OBJECT_MODEL.byteLength;
   onProgress?.({ loaded: 0, total });
   if (!response.body || !onProgress) {
@@ -55,7 +55,6 @@ async function readModelBody(response: Response, onProgress?: (progress: ObjectM
     if (loaded - reported >= PROGRESS_STEP || loaded >= total) { reported = loaded; onProgress({ loaded, total }); }
   }
   if (loaded !== reported) onProgress({ loaded, total });
-  if (chunks.length === 1) return chunks[0]!;
   const bytes = new Uint8Array(loaded);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
@@ -82,7 +81,7 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
   }
   options.signal?.throwIfAborted();
   const { onProgress } = options;
-  let bytes: Uint8Array;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
     const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
     if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
