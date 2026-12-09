@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { basename, dirname, extname, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { chromium, type Browser, type Download, type Frame, type Page, type Route } from 'playwright';
+import { chromium, type Browser, type Download, type Frame, type Page, type Request } from 'playwright';
 
 import {
   aiTreatmentExecutionPolicy,
@@ -59,6 +59,7 @@ import {
 } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
 import { headlessLaunchOptions } from './headlessBrowser/launchOptions.mjs';
+import { loopbackOnlyProxy, startEgressSink, type EgressSink } from './cli/loopbackEgress';
 
 export interface AiTreatmentRunnerArgs {
   allowRemoteContent: boolean;
@@ -341,8 +342,10 @@ const runnerPageTrustGuards = new WeakMap<Page, RunnerPageTrustGuard>();
 
 /**
  * Keep the pixel-bearing page pinned to one exact loopback URL for its entire
- * lifetime. A rejected navigation permanently poisons the page, even when the
- * browser successfully aborts it and leaves the old URL visible.
+ * lifetime. A navigation attempt away from it permanently poisons the page, even
+ * when the egress sink drops it and the old URL stays visible. The listeners only
+ * observe: blocking is the browser's proxy (`launchRunnerBrowser`), so no request
+ * is paused over CDP and no pixel upload is copied through it as base64.
  */
 export async function installRunnerPageTrustGuard(
   page: Page,
@@ -354,21 +357,11 @@ export async function installRunnerPageTrustGuard(
   const onFrameNavigated = (frame: Frame) => {
     if (frame === page.mainFrame() && frame.url() !== expected) markViolation();
   };
-  const onRoute = async (route: Route) => {
-    const request = route.request();
-    if (
-      request.isNavigationRequest()
-      && request.frame() === page.mainFrame()
-      && request.url() !== expected
-    ) {
-      markViolation();
-      await route.abort('blockedbyclient');
-      return;
-    }
-    await route.continue();
+  const onRequest = (request: Request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame() && request.url() !== expected) markViolation();
   };
   page.on('framenavigated', onFrameNavigated);
-  await page.route('**/*', onRoute);
+  page.on('request', onRequest);
   const guard: RunnerPageTrustGuard = {
     assertTrusted() {
       if (navigationViolation) {
@@ -378,7 +371,7 @@ export async function installRunnerPageTrustGuard(
     },
     async dispose() {
       page.off('framenavigated', onFrameNavigated);
-      await page.unroute('**/*', onRoute).catch(() => undefined);
+      page.off('request', onRequest);
       if (runnerPageTrustGuards.get(page) === guard) runnerPageTrustGuards.delete(page);
     },
   };
@@ -968,6 +961,40 @@ async function replayAiTreatmentArtifactTarget(input: {
   }
 }
 
+export interface RunnerBrowser {
+  browser: Browser;
+  /** Closes the browser, then the egress sink it was pointed at. */
+  close(): Promise<void>;
+}
+
+/**
+ * Launch Chromium able to reach only the approved loopback app origin: every
+ * other origin (other hosts, other loopback ports) goes to a local proxy that
+ * drops the connection (scripts/cli/loopbackEgress.ts).
+ */
+export async function launchRunnerBrowser(appUrl: string, headless: boolean): Promise<RunnerBrowser> {
+  const expected = assertRunnerAppUrl(appUrl);
+  const sink: EgressSink = await startEgressSink();
+  let browser: Browser;
+  try {
+    browser = await chromium.launch({
+      ...headlessLaunchOptions(),
+      headless,
+      proxy: loopbackOnlyProxy(expected, sink.port, { anyLoopbackHost: true }),
+    });
+  } catch (error) {
+    await sink.close();
+    throw error;
+  }
+  return {
+    browser,
+    async close() {
+      await browser.close().catch(() => undefined);
+      await sink.close();
+    },
+  };
+}
+
 export async function openTrustedEditorPage(browser: Pick<Browser, 'newPage'>, appUrl: string): Promise<Page> {
   const page = await browser.newPage();
   // The first navigation drives Vite's on-demand transform of the whole app.
@@ -999,6 +1026,7 @@ export async function openTrustedEditorPage(browser: Pick<Browser, 'newPage'>, a
 async function openEditor(args: Args): Promise<{
   appUrl: string;
   browser: Browser;
+  closeBrowser: () => Promise<void>;
   page: Page;
   vite: { child: ViteStartupChild; url: string } | null;
 }> {
@@ -1011,12 +1039,19 @@ async function openEditor(args: Args): Promise<{
   }
   if (viteExitedEarly(vite)) throw new Error('GIMPshop dev server exited before the runner could connect.');
   await waitForApp(appUrl);
-  const browser = await chromium.launch({ ...headlessLaunchOptions(), headless: args.headless });
+  let launched: RunnerBrowser;
+  try {
+    launched = await launchRunnerBrowser(appUrl, args.headless);
+  } catch (error) {
+    if (vite) vite.child.kill('SIGTERM');
+    throw error;
+  }
+  const { browser } = launched;
   try {
     const page = await openTrustedEditorPage(browser, appUrl);
-    return { appUrl, browser, page, vite };
+    return { appUrl, browser, closeBrowser: () => launched.close(), page, vite };
   } catch (error) {
-    await browser.close().catch(() => undefined);
+    await launched.close();
     if (vite) vite.child.kill('SIGTERM');
     throw error;
   }
@@ -1209,7 +1244,7 @@ async function runCanary(args: Args): Promise<number> {
     return 1;
   } finally {
     if (editor && !args.keepOpen) {
-      await editor.browser.close().catch(() => undefined);
+      await editor.closeBrowser();
       if (editor.vite) editor.vite.child.kill('SIGTERM');
     }
   }
@@ -1360,7 +1395,7 @@ async function runApprovedRollout(args: Args): Promise<number> {
     return 1;
   } finally {
     if (editor && !args.keepOpen) {
-      await editor.browser.close().catch(() => undefined);
+      await editor.closeBrowser();
       if (editor.vite) editor.vite.child.kill('SIGTERM');
     }
   }

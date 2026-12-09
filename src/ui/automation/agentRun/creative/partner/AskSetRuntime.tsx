@@ -4,6 +4,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useAskSetController } from './useAskSetController';
@@ -52,7 +53,9 @@ export function AskSetRuntime(props: {
   useEffect(() => () => bind(null), [bind]);
   const effectiveOpen = view.open && targetMatches;
   useEffect(() => { onOpenChange(effectiveOpen); }, [effectiveOpen, onOpenChange]);
-  const status = askSetProgress(view);
+  // The first set on a device waits on the look model's one-time download; the status says so.
+  const modelDownload = useObjectModelDownload();
+  const status = askSetProgress(view, modelDownload);
   useEffect(() => { onStatusChange(status, view.preparing); }, [status, view.preparing, onStatusChange]);
   const scopeLabel = view.scope === 'selection' ? COPY.selectionScopeHint(view.projectName ?? '', view.tiles.length)
     : view.scope === 'project' ? COPY.projectScopeHint(view.projectName ?? '', view.tiles.length) : COPY.openTabsScopeHint(view.tiles.length);

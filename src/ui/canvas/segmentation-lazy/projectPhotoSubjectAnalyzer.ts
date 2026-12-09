@@ -1,6 +1,8 @@
 import type { PhotoSubjectAnalyzer } from '@/lib/library/photoMeasurementWorker';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
+import { faceGridIsProductMarkV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 let runtime: LocalSegmentationRuntime | null = null;
@@ -18,7 +20,13 @@ export const analyzeProjectPhotoSubject: PhotoSubjectAnalyzer = async (frame, as
     const source = {};
     const result = await runtime.segmentSubjectAndFace({ rgba, binding: { source, document: source, documentId: 'photo-measurement',
       revision: 0, generation: 0, width: frame.width, height: frame.height, sourceDigest: await sha256Bytes(rgba) } });
-    return { faceDetected: result.face !== null, matte: result.face && result.subject ? readLocalSegmentationSelectionCandidateAlpha8(result.subject) : null };
+    const person = result.face && result.subject ? readLocalSegmentationSelectionCandidateAlpha8(result.subject) : null;
+    // Same rule as the Ask cutout (subjectCutoutLocal.ts): a weak face-skin speck on a plain-backdrop product is not a person.
+    if (result.face?.portraitEvidence === false) {
+      const product = plainBackgroundCutout({ width: frame.width, height: frame.height, data: rgba });
+      if (product && faceGridIsProductMarkV1(result.face, frame.width, frame.height, product, person)) return { faceDetected: false, matte: null };
+    }
+    return { faceDetected: result.face !== null, matte: person };
   } catch {
     unavailable = true;
     runtime?.dispose(); runtime = null;

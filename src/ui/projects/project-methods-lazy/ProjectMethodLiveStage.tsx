@@ -3,8 +3,10 @@ import { Maximize2 } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { Tooltip, TooltipProvider } from '@/ui/primitives/Tooltip';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
+import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import type { HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import type { ProjectMethodLivePreview } from './projectMethodLivePreview';
@@ -91,16 +93,16 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
   } : null, [candidate]);
   const inspectable = candidate && current?.trial?.result.status === 'checks-passed' && hasNativeSamplePixels(candidate) ? candidate : null;
   const title = active ? documents.get(active)?.title ?? active : '';
-  const status = busy ? COPY.updating : shown && shown.refId === active && !candidate ? (current?.reason ?? COPY.unavailable) : null;
+  // The first preview on a device waits on the look model's one-time download; say so instead of a bare "Updating".
+  const modelDownload = useObjectModelDownload();
+  const status = busy ? (modelDownload ? LOOK_COPY.downloadingModel(modelDownload) : COPY.updating) : shown && shown.refId === active && !candidate ? (current?.reason ?? COPY.unavailable) : null;
   const noteId = useId();
 
   // No section box: a Meta label whose sentence ("nothing is saved") is its tooltip and the stage's description.
   return <section aria-describedby={noteId} aria-labelledby="project-method-live-stage" className="grid min-w-0 content-start gap-2" data-project-method-live-stage="true">
-    <TooltipProvider>
-      <Tooltip content={COPY.note} side="bottom">
-        <h3 className="w-fit text-[11px] font-normal text-secondary" id="project-method-live-stage">{COPY.title}</h3>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip content={COPY.note} side="bottom">
+      <h3 className="w-fit text-[11px] font-normal text-secondary" id="project-method-live-stage">{COPY.title}</h3>
+    </Tooltip>
     <p className="sr-only" id={noteId}>{COPY.note}</p>
     <div aria-label={COPY.samples} className="flex flex-wrap gap-2" role="group">
       {samples.map(id => {

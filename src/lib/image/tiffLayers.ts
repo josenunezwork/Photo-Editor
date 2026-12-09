@@ -15,6 +15,7 @@
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 
+import { isTiffSignature } from './openableImageFile';
 import { decodeTiff } from './tiffDecoder';
 
 const TAG_IMAGE_SOURCE_DATA = 37724;
@@ -27,6 +28,8 @@ const BLOCK_HEADER = 'Adobe Photoshop Document Data Block\0';
 const MAX_DIMENSION = 32_767;
 /** Per-channel slack, in 8-bit premultiplied levels, between our stack composite and Photoshop's. */
 const COMPOSITE_TOLERANCE = 3;
+/** The PSD reader's own file ceiling (`MAX_PHOTOSHOP_FILE_BYTES`): a larger layered TIFF opens flat. */
+export const MAX_LAYERED_TIFF_FILE_BYTES = 512 * 1024 * 1024;
 
 /** The layer records of a layered TIFF, plus the first-image facts that decide whether they are usable. */
 export interface TiffPhotoshopLayerBlock {
@@ -216,6 +219,24 @@ export async function readTiffPhotoshopLayers(bytes: Uint8Array, documentName: s
     // The stored name is the title the flat path would store, not the PSD reader's sanitised one.
     const document = { ...parsed.document, name: documentName };
     return { parsed: { ...parsed, document, compositeAsset: composite }, composite };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The layers of a layered TIFF file, or `null` for any other file (not a TIFF, no tag 37724, above
+ * `MAX_LAYERED_TIFF_FILE_BYTES`) and for every layered TIFF {@link readTiffPhotoshopLayers} doubts.
+ * A flat TIFF costs a 4-byte read and two small directory reads; it is never loaded whole here.
+ * Every surface that opens a file as layers (project ingest, a linked file's record, the editor's
+ * File > Open and drop) goes through this one gate, so they agree on which files keep their layers.
+ */
+export async function readTiffPhotoshopLayersFromFile(file: Blob, documentName: string): Promise<TiffLayeredImage | null> {
+  try {
+    if (file.size > MAX_LAYERED_TIFF_FILE_BYTES) return null;
+    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+    if (!(await tiffHasPhotoshopLayerTag(file))) return null;
+    return await readTiffPhotoshopLayers(new Uint8Array(await file.arrayBuffer()), documentName);
   } catch {
     return null;
   }

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT } from './projectMethodInspectorCopy';
@@ -25,7 +26,7 @@ beforeEach(async () => {
   vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); reportObjectModelDownload(null); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const flush = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 
@@ -122,4 +123,21 @@ it('draws the preview in the pairs\' language: a thumbnail strip, one Before/Aft
   expect(frame.className).not.toMatch(/\bborder\b|\bh-\[380px\]|\bbg-input\b/);
   expect(frame.contains(screen.getByRole('radiogroup', { name: COPY.side }))).toBe(true);
   expect(frame.contains(screen.getByRole('button', { name: INSPECT.inspect }))).toBe(true);
+});
+
+it('says the look model is downloading while the first preview waits on it, and Updating preview once it is in', async () => {
+  const pending: ((trial: ProjectSampleTrial) => void)[] = [];
+  const preview = vi.fn(() => new Promise<ProjectSampleTrial>(resolve => { pending.push(resolve); }));
+  render(<ProjectMethodLiveStage documents={documents} preview={preview} samples={['a']} settings={settings} />);
+  await flush(DEBOUNCE);
+  expect(screen.getByText(COPY.updating)).toBeTruthy();
+  act(() => reportObjectModelDownload({ loaded: 17_600_000, total: 176_000_000 }));
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 10%')).toBeTruthy();
+  expect(screen.queryByText(COPY.updating)).toBeNull();
+  act(() => reportObjectModelDownload(null));
+  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
+  expect(screen.getByText(COPY.updating)).toBeTruthy();
+  // A cached model never reports a download, so the line never shows once the preview is in either.
+  await act(async () => { pending[0]!(passing); await Promise.resolve(); });
+  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
 });
