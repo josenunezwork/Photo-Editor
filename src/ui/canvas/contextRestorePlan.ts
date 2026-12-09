@@ -178,3 +178,16 @@ export function contextCheckpointDelayMs(
   const covered = checkpointTabs?.some((tab) => tab.session?.document?.id === documentId) ?? false;
   return covered ? CONTEXT_CHECKPOINT_EDIT_DELAY_MS : CONTEXT_CHECKPOINT_FIRST_DELAY_MS;
 }
+
+/**
+ * True while the editor store is owned by something a fallback must not
+ * publish under: an unsettled opacity or effect draft, or a held
+ * document-isolation lease. Also keeps such a state out of a checkpoint.
+ */
+export function contextRestoreStoreBusy(state: {
+  readonly opacityDraft: unknown;
+  readonly effectDraft: unknown;
+  readonly automationDocumentIsolationActive: boolean;
+}): boolean {
+  return state.opacityDraft != null || state.effectDraft != null || state.automationDocumentIsolationActive;
+}

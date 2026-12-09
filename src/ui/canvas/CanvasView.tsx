@@ -104,7 +104,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
-import { contextCheckpointDelayMs } from './contextRestorePlan';
+import { contextCheckpointDelayMs, contextRestoreStoreBusy } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -3075,6 +3075,7 @@ export function CanvasView() {
           currentActiveDocument: useEditorStore.getState().document,
           currentSavedSelections: useEditorStore.getState().savedSelections,
           tabTransitionActive: tabTransitionRef.current,
+          storeBusy: contextRestoreStoreBusy(useEditorStore.getState()),
           publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
           captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
           publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
@@ -5468,7 +5469,8 @@ export function CanvasView() {
       // snapshot. Skip the capture and keep the one we have; the per-tab tiled
       // checkpoints below still run.
       const pagedSignature = compositor.resources.pagedResourceSignature();
-      if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature) {
+      // A checkpoint never holds an open opacity or effect preview: resuming one would publish it as a conflict.
+      if (!contextRestoreStoreBusy(useEditorStore.getState()) && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
         while (isAskUserTyping()) {
           await yieldToAskInput(undefined, { background: true });
         }

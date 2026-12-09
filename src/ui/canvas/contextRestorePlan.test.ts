@@ -8,6 +8,7 @@ import {
   CONTEXT_CHECKPOINT_FIRST_DELAY_MS,
   checkpointHistoryStillReplayable,
   contextCheckpointDelayMs,
+  contextRestoreStoreBusy,
   planContextRestore,
 } from './contextRestorePlan';
 
@@ -40,6 +41,7 @@ function harness(overrides: {
   activeHistory?: HistoryState | null;
   publishThrows?: boolean;
   tabTransitionActive?: boolean;
+  storeBusy?: boolean;
 }) {
   const calls: string[] = [];
   const published: { tabs: FakeTab[]; active: string }[] = [];
@@ -63,8 +65,12 @@ function harness(overrides: {
     currentActiveHistory: overrides.activeHistory !== undefined
       ? overrides.activeHistory
       : overrides.currentTabs.find((entry) => entry.id === 'a')?.session?.history ?? null,
-    captureActiveSession: () => ({ document: { id: 'live' }, history: createHistoryState(), label: 'live-store' }),
+    captureActiveSession: () => {
+      const live = overrides.currentTabs.find((entry) => entry.id === 'a')?.session;
+      return live ? { ...live, label: 'live-store' } : { document: null, history: createHistoryState(), label: 'live-store' };
+    },
     tabTransitionActive: overrides.tabTransitionActive ?? false,
+    storeBusy: overrides.storeBusy ?? false,
     publishActiveSession: (session: FakeSession) => {
       calls.push('active');
       if (overrides.publishThrows) throw new Error('effect draft open');
@@ -92,7 +98,7 @@ describe('planContextRestore', () => {
     const result = harness({ checkpoint: checkpoint([captured, other], 'a'), currentTabs: live });
 
     expect(result.outcome).toEqual({ kind: 'checkpoint', undoCleared: false });
-    expect(result.calls).toEqual(['snapshot', 'tabs', 'active', 'paged']);
+    expect(result.calls).toEqual(['snapshot', 'active', 'tabs', 'paged']);
     expect(result.activeSessions[0]).toBe(captured.session);
     expect(result.activeSessions[0]!.history.undoStack.map((entry) => entry.label)).toEqual(['Brush']);
     expect(result.published[0]!.tabs.map((entry) => entry.session?.label)).toEqual(['checkpoint', 'checkpoint-b']);
@@ -147,9 +153,10 @@ describe('planContextRestore', () => {
     expect(refused.published).toEqual([]);
     const blocked = harness({ checkpoint: checkpoint(captured, 'a'), currentTabs: live, publishThrows: true });
     expect(blocked.outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
-    // The tab list is put back to the live one and the cold pages never move.
-    expect(blocked.published.at(-1)!.tabs).toEqual(live);
-    expect(blocked.calls).not.toContain('paged');
+    // The store refused first, so the tab list was never touched, the live
+    // session put-back was attempted, and the cold pages never moved.
+    expect(blocked.published).toEqual([]);
+    expect(blocked.calls).toEqual(['snapshot', 'active', 'active']);
   });
 });
 
@@ -161,6 +168,17 @@ describe('restore rollback and the exact fence', () => {
     expect(result.outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
     expect(result.activeSessions.at(-1)!.label).toBe('live-store');
     expect(result.published.at(-1)!.tabs).toEqual(live);
+  });
+
+  it('publishes nothing while a draft or an isolation lease owns the store', () => {
+    const captured = [tab('a', 'doc-a')];
+    const busy = harness({ checkpoint: checkpoint(captured, 'a', 'same'), currentTabs: captured, currentSignature: 'same', storeBusy: true });
+    expect(busy.outcome).toEqual({ kind: 'none', reason: 'store-busy' });
+    expect(busy.calls).toEqual([]);
+    expect(contextRestoreStoreBusy({ opacityDraft: null, effectDraft: null, automationDocumentIsolationActive: false })).toBe(false);
+    expect(contextRestoreStoreBusy({ opacityDraft: {}, effectDraft: null, automationDocumentIsolationActive: false })).toBe(true);
+    expect(contextRestoreStoreBusy({ opacityDraft: null, effectDraft: {}, automationDocumentIsolationActive: false })).toBe(true);
+    expect(contextRestoreStoreBusy({ opacityDraft: null, effectDraft: null, automationDocumentIsolationActive: true })).toBe(true);
   });
 
   it('keeps an empty active tab on the exact path even though its store history is its own object', () => {

@@ -4,7 +4,7 @@ import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { createHistoryState, pushCommand, type Command, type HistoryState } from '@/state/history';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 
@@ -226,5 +226,367 @@ describe('context restore review round 1 repros', () => {
     expect(useEditorStore.getState().history).toBe(liveSession.history);
     expect(() => useEditorStore.getState().undo()).not.toThrow();
     expect(useEditorStore.getState().savedSelectionsForDocument()).toHaveLength(1);
+  });
+});
+function resetStoresRound2() {
+  const existingOpacityDraft = useEditorStore.getState().opacityDraft;
+  if (existingOpacityDraft) {
+    useEditorStore.getState().keepLayerOpacityCurrentState(existingOpacityDraft.token);
+  }
+  useEditorStore.setState({ savedSelections: {}, resourceBridge: null });
+  useDocumentTabsStore.setState({
+    tabs: [],
+    activeTabId: null,
+    busy: false,
+    transitioning: false,
+    automationLease: null,
+    automationIsolation: null,
+    savedDocumentByTabId: new Map(),
+  });
+  const layers = [
+    createRasterLayer({ id: 'layer-1', name: 'Layer 1', width: 2, height: 1 }),
+  ];
+  const doc = setDocumentSelection(
+    createDocument({ name: 'Photo', width: 2, height: 1, layers, activeLayerId: 'layer-1' }),
+    createSelectionFromMask(2, 1, new Float32Array([1, 0])),
+  );
+  useEditorStore.getState().setDocument(doc);
+  const session = useEditorStore.getState().captureDocumentSession();
+  const tab: DocumentTabSession = {
+    id: 'tab-1',
+    title: 'Photo',
+    kind: 'document',
+    dirty: session.dirty,
+    memoryBytes: 0,
+    session,
+  };
+  useDocumentTabsStore.getState().publish([tab], 'tab-1');
+  return tab;
+}
+
+describe('context restore review round 2 repros', () => {
+  beforeEach(() => {
+    resetStoresRound2();
+  });
+
+  it('Finding 1a (CRASH-BETWEEN-WRITES): checkpoint captured during opacityDraft breaks adoptPagedResources rollback and splits stores', () => {
+    const begin = useEditorStore.getState().beginLayerOpacityChange('layer-1');
+    expect(begin.status).toBe('started');
+    if (begin.status !== 'started') throw new Error('expected draft');
+    expect(useEditorStore.getState().previewLayerOpacity(begin.token, 0.5).status).toBe('previewed');
+
+    const checkpointSession = useEditorStore.getState().captureDocumentSession();
+    const checkpointDoc = checkpointSession.document!;
+    const checkpointTab: DocumentTabSession = {
+      ...useDocumentTabsStore.getState().tabs[0]!,
+      dirty: checkpointSession.dirty,
+      session: checkpointSession,
+    };
+    useDocumentTabsStore.getState().publish([checkpointTab], 'tab-1');
+    const checkpointSig = resourceCheckpointSignature([checkpointTab]);
+    const checkpointSavedSelections = useEditorStore.getState().savedSelections;
+
+    expect(useEditorStore.getState().commitLayerOpacityChange(begin.token).status).toBe('committed');
+    useEditorStore.getState().setLayerOpacity('layer-1', 0.25);
+    expect(useEditorStore.getState().opacityDraft).toBeNull();
+    const liveSession = useEditorStore.getState().captureDocumentSession();
+    const liveDoc = liveSession.document!;
+    expect(liveDoc).not.toBe(checkpointDoc);
+    const liveTab: DocumentTabSession = { ...checkpointTab, dirty: liveSession.dirty, session: liveSession };
+    useDocumentTabsStore.getState().publish([liveTab], 'tab-1');
+
+    const outcome = restoreContextFromCheckpoint({
+      checkpoint: {
+        signature: checkpointSig,
+        pagedSignature: '[true,"cold-b"]',
+        tabs: [checkpointTab],
+        activeTabId: 'tab-1',
+        snapshot: { id: 'snap' },
+        savedSelections: checkpointSavedSelections,
+      },
+      resourceOwner: { pagedResourceSignature: () => '[true,"cold-b"]' },
+      target: {
+        restoreResourceSnapshot: () => {},
+        adoptPagedResources: () => {
+          throw new Error('The restored photo resources overlap a local page.');
+        },
+      },
+      currentSignature: resourceCheckpointSignature([liveTab]),
+      currentTabs: [liveTab],
+      currentActiveTabId: 'tab-1',
+      currentActiveHistory: useEditorStore.getState().history,
+      currentActiveDocument: useEditorStore.getState().document,
+      currentSavedSelections: useEditorStore.getState().savedSelections,
+      tabTransitionActive: false,
+      publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+      captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+      publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+    });
+
+    expect(outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
+    expect(useDocumentTabsStore.getState().tabs[0]?.session?.document).toBe(liveDoc);
+    expect(useEditorStore.getState().document).toBe(liveDoc);
+    expect(useEditorStore.getState().opacityDraft).toBeNull();
+  });
+
+  it('Finding 1b (RECOVER-NOT-DROP): checkpoint captured during opacityDraft installs conflict draft that bricks editing after successful restore', () => {
+    const begin = useEditorStore.getState().beginLayerOpacityChange('layer-1');
+    expect(begin.status).toBe('started');
+    if (begin.status !== 'started') throw new Error('expected draft');
+    expect(useEditorStore.getState().previewLayerOpacity(begin.token, 0.5).status).toBe('previewed');
+
+    const checkpointSession = useEditorStore.getState().captureDocumentSession();
+    const checkpointTab: DocumentTabSession = {
+      ...useDocumentTabsStore.getState().tabs[0]!,
+      dirty: checkpointSession.dirty,
+      session: checkpointSession,
+    };
+    useDocumentTabsStore.getState().publish([checkpointTab], 'tab-1');
+    const checkpointSig = resourceCheckpointSignature([checkpointTab]);
+    const checkpointSavedSelections = useEditorStore.getState().savedSelections;
+
+    expect(useEditorStore.getState().commitLayerOpacityChange(begin.token).status).toBe('committed');
+    useEditorStore.getState().setLayerOpacity('layer-1', 0.25);
+    const liveSession = useEditorStore.getState().captureDocumentSession();
+    const liveTab: DocumentTabSession = { ...checkpointTab, dirty: liveSession.dirty, session: liveSession };
+    useDocumentTabsStore.getState().publish([liveTab], 'tab-1');
+
+    const outcome = restoreContextFromCheckpoint({
+      checkpoint: {
+        signature: checkpointSig,
+        pagedSignature: '[false]',
+        tabs: [checkpointTab],
+        activeTabId: 'tab-1',
+        snapshot: { id: 'snap' },
+        savedSelections: checkpointSavedSelections,
+      },
+      resourceOwner: { pagedResourceSignature: () => '[false]' },
+      target: { restoreResourceSnapshot: () => {}, adoptPagedResources: () => {} },
+      currentSignature: resourceCheckpointSignature([liveTab]),
+      currentTabs: [liveTab],
+      currentActiveTabId: 'tab-1',
+      currentActiveHistory: useEditorStore.getState().history,
+      currentActiveDocument: useEditorStore.getState().document,
+      currentSavedSelections: useEditorStore.getState().savedSelections,
+      tabTransitionActive: false,
+      publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+      captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+      publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+    });
+
+    expect(outcome).toEqual({ kind: 'checkpoint', undoCleared: false });
+    expect(useEditorStore.getState().opacityDraft).toBeNull();
+    expect(() => useEditorStore.getState().setLayerOpacity('layer-1', 0.1)).not.toThrow();
+  });
+
+  it('Finding 2a (CRASH-BETWEEN-WRITES): throwing captureActiveSession (pending raster commit flush) must not escape uncaught', () => {
+    const checkpointTab = useDocumentTabsStore.getState().tabs[0]!;
+    const checkpointSig = resourceCheckpointSignature([checkpointTab]);
+    const checkpointSavedSelections = useEditorStore.getState().savedSelections;
+
+    useEditorStore.getState().setLayerOpacity('layer-1', 0.5);
+    const liveSession = useEditorStore.getState().captureDocumentSession();
+    const liveTab: DocumentTabSession = { ...checkpointTab, dirty: liveSession.dirty, session: liveSession };
+    useDocumentTabsStore.getState().publish([liveTab], 'tab-1');
+
+    const unregister = registerPendingRasterCommit(() => {
+      throw new Error('pending raster commit failed after context loss');
+    });
+    try {
+      const outcome = restoreContextFromCheckpoint({
+        checkpoint: {
+          signature: checkpointSig,
+          pagedSignature: '[false]',
+          tabs: [checkpointTab],
+          activeTabId: 'tab-1',
+          snapshot: { id: 'snap' },
+          savedSelections: checkpointSavedSelections,
+        },
+        resourceOwner: { pagedResourceSignature: () => '[false]' },
+        target: { restoreResourceSnapshot: () => {}, adoptPagedResources: () => {} },
+        currentSignature: resourceCheckpointSignature([liveTab]),
+        currentTabs: [liveTab],
+        currentActiveTabId: 'tab-1',
+        currentActiveHistory: useEditorStore.getState().history,
+        currentActiveDocument: useEditorStore.getState().document,
+        currentSavedSelections: useEditorStore.getState().savedSelections,
+        tabTransitionActive: false,
+        publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+        captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+        publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+      });
+      expect(outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
+    } finally {
+      unregister();
+    }
+  });
+
+  it('Finding 2b (RECOVER-NOT-DROP): pending raster commit flushed by captureActiveSession disposes checkpoint redo branch after planContextRestore', () => {
+    useEditorStore.getState().setLayerOpacity('layer-1', 0.8);
+    let disposed = false;
+    useEditorStore.setState({
+      resourceBridge: {
+        disposeBackup: () => { disposed = true; },
+      } as never,
+    });
+    const before = useEditorStore.getState().document!;
+    const after = { ...before, revision: before.revision + 1 };
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Second',
+      before,
+      after,
+      () => {},
+      () => {},
+      ['backup-2'],
+    );
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+    expect(disposed).toBe(false);
+
+    const checkpointSession = useEditorStore.getState().captureDocumentSession();
+    const checkpointTab: DocumentTabSession = {
+      ...useDocumentTabsStore.getState().tabs[0]!,
+      dirty: checkpointSession.dirty,
+      session: checkpointSession,
+    };
+    useDocumentTabsStore.getState().publish([checkpointTab], 'tab-1');
+    const checkpointSig = resourceCheckpointSignature([checkpointTab]);
+    const checkpointSavedSelections = useEditorStore.getState().savedSelections;
+
+    const docAtCheckpoint = useEditorStore.getState().document!;
+    useEditorStore.getState().previewDocument({ ...docAtCheckpoint, revision: docAtCheckpoint.revision + 1 });
+
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerOpacity('layer-1', 0.4);
+    });
+    try {
+      const outcome = restoreContextFromCheckpoint({
+        checkpoint: {
+          signature: checkpointSig,
+          pagedSignature: '[false]',
+          tabs: [checkpointTab],
+          activeTabId: 'tab-1',
+          snapshot: { id: 'snap' },
+          savedSelections: checkpointSavedSelections,
+        },
+        resourceOwner: { pagedResourceSignature: () => '[false]' },
+        target: { restoreResourceSnapshot: () => {}, adoptPagedResources: () => {} },
+        currentSignature: resourceCheckpointSignature([checkpointTab]),
+        currentTabs: [checkpointTab],
+        currentActiveTabId: 'tab-1',
+        currentActiveHistory: useEditorStore.getState().history,
+        currentActiveDocument: useEditorStore.getState().document,
+        currentSavedSelections: useEditorStore.getState().savedSelections,
+        tabTransitionActive: false,
+        publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+        captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+        publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+      });
+      expect(disposed).toBe(true);
+      expect(outcome).toEqual({ kind: 'checkpoint', undoCleared: true });
+      expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    } finally {
+      unregister();
+    }
+  });
+
+  it('Finding 3 (LEASE-FENCE): publishTabs must not publish stale checkpoint tabs to useDocumentTabsStore while automation isolation lease is active', () => {
+    const checkpointTab = useDocumentTabsStore.getState().tabs[0]!;
+    const checkpointDoc = checkpointTab.session!.document!;
+    const checkpointSig = resourceCheckpointSignature([checkpointTab]);
+    const checkpointSavedSelections = useEditorStore.getState().savedSelections;
+
+    useEditorStore.getState().setLayerOpacity('layer-1', 0.5);
+    const liveSession = useEditorStore.getState().captureDocumentSession();
+    const liveDoc = liveSession.document!;
+    const liveTab: DocumentTabSession = { ...checkpointTab, dirty: liveSession.dirty, session: liveSession };
+    useDocumentTabsStore.getState().publish([liveTab], 'tab-1');
+
+    const leaseToken = useEditorStore.getState().acquireDocumentIsolation(liveDoc.id);
+    const observedTabDocsDuringLease: unknown[] = [];
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      observedTabDocsDuringLease.push(state.tabs[0]?.session?.document);
+    });
+    try {
+      const outcome = restoreContextFromCheckpoint({
+        checkpoint: {
+          signature: checkpointSig,
+          pagedSignature: '[false]',
+          tabs: [checkpointTab],
+          activeTabId: 'tab-1',
+          snapshot: { id: 'snap' },
+          savedSelections: checkpointSavedSelections,
+        },
+        resourceOwner: { pagedResourceSignature: () => '[false]' },
+        target: { restoreResourceSnapshot: () => {}, adoptPagedResources: () => {} },
+        currentSignature: resourceCheckpointSignature([liveTab]),
+        currentTabs: [liveTab],
+        currentActiveTabId: 'tab-1',
+        currentActiveHistory: useEditorStore.getState().history,
+        currentActiveDocument: useEditorStore.getState().document,
+        currentSavedSelections: useEditorStore.getState().savedSelections,
+        tabTransitionActive: false,
+        publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+        captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+        publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+      });
+
+      expect(outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
+      expect(observedTabDocsDuringLease).not.toContain(checkpointDoc);
+      expect(observedTabDocsDuringLease).toEqual([]);
+    } finally {
+      unsubscribe();
+      useEditorStore.getState().releaseDocumentIsolation(leaseToken, () => true);
+    }
+  });
+
+  it('Finding 4 (CRASH-BETWEEN-WRITES): subscriber throw during publishActiveSession must roll back useEditorStore as well as tabs', () => {
+    const checkpointTab = useDocumentTabsStore.getState().tabs[0]!;
+    const checkpointSig = resourceCheckpointSignature([checkpointTab]);
+    const checkpointSavedSelections = useEditorStore.getState().savedSelections;
+
+    useEditorStore.getState().setLayerOpacity('layer-1', 0.5);
+    const liveSession = useEditorStore.getState().captureDocumentSession();
+    const liveDoc = liveSession.document!;
+    const liveTab: DocumentTabSession = { ...checkpointTab, dirty: liveSession.dirty, session: liveSession };
+    useDocumentTabsStore.getState().publish([liveTab], 'tab-1');
+
+    let armed = true;
+    const unsubscribe = useEditorStore.subscribe(() => {
+      if (armed) {
+        armed = false;
+        throw new Error('subscriber exploded during publishActiveSession');
+      }
+    });
+    try {
+      const outcome = restoreContextFromCheckpoint({
+        checkpoint: {
+          signature: checkpointSig,
+          pagedSignature: '[false]',
+          tabs: [checkpointTab],
+          activeTabId: 'tab-1',
+          snapshot: { id: 'snap' },
+          savedSelections: checkpointSavedSelections,
+        },
+        resourceOwner: { pagedResourceSignature: () => '[false]' },
+        target: { restoreResourceSnapshot: () => {}, adoptPagedResources: () => {} },
+        currentSignature: resourceCheckpointSignature([liveTab]),
+        currentTabs: [liveTab],
+        currentActiveTabId: 'tab-1',
+        currentActiveHistory: useEditorStore.getState().history,
+        currentActiveDocument: useEditorStore.getState().document,
+        currentSavedSelections: useEditorStore.getState().savedSelections,
+        tabTransitionActive: false,
+        publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+        captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+        publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+      });
+
+      expect(outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
+      expect(useDocumentTabsStore.getState().tabs[0]?.session?.document).toBe(liveDoc);
+      expect(useEditorStore.getState().document).toBe(liveDoc);
+    } finally {
+      unsubscribe();
+    }
   });
 });
