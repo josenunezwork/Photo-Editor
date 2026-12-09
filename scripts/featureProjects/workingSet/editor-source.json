@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "10da704eabc14d2e551584de3fbf7693a99e9870",
-  "editorRevision": "10da704eabc14d2e551584de3fbf7693a99e9870",
+  "qualifiedBase": "050a820ee8934c59875a212b98be1e38eb9195dd",
+  "editorRevision": "050a820ee8934c59875a212b98be1e38eb9195dd",
   "files": [
     {
       "path": "index.html",
@@ -10790,6 +10790,11 @@
       "bytes": 3148
     },
     {
+      "path": "src/state/effectPreviewDocument.ts",
+      "sha256": "bf4b5f757fbebe24d0267599f438a714430b174978420316ad3c055944ea748b",
+      "bytes": 3248
+    },
+    {
       "path": "src/state/effectStateHelpers.ts",
       "sha256": "e39bc484992893c418bd2f0d6c5349166a6aa8a886283ad6243337d5569ffc85",
       "bytes": 10075
@@ -10811,8 +10816,8 @@
     },
     {
       "path": "src/state/layerStateHelpers.ts",
-      "sha256": "bf32163faaab047c33ff21d9f96cfc17e490d5657aad2894dd0f698780abdd96",
-      "bytes": 19723
+      "sha256": "a798d1035b7a62ea1659f7df3ca0a2e038ed57030df0fb2f347089663af539e3",
+      "bytes": 20079
     },
     {
       "path": "src/state/libraryStore.ts",
@@ -15406,8 +15411,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "71a1bfae37c51875fa2bea8a17d7c8772ef83b91eea1446bac7fff3937ed9118",
-      "bytes": 246407
+      "sha256": "df8a6ff9303aae31492679d435b6f11ba16a92c4c9af8068b06e2e25c2b82bf1",
+      "bytes": 246478
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -15706,8 +15711,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "c42cb9c26589161e697a255d2434cb3b3f9ab9c8553870fcfceaea3155df8e4b",
-      "bytes": 172217
+      "sha256": "cb193c91087f6befeb711c8978d303525e127f0e0a56be6a7634db2ba76cf060",
+      "bytes": 172288
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
