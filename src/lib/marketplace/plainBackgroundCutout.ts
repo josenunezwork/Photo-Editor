@@ -1062,23 +1062,61 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer):
 
 /**
  * The studio-sweep arm of the plain-backdrop cutout. A pale sweep (the default field fits) takes exactly the
- * default path. Only when the default field refuses the border does a warm or neutral mid-tone paper (beige,
- * kraft, grey) get the mid-tone field; a coloured backdrop (cool or green-dominant tint) never does. The
- * warm-paper matte carries no `sweep`: callers treat `sweep` as the default-option field of the raster.
+ * default path. Only when the default field refuses the border does warm paper (beige, kraft) get the mid-tone
+ * field; neutral grey and coloured backdrops never do (grey keeps the studio-shadow-only mid-tone route). The
+ * sweep cut fills every region the exterior flood cannot reach, so a closed handle would keep paper inside it:
+ * a warm-paper matte enclosing paper-coloured pixels is held instead. The matte carries no `sweep`: callers
+ * treat `sweep` as the default-option field of the raster.
  */
 function studioSweepCutoutOrWarmPaper(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array; sweep?: StudioSweepField } | null {
   const field = estimateStudioSweepField(source);
   if (field) return studioSweepCutout(source, field);
   const paper = estimateStudioSweepField(source, { profile: 'mid-tone' });
-  if (!paper || !warmOrNeutralPaper(paper.borderRgb)) return null;
+  if (!paper || !warmPaper(paper.borderRgb)) return null;
   const cut = studioSweepCutout(source, paper);
-  return cut ? { alpha: cut.alpha, unfeathered: cut.unfeathered } : null;
+  if (!cut || enclosesPaper(source, cut.unfeathered, paper)) return null;
+  return { alpha: cut.alpha, unfeathered: cut.unfeathered };
 }
 
-/** Neutral (channel spread within the default sweep's 34) or warm paper: red >= green >= blue. */
-function warmOrNeutralPaper(rgb: ArrayLike<number>): boolean {
+/** Visibly warm paper: red >= green >= blue with at least 16 levels between red and blue. */
+function warmPaper(rgb: ArrayLike<number>): boolean {
   const r = rgb[0]!, g = rgb[1]!, b = rgb[2]!;
-  return Math.max(r, g, b) - Math.min(r, g, b) <= 34 || (r >= g && g >= b);
+  return r >= g && g >= b && r - b >= 16;
+}
+
+/** Counts of the last `enclosesPaper` calls that held a matte (replay/test evidence). */
+export const warmPaperHoleHolds = { reached: 0, held: 0 };
+
+/**
+ * True when the matte, 3 px in from its edge, holds a connected region that reads as the paper itself (within
+ * the sweep threshold of the fitted field, or an even darkening of it, as in a hole in shadow) of at least 0.02%
+ * of the frame: a closed handle, or a product the same colour as the paper, whose cut cannot be trusted.
+ */
+function enclosesPaper(source: PixelBuffer, matte: Uint8Array, field: StudioSweepField): boolean {
+  warmPaperHoleHolds.reached += 1;
+  const { width, height, data: rgba } = source;
+  const n = width * height, paperLike = new Uint8Array(n), bPix = new Float64Array(3);
+  // Look 3 px inside the matte: a one- or two-pixel sliver of paper along the cut edge is not a hole.
+  const core = erode(Uint8Array.from(matte, a => a >= 128 ? 1 : 0), width, height, 3);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    if (!core[i]) continue;
+    sampleStudioSweepAt(field, x, y, bPix);
+    let diff = 0, minDrop = Infinity, maxDrop = -Infinity, rMin = Infinity, rMax = -Infinity;
+    for (let c = 0; c < 3; c += 1) {
+      const v = rgba[i * 4 + c]!, drop = bPix[c]! - v, ratio = v / Math.max(1, bPix[c]!);
+      diff = Math.max(diff, Math.abs(drop));
+      minDrop = Math.min(minDrop, drop); maxDrop = Math.max(maxDrop, drop);
+      rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
+    }
+    if (diff <= field.sweepThreshold || (minDrop >= -2 && maxDrop <= 48 && rMax - rMin <= 0.055)) paperLike[i] = 1;
+  }
+  const minimum = Math.max(32, Math.round(n * 0.0002));
+  if (labelComponents(paperLike, width, height, 4).components.some(part => part.pixels >= minimum)) {
+    warmPaperHoleHolds.held += 1;
+    return true;
+  }
+  return false;
 }
 
 function cutoutPairFromMask(inverted: Float32Array, width: number, height: number): { alpha: Uint8Array; unfeathered: Uint8Array } | null {
