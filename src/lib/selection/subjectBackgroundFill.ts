@@ -299,6 +299,8 @@ export function decontaminateSubjectForeground(input: {
 
   // Normalize neutral backdrop transmission inside clear-glass containers when a verified sweep exists,
   // while leaving opaque labels, caps, dark refractive rims and coloured surfaces untouched.
+  const enclosedBackdrop = sweep && glassFactor && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
+    ? findEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth) }) : null;
   if (sweep && glassFactor && glassModified) {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
     const rim = refractiveTrimap ? measureRefractiveRimProfiles(width, height, subjectAlpha) : null;
@@ -337,7 +339,7 @@ export function decontaminateSubjectForeground(input: {
           }
           glassFactor[i] = 1;
           glassModified[i] = 1;
-        } else if ((refractiveTrimap || !input.glassBodyOnlyWhenRecognised) && sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
+        } else if ((refractiveTrimap || !input.glassBodyOnlyWhenRecognised || enclosedBackdrop?.[i]) && sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
             * (1 - smoothstep(0.04, 0.075, relChroma));
           if (glassBlend > 0.015) {
@@ -559,7 +561,7 @@ export function decontaminateSubjectForeground(input: {
     const reach = Math.max(6, 2 * edgeWidth) ** 2;
     let body = 0, altered = 0;
     for (let i = 0; i < n; i += 1) {
-      if (depth[i]! <= reach) continue;
+      if (depth[i]! <= reach || enclosedBackdrop?.[i]) continue;
       body += 1;
       for (let c = 0; c < 3; c += 1) {
         const expected = toneLuts ? toneLuts[c]![rgba[i * 4 + c]!]! : rgba[i * 4 + c]!;
@@ -897,6 +899,88 @@ export function addSubjectContactShadow(
  * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
  * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
  */
+/** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
+const ENCLOSED_BACKDROP_CONTRAST = 0.75;
+/** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
+const ENCLOSED_BACKDROP_OPEN = 0.1;
+
+/**
+ * Finds backdrop seen through a gap the outline closed over: a mug's handle, the loop of a strap. Such a patch
+ * matches the measured backdrop closely and is ringed by product that plainly does not. A pale product on a pale
+ * backdrop fails the second test (its surround is nearly the backdrop colour too), so its body is never marked.
+ */
+function findEnclosedBackdrop(input: {
+  readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray;
+  readonly subjectAlpha: Uint8Array; readonly sweep: StudioSweepField; readonly reach: number;
+}): Uint8Array | null {
+  const { width, height, rgba, subjectAlpha, sweep, reach } = input;
+  const n = width * height;
+  const diff = new Uint8Array(n), label = new Int32Array(n), dist = new Uint8Array(n).fill(255);
+  const bPix = new Float64Array(3);
+  const sxScale = sweep.width / width, syScale = sweep.height / height;
+  const queue = new Int32Array(n);
+  let tail = 0;
+  for (let y = 0; y < height; y += 1) {
+    const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (subjectAlpha[i]! < 200) { diff[i] = 255; continue; }
+      sampleStudioSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale)), wy, bPix);
+      let d = 0;
+      for (let c = 0; c < 3; c += 1) d = Math.max(d, Math.abs(rgba[i * 4 + c]! - bPix[c]!));
+      diff[i] = Math.min(254, Math.round(d));
+    }
+  }
+  // Label each close-matching patch, then walk outward `reach` pixels carrying the label, past the soft edge.
+  let labels = 0;
+  const stack: number[] = [];
+  for (let seed = 0; seed < n; seed += 1) {
+    if (label[seed] || diff[seed]! > sweep.sweepThreshold) continue;
+    labels += 1;
+    label[seed] = labels;
+    stack.push(seed);
+    while (stack.length) {
+      const i = stack.pop()!;
+      dist[i] = 0;
+      queue[tail++] = i;
+      const x = i % width;
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+        if (j < 0 || j >= n || label[j] || diff[j]! > sweep.sweepThreshold) continue;
+        label[j] = labels;
+        stack.push(j);
+      }
+    }
+  }
+  if (!labels) return null;
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  for (let head = 0; head < tail; head += 1) {
+    const i = queue[head]!, step = dist[i]!;
+    if (step === reach) {
+      ring[label[i]!]! += 1;
+      if (diff[i] === 255) open[label[i]!]! += 1;
+      else if (diff[i]! > sweep.sweepThreshold + 24) product[label[i]!]! += 1;
+      continue;
+    }
+    const x = i % width;
+    for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      if (j < 0 || j >= n || dist[j] !== 255) continue;
+      dist[j] = step + 1;
+      label[j] = label[i]!;
+      queue[tail++] = j;
+    }
+  }
+  const enclosed = new Uint8Array(n);
+  let any = false;
+  for (let i = 0; i < n; i += 1) {
+    const l = label[i]!;
+    if (!l || dist[i] === 255 || !ring[l]) continue;
+    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
+    enclosed[i] = 1;
+    any = true;
+  }
+  return any ? enclosed : null;
+}
+
 export function replaceSubjectBackground(options: SubjectBackgroundFillOptions): SubjectBackgroundFillResult {
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
   const background = options.background ?? WHITE;

@@ -53,3 +53,29 @@ describe('an opaque product the colour of its backdrop', () => {
     expect(frameSubjectOnBackground({ ...base, refractiveTrimap: true }, false).bodyAltered).toBeUndefined();
   });
 });
+
+// The other half of the same step: backdrop seen through a gap the outline closed over (a mug's handle) must still
+// be cleared. It matches the backdrop closely and is ringed by product that plainly does not.
+describe('backdrop enclosed by a product of another colour', () => {
+  const hole = (x: number, y: number) => Math.abs(x - 160) <= 22 && Math.abs(y - 200) <= 40;
+  function mug() {
+    const rgba = new Uint8Array(W * H * 4), subjectAlpha = new Uint8Array(W * H);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const i = y * W + x, sweep = 206 + Math.round(10 * (y / H)), body = inside(x, y) && !hole(x, y);
+      rgba[i * 4] = body ? 200 : sweep; rgba[i * 4 + 1] = body ? 96 : sweep; rgba[i * 4 + 2] = body ? 50 : sweep - 2; rgba[i * 4 + 3] = 255;
+      subjectAlpha[i] = inside(x, y) ? 255 : 0;
+    }
+    return { rgba, subjectAlpha, sweep: estimateStudioSweepField({ width: W, height: H, data: rgba }) };
+  }
+
+  it('is cleared to the new background, the body is kept, and the guard stays quiet', () => {
+    const { rgba, subjectAlpha, sweep } = mug();
+    expect(sweep).not.toBeNull();
+    const out = decontaminateSubjectForeground({ width: W, height: H, rgba, subjectAlpha, sweep, glassBodyOnlyWhenRecognised: true });
+    const centre = (200 * W + 160) * 4, body = (100 * W + 160) * 4;
+    expect(rgba[centre]!).toBeLessThan(215);
+    expect(out.foreground[centre]!).toBeGreaterThanOrEqual(250);
+    expect([...out.foreground.slice(body, body + 3)]).toEqual([200, 96, 50]);
+    expect(out.bodyAltered).toBeUndefined();
+  });
+});
