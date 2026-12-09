@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6e31ae9487f64af1827422a6b4167912f8afeb08",
-  "editorRevision": "6e31ae9487f64af1827422a6b4167912f8afeb08",
+  "qualifiedBase": "197d86c2f6f7ada8e46c5d39c9a12f223a0fd050",
+  "editorRevision": "197d86c2f6f7ada8e46c5d39c9a12f223a0fd050",
   "files": [
     {
       "path": "index.html",
@@ -12721,8 +12721,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts",
-      "sha256": "4c7a50b02685f34f8376bf6269c0b157b7b71ba32e70f9f6445f9bff3ecc0dd6",
-      "bytes": 4481
+      "sha256": "3bd12fcdb7c76168513205d2bf3d2fbd5eb3e9627d6d4a6a6d452a7b146c69c0",
+      "bytes": 7040
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts",
