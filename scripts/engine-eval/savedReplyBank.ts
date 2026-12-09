@@ -8,8 +8,9 @@
  * have been refused live because its turn did not offer something. A repair or diff reply whose context needs a
  * currentProgram or repair family the reply cannot supply reads `unknown`, never `refused`.
  *
- * The schema check uses `compactPrompt` true, the agy setting the worker passes (modelContract.ts:2269 passes
- * `compactLayerProgramPrompt`, which is true for agy), and the default every-operation offer.
+ * The schema check uses `compactPrompt` true, the agy setting the worker passes (modelContract.ts
+ * `prepareGeneralImageModelContract` passes `compactLayerProgramPrompt`, which is true for agy), and the default
+ * every-operation offer.
  *
  * Output holds counts, relative paths, kinds and verdicts only, never reply text, goal text or previews.
  *

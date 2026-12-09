@@ -1,7 +1,8 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 import ts from 'typescript';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
@@ -227,7 +228,21 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
 
 const realCatalogue = REAL_CATALOGUE_TESTS;
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[] } = {}) {
+/** `vitest list` through the real parallel config. Asynchronous: a synchronous child blocks this worker for up to
+ * ~17 s on a loaded host, long enough for Vitest's worker RPC (`onTaskUpdate`) to time out as an unhandled error. */
+const LIST_TIMEOUT = 120_000;
+async function listParallelConfig(env: Record<string, string>, extra: string[] = []): Promise<string> {
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
+    '--file-parallelism', '--filesOnly', '--json', ...extra,
+  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: gateFreeEnv(env) });
+  return stdout;
+}
+
+/** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
+const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
+
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
@@ -274,11 +289,20 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     git('-c', 'user.name=Gate fixture', '-c', 'user.email=gate@example.test', 'commit', '--no-gpg-sign', '-qm', 'Baseline');
     writeFileSync(changedFile, '\nchanged', { flag: 'a' });
   }
+  // The gate sizes its layout from the host (shardCapacity); a CI runner is below the sharding floor and gets the
+  // serial layout. Cases that assert the parallel layout report a fixed host above the floor instead.
+  const hostPreload = resolve(root, 'sharding-host.mjs');
+  if (options.shardingHost) {
+    writeFileSync(hostPreload, `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module';
+      os.availableParallelism = () => ${SHARDING_HOST.cores}; os.totalmem = () => ${SHARDING_HOST.memoryGiB} * 1024 ** 3;
+      os.loadavg = () => [1, 1, 1]; syncBuiltinESMExports();`);
+  }
   return spawnSync(options.nodePath ?? process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
     cwd: root, encoding: 'utf8',
     env: {
       ...gateFreeEnv(),
       GATE_NODE_REEXECED: '',
+      ...(options.shardingHost ? { NODE_OPTIONS: `--import=${hostPreload}` } : {}),
       ...options.env,
       ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
       PATH: `${root}:${options.env?.PATH ?? process.env.PATH ?? ''}`,
@@ -391,22 +415,19 @@ it('defaults blank unit selectors to the full corpus and rejects unknown or empt
   for (const value of ['unknown', 'ask-engine', 'editor-unit,', ',']) expect(() => unitGroups(value)).toThrow();
 });
 
-it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual parallel config preserves the selected file union for %j', value => {
-  const discover = () => execFileSync(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
-    '--file-parallelism', '--filesOnly', '--json',
-  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: gateFreeEnv({ GATE_UNIT_GROUPS: value }) });
+it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual parallel config preserves the selected file union for %j', async value => {
+  const discover = () => listParallelConfig({ GATE_UNIT_GROUPS: value });
   // Unsupported platforms retain the runner's refusal instead of widening its admission.
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-    expect(discover).toThrow('requires a qualified runtime');
+    await expect(discover()).rejects.toThrow('requires a qualified runtime');
     return;
   }
-  const discovered = (JSON.parse(discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
+  const discovered = (JSON.parse(await discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
   const expected = [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')]
     .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
   expect(discovered).toEqual(expected);
-});
+}, LIST_TIMEOUT);
 
 
 describe('complete failure reporting', () => {
@@ -517,19 +538,16 @@ it('pins mandatory safety families independently of the production table', () =>
   }
 });
 
-it('the actual parallel config preserves exact file selection across source and process projects', () => {
+it('the actual parallel config preserves exact file selection across source and process projects', async () => {
   const exact = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
-  const discover = () => execFileSync(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
-    '--file-parallelism', '--filesOnly', '--json',
-  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_FILES: JSON.stringify(exact) }) });
+  const discover = () => listParallelConfig({ GATE_UNIT_FILES: JSON.stringify(exact) });
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-    expect(discover).toThrow('requires a qualified runtime');
+    await expect(discover()).rejects.toThrow('requires a qualified runtime');
     return;
   }
-  expect((JSON.parse(discover()) as {file: string}[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort()).toEqual(exact.sort());
-});
+  expect((JSON.parse(await discover()) as {file: string}[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort()).toEqual(exact.sort());
+}, LIST_TIMEOUT);
 
 
 it('continues after discovery failure and honors fail-fast for that failure', () => {
@@ -559,17 +577,14 @@ it('does not turn an empty change set into full dependency discovery', () => {
 });
 
 
-it('uses the installed Vitest changed-file CLI through the qualified config', () => {
+it('uses the installed Vitest changed-file CLI through the qualified config', async () => {
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
   const selectedFile = 'src/engine/blendModes.test.ts';
-  const output = execFileSync(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
-    '--file-parallelism', '--filesOnly', '--json', '--changed', 'HEAD',
-  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) }) });
+  const output = await listParallelConfig({ GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) }, ['--changed', 'HEAD']);
   const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
   expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
-});
+}, LIST_TIMEOUT);
 
 
 it('uses the complete corpus at ninety percent but retains selection below it', () => {
@@ -1113,20 +1128,20 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
 
   it('starts typecheck and build while unit discovery is still running, and keeps fail-fast discovering first', () => {
     // Discovery in the fixture answers at once; the checks still start first because it no longer blocks them.
-    const plain = gateCli(['--full'], 'exit 0', 'echo checked', undefined, { env: lander });
+    const plain = gateCli(['--full'], 'exit 0', 'echo checked', undefined, { env: lander, shardingHost: true });
     expect(plain.status, plain.stdout).toBe(0);
     expect(plain.stdout).toContain('(beside the checks)');
     expect(plain.stdout.indexOf('=== typecheck:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
     expect(plain.stdout.indexOf('=== build:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
     expect(plain.stdout).toContain('GATE_RESULT=GREEN');
-    const serial = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked');
+    const serial = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', undefined, { shardingHost: true });
     expect(serial.status, serial.stdout).toBe(0);
     expect(serial.stdout).not.toContain('(beside the checks)');
     expect(serial.stdout.indexOf('=== unit-discovery wall=')).toBeLessThan(serial.stdout.indexOf('=== typecheck:'));
   });
 
   it('stops a lander landing on a red discovery even though the checks already started', () => {
-    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', 'exit 3', { env: lander });
+    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', 'exit 3', { env: lander, shardingHost: true });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('=== STOP unit-discovery is red');
     expect(result.stdout).toContain('GATE_RESULT=RED:unit-discovery');
@@ -1166,13 +1181,13 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(unitTimeoutArgs({})).toEqual([]);
     expect(unitTimeoutEnv({})).toEqual({});
     const npmBody = 'if [ "$2" = test:parallel ]; then printf "unit-args=%s scale=%s\\n" "$*" "$GATE_TEST_TIMEOUT_SCALE"; fi';
-    const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander });
+    const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander, shardingHost: true });
     expect(landing.status, landing.stdout).toBe(0);
     const line = landing.stdout.split('\n').find(row => row.startsWith('unit-args='));
     expect(line).toContain('--testTimeout=90000');
     expect(line).toContain('scale=3');
     expect(landing.stdout).toContain('PLAN_LAYOUT timeout=3x (lander)');
-    const plain = gateCli([], 'exit 0', npmBody);
+    const plain = gateCli([], 'exit 0', npmBody, undefined, { shardingHost: true });
     expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).not.toContain('--testTimeout');
     expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).toMatch(/ scale=$/);
   });
