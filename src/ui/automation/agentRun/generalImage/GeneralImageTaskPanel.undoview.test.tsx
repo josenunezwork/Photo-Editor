@@ -285,4 +285,42 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
     expect(loupe()).toBeNull();
   });
+  it('round 4: Undo with no result layer on the photo restores nothing stale', async () => {
+    const task = await mountReady();
+    lookClosely(await layerFor(draft.id));
+    // 'unsupported' keeps the panel's Discard but takes the layer off the photo.
+    act(() => task.setView({ ...ready, phase: 'unsupported' }));
+    await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull());
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
+    act(() => task.setView({ ...ready }));
+    const back = await layerFor(draft.id);
+    expect(compare(back).getAttribute('aria-pressed')).toBe('false');
+    expect(loupe()).toBeNull();
+  });
+
+  it('round 4: a seeded loupe remounted on a narrow window comes back closed when the window widens', async () => {
+    let wide = true;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
+      get matches() { return media === '(min-width: 1024px)' ? wide : false; },
+      media, onchange: null,
+      addEventListener: (_: string, listener: () => void) => { if (media === '(min-width: 1024px)') listeners.add(listener); },
+      removeEventListener: (_: string, listener: () => void) => { listeners.delete(listener); },
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    const resize = (next: boolean) => act(() => { wide = next; listeners.forEach(listener => listener()); });
+    await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+    resize(false);
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(workspace.querySelector(`[data-general-image-canvas-result="${draft.id}"]`)).not.toBeNull());
+    expect(loupe()).toBeNull();
+    resize(true);
+    await layerFor(draft.id);
+    expect(loupe()).toBeNull();
+  });
 });

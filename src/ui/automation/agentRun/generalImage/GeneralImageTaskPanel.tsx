@@ -183,6 +183,8 @@ export function regionalImageHoldMicros(service: GeneralImageWorkerStatus['image
   return service ? regionalImageDisclosedHoldMicros(service) : 0;
 }
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
+// Phases that draw the result layer over the photo.
+const CANVAS_RESULT_PHASES = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped']);
 /** How long a discarded draft waits, with "Discarded · Undo", before its request stops and the panel closes. */
 export const GENERAL_IMAGE_DISCARD_UNDO_MS = 10_000;
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
@@ -493,6 +495,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const restoreTaskId = state.view?.taskId ?? null;
   const restoreSelectedId = selected?.id ?? null;
   useEffect(() => { setRestoreCanvasView(null); }, [restoreTaskId, restoreSelectedId]);
+  // With no result layer on the photo there is no view to bring back: Discard must not snapshot the last one shown.
+  const canvasResultMounted = Boolean(state.view && presentedSelected && sourceCapture && CANVAS_RESULT_PHASES.has(state.view.phase));
+  useLayoutEffect(() => { if (!canvasResultMounted) lastCanvasView.current = null; }, [canvasResultMounted]);
   // An engine-only request carried from Ask shows the device's own version on the photo as soon as it is sent, dimmed
   // and labelled, so the photo answers within a second; the engine's first partial or result replaces it for good.
   const [quickVersion, setQuickVersion] = useState<Readonly<{ url: string; documentId: string; revision: number }> | null>(null);
@@ -2628,7 +2633,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         groundingHoldSummary={questionAnswerHoldSummary}
         groundingPicks={view.phase === 'needs-input' ? view.groundingQuestion?.picks : undefined}
         onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? answerGroundingPick : undefined} /> : null}
-      {view && presentedSelected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
+      {view && presentedSelected && sourceCapture && CANVAS_RESULT_PHASES.has(view.phase) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
           selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
