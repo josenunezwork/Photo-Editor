@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +32,7 @@ const lockerReceipt = JSON.parse(readFileSync(resolve(
 function developmentPhoto(file: string) {
   const path = `tests/fixtures/photos/${file}`;
   if (/holdout|heldout/i.test(path)) throw new Error('Expected a development photo.');
-  const found = [resolve(path), resolve(homedir(), 'Projects/Photo Editor', path)].find(existsSync);
+  const found = [resolve(path), devPhotosPath(file)].find(existsSync);
   if (!found) return undefined;
   const canonical = realpathSync(found);
   if (/holdout|heldout/i.test(canonical)) throw new Error('Expected a development photo.');

@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -10,7 +10,7 @@ import { assessProjectSampleSubject } from './projectMethodSampleSubject';
 
 const LOCKERS_DIR = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+  devPhotosPath('smb/lockers'),
 ].find(dir => existsSync(join(dir, '11-18-single_tier.jpg')));
 
 function makeLogoProductPhoto(width: number, height: number, variant: number): BrandMarkRaster {

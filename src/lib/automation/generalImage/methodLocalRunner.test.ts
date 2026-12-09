@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -1643,7 +1643,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   it('centres reported locker photos horizontally after clearing the old badge without speck-induced left shift', async () => {
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+      devPhotosPath('smb/lockers'),
     ].find(dir => existsSync(join(dir, '78-66165gy-u_f.jpg')) && existsSync(join(dir, '17-72024BL-U_f1.jpg')));
     if (!lockersDir) return;
     const decodeJpeg = async (file: string) => {
@@ -1753,7 +1753,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // Real owner reference photo test when fixtures are present on disk.
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     if (refDir) {
       const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
@@ -1814,7 +1814,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // Real designer locker photo (80-designer-*) when present on disk: held as margin-text, not overlay-text.
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+      devPhotosPath('smb/lockers'),
     ].find(dir => existsSync(join(dir, '80-designer-single-tier-3wide-31365gry_f.jpg')));
     if (lockersDir) {
       const dec = jpeg.decode(await readFile(join(lockersDir, '80-designer-single-tier-3wide-31365gry_f.jpg')), { useTArray: true, maxResolutionInMP: 100 });
@@ -1984,11 +1984,11 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const base = await whiteMethod();
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+      devPhotosPath('smb/lockers'),
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
     const lockers1000Dir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000`,
+      devPhotosPath('smb/lockers-1000'),
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
     if (lockersDir && lockers1000Dir) {
       // Re-pinned for a28b8a4d0d (merge a1e2f31bf5, cx/mtcedge, declared identity-change for shadow-keep Looks): the rim
@@ -2253,7 +2253,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // must never return Ready with the accessory erased.
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     if (refDir) {
       const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
@@ -2397,7 +2397,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // 5. Real owner reference photo when on disk: JPEG Q70 still Ready; crimson & altered lettering -> logo-differs.
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     if (refDir) {
       const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
@@ -2678,11 +2678,11 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const base = await whiteMethod();
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     const lockers1000Dir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000`,
+      devPhotosPath('smb/lockers-1000'),
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
 
     // Synthetic 5-product round-trip at default 22% / 1000px (always runs).
@@ -3304,7 +3304,7 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
   const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
   const smbRoot = [
     resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-    `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+    devPhotosPath('smb'),
   ].find(dir => existsSync(join(dir, 'lockers')) && existsSync(join(dir, 'mailboxes')));
 
   async function loadRealPhoto(filePath: string, identity: string): Promise<LocalMethodSource> {
@@ -3833,7 +3833,7 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
   const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
   const smbRoot = [
     resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-    `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+    devPhotosPath('smb'),
   ].find(dir => existsSync(join(dir, 'lockers')) && existsSync(join(dir, 'mailboxes')));
 
   async function loadRealPhoto(filePath: string, identity: string): Promise<LocalMethodSource> {

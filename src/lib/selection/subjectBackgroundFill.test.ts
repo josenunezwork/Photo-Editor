@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -482,7 +482,7 @@ describe('subjectBackgroundFill', () => {
   it('keeps non-look callers (Ask replace/frame and direct background fill) bit-identical to merge base on six real photos including full-res Smirnoff', async () => {
     const photoRoot = [
       resolve(process.cwd(), 'tests/fixtures/photos'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos`,
+      devPhotosPath(),
     ].find(dir => existsSync(join(dir, 'open/product/smirnoff-vodka-bottle-front.jpg'))
       && existsSync(join(dir, 'smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg'))
       && existsSync(join(dir, 'smb/lockers/01-61362GY-A_f1.jpg')));
