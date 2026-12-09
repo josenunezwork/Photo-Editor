@@ -10,6 +10,11 @@
  * (`replyFile`), and the replay uses it as the reference when present. The applied `programs/<turn>.json` keeps the
  * host's rewrite, so a capture without a reply file (every capture recorded before the fix) still compares against
  * the rewrite: the old pin below stays true for those. Synthetic programs only; no photo is read.
+ *
+ * Open (q4-rerecord): the replay rebuilds every request with the image service on (`imageServicesAllowed`,
+ * `scene.generativeEditAvailable`), so for a capture recorded with no image provider it advertises the `generative`
+ * Source and its hint sentence, which the live planner never saw (about 1.6 kB more prompt on the re-recorded
+ * livebank). The capture does not record the flag yet; the `it.fails` pin below turns red once it is rebuilt from it.
  */
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -22,6 +27,8 @@ import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createFrozenReplayRecorder } from './frozenCapture';
 import { rebuildFirstTurn } from './plannerReplay';
+import { projectAgyRequest } from '../generalImageWorker/agyCliProtocol';
+import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { replySignature } from './plannerReplayScore';
 
 type Turn = Awaited<ReturnType<GeneralImageWorkerPort['propose']>>;
@@ -147,3 +154,17 @@ async function writeCaptureRecord(root: string): Promise<void> {
     approvedArea: 'engine-finds-it', workingWidth: SIZE, workingHeight: SIZE, sourceFile: 'runs/r/source.png', capturedReplay: capture,
   }));
 }
+
+describe('planner replay asks the live question', () => {
+  it.fails('a capture recorded with no image service is rebuilt without the generative Source', async () => {
+    const recorded = await recordTurnOne([program(planReply.pre[0].source, [])]);
+    await writeCaptureRecord(recorded.root);
+    const rebuilt = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal);
+    if (!rebuilt.ok) throw new Error(`rebuild failed: ${rebuilt.reason}`);
+    const projected = projectAgyRequest(rebuilt.turn.request as unknown as GeneralImageModelRequest);
+    const text = [projected.systemAppend, ...projected.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : [])].join('\n');
+    // The live no-provider turn offers only on-device Sources.
+    expect(text).toContain('Use deterministic on-device Sources');
+    expect(text).not.toContain('"generative"');
+  });
+});
