@@ -48,16 +48,6 @@ const RECOVERY_AFTER_RELOAD = 'Reload to check for a recovery copy. Restored tab
 export const ENGINE_UNSUPPORTED_BODY = 'This browser could not start the photo display. Your files are unchanged.';
 export const ENGINE_DEGRADED_BODY = `The photo display returned, but the editor could not resume this session. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
 export const ENGINE_FAILURE_BODY = `The editor could not display the photo. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
-/**
- * The display came back and the editor resumed at its last checkpoint instead
- * of the live state: the edits made in the few seconds before the reset are gone.
- */
-export const ENGINE_RESUMED_AT_CHECKPOINT_NOTICE = 'The photo display was reset, so your last few seconds of edits were undone. You can keep editing.';
-export const ENGINE_RESUMED_WITHOUT_UNDO_NOTICE = 'The photo display was reset, so your last few seconds of edits were undone. Undo history was cleared in the affected photos. You can keep editing.';
-
-export function engineResumedAtCheckpointNotice(undoCleared: boolean): string {
-  return undoCleared ? ENGINE_RESUMED_WITHOUT_UNDO_NOTICE : ENGINE_RESUMED_AT_CHECKPOINT_NOTICE;
-}
 export const ENGINE_IDLE_CLEANUP_BODY = 'The editor could not free unused display memory. You can keep editing. Save your work and reload if the editor slows down.';
 
 const ENGINE_ERROR_PRESENTATION: Record<EngineErrorKind, EngineErrorPresentation> = {
