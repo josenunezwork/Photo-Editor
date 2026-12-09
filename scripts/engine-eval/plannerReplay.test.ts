@@ -174,7 +174,7 @@ describe('runPlannerReplay with a fake provider', () => {
     expect(summary.arms.A!.admissionRate).toBeCloseTo(5 / 6, 10);
     expect(summary.arms.A!.selfAgreementNouns).toEqual({ median: (1 + 1 / 3) / 2, worst: 1 / 3 });
     expect(summary.paired).toBeNull();
-    expect(summary).toMatchObject({ spentMicros: 0, maxSpendMicros: 0, stoppedEarly: null });
+    expect(summary).toMatchObject({ spentMicros: 0, maxSpendMicros: 2000, stoppedEarly: null });
     // The committed-safe summary carries kinds and counts only: no nouns, goal or reply text.
     const text = JSON.stringify(summary);
     for (const secret of ['red dot', 'bottle', 'Remove the red dot', 'Remove it.']) expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
@@ -267,7 +267,7 @@ describe('fix round 1', () => {
     expect(paidRun.summary.stoppedEarly).toBe('spend-cap');
     expect(paidRun.summary.spentMicros).toBe(5);
     const capped = receiptBackend(5);
-    const cappedRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend: capped, maxSpendMicros: 10 });
+    const cappedRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend: capped, maxSpendMicros: 1010 });
     expect(capped.calls).toHaveLength(3);
     expect(cappedRun.summary.spentMicros).toBe(15);
   });
@@ -323,5 +323,99 @@ describe('fix round 1', () => {
     for (const id of ['cap-hyphen', 'cap-upper', 'cap-banksplit']) {
       await expect(rebuildFirstTurn(bank, id, new AbortController().signal)).rejects.toThrow(/held-out/u);
     }
+  });
+});
+
+describe('fix round 2', () => {
+  const git = (args: string[]) => new Promise<void>((done, fail) => execFile('git', args, error => error ? fail(error) : done()));
+  const usage = (micros: number) => ({ inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: micros });
+  /** An agy/Hydrogen backend: `answer` returns the receipt usage cost, or throws; `routing` patches the routing policy. */
+  function backendWith(
+    answer: (request: GeneralImageModelRequest) => number | Error,
+    routing: Record<string, unknown> = {},
+    delayMs = 10,
+  ): PlannerBackend & { calls: GeneralImageModelRequest[] } {
+    const calls: GeneralImageModelRequest[] = [];
+    return {
+      calls,
+      async status() {
+        return {
+          version: 'x', workerId: 'fake', runtime: 'ready', provider: 'agy-cli', model: 'gemini-4-hydrogen-low', providerReady: true,
+          imageService: null,
+          modelRouting: { policyId: 'policy-1', routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: 1000 }, ...routing },
+        } as unknown as Awaited<ReturnType<PlannerBackend['status']>>;
+      },
+      async propose(request: GeneralImageModelRequest) {
+        calls.push(request);
+        await new Promise(done => setTimeout(done, delayMs));
+        const cost = answer(request);
+        if (cost instanceof Error) throw cost;
+        return {
+          proposal: plan('red dot') as GeneralImageProposal,
+          receipt: { taskId: request.taskId, intentEpoch: 1, policyId: 'policy-1', route: 'routine', model: 'gemini-4-hydrogen-low',
+            reservedMicros: 1000, usage: usage(cost) },
+        };
+      },
+      async close() { /* nothing */ },
+    };
+  }
+  const deadline = (request: GeneralImageModelRequest) => new GeneralImageModelTurnError('provider-refused',
+    { taskId: request.taskId, intentEpoch: 1, policyId: 'policy-1', route: 'routine', model: 'gemini-4-hydrogen-low', reservedMicros: 1000, usage: null },
+    'agy-cli:process:deadline', 'turn-deadline');
+
+  it('R2-1a: refuses a routine route or adapter revision that points away from agy-cli, before any call', async () => {
+    const routed = backendWith(() => 0, {
+      plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1',
+      routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: 250_000, provider: 'gemini', adapterRevision: 'gemini-generate-content-v1' },
+    });
+    await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend: routed })).rejects.toThrow(/agy-cli/u);
+    expect(routed.calls).toHaveLength(0);
+    const revised = backendWith(() => 0, { plannerAdapterRevision: 'gemini-generate-content-v1' });
+    await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend: revised })).rejects.toThrow(/agy-cli/u);
+    expect(revised.calls).toHaveLength(0);
+  });
+
+  it('R2-1b: reserves the per-call max before each dispatch, so concurrent calls never pass the cap', async () => {
+    const paid = backendWith(() => 1000);
+    const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 3, maxSpendMicros: 2000, backend: paid });
+    expect(paid.calls.length).toBeLessThanOrEqual(2);
+    expect(summary.spentMicros).toBeLessThanOrEqual(2000);
+    expect(summary.stoppedEarly).toBe('spend-cap');
+    const zero = backendWith(() => 1000);
+    const zeroRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 3, maxSpendMicros: 0, backend: zero });
+    expect(zero.calls).toHaveLength(0);
+    expect(zeroRun.summary.spentMicros).toBe(0);
+    expect(zeroRun.summary.stoppedEarly).toBe('spend-cap');
+  });
+
+  it('R2-1c: keeps the full reservation as spent when a dispatched call fails without usage', async () => {
+    const timedOut = backendWith(deadline);
+    const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, maxSpendMicros: 2000, backend: timedOut });
+    expect(timedOut.calls).toHaveLength(2);
+    expect(summary.spentMicros).toBe(2000);
+    expect(summary.stoppedEarly).toBe('spend-cap');
+    const thrown = backendWith(() => new Error('spawn failed'));
+    const thrownRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, maxSpendMicros: 2000, backend: thrown });
+    expect(thrown.calls).toHaveLength(2);
+    expect(thrownRun.summary.spentMicros).toBe(2000);
+    // A call refused before it was sent (no receipt) holds nothing.
+    const unsent = backendWith(() => new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:spawn', 'provider-unavailable' as never));
+    const unsentRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 1, concurrency: 1, maxSpendMicros: 1000, backend: unsent });
+    expect(unsent.calls).toHaveLength(2);
+    expect(unsentRun.summary.spentMicros).toBe(0);
+  });
+
+  it('R2-2: refuses a dangling symlink outside git whose target lies inside a work tree', async () => {
+    const repo = join(root, 'r2-repo');
+    await mkdir(repo, { recursive: true });
+    await git(['init', '-q', repo]);
+    await symlink(join(repo, 'not-created-yet'), join(root, 'r2-dangling'));
+    await expect(assertPrivateOutDir(join(root, 'r2-dangling'))).rejects.toThrow(/outside any git work tree/u);
+    await expect(assertPrivateOutDir(join(root, 'r2-dangling', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    // A dangling chain into a work tree, too; a dangling link outside every tree is fine.
+    await symlink(join(root, 'r2-dangling'), join(root, 'r2-chain'));
+    await expect(assertPrivateOutDir(join(root, 'r2-chain'))).rejects.toThrow(/outside any git work tree/u);
+    await symlink(join(root, 'r2-nowhere', 'deep'), join(root, 'r2-free'));
+    await expect(assertPrivateOutDir(join(root, 'r2-free'))).resolves.toBe(join(root, 'r2-free'));
   });
 });

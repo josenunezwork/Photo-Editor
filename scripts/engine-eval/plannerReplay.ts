@@ -27,7 +27,7 @@
  * `private-replies.jsonl` holds each reply and its query nouns and never leaves the private folder.
  */
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -42,7 +42,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRec
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isEntryModule } from '../lib/isEntryModule';
 import { AGY_CLI_DEFAULT_EXECUTABLE, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProcess';
-import { createAgyCliGeneralImageProviderBackend } from '../generalImageWorker/agyCliProvider';
+import { AGY_CLI_PLANNER_ADAPTER_REVISION, createAgyCliGeneralImageProviderBackend } from '../generalImageWorker/agyCliProvider';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
 import { assertCaptureDevelopmentPath } from './frozenCapture';
@@ -67,14 +67,29 @@ export async function assertDevelopmentPath(path: string): Promise<string> {
   return assertCaptureDevelopmentPath(path);
 }
 
-/** `path` with its deepest existing ancestor resolved through symlinks (the missing tail appended as written). */
+const MAX_SYMLINK_HOPS = 40;
+
+/**
+ * `path` with its deepest existing ancestor resolved through symlinks (the missing tail appended as written). A
+ * dangling symlink is followed to its target (readlink, at most 40 hops), so a link to a not-yet-created folder
+ * resolves to where that folder would be, not to the link's own parent.
+ */
 async function resolvedPath(path: string): Promise<string> {
   const tail: string[] = [];
-  for (let at = path; ; at = dirname(at)) {
-    try { return join(await realpath(at), ...tail.reverse()); }
+  let hops = 0;
+  for (let at = path; ;) {
+    try { return join(await realpath(at), ...[...tail].reverse()); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(at) === at) throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if (await lstat(at).then(stats => stats.isSymbolicLink(), () => false)) {
+        hops += 1;
+        if (hops > MAX_SYMLINK_HOPS) throw new Error('The planner replay out dir has too many symlink hops.');
+        at = resolve(dirname(at), await readlink(at));
+        continue;
+      }
+      if (dirname(at) === at) throw error;
       tail.push(basename(at));
+      at = dirname(at);
     }
   }
 }
@@ -305,7 +320,12 @@ export interface ReplayOptions {
   readonly signal?: AbortSignal;
   readonly now?: () => number;
   readonly turnTimeoutMs?: number;
-  /** Cumulative spend cap across all calls, in micro-dollars; default 0. Launching stops once settled spend exceeds it. */
+  /**
+   * Cumulative spend cap across all calls, in micro-dollars. Each call reserves the route's per-call max before it is
+   * sent and launches only if settled spend + open reservations + that max fit under the cap. Default: room for the
+   * in-flight calls' reservations only (concurrency x per-call max), so agy's reported 0 never adds up, while any
+   * reported spend or a call that ends without usage soon stops the run.
+   */
   readonly maxSpendMicros?: number;
 }
 
@@ -315,8 +335,9 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
   if (!Number.isSafeInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > MAX_CONCURRENCY) {
     throw new Error(`--concurrency must be 1..${MAX_CONCURRENCY}.`);
   }
-  const maxSpendMicros = options.maxSpendMicros ?? 0;
-  if (!Number.isSafeInteger(maxSpendMicros) || maxSpendMicros < 0) throw new Error('maxSpendMicros must be a whole number >= 0.');
+  if (options.maxSpendMicros !== undefined && (!Number.isSafeInteger(options.maxSpendMicros) || options.maxSpendMicros < 0)) {
+    throw new Error('maxSpendMicros must be a whole number >= 0.');
+  }
   await assertDevelopmentPath(options.bank);
   const now = options.now ?? (() => performance.now());
   const controller = new AbortController();
@@ -327,19 +348,27 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
   const attempts: AttemptRecord[] = [];
   let stoppedEarly = null as string | null;
   let spentMicros = 0;
+  let maxSpendMicros = options.maxSpendMicros ?? 0;
   let status: Awaited<ReturnType<PlannerBackend['status']>>;
   try {
     status = await options.backend.status(signal);
     // Only the engine planner: agy-cli serving Hydrogen low (a subscription CLI that reports 0 spend). A metered
     // backend is refused here, before any call, whatever the caller passes.
-    const routing = status.modelRouting as typeof status.modelRouting & { plannerProvider?: string };
+    // The routine route (the only one replayed) may name its own provider and adapter: both must be agy's.
+    const routing = status.modelRouting as Partial<typeof status.modelRouting> & Pick<typeof status.modelRouting, 'policyId' | 'routine'>;
+    const routeProvider = routing.routine.provider ?? routing.plannerProvider ?? status.provider;
+    const routeAdapter = routing.routine.adapterRevision ?? routing.plannerAdapterRevision ?? AGY_CLI_PLANNER_ADAPTER_REVISION;
     if (status.provider !== PLANNER_PROVIDER || (routing.plannerProvider !== undefined && routing.plannerProvider !== PLANNER_PROVIDER)
+      || routeProvider !== PLANNER_PROVIDER || routeAdapter !== AGY_CLI_PLANNER_ADAPTER_REVISION
+      || (routing.plannerAdapterRevision !== undefined && routing.plannerAdapterRevision !== AGY_CLI_PLANNER_ADAPTER_REVISION)
       || routing.routine.model !== PLANNER_MODEL) {
       throw new Error(`The planner replay runs only ${PLANNER_PROVIDER} with ${PLANNER_MODEL}.`);
     }
     if (!status.providerReady) throw new Error(`Planner ${status.provider}/${status.model} is not ready.`);
     const policyId = status.modelRouting.policyId;
     const reservation = status.modelRouting.routine.maxCostMicrosPerCall;
+    if (!Number.isSafeInteger(reservation) || reservation < 0) throw new Error('The planner route has no whole per-call max.');
+    maxSpendMicros = options.maxSpendMicros ?? options.concurrency * reservation;
     // Budget and routing fields the variant may not change: re-applied after it runs.
     const pinned = {
       routingPolicyId: policyId, maxModelCostMicros: reservation, maxImageCostMicros: 0, role: 'planner',
@@ -355,20 +384,33 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
       for (const turn of turns) for (const arm of arms) jobs.push({ turn, arm, repeat });
     }
-    /** Settles one call's reported spend; past the cap, stops launching. Unknown usage on a success counts its reservation. */
-    const settle = (receipt: GeneralImageModelReceipt | null | undefined, succeeded: boolean) => {
+    /**
+     * Settles one dispatched call: reported usage when it is a whole number >= 0, otherwise (error, timeout, cancel,
+     * missing or malformed usage) the full reservation stays spent. Only a call proven unsent (a turn error with no
+     * receipt) releases its hold.
+     */
+    let heldMicros = 0;
+    const settle = (receipt: GeneralImageModelReceipt | null | undefined, sent: boolean) => {
+      heldMicros -= reservation;
       const reported = receipt?.usage?.estimatedCostMicros;
-      const cost = typeof reported === 'number' && Number.isFinite(reported) && reported >= 0 ? reported
-        : succeeded ? (receipt?.reservedMicros ?? reservation) : 0;
-      spentMicros += cost;
-      if (spentMicros > maxSpendMicros) stoppedEarly ??= 'spend-cap';
+      spentMicros += !sent ? 0 : typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= 0 ? reported : reservation;
     };
     let next = 0;
     const worker = async () => {
       while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
+        // Reserve before any await, so the check and the hold are one step across workers.
+        if (spentMicros + heldMicros + reservation > maxSpendMicros) { stoppedEarly ??= 'spend-cap'; break; }
+        heldMicros += reservation;
         const { turn, arm, repeat } = jobs[next++]!;
+        let settled = false;
         const base: GeneralImageModelRequest = { ...turn.request, ...pinned };
-        const request: GeneralImageModelRequest = arm === 'B' && options.variant ? { ...await options.variant(base), ...pinned } : base;
+        let request: GeneralImageModelRequest;
+        try {
+          request = arm === 'B' && options.variant ? { ...await options.variant(base), ...pinned } : base;
+        } catch (thrown) {
+          settle(null, false);
+          throw thrown;
+        }
         const started = now();
         let reply: unknown = null;
         let error = null as string | null;
@@ -376,9 +418,11 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           const result = await options.backend.propose(request, signal, Date.now() + (options.turnTimeoutMs ?? 300_000));
           reply = result.proposal;
           settle(result.receipt, true);
+          settled = true;
         } catch (thrown) {
           if (thrown instanceof GeneralImageModelTurnError) {
-            settle(thrown.receipt, false);
+            settle(thrown.receipt, thrown.receipt !== null);
+            settled = true;
             error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
             // Never retry on a quota or rate limit: stop launching and keep what is measured.
             if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-auth') stoppedEarly ??= error;
@@ -387,6 +431,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           } else {
             error = 'exception';
           }
+          if (!settled) settle(null, true);
         }
         const seconds = (now() - started) / 1000;
         // Each arm is scored in its own request's context: a variant may change the scene, refused rungs or parts.
@@ -520,6 +565,8 @@ async function main(): Promise<void> {
   const { summary, attempts } = await runPlannerReplay({
     bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant, turnTimeoutMs,
   });
+  // Re-checked just before writing: a symlink target may have changed during the long replay.
+  await assertPrivateOutDir(values.out);
   await mkdir(out, { recursive: true, mode: 0o700 });
   await writeFile(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });
   await writeFile(join(out, 'private-replies.jsonl'), serializePrivateAttempts(attempts), { mode: 0o600 });
