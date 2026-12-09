@@ -2533,8 +2533,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let resumedLocalExecution: LayerProgramExecutionResult | undefined;
   let feasibilityHeld = false;
   const sessionSpentRemovals = input.spentPaidRemovals ?? new Set<string>();
+  /**
+   * One paid call per removal on this photo. A removal has spent when any id in its repair lineage (the layer it replaced,
+   * the layer it touches up) is in either book for this source: the session's spent set, written by the regional,
+   * clean-plate and surgical routes, or the surgical claim. Writes keep the literal id; the walk happens on read with the
+   * program the caller holds, so stored session state keeps its shape. Without a program only the layer's own id counts.
+   */
   const spentRemovalLayers = {
-    has: (layerId: string) => sessionSpentRemovals.has(`${sourceSha256}\u0000${layerId}`),
+    has: (layerId: string, program: LayerProgram | null) => {
+      const ids = program ? new Set([layerId, ...repairLayerLineage(program, layerId)]) : [layerId];
+      for (const id of ids) {
+        if (sessionSpentRemovals.has(`${sourceSha256}\u0000${id}`) || paidCache.hasSurgicalAttempt(sourceSha256, id)) return true;
+      }
+      return false;
+    },
     add: (layerId: string) => { sessionSpentRemovals.add(`${sourceSha256}\u0000${layerId}`); },
   };
   let usedUnionPaidRescue = false;
@@ -2647,7 +2659,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
-    if (spentRemovalLayers.has(layer.id) || areaCappedRemovalLayers.has(layer.id)) return null;
+    if (spentRemovalLayers.has(layer.id, local) || areaCappedRemovalLayers.has(layer.id)) return null;
     if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) return null;
     const localUnmix = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
     if (!localUnmix && !attemptedRemovalUnmix.has(layer.id)) return null;
@@ -2742,7 +2754,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // Combining removal patches cannot reorder another edit or a frame transform.
     if (local.reframe || local[section === 'pre' ? 'post' : 'pre'].length) return null;
     const layers = local[section];
-    const excluded = new Set(layers.map(layer => layer.id).filter(id => spentRemovalLayers.has(id)));
+    const excluded = new Set(layers.map(layer => layer.id).filter(id => spentRemovalLayers.has(id, local)));
     if (surgery) excluded.add(surgery.layerId);
     const evidence = buildUnionRemovalTriggerData({ layers, execution, workingSource, atlas, section,
       attemptedRemovalUnmix, excluded, resolveMatte: baseResolveMatte,
@@ -2813,7 +2825,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
    * hallucinated landmarks) including its hardware-inventory audit, so the call is never made without that evidence.
    * No ranker is asked: one paid image call is the whole cost of the repair.
    */
-  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>) => {
+  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>, active: LayerProgram) => {
     const paid = local.paid!;
     if (!paid.evidence.source || !paid.evidence.authorizedWriteMask) return null;
     if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
@@ -2830,7 +2842,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return projectWriteScope(people, workingSource, workingSource, crop.roi).every((value, i) => !value || !alpha[i]);
     };
     if (postPaid || !peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
-      || !isLive() || input.hasImageServiceCapacity?.() === false || !paidCache.claimSurgicalAttempt(sourceSha256, layer.id)) return null;
+      || !isLive() || input.hasImageServiceCapacity?.() === false || spentRemovalLayers.has(layer.id, active)
+      || !paidCache.claimSurgicalAttempt(sourceSha256, layer.id)) return null;
 
     const defectKind = paid.evidence.finding.kind;
     const source: PaidSource = { generative: { kind: 'surgical-repair', defectKind,
@@ -2931,7 +2944,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) {
       return ['removal-layer', 'Only an on-device removal layer can use a regional repair.'];
     }
-    if (spentRemovalLayers.has(layerId) && secondDraftLayer !== layerId) return ['spent', 'This removal already used its regional image call.'];
+    if (spentRemovalLayers.has(layerId, active) && secondDraftLayer !== layerId) return ['spent', 'This removal already used its regional image call.'];
     const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
     if (!draft || !patch?.workingSource || draft.reframeFrame || active.reframe
       || removalPrecedesAssetLayer(active, patch.section, layerId)) {
@@ -4776,7 +4789,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         /** The pass-1 witness reading and route for an unspent removal layer on the current draft; null for any other layer. */
         const pass1WitnessRoute = (layer: Layer, blocking: string) => {
           const draft = execution;
-          if (!draft || layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) return null;
+          if (!draft || layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id, activeProgram)) return null;
           const read = removalDraftRead(activeProgram, layer.id, draft);
           const witness = read ? shouldEscalateRemoval(read.defects) : null;
           const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true && cleanPlateCanWeigh(layer, draft);
@@ -5086,7 +5099,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId)
             : undefined;
           if (surgery && surgicalLayer && surgicalLayer.kind === 'patch') {
-            const result = await runPaidSurgery(surgery, surgicalLayer);
+            const result = await runPaidSurgery(surgery, surgicalLayer, activeProgram);
             const halted = checkLive(program);
             if (halted) return halted;
             if (result) {
