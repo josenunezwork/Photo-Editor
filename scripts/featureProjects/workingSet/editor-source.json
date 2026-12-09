@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d2b5d27690de9d15e009aa28fe8caecdf38fd9a",
-  "editorRevision": "3d2b5d27690de9d15e009aa28fe8caecdf38fd9a",
+  "qualifiedBase": "434c49028625d168a7acf897fc4304e212d9c965",
+  "editorRevision": "434c49028625d168a7acf897fc4304e212d9c965",
   "files": [
     {
       "path": "index.html",
@@ -6621,8 +6621,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
-      "sha256": "d7e5cdc3c1fcacbb468b77c1f09b1f01af0b3559ee73da5d1395de5a4e0813c7",
-      "bytes": 87837
+      "sha256": "7c417ef8dabb1502d78b7b85114b873a562051bf4ea09fb8b521e21a2eeb065b",
+      "bytes": 82832
     },
     {
       "path": "src/lib/automation/generalImage/sources/removalWitnessKernel.ts",
