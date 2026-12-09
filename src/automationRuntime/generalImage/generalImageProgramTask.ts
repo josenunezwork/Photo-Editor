@@ -2539,6 +2539,44 @@ export function createGeneralImageProgramTask<RequestToken>(
       return false;
     };
 
+    // A follow-up runs on a draft this task already delivered; if it ends with nothing of its own, that draft is restored.
+    const followupBase = (() => {
+      const view = ports.view();
+      const delivered = view.tasks.find(task => task.taskId === taskId);
+      const candidate = view.candidates.find(entry => entry.id === view.selectedCandidateId);
+      if ((delivered?.outcome !== 'ready' && delivered?.outcome !== 'partial') || !candidate || candidate.hardChecks !== 'passed'
+        || !drafts.has(candidate.pixels) || drafts.get(candidate.pixels)?.superseded || candidate.localVariant) return null;
+      return Object.freeze({
+        phase: delivered.outcome, terminalReason: delivered.terminalReason, delivery: delivered.delivery, candidate,
+        verdict: view.layerProgramVerdict, unmet: view.unmet,
+      });
+    })();
+    const restoreFollowupBase = (message: string): boolean => {
+      const base = followupBase;
+      if (!base || latestCandidate || repairStarted || ports.modelTurns.invalidReceipt
+        || !ports.view().candidates.some(entry => entry.id === base.candidate.id && entry.pixels === base.candidate.pixels)) return false;
+      const restored = restoreLayerProgramDraft(activeSession, base.candidate);
+      ports.lifecycle.running = false;
+      ports.endDeadline();
+      ports.set({
+        ...restored,
+        phase: base.phase,
+        terminalReason: base.terminalReason,
+        modelRefusalCause: null,
+        error: null,
+        summary: message,
+        unmet: base.unmet,
+        layerProgramVerdict: base.verdict,
+        requirements: ports.candidateRequirements(base.candidate.metRequirementIds, base.candidate.id),
+        delivery: base.delivery,
+        selectedCandidateId: base.candidate.id,
+        question: null,
+        activeRequirementIds: [],
+      });
+      ports.journal('failure', message);
+      return true;
+    };
+
     let repairStarted = forcedRepairDoubt !== null;
     let flowOutcome;
     try {
@@ -2921,15 +2959,13 @@ export function createGeneralImageProgramTask<RequestToken>(
         return;
       }
       if (error instanceof ModelAdmissionError) {
+        if (error.reason !== 'invalid-receipt' && restoreFollowupBase(error.message)) return;
         ports.fail(runEpoch, error.reason, error.message, latestCandidate ? 'partial' : 'failed', error.refusalCause);
         return;
       }
-      ports.fail(
-        runEpoch,
-        reason,
-        reason === 'invalid-proposal' ? MODEL_COPY.invalidProposal : error instanceof Error ? error.message : MODEL_COPY.providerUnavailable,
-        latestCandidate ? 'partial' : 'failed',
-      );
+      const message = reason === 'invalid-proposal' ? MODEL_COPY.invalidProposal : error instanceof Error ? error.message : MODEL_COPY.providerUnavailable;
+      if (restoreFollowupBase(message)) return;
+      ports.fail(runEpoch, reason, message, latestCandidate ? 'partial' : 'failed');
       return;
     }
 
