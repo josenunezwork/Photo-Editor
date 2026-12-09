@@ -2,8 +2,10 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
-import { folderCanvasEdge, headerLongEdge, skippedEntries, type ReleaseSkipped } from './auditSet';
+import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
+import { folderOf, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
@@ -14,7 +16,7 @@ import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
 
 export { RELEASE_USAGE } from './releaseUsage';
-export type { ReleaseSkipped } from './auditSet';
+export type { ReleaseSkipped } from './catalogueFolderInput';
 
 export interface ReleaseOptions {
   input: string; out: string; look?: string; concurrency?: number; jobs?: number; dryRun?: boolean;
@@ -22,6 +24,8 @@ export interface ReleaseOptions {
   paidOutlineCapMicros?: number;
   /** `--paid-outline-max`: the most photos one run may send. */
   paidOutlineMaxPhotos?: number;
+  /** `--recursive`: one release per folder that holds originals, into the same relative folder under `out`. */
+  recursive?: boolean;
 }
 
 /**
@@ -96,7 +100,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
-    if (key === '--dry-run' || key === '--paid-outline') {
+    if (key === '--dry-run' || key === '--paid-outline' || key === '--recursive') {
       if (values.has(key)) throw new Error('Unknown, repeated or missing argument: ' + key);
       values.set(key, 'true');
       continue;
@@ -112,11 +116,14 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
   }
   if (!values.has('--in') || !values.has('--out')) throw new Error('--in and --out are required.');
   if ((values.has('--spend-cap') || values.has('--paid-outline-max')) && !values.has('--paid-outline')) throw new Error('--spend-cap and --paid-outline-max are only for --paid-outline.');
+  // Each folder keeps its own spend ledger, so one cap could not bound a recursive run.
+  if (values.has('--paid-outline') && values.has('--recursive')) throw new Error('--paid-outline cannot be combined with --recursive; release each folder on its own.');
   return { input: values.get('--in')!, out: values.get('--out')!, ...(values.has('--look') ? { look: values.get('--look')! } : {}),
     ...(values.has('--concurrency') ? { concurrency: Number(values.get('--concurrency')) } : {}),
     ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}),
     ...(values.has('--paid-outline') ? { paidOutlineCapMicros: paidOutlineSpendCap(values.get('--spend-cap')) } : {}),
-    ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}) };
+    ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}),
+    ...(values.has('--recursive') ? { recursive: true } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -126,10 +133,14 @@ function sourceName(source: string): string {
   return path;
 }
 
+/** Prepare reads PNG and JPEG only (it refuses the rest as `unsupported-extension`); Method reads every admitted format. */
+const PREPARE_READS = /\.(png|jpe?g)$/iu;
+
+/** Originals Method takes over: Prepare holds, plus admitted formats Prepare cannot read (WebP, `.jpe`). */
 export function heldReleaseSources(rows: readonly PrepareRow[]): string[] {
   if (rows.some(row => !row.complete)) throw new Error('Use a completed Prepare manifest.');
   const released = new Set(rows.filter(row => row.approvedForRelease).map(row => sourceName(row.sourceImage)));
-  return [...new Set(rows.filter(row => row.status === 'held' && !row.approvedForRelease)
+  return [...new Set(rows.filter(row => !row.approvedForRelease && (row.status === 'held' || !PREPARE_READS.test(row.sourceImage)))
     .map(row => sourceName(row.sourceImage)).filter(source => !released.has(source)))].sort();
 }
 
@@ -210,7 +221,9 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       sourceSha256: approved?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
       outputs: approved ? approved.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
         : written ? written.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })) : [],
-      reasons: approved || written ? [] : [...new Set([...prepareReasons, ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
+      // Prepare's format refusal is not a reason to show once Method has taken the photo over.
+      reasons: approved || written ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
+        ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
       prepareReasons, methodReasons,
       ...(!approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
       ...(!approved && outlined ? { paidOutline: true as const } : {}),
@@ -271,17 +284,29 @@ async function inventory(input: string, edges?: (number | null)[]) {
   const sources: { source: string; sha256: string }[] = [];
   for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     refuseHeldOutPath(entry.name);
-    if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
+    if (!isBatchCliImageFileName(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
     const bytes = await batchRead(join(input, entry.name), 128 * 1024 ** 2);
     sources.push({ source: entry.name, sha256: hash(bytes) });
     edges?.push(releaseLongEdge(bytes));
   }
-  if (!sources.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
+  if (!sources.length) throw new Error(NO_ORIGINALS);
   return sources;
 }
 
-async function resolveRelease(options: ReleaseOptions) {
+/** What a recursive release hands each folder's run: the tree's shared canvas edge and the entries it must leave alone. */
+interface ReleaseFolder {
+  /** Relative to the tree's input, `''` for the input folder itself. */
+  readonly folder: string;
+  /** The fallback Look's edge for the whole tree, so every folder of one catalogue gets the same frame. */
+  readonly edge?: number;
+  /** This folder's own unreadable entries, relative to it. */
+  readonly skipped: readonly ReleaseSkipped[];
+  /** Output entries that belong to nested folder runs or the tree report, not to this run. */
+  readonly nested: readonly string[];
+}
+
+async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
   const requestedInput = refuseHeldOutPath(resolve(options.input));
   if (/(^|\/)fixtures(\/|$)/u.test(requestedInput)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const input = await batchInput(requestedInput);
@@ -289,8 +314,8 @@ async function resolveRelease(options: ReleaseOptions) {
   if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
   const edges: (number | null)[] = [];
   const sources = await inventory(input, edges);
-  const skipped = await skippedEntries(input);
-  const edge = releaseFallbackEdge(edges);
+  const skipped = tree ? [...tree.skipped] : await skippedEntries(input);
+  const edge = tree?.edge ?? releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
     : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
       background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: RELEASE_MAX_ENLARGEMENT, logos: { policy: 'remove' } })).definition;
@@ -309,19 +334,25 @@ async function resolveRelease(options: ReleaseOptions) {
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
-  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed) };
+  const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
+  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry };
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
 export async function planCatalogueRelease(options: ReleaseOptions) {
-  const run = await resolveRelease(options);
+  if (options.recursive) return planReleaseTree(options);
+  return planReleaseFolder(options);
+}
+
+async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) {
+  const run = await resolveRelease(options, tree);
   let resumes = false;
   if (run.existed) {
     const saved = await batchRead(join(run.out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     if (saved) {
       if (canonical(JSON.parse(saved.toString('utf8'))) !== canonical(run.binding)) throw new Error('Release sources or Look changed; use a fresh --out.');
       resumes = true;
-    } else if ((await readdir(run.out)).some(name => name !== '.batch-locks')) throw new Error('Destination is not a release run; use a fresh --out.');
+    } else if ((await readdir(run.out)).some(run.ownEntry)) throw new Error('Destination is not a release run; use a fresh --out.');
   }
   const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
   const paid = options.paidOutlineCapMicros !== undefined;
@@ -333,8 +364,15 @@ export async function planCatalogueRelease(options: ReleaseOptions) {
     ...(paid ? { paidOutline: { spendCapMicros: options.paidOutlineCapMicros, sends: 'held photos with no on-device outline, one 1K copy each' } } : {}) };
 }
 
+export async function runCatalogueRelease(options: ReleaseOptions & { recursive: true }, ports?: ReleaseDependencies): Promise<ReleaseTreeReport>;
+export async function runCatalogueRelease(options: ReleaseOptions & { recursive?: false }, ports?: ReleaseDependencies): Promise<ReturnType<typeof combineReleaseReport>>;
 export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
-  const { input, out, sources, skipped, invocation, spec, listings, binding, existed } = await resolveRelease(options);
+  if (options.recursive) return runReleaseTree(options, ports);
+  return runReleaseFolder(options, ports);
+}
+
+async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
+  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry } = await resolveRelease(options, tree);
   const workers = await releaseWorkers(options);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
@@ -343,7 +381,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     if (saved) {
       if (canonical(JSON.parse(saved.toString('utf8'))) !== canonical(binding)) throw new Error('Release sources or Look changed; use a fresh --out.');
     } else {
-      const unexpected = (await readdir(out)).filter(name => name !== '.batch-locks');
+      const unexpected = (await readdir(out)).filter(ownEntry);
       if (unexpected.length) throw new Error('Destination is not a release run; use a fresh --out.');
       await atomic(out, 'release-run.json', binding);
     }
@@ -386,4 +424,100 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     await atomic(out, 'report.json', report);
     return report;
   } finally { await unlock(); }
+}
+
+/** The tree-level report of a recursive release; each folder's own `report.json` holds its rows. */
+export const RELEASE_TREE_REPORT = 'release-tree.json';
+export type ReleaseTreeReport = ReturnType<typeof combineReleaseTree>;
+
+/**
+ * Splits a recursive release into one flat release per folder that holds originals. Outputs keep the input's relative
+ * layout: photos in `in/a/b` are released into `out/a/b`, with that folder's `report.json`. Entries the tree cannot read
+ * are listed once, by path relative to `in`, including those in folders with no readable originals.
+ */
+async function releaseTree(options: ReleaseOptions) {
+  const requested = refuseHeldOutPath(resolve(options.input));
+  if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
+  const input = await batchInput(requested);
+  if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
+  const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
+  if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
+  const { images, skipped } = await scanCatalogueFolder(input, { recursive: true });
+  if (!images.length) throw new Error(NO_ORIGINALS);
+  let edge: number | undefined;
+  if (!options.look) {
+    const edges: (number | null)[] = [];
+    for (const image of images) edges.push(await fileHeaderLongEdge(join(input, image)));
+    edge = releaseFallbackEdge(edges);
+  }
+  const names = [...new Set(images.map(folderOf))].sort();
+  const below = (folder: string, path: string) => folder ? path.slice(folder.length + 1) : path;
+  const under = (folder: string, path: string) => folder === '' || path.startsWith(folder + '/');
+  const folders: ReleaseFolder[] = names.map(folder => ({
+    folder, ...(edge !== undefined ? { edge } : {}),
+    skipped: skipped.filter(entry => folderOf(entry.source.replace(/\/$/u, '')) === folder).map(entry => ({ ...entry, source: below(folder, entry.source) })),
+    nested: [...new Set(names.filter(other => other !== folder && under(folder, other)).map(other => below(folder, other).split('/')[0]!)),
+      ...(folder === '' ? [RELEASE_TREE_REPORT] : [])],
+  }));
+  return { input, out, folders, skipped };
+}
+
+const folderOptions = (options: ReleaseOptions, input: string, out: string, folder: string): ReleaseOptions =>
+  ({ ...options, recursive: false, input: folder ? join(input, folder) : input, out: folder ? join(out, folder) : out });
+
+async function planReleaseTree(options: ReleaseOptions) {
+  const tree = await releaseTree(options);
+  const plans = [];
+  for (const folder of tree.folders) plans.push({ folder, plan: await planReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), folder) });
+  return { schema: 'catalogue-release-plan-v1', dryRun: true, recursive: true, localOnly: true, providerRequests: 0, providerSpend: 0,
+    count: plans.reduce((sum, { plan }) => sum + plan.count, 0), skipped: tree.skipped,
+    sourceBytes: plans.reduce((sum, { plan }) => sum + plan.sourceBytes, 0), stages: ['prepare', 'method'],
+    ...(await releaseWorkers(options)), report: join(tree.out, RELEASE_TREE_REPORT),
+    folders: plans.map(({ folder, plan }) => ({ folder: folder.folder || '.', count: plan.count, resumesExistingRun: plan.resumesExistingRun, report: plan.report })) };
+}
+
+async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencies) {
+  const tree = await releaseTree(options);
+  await directory(tree.out);
+  const results: { folder: string; report: ReturnType<typeof combineReleaseReport> }[] = [];
+  for (const folder of tree.folders) {
+    let path = tree.out;
+    for (const part of folder.folder ? folder.folder.split('/') : []) await directory(path = join(path, part));
+    results.push({ folder: folder.folder, report: await runReleaseFolder(folderOptions(options, tree.input, tree.out, folder.folder), ports, folder) });
+  }
+  const report = combineReleaseTree(results, tree.skipped);
+  await atomic(tree.out, RELEASE_TREE_REPORT, report);
+  return report;
+}
+
+/** One report over every folder's run; paths are relative to the tree's input and output. */
+export function combineReleaseTree(results: readonly { folder: string; report: ReturnType<typeof combineReleaseReport> }[], skipped: readonly ReleaseSkipped[]) {
+  const at = (folder: string, path: string) => folder ? folder + '/' + path : path;
+  const sum = (pick: (report: ReturnType<typeof combineReleaseReport>) => number) => results.reduce((total, { report }) => total + pick(report), 0);
+  const held = sum(report => report.held);
+  const skippedPhotos = skipped.filter(entry => entry.photo).length;
+  const complete = results.every(({ report }) => report.complete);
+  const groups = new Map<string, string[]>();
+  for (const { folder, report } of results) for (const group of report.holdGroups) {
+    groups.set(group.reason, [...(groups.get(group.reason) ?? []), ...group.photos.map(photo => at(folder, photo))]);
+  }
+  return { schema: 'catalogue-release-tree-v1', complete, localOnly: true, providerRequests: 0, providerSpend: 0,
+    count: sum(report => report.count), released: sum(report => report.released), held, skippedPhotos,
+    logoKeptUnsafe: sum(report => report.logoKeptUnsafe),
+    exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
+    holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
+    folders: results.map(({ folder, report }) => ({ folder: folder || '.', report: at(folder, 'report.json'), count: report.count,
+      released: report.released, held: report.held, exitCode: report.exitCode, ...(report.error ? { error: report.error } : {}) })) };
+}
+
+/** The terminal lines for a recursive release: the totals, then one line per folder that did not fully release. */
+export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string): string {
+  const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released in `
+    + `${report.folders.length} folder(s), ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
+    + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
+  for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
+  for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
+  for (const folder of report.folders.filter(item => item.error)) lines.push(`  ${folder.folder}: ${folder.error}`);
+  lines.push(`Report: ${path} (exit ${report.exitCode})`);
+  return lines.join('\n');
 }
