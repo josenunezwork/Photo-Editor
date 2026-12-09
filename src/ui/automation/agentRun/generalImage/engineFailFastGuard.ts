@@ -41,15 +41,14 @@ export function isEngineProviderFailure(view: GeneralImageTaskView | null | unde
 }
 
 /**
- * What one task's latest view says about the model provider: it failed the request, it served it, or neither (still
- * running, stopped, or an on-device task that made no model call).
+ * What one task's latest view says about the model provider: it failed the request (exactly `isEngineProviderFailure`,
+ * the one definition), it served it, or neither (still running, stopped, an on-device task that made no model call, or
+ * a result on show after the provider failed: a kept best-effort draft, Original compared, a follow-up that fell back).
  */
 export function engineProviderOutcome(view: GeneralImageTaskView | null | undefined): 'failure' | 'success' | null {
   if (view == null) return null;
   if (isEngineProviderFailure(view)) return 'failure';
-  if (view.phase !== 'ready' && view.phase !== 'published') return null;
-  // A follow-up pass the provider failed shows the previous step again as `ready`: still the provider failing.
-  if (view.terminalReason === 'provider-unavailable') return isEngineProviderFailure({ ...view, phase: 'failed' }) ? 'failure' : null;
+  if (view.phase !== 'ready' && view.phase !== 'published' || view.terminalReason === 'provider-unavailable') return null;
   return view.modelCalls > 0 ? 'success' : null;
 }
 
@@ -58,16 +57,35 @@ let pausedUntil = 0;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
+/**
+ * Read from the clock each time, never from a stored flag: a tripped streak pauses for `pauseMs` from its newest
+ * failure, and a wall clock set back can never stretch what is left beyond `pauseMs`.
+ */
+function pausedAt(now: number): boolean {
+  const remaining = pausedUntil - now;
+  return current.paused && remaining > 0 && remaining <= ENGINE_FAIL_FAST.pauseMs;
+}
+/**
+ * The timer is only a nudge for `useSyncExternalStore` readers. It is cleared and set again on each change, and when it
+ * runs early (timers and the wall clock drift apart, and sleep stops both) it sets itself again instead of going quiet.
+ */
+function nudge() {
+  if (expiry !== null) clearTimeout(expiry);
+  expiry = null;
+  const now = Date.now();
+  if (!pausedAt(now)) return;
+  expiry = setTimeout(() => {
+    expiry = null;
+    if (pausedAt(Date.now())) nudge();
+    else notify();
+  }, Math.max(1, pausedUntil - now));
+}
 function apply(event: EngineFailFastEvent) {
   const next = nextEngineFailFastState(current, event);
   if (next.paused === current.paused && next.failures.length === current.failures.length && next.failures.every((at, index) => at === current.failures[index])) return;
   current = next;
-  if (expiry !== null) clearTimeout(expiry);
-  expiry = null;
-  // A tripped streak pauses for `pauseMs` from its newest failure; the timer only tells readers the pause has lifted.
   pausedUntil = next.paused ? next.failures[next.failures.length - 1]! + ENGINE_FAIL_FAST.pauseMs : 0;
-  const remaining = pausedUntil - Date.now();
-  if (remaining > 0) expiry = setTimeout(() => { expiry = null; notify(); }, remaining);
+  nudge();
   notify();
 }
 
@@ -76,7 +94,7 @@ export const engineFailFastGuard = {
   recordFailure(at: number = Date.now()) { apply({ kind: 'failure', at }); },
   recordSuccess() { apply({ kind: 'success' }); },
   clear() { apply({ kind: 'clear' }); },
-  isPaused(): boolean { return current.paused && Date.now() < pausedUntil; },
+  isPaused(): boolean { return pausedAt(Date.now()); },
   subscribe(listener: () => void): () => void {
     listeners.add(listener);
     return () => { listeners.delete(listener); };

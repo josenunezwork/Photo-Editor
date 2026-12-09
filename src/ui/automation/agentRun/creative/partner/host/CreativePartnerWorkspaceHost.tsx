@@ -433,6 +433,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineOffer = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue);
   // The engine kept failing on its provider: Ask stops opening it on a send until the person retries or it recovers.
   const engineAutoOpenPaused = useSyncExternalStore(engineFailFastGuard.subscribe, engineFailFastGuard.isPaused, engineFailFastGuard.isPaused);
+  /**
+   * The one decision every automatic route to the engine asks (usual send, express, glass, compound perspective; Ask's
+   * auto-open, declined removal and tool offers read the same guard as `engineAutoOpenPaused`): while paused, Ask
+   * answers with its one paused line and Open in engine, whose click goes through `openEngine` exactly as unpaused.
+   */
+  const engineHandOffPaused = () => engineFailFastGuard.isPaused();
   const engineProviderHealthy = connection.phase === 'connected' && connection.worker?.providerReady === true;
   const engineProviderWasHealthy = useRef(engineProviderHealthy);
   useEffect(() => {
@@ -1889,7 +1895,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       // Naming the engine is the person's own request, so it opens the engine's review even while Ask's hand-off is
       // paused; glass realism is Ask's own routing, which the pause holds back.
-      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text) && !engineFailFastGuard.isPaused())) {
+      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text) && !engineHandOffPaused())) {
         retireInitialRequest();
         setInstantUnserved(null);
         setFailure(null);
@@ -1907,9 +1913,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return { code: 'accepted' as const };
     }
     const dispatchUsualRequest = () => {
-      // While the engine keeps failing on its provider nothing goes to it on its own: Ask answers, and its one line and
-      // Open in engine button are the person's retry.
-      if (generalImageTasksAvailable && input.type === 'submit' && !engineFailFastGuard.isPaused() && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
+      if (generalImageTasksAvailable && input.type === 'submit' && !engineHandOffPaused() && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
         // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
         && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
         // Retouch starts on the device. The optional engine gets its own explicit send review.
@@ -1928,7 +1932,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || readLocalFrameRequest(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
-      if (perspective && typeof perspective === 'object' && engineFailFastGuard.isPaused()) return onInput(input, scopeSettled, expectedSession);
+      if (perspective && typeof perspective === 'object' && engineHandOffPaused()) return onInput(input, scopeSettled, expectedSession);
       if (perspective && typeof perspective === 'object') {
         retireInitialRequest();
         setInstantUnserved(null);
@@ -2117,10 +2121,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setEngineSetupRequest(value => value + 1);
       return;
     }
-    // Retouch, glass reconstruction and explicit engine requests open sharing review even with remembered settings.
+    // Retouch, glass reconstruction, compound perspective and explicit engine requests open sharing review even with
+    // remembered settings, as their own sends do; so a click (the pause's retry included) never starts more than a send.
     // A removal with a keep sentence is still a retouch, though its words no longer read as a single removal target.
     if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !readMarkRemovalRequest(text)
-      && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
+      && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text) && typeof (readPerspectiveStraightenRequest(text) ?? false) !== 'object') {
       setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
       return;
     }

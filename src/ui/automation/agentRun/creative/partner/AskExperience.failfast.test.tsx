@@ -47,6 +47,12 @@ const send = async (container: HTMLElement) => {
   for (let i = 0; i < 6; i += 1) await act(async () => {});
 };
 const occurrences = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
+/** Text a sighted person sees: the live region's screen-reader-only copy is left out. */
+function visibleOccurrences(text: string) {
+  const clone = document.body.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('.sr-only, [hidden]').forEach(node => node.remove());
+  return (clone.textContent ?? '').split(text).length - 1;
+}
 
 describe('Ask stops handing requests to an engine that keeps failing', () => {
   it('while paused, a send does not open the engine; one status line says why and Open in engine retries', async () => {
@@ -86,12 +92,12 @@ describe('Ask stops handing requests to an engine that keeps failing', () => {
 });
 
 /** A removal the device declines is handed to the engine's review on its own; the pause holds that back too (fix round 1). */
-function DeclinedRemoval({ paused, onReviewDeclinedRemoval }: { paused: boolean; onReviewDeclinedRemoval: (text: string) => void }) {
+function DeclinedRemoval({ paused, onReviewDeclinedRemoval, onOpenEngine = vi.fn() }: { paused: boolean; onReviewDeclinedRemoval: (text: string) => void; onOpenEngine?: (text: string) => void }) {
   const removal = 'Remove the red promotional text';
   const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
   const [draft, setDraft] = useState<AskDraft>({ text: removal, context: base.inputContext });
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine: vi.fn(), onReviewDeclinedRemoval, engineAutoOpenPaused: paused, onInput: input => {
+  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onReviewDeclinedRemoval, engineAutoOpenPaused: paused, onInput: input => {
     if (input.type !== 'submit' && input.type !== 'steer') return;
     setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
     setDraft({ text: '', context: null });
@@ -118,5 +124,63 @@ describe('AskExperience declined-removal hand-off while the engine is failing', 
     for (let i = 0; i < 6; i += 1) await act(async () => {});
     expect(onReviewDeclinedRemoval).toHaveBeenCalledTimes(1);
     expect(onReviewDeclinedRemoval).toHaveBeenCalledWith('Remove the red promotional text');
+  });
+});
+
+/** The editor-tools harness: the words match an editor command and a remembered setup offers Send to the Engine. */
+function ToolsOffered({ paused, onOpenEngine }: { paused: boolean; onOpenEngine: (text: string) => void }) {
+  const tools = 'rotate left';
+  const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+  const [draft, setDraft] = useState<AskDraft>({ text: tools, context: base.inputContext });
+  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+  const editorCommands = [{ id: 'rotate', title: 'Rotate Layer 90° CCW', group: 'Layer', enabled: true, run: vi.fn() }];
+  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onSendToEngine: vi.fn(), engineAutoOpenPaused: paused,
+    editorCommands, onInput: input => {
+      if (input.type !== 'submit' && input.type !== 'steer') return;
+      setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+      setDraft({ text: '', context: null });
+      setView({ ...base, viewRevision: 2, brief: null, currentDraft: null, refusal: 'unsupported', execution: 'idle', reply: { kind: 'hint', reason: 'not-understood', text: 'Not drafted.' } });
+    } })} />;
+}
+
+describe('the paused line is the one answer on every path that offers the engine (fix round 2)', () => {
+  it('editor tools offered: the paused line replaces the engine sentence, once, and Open in engine retries', async () => {
+    const onOpenEngine = vi.fn();
+    const mounted = render(<ToolsOffered paused onOpenEngine={onOpenEngine} />);
+    await send(mounted.container);
+    expect(onOpenEngine).not.toHaveBeenCalled();
+    expect(visibleOccurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+    expect(occurrences(ASK_COPY.engineReply)).toBe(0);
+    expect(occurrences('optional image engine')).toBe(0);
+    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(onOpenEngine).toHaveBeenCalledWith('rotate left');
+  });
+
+  it('editor tools offered, not paused: the engine sentence stays (control)', async () => {
+    const mounted = render(<ToolsOffered paused={false} onOpenEngine={vi.fn()} />);
+    await send(mounted.container);
+    expect(occurrences(ASK_COPY.engineReply)).toBeGreaterThan(0);
+    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+  });
+
+  it('a declined removal: the paused line once, and Open in engine retries with the words', async () => {
+    const onOpenEngine = vi.fn();
+    const mounted = render(<DeclinedRemoval paused onReviewDeclinedRemoval={vi.fn()} onOpenEngine={onOpenEngine} />);
+    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+    for (let i = 0; i < 6; i += 1) await act(async () => {});
+    expect(visibleOccurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(onOpenEngine).toHaveBeenCalledWith('Remove the red promotional text');
+  });
+
+  it('a declined removal, not paused: no paused line (control)', async () => {
+    const mounted = render(<DeclinedRemoval paused={false} onReviewDeclinedRemoval={vi.fn()} />);
+    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+    for (let i = 0; i < 6; i += 1) await act(async () => {});
+    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
   });
 });

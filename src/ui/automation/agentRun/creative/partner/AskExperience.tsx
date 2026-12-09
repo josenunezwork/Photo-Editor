@@ -512,6 +512,7 @@ export function AskExperience(props: AskExperienceProps) {
     && creativeAssignmentFollowUpV1(engineWords)?.kind !== 'undo'
     // The engine keeps the photo's size, so an extension is answered on the device only.
     && describeImageEngineFallbackPlan(engineWords)?.kind !== 'extension';
+  /** Ask's pause (the engine keeps failing): wherever Ask offers the engine, its one line is the paused line instead. */ const enginePausedLine = props.engineAutoOpenPaused === true && engineReply ? ENGINE_FAIL_FAST_COPY.paused : null; const engineReplyLine = enginePausedLine ?? ASK_COPY.engineReply;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -521,8 +522,7 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => {
     if (subjectBackgroundFailure || hasTools || retouchRequest || !engineReply || sendCount === 0 || openedEngineFor.current === sendCount) return;
     openedEngineFor.current = sendCount;
-    // Paused, the send is marked handled so a later recovery cannot fire it; Open in engine is the person's retry.
-    if (props.engineAutoOpenPaused === true) return;
+    if (props.engineAutoOpenPaused === true) return; // paused: marked handled so a recovery cannot fire it; Open in engine is the retry
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, retouchRequest, engineReply, engineWords, onOpenEngine, sendCount, props.engineAutoOpenPaused]);
   // Image-service starters are offered only when the engine says that route is available; absent its word, they
@@ -807,7 +807,7 @@ export function AskExperience(props: AskExperienceProps) {
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
-        canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
+        enginePausedLine === null && canOfferEngine && (enginePrompt.kind !== 'none' || engineReply || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? ASK_COPY.previousDraftStillReady
@@ -954,8 +954,8 @@ export function AskExperience(props: AskExperienceProps) {
   </div> : null;
   const retouchEngineAction = !retouchReply || props.engineSetupOpen ? null : enginePrompt.kind === 'full'
     ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button>
-    : engineOneLineLink ?? (engineReply ? <button type="button" className={ASK_CONTROL_CLASS}
-      onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button> : null);
+    : engineOneLineLink ?? (engineReply ? <>{enginePausedLine ? <p className="mb-2 text-[12px] leading-5 text-primary">{enginePausedLine}</p> : null}<button type="button" className={ASK_CONTROL_CLASS}
+      onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></> : null);
   // The on-device version keeps the way to the engine one step away, never in front of Keep.
   const substituteEngine = substituteDrafted && !kept && !undone && substituteFor
     ? onConnectEngine ? <button key="engine-connect-secondary" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine(substituteFor.request)}>{ASK_COPY.connectEngine}</button>
@@ -1132,10 +1132,10 @@ export function AskExperience(props: AskExperienceProps) {
     : kept ? status(ASK_ANNOUNCEMENT_COPY.committed, `kept-${replyRequestKey}`) : enginePrompt.kind === 'full' ? status(enginePrompt.message, `engine-disconnected-${replyRequestKey}`)
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? status(enginePrompt.linkLabel, `engine-disconnected-link-${replyRequestKey}`)
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? status(ASK_COPY.enginePromptForRequest(engineWords), `engine-setup-${replyRequestKey}`)
-    : engineReply ? status(props.engineAutoOpenPaused === true ? ENGINE_FAIL_FAST_COPY.paused : ASK_COPY.engineReply, `engine-${view.viewRevision.toString()}`)
+    : engineReply ? status(engineReplyLine, `engine-${view.viewRevision.toString()}`)
     : currentFailure ? status(currentFailure, currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`)
     : replacementNotice ? status(replacementNotice) : requestReply ? status(requestReply, `reply-${replyRequestKey}`)
-    : hasTools ? status(onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools) : showProgressive ? status(ASK_COPY.progressiveShown, progressive.displayId)
+    : hasTools ? status(onSendToEngine ? engineReplyLine : ASK_COPY.editorTools) : showProgressive ? status(ASK_COPY.progressiveShown, progressive.displayId)
     : view.announcement ? status(ASK_ANNOUNCEMENT_COPY[view.announcement.code], view.announcement.id) : null;
   // ASKTOUR2: a request that ended without a draft (a failure or refusal, or Stopped) is answered under its words, where
   // the working line stood; the band keeps the sentence for assistive technology and the composer's reason only.
@@ -1368,7 +1368,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive ? slots?.conversationNote : null}
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
-        {hasTools && engineReply && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
+        {hasTools && engineReply && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{engineReplyLine}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
           ranked={starterThumbnails?.ranked} looks={starterThumbnails?.looks} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} subjectStatus={starterThumbnails?.subjectStatus}

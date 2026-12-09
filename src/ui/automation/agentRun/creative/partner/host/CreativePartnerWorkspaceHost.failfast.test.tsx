@@ -13,7 +13,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/aut
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { ENGINE_FAIL_FAST_COPY, engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { GeneralImageTaskHostProps } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskHost';
@@ -255,5 +255,65 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     mount();
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+});
+
+describe('Every route to the engine gives the same answer while paused (fix round 2)', () => {
+  const occurrences = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
+  async function pausedAnswer(words: string) {
+    installSession();
+    generalImageSessionSetup.set(remembered);
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    pause();
+    mount();
+    await submit(words);
+    for (let i = 0; i < 2; i += 1) await act(async () => {});
+    expect(screen.queryByTestId('engine-task')).toBeNull();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    // The one paused line, and Open in engine as the only way on.
+    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+    expect(occurrences(ASK_COPY.engineReply)).toBe(0);
+    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    for (let i = 0; i < 4; i += 1) await act(async () => {});
+    return screen.getByTestId('engine-task');
+  }
+  async function unpausedSubmission(words: string) {
+    installSession();
+    generalImageSessionSetup.set(remembered);
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    const view = mount();
+    await submit(words);
+    for (let i = 0; i < 2; i += 1) await act(async () => {});
+    const express = screen.getByTestId('engine-task').dataset.express;
+    view.unmount();
+    cleanup();
+    return express;
+  }
+
+  it('a compound perspective request: the retry opens the review its unpaused send opens, never an express start', async () => {
+    const words = 'Straighten the verticals and crop to 1200 × 900';
+    expect(await unpausedSubmission(words)).toBe('false');
+    const task = await pausedAnswer(words);
+    expect(task.dataset.express).toBe('false');
+    expect(task.textContent).toBe(words);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('a glass realism request: the same line, and the retry opens the review its unpaused send opens', async () => {
+    const words = 'Make the glass look realistic';
+    expect(await unpausedSubmission(words)).toBe('false');
+    const task = await pausedAnswer(words);
+    expect(task.dataset.express).toBe('false');
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('an ordinary request: the same line, and the retry is the hand-off its unpaused send makes', async () => {
+    const words = 'Put it on a beach';
+    const unpaused = await unpausedSubmission(words);
+    const task = await pausedAnswer(words);
+    expect(task.dataset.express).toBe(unpaused);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
   });
 });

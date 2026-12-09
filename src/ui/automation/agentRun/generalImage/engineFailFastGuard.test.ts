@@ -40,7 +40,8 @@ describe('engineFailFastGuard store', () => {
   it('pauses after three recorded failures and notifies subscribers on each change', () => {
     const listener = vi.fn();
     const unsubscribe = engineFailFastGuard.subscribe(listener);
-    const now = Date.now();
+    // Stamps at or before now: a failure stamped in the future reads as a clock set back, which never pauses longer.
+    const now = Date.now() - 10;
     engineFailFastGuard.recordFailure(now);
     engineFailFastGuard.recordFailure(now + 1);
     expect(engineFailFastGuard.isPaused()).toBe(false);
@@ -157,9 +158,21 @@ describe('engineProviderOutcome (fix round 1)', () => {
   it('an on-device task with no model call is neither', () => {
     expect(engineProviderOutcome(view({ modelCalls: 0 }))).toBeNull();
   });
-  it('a follow-up pass the provider failed, showing the previous step as ready, is a failure', () => {
-    expect(engineProviderOutcome(view({ terminalReason: 'provider-unavailable' }))).toBe('failure');
+  it('a result on show after the provider failed (a kept best-effort draft, Original compared, a follow-up that fell back) is neither (fix round 2)', () => {
+    expect(engineProviderOutcome(view({ terminalReason: 'provider-unavailable' }))).toBeNull();
+    expect(engineProviderOutcome(view({ phase: 'published', terminalReason: 'provider-unavailable' }))).toBeNull();
     expect(engineProviderOutcome(view({ terminalReason: 'provider-unavailable', modelRefusalCause: 'allowance-exhausted' }))).toBeNull();
+  });
+  it('says failure exactly when isEngineProviderFailure does, for every phase, result and reason (fix round 2)', () => {
+    const phases = ['idle', 'planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'expired', 'stopped', 'held', 'failed', 'publishing', 'published'] as const;
+    const reasons = ['provider-unavailable', 'accepted', 'source-changed', null] as const;
+    let checked = 0;
+    for (const phase of phases) for (const candidates of [[], [{ id: 'c1' }]]) for (const steps of [[], [{}]]) for (const terminalReason of reasons) {
+      const each = view({ phase, candidates, steps, terminalReason } as unknown as Partial<GeneralImageTaskView>);
+      expect(engineProviderOutcome(each) === 'failure').toBe(isEngineProviderFailure(each));
+      checked += 1;
+    }
+    expect(checked).toBe(224);
   });
   it('running, stopped or no view is neither', () => {
     expect(engineProviderOutcome(view({ phase: 'planning', terminalReason: null }))).toBeNull();

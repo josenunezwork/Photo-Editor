@@ -1,20 +1,26 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSyncExternalStore } from 'react';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
   type GeneralImageCandidate,
   type GeneralImageTaskController,
   type GeneralImageTaskView,
+  type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { engineFailFastGuard } from './engineFailFastGuard';
+import { ENGINE_FAIL_FAST, engineFailFastGuard } from './engineFailFastGuard';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
@@ -179,6 +185,10 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     const session = generalImageFollowups(followup)!;
     await act(async () => { await session.send('Make the shadow softer'); });
 
+    // Fix round 2: the fallback shows a result, so it is neither outcome (one definition of a provider failure); what
+    // matters is that no success erased the two failures already counted, so the next failure pauses.
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    engineFailFastGuard.recordFailure();
     expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
@@ -284,5 +294,144 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     engineFailFastGuard.recordFailure();
     await startOne(async () => { throw new Error('worker down'); });
     expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+});
+
+describe('a task that delivered a keepable candidate is never a provider failure (fix round 2, carbon finding 2)', () => {
+  const twoFailures = () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  };
+  async function pairAndStart(controller: GeneralImageTaskController, goal: string) {
+    const pairWorker = vi.fn(async () => ({ controller, status: policyWorker }));
+    render(
+      <TooltipProvider>
+        <GeneralImageTaskPanel initialGoal={goal} onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => wide)}
+          captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 's1', asset: wide }))} />
+      </TooltipProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(pairWorker).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.start })); });
+  }
+  const policyWorker: GeneralImageWorkerStatus = { ...worker, model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelRouting: GENERAL_IMAGE_TEST_POLICY };
+  const wide: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', ...encodeGeneralImagePixels(4, 1, new Uint8Array([60, 70, 80, 255, 60, 70, 80, 255, 60, 70, 80, 255, 60, 70, 80, 255]))! };
+  beforeEach(() => { act(() => useEditorStore.setState({ document: { ...createBlankDocument(4, 1, 'Photo'), id: 'doc' } })); });
+
+  it('keeping a best-effort partial candidate (published, provider-unavailable) does not count a failure', async () => {
+    const port: GeneralImageWorkerPort = {
+      status: vi.fn(async () => policyWorker),
+      propose: vi.fn(async request => generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Brighten it.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1.0 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Brighten it.',
+      })),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const controller = createGeneralImageTaskController(port, {
+      capture: vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 's1', asset: wide })),
+      publish: vi.fn(async ({ binding, form }) => ({ status: 'published' as const, binding, form, historyEntryId: 'h1', layerId: 'layer-1', sourceKey: 's2' })),
+    }, { yieldAfterDraft: async () => { throw new GeneralImageModelTurnError('model-provider-unavailable'); } });
+    twoFailures();
+    await pairAndStart(controller, 'Put the product on a marble table');
+    await waitFor(() => expect(controller.getSnapshot().phase).toBe('partial'));
+    expect(controller.getSnapshot().candidates.length).toBeGreaterThan(0);
+    expect(controller.getSnapshot().terminalReason).toBe('provider-unavailable');
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    await act(async () => { await controller.keep('human'); });
+    expect(controller.getSnapshot().phase).toBe('published');
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('comparing Original on a follow-up session whose pass delivered a best-effort candidate does not count a failure', async () => {
+    const child = childController(async setView => {
+      setView({ ...idle, taskId: 'task-partial-1', assignmentId: 'assign-1', phase: 'partial', terminalReason: 'provider-unavailable', source: wide,
+        candidates: [candidate], selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id, modelCalls: 2 });
+    });
+    const followup = createGeneralImageFollowupController(() => child,
+      { capture: vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: wide })) } as never);
+    twoFailures();
+    await pairAndStart(followup, 'Make it warmer');
+    await waitFor(() => expect(followup.getSnapshot().phase).toBe('partial'));
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    await act(async () => { generalImageFollowups(followup)!.select(0); });
+    expect(followup.getSnapshot().phase).toBe('ready');
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+});
+
+describe('readers see the pause lift however the timer runs (fix round 2, carbon finding 3)', () => {
+  function Reader() {
+    const paused = useSyncExternalStore(engineFailFastGuard.subscribe, engineFailFastGuard.isPaused, engineFailFastGuard.isPaused);
+    return <div data-testid="paused">{String(paused)}</div>;
+  }
+
+  it('lifts for a reader when the timer fires a moment before the wall clock reaches the end', () => {
+    vi.useFakeTimers();
+    const start = 1_000_000;
+    vi.setSystemTime(start);
+    render(<Reader />);
+    act(() => { engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); });
+    expect(screen.getByTestId('paused').textContent).toBe('true');
+    let now = start + ENGINE_FAIL_FAST.pauseMs - 1;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    act(() => { vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs); });
+    now = start + ENGINE_FAIL_FAST.pauseMs + 5;
+    act(() => { vi.advanceTimersByTime(10); });
+    clock.mockRestore();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(screen.getByTestId('paused').textContent).toBe('false');
+  });
+
+  it('a wall clock set back an hour does not stretch the pause past a minute', () => {
+    vi.useFakeTimers();
+    const start = 5_000_000_000;
+    vi.setSystemTime(start);
+    render(<Reader />);
+    act(() => { engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); });
+    expect(screen.getByTestId('paused').textContent).toBe('true');
+    let now = start - 60 * 60_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    act(() => { vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs + 10); now += ENGINE_FAIL_FAST.pauseMs + 10; });
+    clock.mockRestore();
+    expect(screen.getByTestId('paused').textContent).toBe('false');
+  });
+
+  it('after a sleep longer than the pause, a reader lifts as soon as the timer runs', () => {
+    vi.useFakeTimers();
+    const start = 2_000_000;
+    vi.setSystemTime(start);
+    render(<Reader />);
+    act(() => { engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); });
+    // The machine sleeps: the wall clock jumps ten minutes, the timer has not run yet.
+    vi.setSystemTime(start + 10 * 60_000);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    act(() => { vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs); });
+    expect(screen.getByTestId('paused').textContent).toBe('false');
+  });
+
+  it('overlapping failures keep one timer, set from the newest, and the reader lifts once a minute after it', () => {
+    vi.useFakeTimers();
+    const start = 3_000_000;
+    vi.setSystemTime(start);
+    render(<Reader />);
+    act(() => { engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); });
+    act(() => { vi.advanceTimersByTime(30_000); engineFailFastGuard.recordFailure(); });
+    act(() => { vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs - 30_000 + 1); });
+    expect(screen.getByTestId('paused').textContent).toBe('true');
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(screen.getByTestId('paused').textContent).toBe('false');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
