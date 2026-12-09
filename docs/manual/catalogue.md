@@ -56,11 +56,24 @@ by design: this fallback keeps 2000 px, while `audit-set` derives its size from 
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
 The Look must use `logos: remove`. Neither stage calls a provider.
 
+A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
+fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
+held. The smaller frame's shorter edge must be at least 1000 px, the marketplace zoom minimum; a photo below
+that stays held as `source-too-small` with the factor it needs. Its `report.json` row carries
+`smaller: { width, height, note }` (for example `released at 1200x1200, smaller than the 2000x2000 frame: source
+too small`). A source at least as large as the frame whose product is too small to enlarge is kept at native scale
+in the full frame instead (`released in the 1000x1000 frame at native scale, not enlarged (product spans 53% of
+it): source too small`). The top-level `releasedSmaller` counts both kinds, and the summary line says how many. Output names
+and folders are unchanged. `--no-smaller` holds them instead, as before; a resumed run keeps the setting it
+started with.
+
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
 released paths relative to the output directory, original stage reasons, holds grouped by the check
 that held them (including `room-scene` and `source-too-small`; measured details stay in each row's
-reasons), and `logo kept: removal unsafe` advisories. Reason groups can overlap; use the top-level `held` count for the number of held photos. Originals with Prepare errors
+reasons), and `logo kept: removal unsafe` advisories. A photo that needs a larger original is listed only under
+`source-too-small`, and a room scene Method read as a busy scene only under `room-scene`; other groups can overlap,
+so use the top-level `held` count for the number of held photos. Originals with Prepare errors
 stay held. Method sees only held originals that Prepare has not already released.
 
 Rerun the same command to resume. It checks the original file hashes and Look before reusing the
