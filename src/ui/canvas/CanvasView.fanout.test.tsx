@@ -7,7 +7,7 @@
  */
 import { act, cleanup, render } from '@testing-library/react';
 import { useCallback } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
