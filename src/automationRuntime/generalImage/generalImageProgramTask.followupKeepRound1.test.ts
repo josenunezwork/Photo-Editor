@@ -75,7 +75,6 @@ function followupFixture() {
 
 // Not a parametric nudge (those run at 0 model calls): this needs a model diff turn.
 const FOLLOW_UP = 'Add a soft vignette around the edges';
-const failures = ['invalid-json', 'provider-unavailable', 'admission-refused'] as const;
 
 
 describe('a failed follow-up restores the draft selected now, not the one selected at its start', () => {
@@ -128,7 +127,7 @@ describe('a failed follow-up restores the draft selected now, not the one select
       f.control.holdReview = new Promise<void>(resolve => { release = resolve; });
       const sent = owner.correct(FOLLOW_UP);
       await vi.waitFor(() => expect(owner.getSnapshot().candidates.length).toBe(2));
-      const steer = owner.steer('Make the glow stronger at the top');
+      owner.steer('Make the glow stronger at the top');
       f.control.failure = 'provider-unavailable';
       f.control.holdReview = null;
       release();
@@ -136,7 +135,6 @@ describe('a failed follow-up restores the draft selected now, not the one select
       await vi.waitFor(() => expect(['ready', 'partial', 'failed', 'unsupported', 'stopped']).toContain(owner.getSnapshot().phase));
       const after = owner.getSnapshot();
       const selected = after.candidates.find(c => c.id === after.selectedCandidateId);
-      const outer = f.controller.getSnapshot();
       expect(after.phase === 'ready' && after.terminalReason === 'accepted' ? selected?.review : 'accepted').toBe('accepted');
       expect(after.delivery?.candidateId ?? after.selectedCandidateId).toBe(after.selectedCandidateId);
     } finally { f.controller.dispose(); }
