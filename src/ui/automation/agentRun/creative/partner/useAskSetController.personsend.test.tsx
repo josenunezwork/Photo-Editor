@@ -1,24 +1,16 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createBlankDocument } from '@/model/Document';
-import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
-import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
-import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
 const segmentation = vi.hoisted(() => ({

@@ -140,7 +140,7 @@ it('1. SPEND-CAP: retry after allowance exhaustion must not mint a fresh full-al
     status: vi.fn(async () => workerStatus),
     deliveryGateStatus: vi.fn(async () => null),
     spendLedger: vi.fn(async (assignmentId: string | null) => {
-      if (!assignmentId) throw new Error("Expected assignment");
+      if (!assignmentId) throw new Error('Expected assignment');
       const settled = settledByAssignment.get(assignmentId) ?? 0;
       const remaining = Math.max(0, capMicros - settled);
       const assignment = {
@@ -616,7 +616,7 @@ function planningWorker(assignmentIds: string[]): GeneralImageWorkerPort {
     status: vi.fn(async () => workerStatus),
     deliveryGateStatus: vi.fn(async () => null),
     spendLedger: vi.fn(async (assignmentId: string | null) => {
-      if (!assignmentId) throw new Error("Expected assignment");
+      if (!assignmentId) throw new Error('Expected assignment');
       if (!assignmentIds.includes(assignmentId)) assignmentIds.push(assignmentId);
       const assignment = {
         assignmentId, allowanceMicros: 0, modelAllowanceMicros: 1_000_000, totalAllowanceMicros: 1_000_000,
