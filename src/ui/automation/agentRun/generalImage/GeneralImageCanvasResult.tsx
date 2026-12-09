@@ -152,6 +152,7 @@ export type GeneralImageCanvasView = Readonly<{ candidateId: string; comparing: 
 
 type LoupeState = Readonly<{ open: boolean; mode: LoupeViewMode }>;
 const CLOSED_LOUPE: LoupeState = { open: false, mode: 'after' };
+const defaultCanvasView = (candidateId: string): GeneralImageCanvasView => ({ candidateId, comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
 export function generalImageCanvasResultFrame(viewport: Readonly<{ zoom: number; panX: number; panY: number }>, size: Readonly<{ width: number; height: number }>) {
@@ -555,8 +556,9 @@ function GeneralImageCanvasLoupe({
   beforeHeld,
   popoverPositionClass,
   closeRef,
-  initial,
-  onStateChange,
+  open,
+  mode,
+  onChange,
 }: Readonly<{
   source: GeneralImagePixels;
   candidate: GeneralImagePixels;
@@ -565,36 +567,39 @@ function GeneralImageCanvasLoupe({
   beforeHeld: boolean;
   popoverPositionClass: string;
   closeRef: MutableRefObject<(() => boolean) | null>;
-  /** Where the loupe starts; it mounts with the bar, after the draft decodes, so the owner keeps this until reported. */
-  initial: LoupeState | null;
-  /** `now` marks a close the host must hear before the next key arrives (a second Escape discards at once). */
-  onStateChange: (state: LoupeState, now?: boolean) => void;
+  /** The owner holds open and mode, so the view it snapshots for Undo is never behind what is on screen. */
+  open: boolean;
+  mode: LoupeViewMode;
+  /** Called inside the event that changes the loupe, never from an effect: a second key may discard before effects run. */
+  onChange: (state: LoupeState) => void;
 }>) {
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(initial?.open ?? false);
+  // Refs, so two events in one tick each see the change the first one made.
   const openRef = useRef(open);
   openRef.current = open;
-  const [mode, setMode] = useState<LoupeViewMode>(initial?.mode ?? 'after');
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  const stateChange = useRef(onStateChange);
-  stateChange.current = onStateChange;
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const change = (next: LoupeState) => {
+    openRef.current = next.open;
+    modeRef.current = next.mode;
+    changeRef.current(next);
+  };
+  const setOpen = (next: boolean) => change({ open: next, mode: modeRef.current });
+  const setMode = (next: LoupeViewMode) => change({ open: openRef.current, mode: next });
   // The review keys read this when Escape arrives from anywhere in Ask, so the loupe closes before the draft is discarded.
   useEffect(() => {
     const close = () => {
       if (!openRef.current) return false;
       openRef.current = false;
-      setOpen(false);
-      stateChange.current({ open: false, mode: modeRef.current }, true);
+      changeRef.current({ open: false, mode: modeRef.current });
       return true;
     };
     closeRef.current = close;
     return () => { if (closeRef.current === close) closeRef.current = null; };
   }, [closeRef]);
-  useEffect(() => { stateChange.current({ open, mode }); }, [open, mode]);
-  // Unmounting forgets the loupe (it remounts closed), so the owner hears that too.
-  useEffect(() => () => stateChange.current(CLOSED_LOUPE), []);
   const [snapshot, setSnapshot] = useState<CanvasLoupeUrls | null>(null);
   const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
   useEffect(() => {
@@ -645,10 +650,10 @@ function GeneralImageCanvasLoupe({
       aria-label={COPY.loupeOpen}
       aria-pressed={open}
       aria-controls={id}
-      onClick={() => setOpen(value => !value)}
+      onClick={() => setOpen(!openRef.current)}
       onKeyDown={event => {
         // A click leaves focus here, so Escape from the button belongs to the open loupe, never to Discard.
-        if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (!openRef.current || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
@@ -776,27 +781,31 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
   const [split, setSplit] = useState(seed?.split ?? 0);
   const [comparing, setComparing] = useState(seed?.comparing ?? false);
-  const [loupe, setLoupe] = useState<LoupeState>(() => seed ? { open: seed.loupeOpen, mode: seed.loupeMode } : CLOSED_LOUPE);
-  const [loupeSeed, setLoupeSeed] = useState<LoupeState | null>(() => seed ? { open: seed.loupeOpen, mode: seed.loupeMode } : null);
+  // The loupe is tagged with its draft, so it is never drawn open over another one, even for the render before a reset.
+  const [loupe, setLoupe] = useState<LoupeState & Readonly<{ candidateId: string }>>(() => seed
+    ? { candidateId: seed.candidateId, open: seed.loupeOpen, mode: seed.loupeMode }
+    : { candidateId, ...CLOSED_LOUPE });
+  // The one record of what is on the photo (Compare, split, loupe, and the draft they belong to). Every change writes it
+  // inside the event or layout pass that makes it and tells the host at once, so a Discard in the next event snapshots
+  // the view as shown. While a swap decodes it is still the shown draft's; before the first paint, the seed's or defaults.
   const viewChange = useRef(onViewChange);
   viewChange.current = onViewChange;
-  const reportedView = useRef<GeneralImageCanvasView | null>(null);
-  const reportView = (next: GeneralImageCanvasView) => {
-    reportedView.current = next;
+  const viewRef = useRef<GeneralImageCanvasView>(seed ?? defaultCanvasView(candidateId));
+  const updateView = (patch: Partial<GeneralImageCanvasView>) => {
+    const next = { ...viewRef.current, ...patch };
+    const previous = viewRef.current;
+    if (next.candidateId === previous.candidateId && next.comparing === previous.comparing && next.split === previous.split
+      && next.loupeOpen === previous.loupeOpen && next.loupeMode === previous.loupeMode) return;
+    viewRef.current = next;
     viewChange.current?.(next);
   };
-  const reportLoupe = (next: LoupeState, now = false) => {
-    setLoupeSeed(null);
-    setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : next);
-    // A close by the review keys reaches the host at once: a second Escape may discard before any effect runs.
-    if (now && reportedView.current) reportView({ ...reportedView.current, loupeOpen: next.open, loupeMode: next.mode });
+  useLayoutEffect(() => { viewChange.current?.(viewRef.current); }, []);
+  const changeLoupe = (next: LoupeState) => {
+    const draftId = viewRef.current.candidateId;
+    setLoupe(previous => previous.candidateId === draftId && previous.open === next.open && previous.mode === next.mode
+      ? previous : { candidateId: draftId, ...next });
+    updateView({ loupeOpen: next.open, loupeMode: next.mode });
   };
-  // Compare, the split and the loupe belong to the picture on the photo. While a swap decodes they are still the shown
-  // draft's (they reset when the next one paints), and before the first paint they are the seed's or the defaults.
-  const viewCandidateId = displayed?.candidateId ?? seed?.candidateId ?? candidateId;
-  useEffect(() => {
-    reportView({ candidateId: viewCandidateId, comparing, split, loupeOpen: loupe.open, loupeMode: loupe.mode });
-  }, [viewCandidateId, comparing, split, loupe]);
   const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
   const before = beforeHold !== null;
   // The button can lose focus while H is still held, so only the input that started Before can release it.
@@ -829,20 +838,22 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     return () => window.clearTimeout(timer);
   }, [keeping]);
   useLayoutEffect(() => {
+    if (!displayed) return;
     // A seeded view survives the seeded draft's first decode; any other picture starts clean, as before.
-    if (seededFor.current !== null) {
-      if (!displayed) return;
-      const seededPicture = seededFor.current === displayed.candidateId;
-      seededFor.current = null;
-      if (seededPicture) return;
-      // Another draft painted first: the seeded loupe was never shown, so it is dropped with the rest of the seed.
-      setLoupeSeed(null);
-      setLoupe(CLOSED_LOUPE);
-    }
+    const seededPicture = seededFor.current === displayed.candidateId;
+    seededFor.current = null;
+    if (seededPicture) return;
     setSplit(0);
     setComparing(false);
     setBeforeHold(null);
     setChoosingReason(false);
+    if (displayed.candidateId === viewRef.current.candidateId) {
+      updateView({ comparing: false, split: 0 });
+      return;
+    }
+    // Another draft: its loupe starts closed, whether or not the last one's loupe was ever mounted (narrow window, no source).
+    setLoupe({ candidateId: displayed.candidateId, ...CLOSED_LOUPE });
+    updateView(defaultCanvasView(displayed.candidateId));
   }, [displayed]);
   useLayoutEffect(() => {
     if (!displayed) return undefined;
@@ -886,6 +897,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   }, [presented, swapPending]);
   const showControls = presented && controlsOnPhoto;
   const canReview = showControls && !swapPending;
+  // A loupe taken off the photo (narrow window, no source) is forgotten, as it always was: it comes back closed.
+  const loupeMounted = showControls && loupeSource !== null;
+  const loupeWasMounted = useRef(loupeMounted);
+  useLayoutEffect(() => {
+    if (loupeWasMounted.current && !loupeMounted) changeLoupe(CLOSED_LOUPE);
+    loupeWasMounted.current = loupeMounted;
+  }, [loupeMounted]);
   useImperativeHandle(reviewRef, () => showControls && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held), closeLoupe: () => closeLoupeRef.current?.() ?? false }
     : null);
@@ -963,7 +981,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
-      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} /></> : null}
+      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => { const next = Number(event.target.value); setSplit(next); updateView({ split: next }); }} /></> : null}
     </div>
     {showKeepProgress ? <div data-general-image-keep-progress="true" className="pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
@@ -1048,7 +1066,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button></Tooltip>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { const next = !viewRef.current.comparing; setRevealState('settled'); setComparing(next); setSplit(0); updateView({ comparing: next, split: 0 }); }}>{COPY.compare}</button>
         {loupeSource ? <GeneralImageCanvasLoupe
           source={loupeSource}
           candidate={pixels}
@@ -1057,8 +1075,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           beforeHeld={before}
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
-          initial={seed && shown?.candidateId === seed.candidateId ? loupeSeed : null}
-          onStateChange={reportLoupe}
+          open={loupe.open && loupe.candidateId === shown?.candidateId}
+          mode={loupe.candidateId === shown?.candidateId ? loupe.mode : CLOSED_LOUPE.mode}
+          onChange={changeLoupe}
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}

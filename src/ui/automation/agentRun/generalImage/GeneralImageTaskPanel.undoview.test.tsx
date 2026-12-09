@@ -208,4 +208,81 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(splitValue(restored)).toBe('35');
     expect(loupe()).toBeNull();
   });
+  // Fix round 3: the view snapshot is synchronous and single-sourced (reviewer reproductions, agy-neon round 3).
+  it('Escape on Before, then Escape on the 1:1 toggle discards; Undo keeps the loupe closed', async () => {
+    await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    const beforeButton = within(loupe()!).getByRole('button', { name: CANVAS_COPY.loupeBefore });
+    beforeButton.focus();
+    const scope = globalThis as Record<string, unknown>;
+    const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT;
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      // Real discrete events: each key commits on its own, and no passive effect is flushed for the host in between.
+      beforeButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      expect(document.activeElement?.getAttribute('data-general-image-loupe-toggle')).toBe('true');
+      (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    await act(async () => {});
+    expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    const restored = await layerFor(draft.id);
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
+    expect(splitValue(restored)).toBe('35');
+    expect(loupe()).toBeNull();
+  });
+
+  it('closing the loupe with its close button and Discard in one act restores with the loupe closed', async () => {
+    await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    const closeButton = within(loupe()!).getByRole('button', { name: CANVAS_COPY.loupeClose });
+    const discardButton = within(layer).getByRole('button', { name: CANVAS_COPY.discard });
+    act(() => {
+      closeButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      discardButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    const restored = await layerFor(draft.id);
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
+    expect(loupe()).toBeNull();
+  });
+
+  it('a seeded loupe never shown (narrow window) is not carried onto the next draft', async () => {
+    let wide = true;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
+      get matches() { return media === '(min-width: 1024px)' ? wide : false; },
+      media, onchange: null,
+      addEventListener: (_: string, listener: () => void) => { if (media === '(min-width: 1024px)') listeners.add(listener); },
+      removeEventListener: (_: string, listener: () => void) => { listeners.delete(listener); },
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    const resize = (next: boolean) => act(() => { wide = next; listeners.forEach(listener => listener()); });
+    const task = await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+    resize(false);
+    // Undo on a narrow window: candidate-1 paints with its seeded loupe, but the controls (and the loupe) stay off the photo.
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(workspace.querySelector(`[data-general-image-canvas-result="${draft.id}"]`)).not.toBeNull());
+    expect(loupe()).toBeNull();
+    act(() => task.setView({ ...ready, selectedCandidateId: second.id }));
+    await waitFor(() => expect(workspace.querySelector(`[data-general-image-canvas-result="${second.id}"]`)).not.toBeNull());
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(workspace.querySelector(`[data-general-image-canvas-result="${second.id}"]`)).not.toBeNull());
+    resize(true);
+    const restored = await layerFor(second.id);
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
+    expect(loupe()).toBeNull();
+  });
 });

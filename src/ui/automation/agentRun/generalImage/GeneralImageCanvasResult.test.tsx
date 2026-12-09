@@ -824,6 +824,58 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
   });
 });
 
+describe('GeneralImageCanvasResult view snapshot is synchronous (u-undoview round 3)', () => {
+  const loupeSource = { width: 2, height: 1, rgbaBase64: 'AQID/wECAw8=' };
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('drops a seeded loupe that never mounted (narrow window) when another draft paints', () => {
+    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({ matches: false, media, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn() })));
+    const onViewChange = vi.fn();
+    const { props, view } = show({ loupeSource, onViewChange, initialView: { candidateId: 'candidate-1', comparing: true, split: 40, loupeOpen: true, loupeMode: 'before' } });
+    view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+    expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-2', comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
+  });
+
+  it('reports each loupe change inside the event that makes it, before any effect runs', () => {
+    const onViewChange = vi.fn();
+    show({ loupeSource, onViewChange });
+    const toggle = screen.getByRole('button', { name: COPY.loupeOpen });
+    act(() => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: true, loupeMode: 'after' }));
+    });
+    const popover = workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]')!;
+    act(() => {
+      within(popover).getByRole('button', { name: COPY.loupeBefore }).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: true, loupeMode: 'before' }));
+    });
+    act(() => {
+      popover.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false, loupeMode: 'before' }));
+    });
+    act(() => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: true }));
+    });
+    act(() => {
+      toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
+    });
+    act(() => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    act(() => {
+      within(workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]')!).getByRole('button', { name: COPY.loupeClose })
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
+    });
+    act(() => {
+      screen.getByRole('button', { name: COPY.compare }).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ comparing: true, split: 0 }));
+    });
+  });
+});
+
 describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () => {
   it('a held Keep names its reason in its description, and Keep and Discard stay the same elements as they grey out', () => {
     const reason = 'This draft did not pass its check.';
