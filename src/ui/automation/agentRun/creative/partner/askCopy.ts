@@ -28,6 +28,10 @@ function withArticle(noun: string): string {
 }
 
 export const ASK_COPY = Object.freeze({
+  /** Chip title for engine starters while the image route is open: the engine may finish them without an image call. */
+  starterMayUsePaid: 'May use paid image generation',
+  /** Chip title for starters that always use the image service. */
+  starterUsesPaid: 'Uses paid image generation',
   photoEditsOnly: 'I can help with photo edits.',
   requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
   previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',

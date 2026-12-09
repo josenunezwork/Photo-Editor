@@ -544,6 +544,8 @@ export function AskExperience(props: AskExperienceProps) {
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
   const onDeviceStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS, ...ASK_SUBJECT_STARTERS, ...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS,
     ...ASK_REFUSAL_EXAMPLE_STARTERS['whole-photo'], ...ASK_REFUSAL_EXAMPLE_STARTERS.area].map(starter => starter.id));
+  // An engine chip may spend on the paid image service once the route is open; an unknown or blocked route shows no badge.
+  const starterMayPaid = (starter: AskStarter) => !onDeviceStarterIds.has(starter.id) && props.imageRouteAvailable === true;
   const starterTimer = useRef<number | null>(null);
   const activeStarter = useRef<string | null>(null);
   const cancelStarterHover = () => { if (starterTimer.current !== null) { window.cancelAnimationFrame(starterTimer.current); starterTimer.current = null; } };
@@ -592,9 +594,9 @@ export function AskExperience(props: AskExperienceProps) {
   }, [starterThumbnails, endStarterAudition]);
   const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
-    title={starter.paid ? 'Uses paid image generation' : undefined}
+    title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
-    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? starter.label : <><span aria-hidden="true" className="mr-1">{ASK_ENGINE_GLYPH}</span>{starter.label}{starter.paid ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
+    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? starter.label : <><span aria-hidden="true" className="mr-1">{ASK_ENGINE_GLYPH}</span>{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
   const starterTileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     if (starterThumbnails?.looks[starter.text] === null) return null;
     return <button type="button" key={starter.id} className={ASK_STARTER_TILE_CLASS}

@@ -2264,10 +2264,28 @@ describe('starting point honesty', () => {
     expect(engine.length).toBeGreaterThan(0);
     for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
     expect(chips.filter(chip => chip.getAttribute('data-ask-starter') === 'on-device').some(chip => chip.textContent?.includes('✦'))).toBe(false);
-    expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(ASK_ENGINE_STARTERS.length + ASK_IMAGE_STARTERS.length);
+    for (const id of ['white-background', 'contact-shadow', 'recolor']) {
+      const chip = engine.find(c => c.textContent?.includes(ASK_ENGINE_STARTERS.find(s => s.id === id)!.label));
+      expect(chip?.querySelector('[data-ask-starter-paid]')).not.toBeNull();
+      expect(chip?.getAttribute('title')).toBe(ASK_COPY.starterMayUsePaid);
+    }
+    expect(engine.find(c => c.textContent?.includes('Remove'))?.getAttribute('title')).toBe('Uses paid image generation');
     const labels = chips.map(chip => chip.textContent?.replace('✦', '').replace(/Paid$/u, '').trim().toLowerCase());
     expect(new Set(labels).size).toBe(labels.length);
   });
+});
+
+it('shows no Paid badge on engine chips when the image route is unknown or blocked', () => {
+  for (const imageRouteAvailable of [undefined, false]) {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const { unmount } = render(<AskExperience {...props({ view, engineConnected: true, onOpenEngineStarter: vi.fn(), onSendToEngine: vi.fn(), imageRouteAvailable })} />);
+    const engine = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-starter="engine"]'));
+    expect(engine.length).toBeGreaterThan(0);
+    for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
+    expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(0);
+    unmount();
+  }
 });
 
 it('says what the engine does next and Docker before setup, as a secondary button', () => {
