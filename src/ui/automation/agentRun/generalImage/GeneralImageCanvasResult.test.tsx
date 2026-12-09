@@ -648,6 +648,8 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
 
   // Adversarial check: unverified draft must NOT render the zero-outside badge.
   // A pointer run's verified line names the engine's own edit, not the person's mark.
+  // Unmount the badge first so the next hover is a fresh one (Radix opens a trigger once per pointer visit).
+  view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedTitle="Removed the cable. 0 pixels changed outside that edit." />);
   expect(await tipOf(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')!)).toBe('Removed the cable. 0 pixels changed outside that edit.');
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
