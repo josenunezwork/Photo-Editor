@@ -59,4 +59,43 @@ describe('compareReviewerDecidedPaidVerdicts', () => {
     const same = verdictOf([f('surface', 'major')], 'patch-inpaint');
     expect(compareReviewerDecidedPaidVerdicts(same, same)).toBe(0);
   });
+
+  // Post-check g-reviewerpath (2026-12-09): three ordering gaps reproduced at $0, plus two cheap low findings.
+  it('M1: a critical gating finding on the paid draft keeps the local draft even against three advisory majors', () => {
+    const paid = verdictOf([f('surface', 'critical')], 'patch-generative');
+    const local = verdictOf([f('edit-effect', 'major'), f('edit-effect', 'major'), f('seam', 'major')], 'patch-inpaint');
+    expect(gating(paid)).toBe(1);
+    expect(compareReviewerDecidedPaidVerdicts(paid, local)).toBeGreaterThan(0);
+  });
+
+  it('M2: a paid draft the critic fails on intent loses to a local draft with only surface majors', () => {
+    const paid = verdictOf([f('intent', 'major')], 'patch-generative');
+    const local = verdictOf([f('surface', 'major'), f('surface', 'major')], 'patch-inpaint');
+    expect(compareReviewerDecidedPaidVerdicts(paid, local)).toBeGreaterThan(0);
+  });
+
+  it('M3: protected detail is compared by findingId, not by count', () => {
+    const detail = (findingId: string, severity: 'minor' | 'major'): Doubt => ({ findingId, layerId: 'remove-cable', primitive: 'protected-detail',
+      about: 'what', from: 'review', gating: false, box: null, severity, note: findingId });
+    const local: Verdict = { state: 'look', doubts: [detail('d-local', 'major'), verdictOf([f('edit-effect', 'major')], 'patch-inpaint').doubts[0]!] };
+    const fresh: Verdict = { state: 'look', doubts: [detail('d-paid', 'minor'), verdictOf([f('surface', 'minor')], 'patch-generative').doubts[0]!] };
+    expect(compareReviewerDecidedPaidVerdicts(fresh, local)).toBeGreaterThan(0);
+    // The same finding carried over from the local draft is not new: the critic's reading decides.
+    const carried: Verdict = { state: 'look', doubts: [detail('d-local', 'minor'), verdictOf([f('surface', 'minor')], 'patch-generative').doubts[0]!] };
+    expect(compareReviewerDecidedPaidVerdicts(carried, local)).toBeLessThan(0);
+  });
+
+  it('L1: a paid draft made partial by cannot-meet loses even with a lighter reading', () => {
+    const paid = synthesizeVerdict({ measuredDoubts: [], cannotMeet: true, calibration: CALIBRATED_PRIMITIVE_CALIBRATION,
+      reviewDoubts: reviewFindingsToDoubts([f('seam', 'minor')], { 'remove-cable': 'patch-generative' }, CALIBRATED_PRIMITIVE_CALIBRATION) });
+    expect([paid.state, gating(paid)]).toEqual(['partial', 0]);
+    expect(compareReviewerDecidedPaidVerdicts(paid, SHORT2_LOCAL)).toBeGreaterThan(0);
+  });
+
+  it('L2: an advisory measured note without a severity weighs as minor, not major', () => {
+    const paid = verdictOf([f('surface', 'major')], 'patch-generative');
+    const note: Doubt = { layerId: 'remove-cable', primitive: 'seam', about: 'what', from: 'measured', gating: false, box: null, note: 'measured note' };
+    const local = verdictOf([f('surface', 'minor')], 'patch-inpaint', [note]);
+    expect(compareReviewerDecidedPaidVerdicts(paid, local)).toBeGreaterThan(0);
+  });
 });
