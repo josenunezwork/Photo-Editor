@@ -2694,6 +2694,11 @@ export function useAskSetController(options: {
   }, [commitTiles, isTileFrozen]);
 
   const toggleSkipTile = useCallback((tileId: string) => {
+    // Including a skipped queued photo puts it back in the engine queue: the bar offers Run again, as
+    // queueTileForEngine does. Not while a run dispatches or the photo's task is open (the photo is held then).
+    const before = tilesRef.current.find(tile => tile.id === tileId);
+    const requeued = before?.skipped === true && before.status === 'needs-engine' && !isTileFrozen(tileId)
+      && !engineRunActiveRef.current && !internalMapRef.current.get(tileId)?.engineController;
     commitTiles(current =>
       current.map(tile => {
         if (tile.id !== tileId || isTileFrozen(tile.id)) return tile;
@@ -2714,6 +2719,7 @@ export function useAskSetController(options: {
         };
       }),
     );
+    if (requeued) setEngineStarted(false);
   }, [commitTiles, isTileFrozen]);
 
   /** Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. */
@@ -3162,10 +3168,11 @@ export function useAskSetController(options: {
       const matchedTiles = tilesRef.current.filter(t => ordSet.has(t.ordinal));
       const { action } = resolved;
 
+      // Same rule as toggleSkipTile: a queued photo cannot leave or rejoin the queue while a run dispatches or its task is open.
+      const engineLocked = (tile: AskSetTileView) =>
+        tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
+
       if (action.type === 'skip') {
-        // Same rule as toggleSkipTile: a queued photo cannot leave the queue while a run dispatches or its task is open.
-        const engineLocked = (tile: AskSetTileView) =>
-          tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
         const canSkip = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
         const mutable = matchedTiles.filter(canSkip).map(tile => tile.ordinal);
         const held = matchedTiles.filter(tile => !canSkip(tile)).map(tile => tile.ordinal);
@@ -3193,12 +3200,15 @@ export function useAskSetController(options: {
       }
 
       if (action.type === 'include') {
-        const mutable = matchedTiles.filter(tile => !isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        const held = matchedTiles.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
+        const canInclude = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
+        const mutable = matchedTiles.filter(canInclude).map(tile => tile.ordinal);
+        const held = matchedTiles.filter(tile => !canInclude(tile)).map(tile => tile.ordinal);
+        // A skipped photo back in the engine queue: the bar offers Run again, as queueTileForEngine does.
+        const requeued = matchedTiles.some(tile => canInclude(tile) && tile.skipped && tile.status === 'needs-engine');
         if (mutable.length > 0) {
           commitTiles(current =>
             current.map(tile => {
-              if (!ordSet.has(tile.ordinal) || isTileFrozen(tile.id)) return tile;
+              if (!ordSet.has(tile.ordinal) || !canInclude(tile)) return tile;
               const internal = internalMapRef.current.get(tile.id);
               return {
                 ...tile,
@@ -3209,6 +3219,7 @@ export function useAskSetController(options: {
             }),
           );
         }
+        if (requeued) setEngineStarted(false);
         const included = matchedTiles.filter(tile => mutable.includes(tile.ordinal) && canKeepSetTile({ ...tile, skipped: false }));
         const pending = mutable.filter(ordinal => !included.some(tile => tile.ordinal === ordinal));
         const parts = [

@@ -732,7 +732,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
-          {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped) ? (
+          {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen) ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
             </button>
@@ -780,12 +780,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       ) : null}
 
-      {engineWords && (!view.engineStarted || view.engineSpend || view.engineSpendUnavailable) ? (
+      {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
+      {(engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
           data-ask-set-engine-cost="true"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
         >
-          {!view.engineStarted ? <div className="grid gap-0.5">
+          {engineWords && !view.engineStarted ? <div className="grid gap-0.5">
             <p className="text-primary">{engineStatus ? <>
               {COPY.engineNotice(engineWords)}{' '}
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
@@ -802,7 +803,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               ) : null}
             </> : null}
           </div> : null}
-          {view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
+          {!engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
             <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
           ) : engineCost && canReviewEngine ? (
             <button
