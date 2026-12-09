@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5dde97ebaaeca84c35f8e5fb57f0d2507f37aa01",
-  "editorRevision": "5dde97ebaaeca84c35f8e5fb57f0d2507f37aa01",
+  "qualifiedBase": "fff738240643942d08752630d9d251df08da95c4",
+  "editorRevision": "fff738240643942d08752630d9d251df08da95c4",
   "files": [
     {
       "path": "index.html",
@@ -8746,8 +8746,8 @@
     },
     {
       "path": "src/lib/image/tiffLayers.ts",
-      "sha256": "5ab6dd6f6ae5c36034d5bb865bc250f48db4a9c1ae65d1d2993d84b62b71529e",
-      "bytes": 14902
+      "sha256": "9683eac4e203a788063d178c068af018376b658e025e0282b6401d4159e2b315",
+      "bytes": 16113
     },
     {
       "path": "src/lib/layer/bakedFilterTarget.ts",
@@ -8956,8 +8956,8 @@
     },
     {
       "path": "src/lib/library/bulkIngestRead.ts",
-      "sha256": "4d5debfd1dab158b4f6a926644666cf2d06d955d8c4b65a3d3bc9ddcec956d99",
-      "bytes": 18488
+      "sha256": "c27f463edd313f95d24c39391f71654b7b1037c101f430f2df6031a929becaa0",
+      "bytes": 18793
     },
     {
       "path": "src/lib/library/bulkIngestSummary.ts",
@@ -13821,8 +13821,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "887ba395d4296f100e5050dc98aff9d8a5c0097254e169495c2ea43f9db581d7",
-      "bytes": 222425
+      "sha256": "a709f09d94608062487a14718839a51b5c46841946dbcb2338a60d97fbc5bfcc",
+      "bytes": 225493
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
