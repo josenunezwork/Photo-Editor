@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 
-import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 
-/** A hover and focus tip for one Ask control. It carries its own provider so a control never needs one above it. */
+/** A hover and focus tip for one Ask control, at the top by default. The app root supplies the provider. */
 export function AskTip({ content, side = 'top', children }: Readonly<{ content: ReactNode; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }>) {
-  return <TooltipProvider><Tooltip content={content} side={side}>{children}</Tooltip></TooltipProvider>;
+  return <Tooltip content={content} side={side}>{children}</Tooltip>;
 }

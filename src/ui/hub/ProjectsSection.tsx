@@ -28,7 +28,7 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dropdown, Select } from '@/ui/primitives';
+import { Dropdown, Select, Tooltip } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -1035,15 +1035,14 @@ export function ProjectsSection() {
   const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
   const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
-    <button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
+    <Tooltip content={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable} side="bottom"><button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
       className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
       data-project-import-folder="true"
       onClick={() => void importFolder()}
-      title={canImportFolder ? PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES) : PROJECTS_SECTION_COPY.importFolderUnavailable}
       type="button">
       <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
       {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolder}
-    </button>
+    </button></Tooltip>
   );
   const createEmptyAction = (label: string): HubEmptyAction => ({
     'aria-busy': creation.pending,
@@ -1109,12 +1108,12 @@ export function ProjectsSection() {
             <Dropdown
               align="end"
               items={[{ label: LIBRARY_STORAGE_COPY.keepLabel, onSelect: keepOnDevice }]}
+              triggerTooltip={LIBRARY_STORAGE_COPY.keepDescription}
               trigger={
                 <button
                   aria-label={PROJECTS_SECTION_COPY.moreActions}
                   className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                   data-project-more="true"
-                  title={LIBRARY_STORAGE_COPY.keepDescription}
                   type="button"
                 >
                   <MoreHorizontal aria-hidden="true" className="h-4 w-4" />

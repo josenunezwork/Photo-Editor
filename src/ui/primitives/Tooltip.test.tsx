@@ -57,3 +57,11 @@ describe('Tooltip hit testing and menu ownership', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
+
+describe('Tooltip without an app provider', () => {
+  it('still opens on focus, so a surface mounted outside the root never throws', async () => {
+    render(<Tooltip content={CONTENT}><button type="button">Trigger</button></Tooltip>);
+    fireEvent.focus(screen.getByRole('button'));
+    expect((await screen.findByRole('tooltip')).textContent).toBe(CONTENT);
+  });
+});
