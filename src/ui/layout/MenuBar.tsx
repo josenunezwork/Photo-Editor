@@ -157,6 +157,7 @@ import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -607,7 +608,7 @@ export function MenuBar() {
   const actions = useCanvasActions();
   const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
-  const document = useEditorStore((state) => state.document);
+  const document = useDocumentExceptEffectPreview();
   const projectLinked = useProjectDocumentLinkStore(() => !!document && !!getProjectDocumentLink(document.id));
   const detachedProjectName = useProjectDocumentLinkStore(() => document && detachedProjectPhotos.get(document.id)?.projectName);
   const saveDestination = actions?.readProjectSaveDestination?.().kind;

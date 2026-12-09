@@ -1,14 +1,14 @@
 {
-  "base": "bd78bde80e79796a83dac2aa517200879e870b03166a5988e999f6c41d4048fc",
-  "accepted": "2e147736e132f9a7d780a8f13001445bd4327f5921bdf1e3640ce347042add50",
+  "base": "4ab9ca71ddbe11e863e359ea779e15e45bd964807e2050a015d0934c4ca987ef",
+  "accepted": "1a650080d75cb3d7648d91ce50558e969b87d8879e6c13e092eec6fda4e73dd0",
   "declarations": [
     {
-      "lane": "p-modeldl",
+      "lane": "mtc-beige2",
       "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "src/lib/marketplace/plainBackgroundCutout.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Adds an optional onProgress to loadSalientObjectModelBytes and onDownloadProgress to the runtime for first-use download progress. Without a listener the body is still read with arrayBuffer(); with one it is streamed and concatenated to the same bytes, and the unchanged length and SHA-256 check still decides acceptance. Cache lookup, inference, parity check and outputs are untouched, so no saved Look can produce different output or holds."
+      "kind": "identity-change",
+      "reason": "The plain-backdrop studio-sweep arm falls back to the mid-tone sweep field for warm paper (beige, kraft) when the default field refuses the border, and holds the photo when the matte encloses paper-coloured pixels (closed handle, tone-on-tone product). A beige-paper photo a saved Look held can now produce a matte. Photos where the default field fits are byte-identical (pinned pale-sweep hash in plainBackgroundCutoutWarmPaper.test.ts)."
     }
   ],
   "legacyIdentity": []

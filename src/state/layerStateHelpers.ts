@@ -173,9 +173,14 @@ export function setDocumentForLayerMutation(
     compareEffectsPeek: comparisonAvailable && state.compareEffectsPeek,
     effectSoloTarget,
     pendingInitialFit: false,
-    selectedLayerIds: normalizeSelectedLayerIds(document, selectedLayerIds),
+    selectedLayerIds: sameLayerIdsOrNext(state.selectedLayerIds, normalizeSelectedLayerIds(document, selectedLayerIds)),
     selectedEffectId,
   };
+}
+
+/** Keep the current array when the ids did not change, so selection subscribers skip a re-render (one per slider tick). */
+function sameLayerIdsOrNext(current: string[], next: string[]): string[] {
+  return current.length === next.length && current.every((id, index) => id === next[index]) ? current : next;
 }
 
 export function parentForNewLayer(document: Document): string | null {

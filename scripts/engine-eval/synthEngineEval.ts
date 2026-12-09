@@ -5,12 +5,15 @@
  * scene with a `paid` block, where the person's consent and task allowance are set and `imageEdit` is the real Gemini
  * service over a stub fetcher (no request leaves the process; `synthEngineAdapters.ts`).
  *
- * Run: VITE_AGENTIC_BUILD=true npx vite-node --script scripts/engine-eval/synthEngineEval.ts -- --out <dir> [--seed N] [--runner stub|host-python] [--scenes base|all]
+ * Run: VITE_AGENTIC_BUILD=true npx vite-node --script scripts/engine-eval/synthEngineEval.ts -- --out <dir> [--seed N] [--runner stub|host-python] [--scenes base|all] [--lama none|stub]
  *
  * The default runner is the stub runner: worker layer sources refuse, in-process sources still run, so the suite
  * needs neither Docker nor Python. A stub-runner score never stands for the default route a person gets from Ask.
- * Neither runner offers LaMa (no `inpaintRegion` revision, no `lamaNative`), so `inpaint:lama` and the guided patch,
- * which needs a passing LaMa candidate, are not reached by either; the card's `runnerOffers` says what was offered.
+ * By default neither runner offers LaMa (no `inpaintRegion` revision, no `lamaNative`), so `inpaint:lama` and the
+ * guided patch, which needs a passing LaMa candidate, are not reached. `--lama stub` (host-python only) qualifies
+ * `inpaintRegion` and gives the service the deterministic harmonic-fill stand-in of `synthEngineLama.ts`: it shows the
+ * LaMa route and the guided patch work end to end, never how real LaMa scores. The card's `runnerOffers` says what was
+ * offered.
  * Every scene runs on its own service (own segmenter memo, own task state), so a scene scores the same alone and in
  * the full run. VITE_AGENTIC_BUILD=true is required outside vitest: without it the client refuses the image worker.
  */
@@ -36,9 +39,11 @@ import type {
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { GeneralImageRuntimeUnavailableError } from '../generalImageWorker/dockerRunner';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
-import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
+import {
+  GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools,
+} from '../generalImageWorker/pythonToolContext';
 import { programLineWithoutPrelude } from '../generalImageWorker/pythonPreludes';
-import { createGeneralImageWorkerService, type GeneralImageComputeRunner } from '../generalImageWorker/service';
+import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type LamaNativeWorkerRunner } from '../generalImageWorker/service';
 import { isEntryModule } from '../lib/isEntryModule';
 import {
   createSynthBackend,
@@ -55,10 +60,13 @@ import {
   type SynthScriptOptions,
 } from './synthEngineAdapters';
 import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import { createSynthStubLama } from './synthEngineLama';
 import { buildSynthScenes, SYNTH_ALL_SCENE_IDS, SYNTH_SCENE_IDS, type SynthRaster, type SynthScene, type SynthSceneId } from './synthEngineScenes';
 
 /** `custom` is any runner object a caller passes; `runnerLabel` names it. */
 export type SynthRunnerName = 'stub' | 'host-python' | 'custom';
+/** `stub` gives the host-python runner the in-process LaMa stand-in (`synthEngineLama.ts`); `none` offers no LaMa. */
+export type SynthLamaMode = 'none' | 'stub';
 /**
  * Named engine stages a scene run can pass through; `reached` lists the ones observed, in this order. `paid-call` is a
  * regional paid call dispatched (any route), `paid-comparison` the paid-against-local decision after it, `delta-review`
@@ -107,6 +115,24 @@ export interface SynthSceneScore {
   readonly repair: SynthRepairScore | null;
   /** Draft against the native Keep; null on a scene without a native photo or when nothing was kept. */
   readonly keep: SynthKeepScore | null;
+  /** Grain and edge of the removal inside the undilated mark; null unless the scene removes a noun with a truth mask. */
+  readonly texture: SynthTextureScore | null;
+  /**
+   * Only under `--lama stub`: refused sandbox programs that call the LaMa helper host Python lacks
+   * (`inpaint_local_region`), and whether the kept result carries a guided-patch replay (the guided patch won).
+   */
+  readonly lamaHelperRefusals?: number;
+  readonly guidedPatchKept?: boolean;
+}
+
+/** Read on the undilated truth mark of the removed noun (source grid, through `sourceIndex`). */
+export interface SynthTextureScore {
+  /** Mean absolute RGB level against the truth inside the mark. */
+  readonly markError: number | null;
+  /** Mean |draft - 3x3 box mean| over that of the truth, on mark pixels whose 3x3 lies inside the mark: truth 1, flat 0. */
+  readonly hfRatio: number | null;
+  /** Mean |(draft_in - draft_out) - (truth_in - truth_out)| over 4-neighbour pairs straddling the mark edge. */
+  readonly boundaryStep: number | null;
 }
 
 export interface SynthPaidScore {
@@ -196,6 +222,8 @@ export interface SynthScorecard {
     reachedStages: readonly SynthStage[];
     /** How many of `SYNTH_STAGES` were reached at least once, out of how many. */
     stagesReached: string;
+    /** Only under `--lama stub`: the scenes' `lamaHelperRefusals`, summed. */
+    lamaHelperRefusals?: number;
   }>;
   readonly composite: string;
 }
@@ -208,7 +236,7 @@ export interface SynthRunnerOffers {
   readonly pythonHelpers: readonly string[];
   /** Whether an `inpaintRegion` (LaMa tile) revision was qualified. */
   readonly inpaintRegion: boolean;
-  /** Whether the service had a native LaMa runner; the suite never passes one. */
+  /** Whether the service had a native LaMa runner (only the `--lama stub` stand-in, never real LaMa). */
   readonly lamaNative: boolean;
 }
 
@@ -220,6 +248,8 @@ export interface RunSynthEngineEvalOptions {
   readonly runnerLabel?: string;
   readonly script?: SynthScriptOptions;
   readonly sam?: SynthSamOptions;
+  /** `stub` (host-python runner only) offers the in-process LaMa stand-in; default `none`. */
+  readonly lama?: SynthLamaMode;
   /** Wall time per scene; kept out of the scorecard so two runs compare equal. */
   readonly onSceneTime?: (scene: SynthSceneId, ms: number) => void;
 }
@@ -318,10 +348,17 @@ except Exception as error:
 sys.stdout.write(json.dumps(out))
 `;
 
-/** Runs the worker's prepared layer-source programs under the isolated host Python (no Docker, no network). */
-export function createSynthHostPythonRunner(): GeneralImageComputeRunner {
+/**
+ * Runs the worker's prepared layer-source programs under the isolated host Python (no Docker, no network). With
+ * `inpaintRegion` it also qualifies the LaMa helper revision, as a sandbox with the inpaint image does; host Python
+ * still has no `inpaint_local_region`, so only the service's native LaMa runner can serve LaMa tiles.
+ */
+export function createSynthHostPythonRunner(options: Readonly<{ inpaintRegion?: boolean }> = {}): GeneralImageComputeRunner {
   const run = promisify(execFile);
-  const tools = qualifiedGeneralImagePythonTools({ imageId: WORKER_IMAGE_ID, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+  const tools = qualifiedGeneralImagePythonTools({
+    imageId: WORKER_IMAGE_ID, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    ...(options.inpaintRegion ? { inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION } : {}),
+  });
   return {
     available: async () => true,
     qualifiedPythonTools: () => tools,
@@ -398,7 +435,9 @@ function nativeKeep(native: SynthRaster, request: Parameters<GeneralImageCanvasP
  * A canvas that always captures the scene and accepts every publication (the stub canvas Keep can reach). On a scene
  * with a native photo it serves native crops and renders the Keep on the native photo, as the eval canvas does.
  */
-function stubCanvas(scene: SynthScene, asset: GeneralImageAsset, published: string[], kept: { value: KeptImage | null }): GeneralImageCanvasPort {
+function stubCanvas(
+  scene: SynthScene, asset: GeneralImageAsset, published: string[], kept: { value: KeptImage | null }, guided: { kept: boolean },
+): GeneralImageCanvasPort {
   let revision = 1;
   const documentId = `synth-${scene.id}`;
   const native = scene.native;
@@ -418,6 +457,7 @@ function stubCanvas(scene: SynthScene, asset: GeneralImageAsset, published: stri
     publish: async request => {
       revision += 1;
       published.push(request.form);
+      if (carriesGuidedPatch(request.frameKeep)) guided.kept = true;
       if (native) kept.value = nativeKeep(native, request);
       return {
         status: 'published', form: request.form, historyEntryId: `hist-${revision}`, layerId: `layer-${revision}`,
@@ -429,7 +469,7 @@ function stubCanvas(scene: SynthScene, asset: GeneralImageAsset, published: stri
 
 // ── 3. Scoring ──────────────────────────────────────────────────────────────
 
-interface Draft { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
+export interface Draft { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
 function selectedDraft(view: GeneralImageTaskView): Draft | null {
   const candidate = view.candidates.find(item => item.id === view.selectedCandidateId) ?? view.candidates.at(-1);
@@ -447,7 +487,7 @@ const sourceIndex = (scene: SynthScene, x: number, y: number) => {
 };
 
 /** Mean absolute RGB level against the truth inside the zone, on the output grid (`origin` maps it to the source). */
-function zoneError(scene: SynthScene, image: Draft): number | null {
+export function zoneError(scene: SynthScene, image: Draft): number | null {
   const { truth, editZone } = scene;
   if (image.width !== truth.width || image.height !== truth.height) return null;
   let sum = 0, count = 0;
@@ -460,6 +500,86 @@ function zoneError(scene: SynthScene, image: Draft): number | null {
     }
   }
   return count === 0 ? 0 : round3(sum / count);
+}
+
+const rgbDelta = (a: Uint8Array, i: number, b: Uint8Array, j: number) =>
+  Math.abs(a[i]! - b[j]!) + Math.abs(a[i + 1]! - b[j + 1]!) + Math.abs(a[i + 2]! - b[j + 2]!);
+
+/** Mean absolute RGB level against the truth inside the undilated `mark` (source grid, read through `sourceIndex`). */
+export function markError(scene: SynthScene, image: Draft, mark: Uint8Array): number | null {
+  const { truth } = scene;
+  if (image.width !== truth.width || image.height !== truth.height) return null;
+  let sum = 0, count = 0;
+  for (let y = 0; y < truth.height; y += 1) {
+    for (let x = 0; x < truth.width; x += 1) {
+      if (!mark[sourceIndex(scene, x, y)]) continue;
+      const o = (y * truth.width + x) * 4;
+      sum += rgbDelta(image.rgba, o, truth.rgba, o);
+      count += 3;
+    }
+  }
+  return count === 0 ? null : round3(sum / count);
+}
+
+/** Mean over RGB of |pixel - its 3x3 box mean| on mark pixels whose whole 3x3 lies in the image and the mark. */
+function markHighFrequency(scene: SynthScene, image: Draft, mark: Uint8Array): number | null {
+  const { width, height } = image;
+  let sum = 0, count = 0;
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      let inside = true;
+      for (let dy = -1; dy <= 1 && inside; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (!mark[sourceIndex(scene, x + dx, y + dy)]) { inside = false; break; }
+      if (!inside) continue;
+      for (let c = 0; c < 3; c += 1) {
+        let box = 0;
+        for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) box += image.rgba[((y + dy) * width + x + dx) * 4 + c]!;
+        sum += Math.abs(image.rgba[(y * width + x) * 4 + c]! - box / 9);
+        count += 1;
+      }
+    }
+  }
+  return count === 0 ? null : sum / count;
+}
+
+/** Draft grain inside the mark over the truth's: 1 for the truth, near 0 for a flat fill; null when the truth is flat there. */
+export function hfRatio(scene: SynthScene, image: Draft, mark: Uint8Array): number | null {
+  if (image.width !== scene.truth.width || image.height !== scene.truth.height) return null;
+  const truth = markHighFrequency(scene, scene.truth, mark);
+  const draft = markHighFrequency(scene, image, mark);
+  return truth === null || draft === null || truth === 0 ? null : round3(draft / truth);
+}
+
+/** Over 4-neighbour pairs straddling the mark edge: mean |(draft_in - draft_out) - (truth_in - truth_out)| over RGB. */
+export function boundaryStep(scene: SynthScene, image: Draft, mark: Uint8Array): number | null {
+  const { truth } = scene;
+  if (image.width !== truth.width || image.height !== truth.height) return null;
+  let sum = 0, count = 0;
+  const pair = (a: number, b: number) => {
+    const inA = Boolean(mark[sourceIndex(scene, a % truth.width, Math.floor(a / truth.width))]);
+    const inB = Boolean(mark[sourceIndex(scene, b % truth.width, Math.floor(b / truth.width))]);
+    if (inA === inB) return;
+    const [i, o] = inA ? [a * 4, b * 4] : [b * 4, a * 4];
+    for (let c = 0; c < 3; c += 1) {
+      sum += Math.abs((image.rgba[i + c]! - image.rgba[o + c]!) - (truth.rgba[i + c]! - truth.rgba[o + c]!));
+      count += 1;
+    }
+  };
+  for (let y = 0; y < truth.height; y += 1) {
+    for (let x = 0; x < truth.width; x += 1) {
+      const p = y * truth.width + x;
+      if (x + 1 < truth.width) pair(p, p + 1);
+      if (y + 1 < truth.height) pair(p, p + truth.width);
+    }
+  }
+  return count === 0 ? null : round3(sum / count);
+}
+
+/** The texture block: only for a scene that removes a noun with a truth mask, and a draft on the truth's grid. */
+function textureScore(scene: SynthScene, image: Draft | null): SynthTextureScore | null {
+  const noun = scene.plan.remove?.noun;
+  const mark = noun === undefined ? undefined : scene.truthMasks[noun.toLowerCase()];
+  if (!mark || !image || image.width !== scene.truth.width || image.height !== scene.truth.height) return null;
+  return { markError: markError(scene, image, mark), hfRatio: hfRatio(scene, image, mark), boundaryStep: boundaryStep(scene, image, mark) };
 }
 
 function outsideAndProtected(scene: SynthScene, image: Draft): { outside: number; protectedMax: number } | null {
@@ -592,14 +712,14 @@ const zeroModes = (): Record<SynthModelMode, number> =>
 
 // ── 4. The suite ────────────────────────────────────────────────────────────
 
-/** What the runner offered the engine's layer sources (the service is never given a native LaMa runner here). */
-function runnerOffers(runner: GeneralImageComputeRunner): SynthRunnerOffers {
+/** What the runner offered the engine's layer sources; `lamaNative` is true only with the `--lama stub` stand-in. */
+function runnerOffers(runner: GeneralImageComputeRunner, lamaNative: boolean): SynthRunnerOffers {
   const tools = runner.qualifiedPythonTools?.() ?? null;
   return {
     pythonToolkit: tools?.toolkitRevision ?? null,
     pythonHelpers: tools ? Object.keys(tools).filter(key => key !== 'imageId' && key !== 'toolkitRevision').sort() : [],
     inpaintRegion: tools !== null && 'inpaintRegion' in tools,
-    lamaNative: false,
+    lamaNative,
   };
 }
 
@@ -612,8 +732,14 @@ export async function runSynthEngineEval(options: RunSynthEngineEvalOptions = {}
   const scenes = options.scenes ?? buildSynthScenes(seed);
   const runnerName: SynthRunnerName = typeof options.runner === 'object' ? 'custom' : options.runner ?? 'stub';
   const runnerLabel = runnerName === 'custom' ? options.runnerLabel ?? 'unnamed' : null;
+  const lama = options.lama ?? 'none';
+  // Production never advertises LaMa without a qualified sandbox (layerSourceExecutor.ts availableWorkerLayerSources).
+  if (lama === 'stub' && runnerName !== 'host-python') throw new Error('--lama stub needs --runner host-python: LaMa is offered only with a qualified Python sandbox.');
+  const helper = { refusals: 0 };
   const runner = typeof options.runner === 'object' ? options.runner
-    : runnerName === 'host-python' ? createSynthHostPythonRunner() : createSynthStubRunner();
+    : runnerName === 'host-python' ? (lama === 'stub' ? countHelperRefusals(createSynthHostPythonRunner({ inpaintRegion: true }), helper)
+      : createSynthHostPythonRunner()) : createSynthStubRunner();
+  const lamaNative = lama === 'stub' ? createSynthStubLama() : null;
   const log: SynthAdapterLog = { turns: [], imageEditCalls: 0, samCalls: 0, samNouns: [], paid: [] };
   let port = 0;
   const offline = installOfflineFetch(() => port);
@@ -622,13 +748,38 @@ export async function runSynthEngineEval(options: RunSynthEngineEvalOptions = {}
     for (const scene of scenes) {
       const started = Date.now();
       port = await freePort();
-      results.push(await runScene(scene, port, runner, log, options));
+      results.push(await runScene(scene, port, runner, log, options, lamaNative, helper));
       options.onSceneTime?.(scene.id, Date.now() - started);
     }
   } finally {
     offline.restore();
   }
-  return scorecard(seed, runnerName, runnerLabel, runnerOffers(runner), results, log.turns, offline.outside(), log.imageEditCalls);
+  return scorecard(seed, runnerName, runnerLabel, runnerOffers(runner, lamaNative !== null), results, log.turns, offline.outside(), log.imageEditCalls, lama);
+}
+
+/**
+ * The LaMa helper's name, as the tile fallback program (layerSourceExecutor.ts buildLamaProgram) spells it. The measured
+ * removal's packed prelude looks it up with `callable(...)` and skips inpainting when it is absent, so it never refuses.
+ */
+const LAMA_HELPER = 'inpaint_local_region';
+
+/** Counts refused programs that call the LaMa helper; host Python has none, so such a refusal is the helper missing. */
+function countHelperRefusals(runner: GeneralImageComputeRunner, helper: { refusals: number }): GeneralImageComputeRunner {
+  return {
+    ...runner,
+    async experiment(request, signal) {
+      const outcome = await runner.experiment(request, signal);
+      if (outcome.kind === 'refused' && request.program.includes(LAMA_HELPER)) helper.refusals += 1;
+      return outcome;
+    },
+  };
+}
+
+/** Whether a published Keep carries a guided-patch native replay anywhere in its operation (the guided patch won). */
+function carriesGuidedPatch(value: unknown, depth = 0): boolean {
+  if (depth > 12 || value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return false;
+  if ((value as { kind?: unknown }).kind === 'guided-patch') return true;
+  return Object.values(value).some(entry => carriesGuidedPatch(entry, depth + 1));
 }
 
 /**
@@ -682,7 +833,10 @@ function promptScores(turns: readonly SynthModelTurnRecord[]): Partial<Record<Sy
 
 async function runScene(
   scene: SynthScene, port: number, runner: GeneralImageComputeRunner, log: SynthAdapterLog, options: RunSynthEngineEvalOptions,
+  lamaNative: LamaNativeWorkerRunner | null, helper: { refusals: number },
 ): Promise<SynthSceneScore> {
+  const helperStart = helper.refusals;
+  const guided = { kept: false };
   const asset = assetOf(scene);
   const published: string[] = [];
   const turnStart = log.turns.length;
@@ -703,13 +857,14 @@ async function runScene(
     backend: createSynthBackend(() => scene, log, options.script, () => probe),
     runner,
     sam31: createSynthSam(() => scene, log, options.sam),
+    ...(lamaNative ? { lamaNative } : {}),
   });
   let view: GeneralImageTaskView;
   let keep = 'not-offered';
   try {
     await service.listen();
     const client = createGeneralImageWorkerClient(`${PAIRED}#${TOKEN}`);
-    controller = createGeneralImageTaskController(client, stubCanvas(scene, asset, published, kept), {
+    controller = createGeneralImageTaskController(client, stubCanvas(scene, asset, published, kept, guided), {
       createTaskId: () => `synth-${scene.id}`,
     });
     await controller.start({
@@ -841,12 +996,14 @@ async function runScene(
     paid,
     repair,
     keep: keepScore,
+    texture: textureScore(scene, draft),
+    ...(lamaNative ? { lamaHelperRefusals: helper.refusals - helperStart, guidedPatchKept: guided.kept } : {}),
   };
 }
 
 function scorecard(
   seed: number, runner: SynthRunnerName, runnerLabel: string | null, offers: SynthRunnerOffers, scenes: readonly SynthSceneScore[],
-  turns: readonly SynthModelTurnRecord[], outsideFetches: number, imageEditCalls: number,
+  turns: readonly SynthModelTurnRecord[], outsideFetches: number, imageEditCalls: number, lama: SynthLamaMode,
 ): SynthScorecard {
   const errors = scenes.map(scene => scene.truthError).filter((value): value is number => value !== null);
   const meanTruthError = errors.length ? round3(errors.reduce((a, b) => a + b, 0) / errors.length) : null;
@@ -859,7 +1016,7 @@ function scorecard(
   const runnerText = runnerLabel === null ? runner : `${runner}:${runnerLabel}`;
   const reachedStages = SYNTH_STAGES.filter(stage => scenes.some(scene => scene.reached.includes(stage)));
   const composite = [
-    `runner=${runnerText}`, `seed=${seed}`, `delivered=${delivered}/${scenes.length}`,
+    `runner=${runnerText}`, ...(lama === 'stub' ? ['lama=stub'] : []), `seed=${seed}`, `delivered=${delivered}/${scenes.length}`,
     `meanTruthErr=${meanTruthError ?? 'n/a'}`, `outside=${changedOutsideZone}`, `protectedMax=${protectedMaxChange}`,
     `turns=${modelTurns}`,
     `promptB=${SYNTH_MODEL_MODES.filter(mode => prompt[mode]).map(mode => `${mode}:${prompt[mode]!.meanBytes}/${prompt[mode]!.maxBytes}`).join(',') || 'none'}`,
@@ -870,7 +1027,8 @@ function scorecard(
   return {
     suite: 'synth-engine-v2', seed, runner, runnerLabel, runnerOffers: offers, scenes,
     totals: { outsideFetches, imageEditCalls, modelTurns, prompt, legacyPromptBytes, meanTruthError, changedOutsideZone, protectedMaxChange, delivered, reachedStages,
-      stagesReached: `${reachedStages.length}/${SYNTH_STAGES.length}` },
+      stagesReached: `${reachedStages.length}/${SYNTH_STAGES.length}`,
+      ...(lama === 'stub' ? { lamaHelperRefusals: scenes.reduce((sum, scene) => sum + (scene.lamaHelperRefusals ?? 0), 0) } : {}) },
     composite,
   };
 }
@@ -908,6 +1066,8 @@ export function formatSynthTable(card: SynthScorecard): string {
     ...(scene.paid ? [`${scene.scene} paid: calls=${scene.paid.calls} posts=${scene.paid.posts} refusals=${scene.paid.refusals.join(',') || '-'} named=${scene.paid.targetNamed ?? '-'} winner=${scene.paid.winner ?? '-'} shadowLeft=${scene.paid.shadowLeft ?? '-'} reason=${scene.paid.reason ?? '-'}`] : []),
     ...(scene.repair ? [`${scene.scene} repair: turns=${scene.repair.repairTurns} status=${scene.repair.findingStatus ?? '-'} truth=${scene.repair.steps.map(step => `${step.zoneErrorBefore ?? '-'}->${step.zoneErrorAfter ?? '-'} (box ${step.regionErrorBefore ?? '-'}->${step.regionErrorAfter ?? '-'})`).join(' ')} failureBrief=${scene.repair.failureBrief} strip=${scene.repair.findingStrip} reviewsAfter=${scene.repair.reviewsAfterRepair} dossierAfter=${scene.repair.dossierAfterRepair} turnsUsed=${scene.repair.turnsUsed}`] : []),
     ...(scene.missedSiblingBoxes.length ? [`${scene.scene} witness: missed-sibling boxes=${scene.missedSiblingBoxes.map(box => box.join(',')).join(' ')}`] : []),
+    ...(scene.texture ? [`${scene.scene} texture: markErr=${scene.texture.markError ?? '-'} hfRatio=${scene.texture.hfRatio ?? '-'} boundaryStep=${scene.texture.boundaryStep ?? '-'}`] : []),
+    ...(scene.lamaHelperRefusals !== undefined ? [`${scene.scene} lama: sources=${scene.sources.filter(source => source.includes('lama')).join(',') || '-'} guidedPatchKept=${scene.guidedPatchKept} helperRefusals=${scene.lamaHelperRefusals}`] : []),
     ...(scene.keep ? [`${scene.scene} keep: zoneDiff=${scene.keep.zoneDifference ?? '-'} edge draft=${scene.keep.draftEdgeWidth ?? '-'} kept=${scene.keep.keptEdgeWidth ?? '-'} kept ${scene.keep.keptSize.width}x${scene.keep.keptSize.height}`] : []),
   ]);
   return [
@@ -922,7 +1082,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const args = argv.filter(arg => arg !== '--');
   const value = (flag: string) => { const index = args.indexOf(flag); return index >= 0 ? args[index + 1] : undefined; };
   const out = value('--out');
-  if (!out) throw new Error('Usage: synthEngineEval.ts --out <dir outside the repo> [--seed N] [--runner stub|host-python] [--scenes base|all]');
+  if (!out) throw new Error('Usage: synthEngineEval.ts --out <dir outside the repo> [--seed N] [--runner stub|host-python] [--scenes base|all] [--lama none|stub]');
   const outDir = admitSynthOutDir(out);
   const seed = Number(value('--seed') ?? DEFAULT_SEED);
   if (!Number.isSafeInteger(seed)) throw new Error('--seed must be an integer.');
@@ -930,8 +1090,10 @@ async function main(argv: readonly string[]): Promise<void> {
   if (runner !== 'stub' && runner !== 'host-python') throw new Error('--runner must be stub or host-python.');
   const set = value('--scenes') ?? 'all';
   if (set !== 'base' && set !== 'all') throw new Error('--scenes must be base or all.');
+  const lama = value('--lama') ?? 'none';
+  if (lama !== 'none' && lama !== 'stub') throw new Error('--lama must be none or stub.');
   const times: Record<string, number> = {};
-  const card = await runSynthEngineEval({ seed, runner, scenes: buildSynthScenes(seed, set === 'base' ? SYNTH_SCENE_IDS : SYNTH_ALL_SCENE_IDS), onSceneTime: (id, ms) => { times[id] = ms; } });
+  const card = await runSynthEngineEval({ seed, runner, lama, scenes: buildSynthScenes(seed, set === 'base' ? SYNTH_SCENE_IDS : SYNTH_ALL_SCENE_IDS), onSceneTime: (id, ms) => { times[id] = ms; } });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'synth-engine-scorecard.json'), `${JSON.stringify({ ...card, wallMs: times }, null, 2)}\n`);
   process.stdout.write(`${formatSynthTable(card)}\n`);

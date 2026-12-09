@@ -304,6 +304,8 @@ export interface LayerProgramWireScene {
   readonly inpaintDonorAvailable?: true;
   readonly inpaintLamaAvailable?: true;
   readonly generativeEditAvailable?: true;
+  /** JPEG artefacts measured on native pixels (compressionRepair.ts); present only when measured, never shown to the planner. */
+  readonly compressionArtefacts?: true;
   readonly parts: readonly LayerProgramWirePart[];
   readonly qualifiedMethods?: readonly LayerProgramWireQualifiedMethod[];
 }
@@ -1328,7 +1330,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
     required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale', 'parts'],
     optional: [
       'hasUserMask', 'perspective', 'perspectiveCompound', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation', 'toneReference',
-      'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'qualifiedMethods',
+      'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'compressionArtefacts', 'qualifiedMethods',
     ],
   });
   if (!v) return null;
@@ -1353,6 +1355,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   if (v.inpaintDonorAvailable !== undefined && v.inpaintDonorAvailable !== true) return null;
   if (v.inpaintLamaAvailable !== undefined && v.inpaintLamaAvailable !== true) return null;
   if (v.generativeEditAvailable !== undefined && v.generativeEditAvailable !== true) return null;
+  if (v.compressionArtefacts !== undefined && v.compressionArtefacts !== true) return null;
 
   const rawParts = readDenseDataArray(v.parts, LIMIT.maxSceneParts);
   if (!rawParts) return null;
@@ -1421,6 +1424,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
     ...(v.inpaintDonorAvailable ? { inpaintDonorAvailable: true as const } : {}),
     ...(v.inpaintLamaAvailable ? { inpaintLamaAvailable: true as const } : {}),
     ...(v.generativeEditAvailable ? { generativeEditAvailable: true as const } : {}),
+    ...(v.compressionArtefacts ? { compressionArtefacts: true as const } : {}),
     parts: Object.freeze(parts),
     ...(qualifiedMethods ? { qualifiedMethods } : {}),
   });
@@ -2973,6 +2977,13 @@ export function layerProgramTurnUsesSurfaceFacts(
 
 const hasSurfaceFacts = (part: LayerProgramWirePart): boolean =>
   part.luma !== undefined || part.rgb !== undefined || part.periodic !== undefined || part.reflective !== undefined;
+
+/** The scene without its measured compression flag (the same object when it has none); the offer and hint carry it. */
+export function withoutCompressionFlag(scene: LayerProgramWireScene): LayerProgramWireScene {
+  if (scene.compressionArtefacts === undefined) return scene;
+  const { compressionArtefacts: _compressionArtefacts, ...rest } = scene;
+  return rest;
+}
 
 /** The scene with every part's surface facts dropped (the same object when no part carries any). */
 export function withoutPartSurfaceFacts(scene: LayerProgramWireScene): LayerProgramWireScene {
