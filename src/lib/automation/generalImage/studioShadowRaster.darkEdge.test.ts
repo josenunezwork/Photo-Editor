@@ -90,16 +90,6 @@ function edgeError(foreground: Rgb) {
   return { edges, worst, meanSigned: signed / (edges * 3), darker, raster, product, out };
 }
 
-/** Digest of every pixel that is not a matte edge (product interior and floor). */
-function nonEdgeDigest(product: Uint8Array, out: Raster) {
-  const hash = createHash('sha256');
-  for (let i = 0; i < SIZE * SIZE; i++) {
-    if (product[i]! > 0 && product[i]! < 255) continue;
-    hash.update(out.data.subarray(i * 4, i * 4 + 4));
-  }
-  return hash.digest('hex');
-}
-
 function digest(product: Uint8Array, out: Raster, edgesOnly: boolean | null) {
   const hash = createHash('sha256');
   for (let i = 0; i < SIZE * SIZE; i++) {
