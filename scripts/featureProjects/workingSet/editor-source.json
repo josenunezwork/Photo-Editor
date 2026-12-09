@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bd5831ab0c6f3ed4ffe8298c7fa3e940fca52b28",
-  "editorRevision": "bd5831ab0c6f3ed4ffe8298c7fa3e940fca52b28",
+  "qualifiedBase": "d29b24cbe02d6dc22c3d5287984308a342b7633e",
+  "editorRevision": "d29b24cbe02d6dc22c3d5287984308a342b7633e",
   "files": [
     {
       "path": "index.html",
@@ -15776,8 +15776,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "2953b1491eb933f2b4b3de817a000a19585f15918536516d1fc73b12721f0425",
-      "bytes": 190224
+      "sha256": "b3f1c568d0fd071dc4556b62ef51cead6c3676a0fa42287de60b48477b818b53",
+      "bytes": 191144
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -16536,8 +16536,8 @@
     },
     {
       "path": "src/ui/panels/properties/useAdjustmentHistogram.ts",
-      "sha256": "ec5797febb6761e4a133ffc3d47e8a92ab2a7c3be5e8f23b062fbaee6af1a404",
-      "bytes": 1882
+      "sha256": "b5792ee7d849f9eca6b91d4e787b59316a05dbdcfaa4c3deac0612b66795874e",
+      "bytes": 2015
     },
     {
       "path": "src/ui/panels/properties/useBlendIfReview.ts",
@@ -16591,8 +16591,8 @@
     },
     {
       "path": "src/ui/panels/properties/useInspectorDocument.ts",
-      "sha256": "516fad86490e48962d2a4d9cb789aa5e5fbe268df68d22fafe6890aae065b769",
-      "bytes": 2381
+      "sha256": "afffcbb01524e3a6c422bda5da81688b1acb1f1a9f8d726249762d417902adfc",
+      "bytes": 2923
     },
     {
       "path": "src/ui/panels/properties/useInspectorEffectSelection.ts",
