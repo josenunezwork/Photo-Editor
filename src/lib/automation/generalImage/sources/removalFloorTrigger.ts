@@ -1513,7 +1513,8 @@ function measureRemovalDraftDefectsIn(
   if (interiorSmear) kinds.push('interior-smear');
   if (castShadow) kinds.push('cast-shadow');
   if (tonal.ring) kinds.push('tonal-ring');
-  for (const spot of localHotspots) if (!spot.advisory) kinds.push(spot.kind);
+  // background-departure is appended after this point and is always advisory; the guard only narrows the type.
+  for (const spot of localHotspots) if (!spot.advisory && spot.kind !== 'background-departure') kinds.push(spot.kind);
   const scores: RemovalDraftDefectScores = {
     maskPixels,
     maxInscribedRadius: round4(maxInscribedRadius),
