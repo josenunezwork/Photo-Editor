@@ -3,7 +3,7 @@ import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -154,7 +154,8 @@ import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
-import { mapEffectGesture, useEffectDraftGesture } from './properties/useEffectDraftGesture';
+import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
+import { useInspectorDocument, useLiveEffectNode } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
@@ -363,7 +364,8 @@ function AddPopover({
 
 export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
-  const document = useEditorStore((state) => state.document);
+  // Held through a parameter drag; the node editor below reads the live node (LiveNodeEditor).
+  const document = useInspectorDocument();
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const disclosureFocus = useEditorStore((state) => {
     const request = state.panelDockFocusRequest;
@@ -1299,7 +1301,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
                 sectionRef={effectSectionRef}>
-                {(openColorReview) => <NodeEditor
+                {(openColorReview) => <LiveNodeEditor
                   active={active}
                   admit={effectBrowser.admit}
                   histogram={histogram}
@@ -3872,6 +3874,48 @@ interface NodeEditorProps {
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
 }
 
+interface EffectOpacityControlsProps {
+  createGesture: EffectGestureFactory<number>;
+  layerId: string;
+  nodeId: string;
+  opacity: number;
+  setEffectOpacity: NodeEditorProps['setEffectOpacity'];
+}
+
+/** Memoised: a parameter drag tick leaves the opacity row alone (its props do not change). */
+const EffectOpacityControls = memo(function EffectOpacityControls({ createGesture, layerId, nodeId, opacity, setEffectOpacity }: EffectOpacityControlsProps) {
+  const opacityPercent = effectOpacityPercent({ opacity });
+  return <>
+    <div className="flex items-center justify-between text-[11px] text-muted">
+      <EffectParameterLabel createGesture={createGesture} defaultValue={1} label="Adjustment/filter opacity" value={opacity} />
+      <span className="numeric text-secondary">{opacityPercent}%</span>
+    </div>
+    <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
+      <EffectDraftSlider
+        createGesture={createGesture}
+        label="Adjustment or filter opacity"
+        max={1}
+        min={0}
+        step={0.01}
+        value={opacity}
+      />
+      <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => next / 100)}
+        label="Adjustment or filter opacity percent" max={100} min={0}
+        onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
+        step={1} value={opacityPercent} />
+    </div>
+  </>;
+});
+
+/**
+ * The node editor with the live node. The panel above it holds the pre-drag document while a
+ * parameter drag is live, so this subscription is the only render a drag tick causes here.
+ */
+function LiveNodeEditor(props: NodeEditorProps) {
+  const live = useLiveEffectNode(props.layerId, props.node.id);
+  return <NodeEditor {...props} node={live ?? props.node} />;
+}
+
 function NodeEditor({
   active,
   openColorReview,
@@ -3885,10 +3929,13 @@ function NodeEditor({
   const gestures = useEffectDraftGesture(layerId, node.id);
   const rangeComposingRef = useRef(false);
   const tone = useAdjustmentHistogram(active, layerId, node.type, histogram);
+  // Stable, so each memoised ParamControl skips the ticks of a sibling's drag.
+  const nodeId = node.id;
+  const setParam = useCallback((paramName: string, value: AdjustmentParamValue) =>
+    setEffectParam(layerId, nodeId, paramName, value), [layerId, nodeId, setEffectParam]);
+  const isComposing = useCallback(() => rangeComposingRef.current, []);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
-  const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
-  const opacityPercent = effectOpacityPercent(node);
   const rangeLayout = rangeAdjustmentLayout(node, definition);
 
   return (
@@ -3903,7 +3950,7 @@ function NodeEditor({
           </p>
         ) : rangeLayout ? (
           <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
-            isComposing={() => rangeComposingRef.current} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
+            isComposing={isComposing} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
         ) : (
           definition.params.filter(spec => spec.name !== 'space').map((spec) => (
             <ParamControl
@@ -3912,7 +3959,7 @@ function NodeEditor({
               key={spec.name}
               node={node}
               openColorReview={openColorReview}
-              isComposing={() => rangeComposingRef.current}
+              isComposing={isComposing}
               setParam={setParam}
               spec={spec}
             />
@@ -3920,24 +3967,8 @@ function NodeEditor({
         )}
       </div>
       <AdjustmentDisclosure id="secondary">
-        <div className="flex items-center justify-between text-[11px] text-muted">
-          <EffectParameterLabel createGesture={gestures.opacity} defaultValue={1} label="Adjustment/filter opacity" value={node.opacity ?? 1} />
-          <span className="numeric text-secondary">{opacityPercent}%</span>
-        </div>
-        <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
-          <EffectDraftSlider
-            createGesture={gestures.opacity}
-            label="Adjustment or filter opacity"
-            max={1}
-            min={0}
-            step={0.01}
-            value={node.opacity ?? 1}
-          />
-          <EffectNumberInput createGesture={mapEffectGesture(gestures.opacity, (next: number) => next / 100)}
-            label="Adjustment or filter opacity percent" max={100} min={0}
-            onSet={value => setEffectOpacity(layerId, node.id, clampFinite(value, 0, 100) / 100)}
-            step={1} value={opacityPercent} />
-        </div>
+        <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+          opacity={node.opacity ?? 1} setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
