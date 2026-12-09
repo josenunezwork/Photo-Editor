@@ -17,7 +17,8 @@ async function tipOf(element: Element): Promise<string> {
   if (focusable) act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
   const tip = await screen.findByRole('tooltip');
   const text = tip.textContent ?? '';
-  if (focusable) act(() => { (element as HTMLElement).blur(); }); else fireEvent.pointerLeave(element, { pointerType: 'mouse' });
+  // No pointerLeave for the hover case: jsdom has no layout, which Radix's exit-side maths needs.
+  if (focusable) act(() => { (element as HTMLElement).blur(); });
   return text;
 }
 
