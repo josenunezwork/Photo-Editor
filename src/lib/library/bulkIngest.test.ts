@@ -747,7 +747,8 @@ describe('photos already read when storage runs out', () => {
       estimateStorage: async () => undefined,
     };
 
-    const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', deps);
+    // One read at a time, so the saves (and the receipts they return) follow the file order.
+    const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/Adding this photo needs about [\d.]+ [KMG]?B.*Projects/u) });
     expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
