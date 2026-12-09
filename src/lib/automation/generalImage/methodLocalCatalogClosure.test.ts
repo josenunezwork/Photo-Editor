@@ -3,6 +3,7 @@ import { dirname, join, normalize } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CAPABILITY_RUNTIME_SOURCE_FILES } from './capability/capabilityRuntimeManifest';
 import { LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
+import { GENERAL_IMAGE_LIMITS } from './types';
 
 // The saved-Look digest must cover every file that decides a Method matte or hold. Walk the value imports (type-only imports
 // never decide pixels) from the matte/hold entry points, recursing only through matte/hold modules so generic hubs
@@ -67,7 +68,7 @@ const ROUTE_MODULE = /generalImage\/(layerProgramRunner|roleProgram|roleProgramT
 const gi = (name: string) => `src/lib/automation/generalImage/${name}.ts`;
 // Reached on the role-program route but never run there, or not deciding pixels (ADR 0201). Each names why.
 const OFF_ROUTE: Readonly<Record<string, string>> = {
-  [gi('types')]: 'engine hub; framing reads GENERAL_IMAGE_LIMITS.maxPixels only for preview sizing',
+  [gi('types')]: 'engine hub; GENERAL_IMAGE_LIMITS.maxPixels (frame admission in the listed pixels.ts and framing.ts) is pinned below until it moves to its own module',
   [gi('layerProgramContract')]: 'wire parsing; roleProgram uses parseNormRect for template queries, the Method atlas is built from admitted masks',
   [gi('layerProgramCopy')]: 'copy',
   [gi('sources/types')]: 'error class and source labels',
@@ -89,6 +90,24 @@ const OFF_ROUTE: Readonly<Record<string, string>> = {
   [gi('nativeMaskReplay')]: 'adjust-layer mask snapping only',
   [gi('measuredVerification')]: 'preview-target grouped mark checks; the Method renders native-keep',
   [gi('nativeRoiExecution')]: 'needs nativeSource or readNativeRoi; the Method passes neither',
+};
+
+// The catalogue saved-Look runner (npm run method). Recurse through its own modules; catalogueLayerRunner is a listed leaf
+// (its scene-model and source closure is audited separately). Capability sandboxes are bound by CAPABILITY_RUNTIME_DIGEST.
+const CATALOGUE_SEEDS = ['scripts/catalogue/methodRun.ts'] as const;
+const CATALOGUE_MODULE = /^scripts\/catalogue\/(methodWorker|methodBrandMarkFile|roleProgramCatalogue|localMethod|methodSubjectAdmission|methodRecurringCaptions|lifestyleSource)\.ts$|generalImage\/methodOutputs\.ts$/;
+// Reached from methodRun.ts but not deciding pixels, mattes or holds (ADR 0201). Each names why.
+const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
+  'src/lib/platform/archiveLimits.ts': 'bounds the read-back of an already verified output when a completed run is delivered',
+  'scripts/catalogue/catalogueFolderInput.ts': 'which folder entries are inputs',
+  'scripts/catalogue/report.ts': 'exception report grouping and text after holds are decided',
+  'scripts/catalogue/proofSheet.ts': 'contact sheet for people, not a product output',
+  'scripts/catalogue/storage.ts': 'output path containment',
+  'scripts/engine-eval/imageIo.ts': 'encodePngBytes only wraps the listed pngWriter',
+  'scripts/generalImageWorker/engineSettings.ts': 'launcher settings; the SAM identity is bound by the listed localSamIdentity and sam31Protocol',
+  'src/model/Document.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
+  'src/model/Layer.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
+  'src/lib/project/gimpshop.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
 };
 
 describe('saved-Look digest coverage', () => {
@@ -124,5 +143,35 @@ describe('saved-Look digest coverage', () => {
     // An exclusion that is listed or no longer reached is stale.
     expect(Object.keys(OFF_ROUTE).filter(file => listed.has(file) || !route.has(file))).toEqual([]);
     expect(runtime.has('scripts/catalogue/capabilityNodeSandbox.ts')).toBe(true);
+  });
+
+  it('lists every file that decides pixels, mattes or holds on the catalogue saved-Look runner', () => {
+    const pinned = new Set(readdirSync(join(root, 'scripts/methodLocalDigest/entries/pinned'))
+      .map(name => name.replace(/\.json$/, '').replaceAll('__', '/')));
+    const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
+    const runtime = new Set<string>(CAPABILITY_RUNTIME_SOURCE_FILES);
+    const route = closure(CATALOGUE_SEEDS, CATALOGUE_MODULE);
+    expect(route.has('scripts/catalogue/methodWorker.ts')).toBe(true);
+    expect(route.has(gi('methodOutputs'))).toBe(true);
+    const missing = [...route].filter(file => !listed.has(file) && !pinned.has(file) && !runtime.has(file)
+      && !NOT_COVERED.has(file) && !Object.hasOwn(CATALOGUE_OFF_ROUTE, file));
+    expect(missing).toEqual([]);
+    expect(Object.keys(CATALOGUE_OFF_ROUTE).filter(file => listed.has(file) || !route.has(file))).toEqual([]);
+  });
+
+  it('binds every value import of the capability runtime by the runtime manifest or the saved-Look list', () => {
+    // capabilityProtocol admits an empty-self-test definition through capabilityProof's predicate. capabilityProof computes
+    // the runtime digest (the manifest's self-hash boundary, scripts/source-closure.test.ts), so it is bound here instead.
+    const listed = new Set<string>(LOCAL_METHOD_IMPLEMENTATION_FILES);
+    const runtime = new Set<string>(CAPABILITY_RUNTIME_SOURCE_FILES);
+    const imports = CAPABILITY_RUNTIME_SOURCE_FILES.flatMap(file => valueImports(file));
+    expect(imports).toContain(gi('capability/capabilityProof'));
+    expect(imports.filter(file => !runtime.has(file) && !listed.has(file))).toEqual([]);
+  });
+
+  it('pins the engine limit the listed frame admission reads from the unlisted types.ts hub', () => {
+    // pixels.generalImageByteLength and framing.frameSize admit or refuse a frame by this value. Move GENERAL_IMAGE_LIMITS
+    // to its own listed module and drop this pin; until then a change here needs a saved-Look declaration.
+    expect(GENERAL_IMAGE_LIMITS.maxPixels).toBe(4_194_304);
   });
 });
