@@ -1,15 +1,18 @@
 {
-  "base": "ecfb4e66e93571ce7023fc095af0bfaf683b17af3403e214916ea1b6916d3317",
-  "accepted": "a1717a2a3ca982df7da7256dda37e6423483d13e5e2a9a6289370a47413f9e6e",
+  "base": "a1717a2a3ca982df7da7256dda37e6423483d13e5e2a9a6289370a47413f9e6e",
+  "accepted": "314f9532f34d6280cdfbe0f538f4cbd3d6c14786159632ac80fcfd39af33771b",
   "declarations": [
     {
-      "lane": "p-retrypersist",
+      "lane": "mtc-digestlist3",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
+        "src/lib/automation/generalImage/capability/capabilityProof.ts",
+        "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+        "src/lib/automation/generalImage/methodOutputs.ts",
+        "scripts/catalogue/methodBrandMarkFile.ts",
+        "scripts/catalogue/roleProgramCatalogue.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only adds a worker-retry info event on the job (fire-and-forget, after the second attempt reaches a worker) and exposes retried ordinals in the tab's progress read; no worker task, result, commit, skip, hold or proof bytes change. projectMethodBatchPool.isolation/parity tests pass unchanged."
+      "reason": "List additions only, no bytes changed. git log 05952d0046..HEAD and 05952d0046..main (the digest constant last moved at 05952d0046, 2026-12-09 10:13) are empty for all five files, so every Look qualified at the current digest ran on these exact bytes. capabilityProof: isVerifiedSavedEmptySelfTestDefinition admits capability definitions in capabilityProtocol (hold). catalogueLayerRunner: catalogue role-program render plus atlas and outside-matte measurements behind outlier holds. methodOutputs: encodes result.png and the .gimpshop output. methodBrandMarkFile: admits or refuses an imported brand-mark set that drives mark removal. roleProgramCatalogue: renders and writes catalogue role-program outputs."
     }
   ],
   "legacyIdentity": []

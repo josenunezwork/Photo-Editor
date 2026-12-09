@@ -829,6 +829,26 @@
     {
       "file": "src/lib/dimensions.ts",
       "accepted": "0e08f94f0acadbae887af4f91436fb2ba3c601e8da6cab0bd699546396796a42"
+    },
+    {
+      "file": "src/lib/automation/generalImage/capability/capabilityProof.ts",
+      "accepted": "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b"
+    },
+    {
+      "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+      "accepted": "b23398c25c63f0f5c1b1ca6da5e1221831b5d5db1e5da6849fc0b53b70b02b68"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodOutputs.ts",
+      "accepted": "61924fffefac7d2a624ba931630ddf30cd535d4b347783456453a488049da84c"
+    },
+    {
+      "file": "scripts/catalogue/methodBrandMarkFile.ts",
+      "accepted": "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e"
+    },
+    {
+      "file": "scripts/catalogue/roleProgramCatalogue.ts",
+      "accepted": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01"
     }
   ]
 }
