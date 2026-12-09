@@ -14,7 +14,6 @@ import { detectOpenBevelRim } from './bevelRimCleanup';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
-import { arrowText } from '@/lib/shell/copyFormat';
 import type {
   CandidateLabel,
   CandidateRankDecision,
@@ -1107,8 +1106,8 @@ function competeGuidedPatch(
       id: `${layer.id}:guided-patch`,
       label: CANDIDATE_LABELS[Math.min(rendered.length, CANDIDATE_LABELS.length - 1)]!,
       source: lama.proposal.source, detail: 'none', sourceKind: lama.proposal.sourceKind,
-      rationale: `Keep LaMa's shading and restore the surround grain (texture ${arrowText(result.guideTextureRatio.toFixed(2), result.fillTextureRatio.toFixed(2))}`
-        + ` of the surround).`,
+      rationale: `Keep LaMa's shading and restore the surround grain (texture ${result.guideTextureRatio.toFixed(2)}`
+        + ` -> ${result.fillTextureRatio.toFixed(2)} of the surround).`,
     }),
     raster, crop: Object.freeze({ ...lamaCrop, data: crop }), alpha, score,
     // Keep reruns the fill on native pixels; when it declines there, Keep resamples this patch as before.
