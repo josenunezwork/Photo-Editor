@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6620520593b874e3b570ae77f7a0521a10f4a593",
-  "editorRevision": "6620520593b874e3b570ae77f7a0521a10f4a593",
+  "qualifiedBase": "4094393935d79d0910c3b47e8b1e2d306be2c4f4",
+  "editorRevision": "4094393935d79d0910c3b47e8b1e2d306be2c4f4",
   "files": [
     {
       "path": "index.html",
@@ -17596,8 +17596,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "d2edb2936da8b11673db5013766b45e3a8c71c16a275dc216f578a0ed3a17be1",
-      "bytes": 84355
+      "sha256": "720482171eaaa202635cbd896a693c1e8379bf8fa75cddef056edb0aed2af7df",
+      "bytes": 84211
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -17653,6 +17653,16 @@
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodSizeGroups.tsx",
       "sha256": "ea200e608dfd8f0ded0cf745ba411db0bfa9e160b07a3542dfe818ab4e1b2064",
       "bytes": 5324
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/ProjectMethodStorageReport.tsx",
+      "sha256": "76b559436ad94daee3f15b98cdc8a7ebde1c51ef37ee2f841231502d5acbf6ac",
+      "bytes": 3332
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/ProjectMethodStorageReportDetails.tsx",
+      "sha256": "ce8e7cab0710c5b661636e6cbd42fa2f63742013682ec52b0146a89a4d203930",
+      "bytes": 1080
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodStorefrontTile.tsx",
@@ -17820,6 +17830,11 @@
       "bytes": 23885
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodKeepMyEditCopy.ts",
+      "sha256": "cb8821c791b17d0653ff746a8e2fea7a55c75e74c40e472f16a18afa6209d113",
+      "bytes": 563
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts",
       "sha256": "65d5dc8ba02e6f2b36bd145e93aa637f835b6dbced954f9ce3dfca77f4583a46",
       "bytes": 12435
@@ -17963,6 +17978,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectMethodStorageRelease.ts",
       "sha256": "244389d06f74d4721f94cf06d3d3e8fd569489ab1e8bd23a73bad902b23a56e3",
       "bytes": 2895
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodStorageReportModel.ts",
+      "sha256": "9187d6b521b69c84dc804d17d8bd7c6c05655e07ed6bc67036938a430d571ce7",
+      "bytes": 4655
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodStudioCopy.ts",
