@@ -172,7 +172,8 @@ export function createImageDecodeSession(): { decode: ImageWorkerDecoder; dispos
 /**
  * A bitmap made in a worker stops being readable shortly after that worker is terminated (measured
  * 2026-12-08, Chromium: an upload 300 ms after `terminate()` fails, one in the same task succeeds).
- * A HEIC's worker therefore outlives a bitmap reply by this long, so the caller's upload does not race it.
+ * A worker that answered with a bitmap (a HEIC's, or a one-shot decode's) therefore outlives the reply by this
+ * long, so the caller's upload does not race it.
  */
 export const FOREIGN_BITMAP_WORKER_GRACE_MS = 30_000;
 
@@ -203,9 +204,14 @@ function transferableBytes(bytes: Uint8Array | undefined): ArrayBuffer | null {
 /** A worker owns decode and colour normalization; transferable pixels never visit a main-thread canvas. */
 export async function decodeImageInWorker(request: ImageDecodeRequest): Promise<DecodedImageSurface | null> {
   const session = createImageDecodeSession();
+  let surface = null as DecodedImageSurface | null;
   try {
-    return await session.decode(request);
+    surface = await session.decode(request);
+    return surface;
   } finally {
-    session.dispose();
+    // A reply without `pixels` carries a bitmap made in the worker; it dies with the worker, so the
+    // worker outlives the reply long enough for the caller's upload (same rule as a HEIC bitmap).
+    if (surface && !surface.pixels) setTimeout(session.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
+    else session.dispose();
   }
 }
