@@ -1,6 +1,0 @@
-{
-  "lane": "k-isnetlamp",
-  "files": ["src/lib/automation/generalImage/methodLocalSubject.ts", "src/lib/library/projectPhotoPrep.worker.ts", "src/lib/library/projectPhotoPrepClassical.ts", "src/lib/library/projectPhotoPrepStore.ts"],
-  "kind": "identity-change",
-  "reason": "A busy reading on a quiet studio photo (studio border, backdrop not varied, contrast candidate within the clipped limit) no longer bars the on-device object model off the busy-scene route; the prepared-classical cache carries the same flag so browser and CLI agree. An admitted object-model matte can release photos that were held not-separated. Every other photo keeps its answer."
-}

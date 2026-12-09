@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 17,
+  "epoch": 18,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -9,8 +9,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "row": "a09c6cf646a7cf9800f213c73368bf0c45e8efd8556469e35ad3397da9b2a1e5",
-      "accepted": "a09c6cf646a7cf9800f213c73368bf0c45e8efd8556469e35ad3397da9b2a1e5"
+      "row": "678ec482c71d0f0f274003a4f2088c9e28f849679397a931ce1c27888376deef",
+      "accepted": "678ec482c71d0f0f274003a4f2088c9e28f849679397a931ce1c27888376deef"
     },
     {
       "file": "src/lib/automation/generalImage/methodBrandMarks.ts",
@@ -21,6 +21,16 @@
       "file": "src/lib/automation/generalImage/methodLocalSam.ts",
       "row": "fea6c5401e0b315fad1ff524f190652564d7b20fc7f2ef04395c05fe48349787",
       "accepted": "fea6c5401e0b315fad1ff524f190652564d7b20fc7f2ef04395c05fe48349787"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+      "row": "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a",
+      "accepted": "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sceneModelTypes.ts",
+      "row": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d",
+      "accepted": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -138,6 +148,151 @@
       "accepted": "a4478de2b49049a59166845c39bcc4ca5f32fbeb86d8dc4d821436fa6a32036e"
     },
     {
+      "file": "src/lib/automation/generalImage/catalogueSetSummary.ts",
+      "row": "fad4789371cdec0917b203ac573d7ccb96a30152f9000076910c3522e82ab0c6",
+      "accepted": "fad4789371cdec0917b203ac573d7ccb96a30152f9000076910c3522e82ab0c6"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodEscalation.ts",
+      "row": "225f802f7d81ab33a6390e8bc8ec81130c5c1a03446e97bf1c4cbfc015cde755",
+      "accepted": "225f802f7d81ab33a6390e8bc8ec81130c5c1a03446e97bf1c4cbfc015cde755"
+    },
+    {
+      "file": "src/lib/automation/generalImage/cylinderSurface.ts",
+      "row": "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972",
+      "accepted": "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972"
+    },
+    {
+      "file": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
+      "row": "b94b9f0445a7357e76cc21f95b5eff5ca43037f1e44b1b20e05bfd2e6ca407c2",
+      "accepted": "b94b9f0445a7357e76cc21f95b5eff5ca43037f1e44b1b20e05bfd2e6ca407c2"
+    },
+    {
+      "file": "src/lib/automation/generalImage/roleProgram.ts",
+      "row": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf",
+      "accepted": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf"
+    },
+    {
+      "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
+      "row": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6",
+      "accepted": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodTypes.ts",
+      "row": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761",
+      "accepted": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761"
+    },
+    {
+      "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
+      "row": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437",
+      "accepted": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437"
+    },
+    {
+      "file": "src/lib/automation/generalImage/matteExpr.ts",
+      "row": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082",
+      "accepted": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082"
+    },
+    {
+      "file": "src/lib/automation/generalImage/groundingConfirmation.ts",
+      "row": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e",
+      "accepted": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/overlayBridgeClosure.ts",
+      "row": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19",
+      "accepted": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19"
+    },
+    {
+      "file": "src/lib/automation/generalImage/structuralRemovalFill.ts",
+      "row": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a",
+      "accepted": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a"
+    },
+    {
+      "file": "src/lib/automation/generalImage/framing.ts",
+      "row": "ced8a1e1cc098ceff752f06aa81a48f414ed92d6452a3a565df031057652daab",
+      "accepted": "ced8a1e1cc098ceff752f06aa81a48f414ed92d6452a3a565df031057652daab"
+    },
+    {
+      "file": "src/lib/automation/generalImage/matteWriteScope.ts",
+      "row": "3b7d26ac144fc364c3351f2c4f4ae4211ec4d9a392e2716941a061c919c8592b",
+      "accepted": "3b7d26ac144fc364c3351f2c4f4ae4211ec4d9a392e2716941a061c919c8592b"
+    },
+    {
+      "file": "src/lib/automation/generalImage/markCollarRepair.ts",
+      "row": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e",
+      "accepted": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/matteEdge.ts",
+      "row": "99fb808357ff267fca62d762035bc921f752749969bfc4aeb62c678c540ee0d7",
+      "accepted": "99fb808357ff267fca62d762035bc921f752749969bfc4aeb62c678c540ee0d7"
+    },
+    {
+      "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
+      "row": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2",
+      "accepted": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2"
+    },
+    {
+      "file": "src/lib/automation/generalImage/seamContourColour.ts",
+      "row": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019",
+      "accepted": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019"
+    },
+    {
+      "file": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
+      "row": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c",
+      "accepted": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c"
+    },
+    {
+      "file": "src/lib/automation/generalImage/compositeProductProtection.ts",
+      "row": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846",
+      "accepted": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
+      "row": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da",
+      "accepted": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da"
+    },
+    {
+      "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
+      "row": "6170a8ce6912a74156f92e1a60cbc30d0bbcfa023b0a811ea558c2863cb7538c",
+      "accepted": "6170a8ce6912a74156f92e1a60cbc30d0bbcfa023b0a811ea558c2863cb7538c"
+    },
+    {
+      "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
+      "row": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245",
+      "accepted": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245"
+    },
+    {
+      "file": "src/lib/automation/generalImage/removalRequest.ts",
+      "row": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7",
+      "accepted": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodCapabilitySessions.ts",
+      "row": "eb34985dd42db26983975b8f022b415415eb323622ea64e72f9912b0efdc0092",
+      "accepted": "eb34985dd42db26983975b8f022b415415eb323622ea64e72f9912b0efdc0092"
+    },
+    {
+      "file": "src/lib/automation/generalImage/capability/capabilityProof.ts",
+      "row": "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b",
+      "accepted": "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b"
+    },
+    {
+      "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+      "row": "b23398c25c63f0f5c1b1ca6da5e1221831b5d5db1e5da6849fc0b53b70b02b68",
+      "accepted": "b23398c25c63f0f5c1b1ca6da5e1221831b5d5db1e5da6849fc0b53b70b02b68"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodOutputs.ts",
+      "row": "61924fffefac7d2a624ba931630ddf30cd535d4b347783456453a488049da84c",
+      "accepted": "61924fffefac7d2a624ba931630ddf30cd535d4b347783456453a488049da84c"
+    },
+    {
+      "file": "src/lib/dimensions.ts",
+      "row": "0e08f94f0acadbae887af4f91436fb2ba3c601e8da6cab0bd699546396796a42",
+      "accepted": "0e08f94f0acadbae887af4f91436fb2ba3c601e8da6cab0bd699546396796a42"
+    },
+    {
       "file": "src/lib/automation/generalImage/pixelDigest.ts",
       "row": "98ef36094d702e58ae93a3509a3888bbb7697aa5fc7a0396b50e0963739b471a",
       "accepted": "98ef36094d702e58ae93a3509a3888bbb7697aa5fc7a0396b50e0963739b471a"
@@ -173,6 +328,16 @@
       "accepted": "87c8937b8e92c590110f8d96fcfa9e32cb2ee21b9553eba5567b0e69c5110ce9"
     },
     {
+      "file": "src/lib/automation/guards.ts",
+      "row": "8ba2567a338b8be86828355d83d2042a24487f61149bce1da3b0ad4468ec95f3",
+      "accepted": "8ba2567a338b8be86828355d83d2042a24487f61149bce1da3b0ad4468ec95f3"
+    },
+    {
+      "file": "src/lib/guards.ts",
+      "row": "819c82c5a1dca4450d4ec8eaa1a3468f502671d78a3bb9483dcaa2b177b67b3c",
+      "accepted": "819c82c5a1dca4450d4ec8eaa1a3468f502671d78a3bb9483dcaa2b177b67b3c"
+    },
+    {
       "file": "src/lib/automation/recipe/recipeSchemas.ts",
       "row": "1661fb22dbe4d7029f2d9df1d7059dc523a88e8e60d03cb4b46186246afddf8f",
       "accepted": "1661fb22dbe4d7029f2d9df1d7059dc523a88e8e60d03cb4b46186246afddf8f"
@@ -189,12 +354,12 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-      "row": "2dea758e1158d6e3dadee85357dbf17046ea20a0a672afc293ee99b86d5315fc",
+      "row": "dd4f6fa160384a50162b673e7e7e7bbc48fae866e2b71ae95b31f63d68d48ca2",
       "accepted": "dd4f6fa160384a50162b673e7e7e7bbc48fae866e2b71ae95b31f63d68d48ca2"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-      "row": "406c57fc807d737596963815db788dab903263683219fb95004930c3a0ba6ac7",
+      "row": "4b0d89d5d753ce25037336c166f29d8b4a3c11f8b2e6e66b3fef036353f376e5",
       "accepted": "4b0d89d5d753ce25037336c166f29d8b4a3c11f8b2e6e66b3fef036353f376e5"
     },
     {
@@ -399,18 +564,18 @@
     },
     {
       "file": "src/lib/library/projectPhotoPrep.worker.ts",
-      "row": "b11d0f87a93cdb449682d2e7fa2faa8116c6e1552cdceccd10a829f24945bb69",
-      "accepted": "b11d0f87a93cdb449682d2e7fa2faa8116c6e1552cdceccd10a829f24945bb69"
+      "row": "a54948c5cb99e13d9420ac9c2e28c3d504baf9a51aef9b723c57bac96cce801b",
+      "accepted": "a54948c5cb99e13d9420ac9c2e28c3d504baf9a51aef9b723c57bac96cce801b"
     },
     {
       "file": "src/lib/library/projectPhotoPrepClassical.ts",
-      "row": "62490230a16f62f412b7df79970aad758ac04e40b1276d61bb0d47ff9bfcd499",
-      "accepted": "62490230a16f62f412b7df79970aad758ac04e40b1276d61bb0d47ff9bfcd499"
+      "row": "52038ea527bb52c76bdead014fc989f34f9c07443dec4bf6b15619b4e14bc69c",
+      "accepted": "52038ea527bb52c76bdead014fc989f34f9c07443dec4bf6b15619b4e14bc69c"
     },
     {
       "file": "src/lib/library/projectPhotoPrepStore.ts",
-      "row": "0272c65f98d467c3eb17c5d532c5e00362287f1d262d733e69f001cbed1171e0",
-      "accepted": "0272c65f98d467c3eb17c5d532c5e00362287f1d262d733e69f001cbed1171e0"
+      "row": "5ea6dfc79d533c823e8d6429922f510e9e4f1b2e8783e3039d7e98d2ec7872fd",
+      "accepted": "5ea6dfc79d533c823e8d6429922f510e9e4f1b2e8783e3039d7e98d2ec7872fd"
     },
     {
       "file": "src/lib/library/projectPhotoPrepSubject.ts",
@@ -508,6 +673,21 @@
       "accepted": "6c503fbeee8562283d338a6a9ac95cdaccc322242e11c50212d034a3d9590a64"
     },
     {
+      "file": "scripts/catalogue/lifestyleSource.ts",
+      "row": "94df2f8ad06cf46567512be62ad07097f621d445edfc19a83579b3342001b7dc",
+      "accepted": "94df2f8ad06cf46567512be62ad07097f621d445edfc19a83579b3342001b7dc"
+    },
+    {
+      "file": "scripts/catalogue/methodBrandMarkFile.ts",
+      "row": "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e",
+      "accepted": "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e"
+    },
+    {
+      "file": "scripts/catalogue/roleProgramCatalogue.ts",
+      "row": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01",
+      "accepted": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01"
+    },
+    {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
       "row": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9",
       "accepted": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9"
@@ -586,6 +766,11 @@
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
       "row": "a5887c99bf3267f261d82e59b5693a8c99ea2fb350ee72f791a62d7765b222ec",
       "accepted": "a5887c99bf3267f261d82e59b5693a8c99ea2fb350ee72f791a62d7765b222ec"
+    },
+    {
+      "file": "src/lib/marketplace/smoothBackdropCutout.ts",
+      "row": "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26",
+      "accepted": "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26"
     },
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",
@@ -701,154 +886,6 @@
       "file": "src/engine/ops/presets.ts",
       "row": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae",
       "accepted": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae"
-    },
-    {
-      "file": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
-      "accepted": "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a"
-    },
-    {
-      "file": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "accepted": "bb2fa10de2977b1de18af2368d50684e9775e3c6b6e4e540799f2d642b991c1d"
-    },
-    {
-      "file": "src/lib/automation/generalImage/catalogueSetSummary.ts",
-      "accepted": "fad4789371cdec0917b203ac573d7ccb96a30152f9000076910c3522e82ab0c6"
-    },
-    {
-      "file": "src/lib/automation/generalImage/methodEscalation.ts",
-      "accepted": "225f802f7d81ab33a6390e8bc8ec81130c5c1a03446e97bf1c4cbfc015cde755"
-    },
-    {
-      "file": "src/lib/automation/generalImage/cylinderSurface.ts",
-      "accepted": "ddfafe6dec8cbba4036d191be92eccc2162b6805a5413a5ba235632a20f87972"
-    },
-    {
-      "file": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
-      "accepted": "b94b9f0445a7357e76cc21f95b5eff5ca43037f1e44b1b20e05bfd2e6ca407c2"
-    },
-    {
-      "file": "src/lib/automation/guards.ts",
-      "accepted": "8ba2567a338b8be86828355d83d2042a24487f61149bce1da3b0ad4468ec95f3"
-    },
-    {
-      "file": "src/lib/guards.ts",
-      "accepted": "819c82c5a1dca4450d4ec8eaa1a3468f502671d78a3bb9483dcaa2b177b67b3c"
-    },
-    {
-      "file": "scripts/catalogue/lifestyleSource.ts",
-      "accepted": "94df2f8ad06cf46567512be62ad07097f621d445edfc19a83579b3342001b7dc"
-    },
-    {
-      "file": "src/lib/marketplace/smoothBackdropCutout.ts",
-      "accepted": "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26"
-    },
-    {
-      "file": "src/lib/automation/generalImage/roleProgram.ts",
-      "accepted": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf"
-    },
-    {
-      "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
-      "accepted": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6"
-    },
-    {
-      "file": "src/lib/automation/generalImage/methodTypes.ts",
-      "accepted": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761"
-    },
-    {
-      "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "accepted": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437"
-    },
-    {
-      "file": "src/lib/automation/generalImage/matteExpr.ts",
-      "accepted": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082"
-    },
-    {
-      "file": "src/lib/automation/generalImage/groundingConfirmation.ts",
-      "accepted": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e"
-    },
-    {
-      "file": "src/lib/automation/generalImage/overlayBridgeClosure.ts",
-      "accepted": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19"
-    },
-    {
-      "file": "src/lib/automation/generalImage/structuralRemovalFill.ts",
-      "accepted": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a"
-    },
-    {
-      "file": "src/lib/automation/generalImage/framing.ts",
-      "accepted": "ced8a1e1cc098ceff752f06aa81a48f414ed92d6452a3a565df031057652daab"
-    },
-    {
-      "file": "src/lib/automation/generalImage/matteWriteScope.ts",
-      "accepted": "3b7d26ac144fc364c3351f2c4f4ae4211ec4d9a392e2716941a061c919c8592b"
-    },
-    {
-      "file": "src/lib/automation/generalImage/markCollarRepair.ts",
-      "accepted": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e"
-    },
-    {
-      "file": "src/lib/automation/generalImage/matteEdge.ts",
-      "accepted": "99fb808357ff267fca62d762035bc921f752749969bfc4aeb62c678c540ee0d7"
-    },
-    {
-      "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
-      "accepted": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2"
-    },
-    {
-      "file": "src/lib/automation/generalImage/seamContourColour.ts",
-      "accepted": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019"
-    },
-    {
-      "file": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
-      "accepted": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c"
-    },
-    {
-      "file": "src/lib/automation/generalImage/compositeProductProtection.ts",
-      "accepted": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846"
-    },
-    {
-      "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "accepted": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da"
-    },
-    {
-      "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
-      "accepted": "6170a8ce6912a74156f92e1a60cbc30d0bbcfa023b0a811ea558c2863cb7538c"
-    },
-    {
-      "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
-      "accepted": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245"
-    },
-    {
-      "file": "src/lib/automation/generalImage/removalRequest.ts",
-      "accepted": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7"
-    },
-    {
-      "file": "src/lib/automation/generalImage/methodCapabilitySessions.ts",
-      "accepted": "eb34985dd42db26983975b8f022b415415eb323622ea64e72f9912b0efdc0092"
-    },
-    {
-      "file": "src/lib/dimensions.ts",
-      "accepted": "0e08f94f0acadbae887af4f91436fb2ba3c601e8da6cab0bd699546396796a42"
-    },
-    {
-      "file": "src/lib/automation/generalImage/capability/capabilityProof.ts",
-      "accepted": "f250372e35fd641a2474f7217dba80b689582354ad2b5c69264d288597c35f7b"
-    },
-    {
-      "file": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "accepted": "b23398c25c63f0f5c1b1ca6da5e1221831b5d5db1e5da6849fc0b53b70b02b68"
-    },
-    {
-      "file": "src/lib/automation/generalImage/methodOutputs.ts",
-      "accepted": "61924fffefac7d2a624ba931630ddf30cd535d4b347783456453a488049da84c"
-    },
-    {
-      "file": "scripts/catalogue/methodBrandMarkFile.ts",
-      "accepted": "6b04582433df23c76cf64dd7c4cd79d8e436ae9853d60d9fd841da79f614de0e"
-    },
-    {
-      "file": "scripts/catalogue/roleProgramCatalogue.ts",
-      "accepted": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01"
     }
   ]
 }

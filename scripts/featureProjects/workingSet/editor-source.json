@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c13afadd4de9f5b4cffb783357f823ce3a0fc78e",
-  "editorRevision": "c13afadd4de9f5b4cffb783357f823ce3a0fc78e",
+  "qualifiedBase": "f432aa406e8640bcea90744213b1bf5fea587d26",
+  "editorRevision": "f432aa406e8640bcea90744213b1bf5fea587d26",
   "files": [
     {
       "path": "index.html",
@@ -5856,7 +5856,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "c92b6fe5b8d2cd469c5088b3939d7e86d32d9a53813ff7428b330649586068ad",
+      "sha256": "b340355ccec7491cc5a6412e5069513152fb51083c3e6a467f0d9a1d1d16b61f",
       "bytes": 16665
     },
     {
@@ -5911,8 +5911,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "a09c6cf646a7cf9800f213c73368bf0c45e8efd8556469e35ad3397da9b2a1e5",
-      "bytes": 93319
+      "sha256": "678ec482c71d0f0f274003a4f2088c9e28f849679397a931ce1c27888376deef",
+      "bytes": 94462
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",
@@ -9176,13 +9176,13 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrep.worker.ts",
-      "sha256": "b11d0f87a93cdb449682d2e7fa2faa8116c6e1552cdceccd10a829f24945bb69",
-      "bytes": 5330
+      "sha256": "a54948c5cb99e13d9420ac9c2e28c3d504baf9a51aef9b723c57bac96cce801b",
+      "bytes": 5400
     },
     {
       "path": "src/lib/library/projectPhotoPrepClassical.ts",
-      "sha256": "62490230a16f62f412b7df79970aad758ac04e40b1276d61bb0d47ff9bfcd499",
-      "bytes": 2332
+      "sha256": "52038ea527bb52c76bdead014fc989f34f9c07443dec4bf6b15619b4e14bc69c",
+      "bytes": 2514
     },
     {
       "path": "src/lib/library/projectPhotoPrepScheduler.ts",
@@ -9191,8 +9191,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrepStore.ts",
-      "sha256": "0272c65f98d467c3eb17c5d532c5e00362287f1d262d733e69f001cbed1171e0",
-      "bytes": 16553
+      "sha256": "5ea6dfc79d533c823e8d6429922f510e9e4f1b2e8783e3039d7e98d2ec7872fd",
+      "bytes": 16690
     },
     {
       "path": "src/lib/library/projectPhotoPrepSubject.ts",
