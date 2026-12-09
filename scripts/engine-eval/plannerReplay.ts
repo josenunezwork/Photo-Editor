@@ -11,7 +11,9 @@
  * rest, so a contract or prompt change shows up in the replay.
  *
  * - Read from the capture: goal (`prompt`), source pixels (`sourceFile`, already the working raster), working size,
- *   approved area, and the live plan-turn program (`programs/<turn 1>.json`, the agreement reference). The capture's
+ *   approved area, and the live plan-turn program, the agreement reference: the planner's own reply
+ *   (`programs/<turn 1>.reply.json`, `replyFile`) when the capture recorded it, else the program the host applied for
+ *   that turn (`programs/<turn 1>.json`), which may hold a repair-ladder rewrite. The capture's
  *   `scene/atlas-meta.json` part ids are read only to count how many rebuilt parts the live scene also had.
  * - Rebuilt with today's code: the scene model (`buildTier0SceneModel`), its wire parts (`buildWirePartsFromSceneModel`,
  *   plus the `whole-photo` part the task adds), the operation scene (backdrop, subject, tilt, corners, upscale), the
@@ -143,8 +145,12 @@ export interface RebuiltTurn {
   readonly request: Omit<GeneralImageModelRequest, 'routingPolicyId' | 'maxModelCostMicros'>;
   readonly context: GeneralImageLayerProgramContext;
   readonly reference: ReplySignature | null;
+  /** Which program `reference` came from: the recorded planner reply, or (older captures) the host's applied program. */
+  readonly referenceSource: ReferenceSource;
   readonly sceneParts: Readonly<{ rebuilt: number; matchedCaptured: number; captured: number }>;
 }
+
+export type ReferenceSource = 'reply' | 'applied';
 
 export type RebuildResult = Readonly<{ ok: true; turn: RebuiltTurn }> | Readonly<{ ok: false; captureId: string; reason: string }>;
 
@@ -176,7 +182,12 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
   const prefix = `runs/${captureId}/`;
   if (typeof record.sourceFile !== 'string' || !record.sourceFile.startsWith(prefix)) return fail('no-source');
   let reference: ReplySignature | null = null;
-  if (firstPlan && (firstPlan.file as string).startsWith(prefix)) reference = replySignature(await readJson(firstPlan.file as string));
+  let referenceSource: ReferenceSource = 'applied';
+  if (firstPlan && typeof firstPlan.replyFile === 'string' && firstPlan.replyFile.startsWith(prefix)) {
+    reference = replySignature(await readJson(firstPlan.replyFile));
+    if (reference) referenceSource = 'reply';
+  }
+  if (!reference && firstPlan && (firstPlan.file as string).startsWith(prefix)) reference = replySignature(await readJson(firstPlan.file as string));
   if (!reference) return fail('no-plan-program');
   const sourcePath = await bankFile(bank, record.sourceFile);
   let source;
@@ -247,7 +258,7 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
   return {
     ok: true,
     turn: {
-      captureId, request, context, reference,
+      captureId, request, context, reference, referenceSource,
       sceneParts: { rebuilt: parts.length, matchedCaptured: parts.filter(part => capturedIds.includes(part.id)).length, captured: capturedIds.length },
     },
   };
@@ -269,6 +280,8 @@ export interface CaptureReport {
   readonly schemaValid: number;
   readonly selfAgreement: ReturnType<typeof selfAgreement>;
   readonly referenceAgreement: number | null;
+  /** The agreement reference: the live planner reply, or the host's applied program when no reply was recorded. */
+  readonly reference: ReferenceSource;
   readonly layerCounts: readonly number[];
   readonly opKinds: Readonly<Record<string, number>>;
   readonly sourceKinds: Readonly<Record<string, number>>;
@@ -295,7 +308,11 @@ export interface ReplaySummary {
   readonly repeats: number;
   readonly concurrency: number;
   readonly variant: boolean;
-  readonly captures: Readonly<{ selected: number; rebuilt: number; unrebuildable: Readonly<Record<string, number>> }>;
+  readonly captures: Readonly<{
+    selected: number; rebuilt: number; unrebuildable: Readonly<Record<string, number>>;
+    /** Rebuilt captures by agreement reference. */
+    references: Readonly<Record<ReferenceSource, number>>;
+  }>;
   readonly stoppedEarly: string | null;
   /** Settled spend across every call, from the receipts' reported usage (agy reports 0). */
   readonly spentMicros: number;
@@ -308,7 +325,7 @@ export interface ReplaySummary {
 }
 
 export const FIELDS = Object.freeze({
-  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program', 'captured part ids (check only)'],
+  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program (planner reply, else applied)', 'captured part ids (check only)'],
   rebuilt: ['scene parts', 'operation scene', 'perspective flag', 'compression flag', 'previews', 'plan context', 'prompt and schema'],
   defaulted: ['worker capability flags', 'native size = working', 'requirements = goal', 'no reference asset', 'no method memory', 'budget fields'],
 });
@@ -482,6 +499,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
         schemaValid: mine.filter(attempt => attempt.schemaValid === true).length,
         selfAgreement: selfAgreement(signatures),
         referenceAgreement: referenceAgreement(signatures, turn.reference),
+        reference: turn.referenceSource,
         layerCounts: signatures.flatMap(signature => signature ? [signature.layerCount] : []),
         opKinds: countKinds(signatures, signature => signature.opKinds),
         sourceKinds: countKinds(signatures, signature => signature.sourceKinds),
@@ -523,7 +541,13 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
       repeats: options.repeats,
       concurrency: options.concurrency,
       variant: Boolean(options.variant),
-      captures: { selected: options.captureIds.length, rebuilt: turns.length, unrebuildable },
+      captures: {
+        selected: options.captureIds.length, rebuilt: turns.length, unrebuildable,
+        references: {
+          reply: turns.filter(turn => turn.referenceSource === 'reply').length,
+          applied: turns.filter(turn => turn.referenceSource === 'applied').length,
+        },
+      },
       stoppedEarly,
       spentMicros,
       maxSpendMicros,

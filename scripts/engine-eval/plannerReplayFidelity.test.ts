@@ -4,17 +4,24 @@
  * `observeProposal`, then `observeView` overwrites the same turn with the task's current program on every change,
  * after the host's repair ladder has spliced in its own sources (a competition alternative, the paid regional
  * removal). On the three livebank "SALE sticker" captures the replay therefore compares today's planner reply with the
- * host's last applied fallback, not with the live planner reply. Synthetic programs only; no photo is read.
+ * host's last applied fallback, not with the live planner reply.
+ *
+ * Fixed (q4-replyrecord): the recorder now also writes the plan turn's own reply as `programs/<turn>.reply.json`
+ * (`replyFile`), and the replay uses it as the reference when present. The applied `programs/<turn>.json` keeps the
+ * host's rewrite, so a capture without a reply file (every capture recorded before the fix) still compares against
+ * the rewrite: the old pin below stays true for those. Synthetic programs only; no photo is read.
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createFrozenReplayRecorder } from './frozenCapture';
+import { rebuildFirstTurn } from './plannerReplay';
 import { replySignature } from './plannerReplayScore';
 
 type Turn = Awaited<ReturnType<GeneralImageWorkerPort['propose']>>;
@@ -47,8 +54,10 @@ function program(source: unknown, attempts: readonly unknown[]): LayerProgram {
   return parsed;
 }
 
+interface RecordedTurnOne { readonly root: string; readonly applied: unknown; readonly reply: unknown; readonly replyFile: string | undefined }
+
 /** Records one live task: the plan reply, then each program the task held, then writes the capture. */
-async function recordedTurnOne(views: readonly LayerProgram[]): Promise<unknown> {
+async function recordTurnOne(views: readonly LayerProgram[]): Promise<RecordedTurnOne> {
   const root = await mkdtemp(join(tmpdir(), 'planner-replay-fidelity-'));
   tempDirs.push(root);
   const recorder = createFrozenReplayRecorder({ runKey: 'r', workingWidth: SIZE, workingHeight: SIZE, workingSourceSha256: SHA });
@@ -56,9 +65,16 @@ async function recordedTurnOne(views: readonly LayerProgram[]): Promise<unknown>
   expect(recorder.observeProposal(turn, { role: 'planner' } as unknown as Request, planReply as unknown as Turn['proposal'])).toBe(true);
   for (const view of views) recorder.observeView({ layerProgram: view });
   const capture = await recorder.write(join(root, 'runs', 'r'), { layerProgram: views.at(-1) ?? null });
+  await writeFile(join(root, 'runs', 'r', 'capture.json'), JSON.stringify(capture));
   const plan = capture?.programs.find(entry => entry.turnIndex === 1 && entry.mode === 'plan');
   expect(plan?.file).toBe('runs/r/programs/1.json');
-  return JSON.parse(await readFile(join(root, plan!.file), 'utf8')) as unknown;
+  const read = async (file: string) => JSON.parse(await readFile(join(root, file), 'utf8')) as unknown;
+  return { root, applied: await read(plan!.file), reply: plan?.replyFile ? await read(plan.replyFile) : undefined, replyFile: plan?.replyFile };
+}
+
+/** The applied turn-1 program: what every capture recorded before the reply file existed. */
+async function recordedTurnOne(views: readonly LayerProgram[]): Promise<unknown> {
+  return (await recordTurnOne(views)).applied;
 }
 
 describe('planner replay reference = the live turn-1 planner reply', () => {
@@ -68,8 +84,8 @@ describe('planner replay reference = the live turn-1 planner reply', () => {
     expect(replySignature(saved)?.opKinds).toEqual(['patch:op:remove-mark']);
   });
 
-  // Fidelity bug, not fixed here (plannerReplay.ts and frozenCapture.ts are outside this lane): the recorder must keep
-  // the parsed reply for the plan turn (or save it beside the executed program) and the replay must read that.
+  // The applied program still holds the host's rewrite (that is what it is); captures without a reply file compare
+  // against it, so these old pins stay true for them. The cases below read the reply file instead.
   it.fails('keeps the planner source on turn 1 after the host splices in its paid regional removal', async () => {
     const asPlanned = program(planReply.pre[0].source, []);
     const afterHostLadder = program(
@@ -91,4 +107,43 @@ describe('planner replay reference = the live turn-1 planner reply', () => {
     const saved = await recordedTurnOne([asPlanned, afterAlternative]);
     expect(replySignature(saved)?.opKinds).toEqual(['patch:op:remove-mark']);
   });
+
+  const hostRewrites = (): Readonly<Record<string, LayerProgram>> => ({
+    regional: program(
+      { generative: { kind: 'remove', prompt: 'the surface continuing unbroken where the sticker was', refs: [] } },
+      [
+        { attemptId: 'att-1', layerId, rung: 'source:op:remove-mark', sourceKind: 'source:op:remove-mark', outcome: 'refused', reason: 'Patch synthesis is not offered when LaMa can inpaint the region.', costMicros: 0 },
+        { attemptId: 'att-2', layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0, replacementLayerIds: [layerId] },
+      ],
+    ),
+    alternative: program({ inpaint: 'donor' }, [
+      { attemptId: 'att-1', layerId, rung: `host:competition-alternative:${layerId}:donor`, sourceKind: 'source:inpaint:donor', outcome: 'applied', costMicros: 0 },
+    ]),
+  });
+
+  for (const [name, rewrite] of Object.entries(hostRewrites())) {
+    it(`the reply file keeps the planner source after a host ${name} rewrite, and the replay compares against it`, async () => {
+      const asPlanned = program(planReply.pre[0].source, []);
+      const recorded = await recordTurnOne([asPlanned, rewrite]);
+      expect(recorded.replyFile).toBe('runs/r/programs/1.reply.json');
+      expect(replySignature(recorded.reply)?.opKinds).toEqual(['patch:op:remove-mark']);
+      expect(replySignature(recorded.applied)?.opKinds).not.toEqual(['patch:op:remove-mark']);
+      // The replay's reference choice on this capture: the reply, labelled as such.
+      await writeCaptureRecord(recorded.root);
+      const rebuilt = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal);
+      expect(rebuilt.ok && rebuilt.turn.referenceSource).toBe('reply');
+      expect(rebuilt.ok && rebuilt.turn.reference?.opKinds).toEqual(['patch:op:remove-mark']);
+    });
+  }
 });
+
+/** A minimal live-task record beside the recorded programs, with a synthetic flat source, so the replay can rebuild it. */
+async function writeCaptureRecord(root: string): Promise<void> {
+  const capture = JSON.parse(await readFile(join(root, 'runs', 'r', 'capture.json'), 'utf8')) as unknown;
+  const data = new Uint8Array(SIZE * SIZE * 4).fill(180);
+  await writeFile(join(root, 'runs', 'r', 'source.png'), encodeRgba8Png({ width: SIZE, height: SIZE, data }));
+  await writeFile(join(root, 'runs', 'r.json'), JSON.stringify({
+    schemaVersion: 1, captureKind: 'live-task', runKey: 'r', taskId: 'r', prompt: 'Remove the red sticker.',
+    approvedArea: 'engine-finds-it', workingWidth: SIZE, workingHeight: SIZE, sourceFile: 'runs/r/source.png', capturedReplay: capture,
+  }));
+}
