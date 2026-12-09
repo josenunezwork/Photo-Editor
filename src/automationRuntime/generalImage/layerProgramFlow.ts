@@ -46,6 +46,7 @@ import { createFindingLedger, partitionReviewFindings } from './layerProgramFind
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
+import { arrowText } from '@/lib/shell/copyFormat';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
@@ -4748,8 +4749,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               residual: postPaid.nearMiss.residual.zone,
             });
             input.onJournal?.('experiment', `Near-miss witness: ${choice.reason}; leftover departure `
-              + `${choice.baseDeparture.toFixed(1)} -> ${choice.refinedDeparture.toFixed(1)}; kinds `
-              + `[${choice.baseKinds.join(',')}] -> [${choice.refinedKinds.join(',')}].`, 'observation');
+              + `${arrowText(choice.baseDeparture.toFixed(1), choice.refinedDeparture.toFixed(1))}; kinds `
+              + `${arrowText(`[${choice.baseKinds.join(',')}]`, `[${choice.refinedKinds.join(',')}]`)}.`, 'observation');
             if (choice.keep === 'base') {
               program = rollBackRepair(program, `The near-miss refinement was not kept (${choice.reason}).`, false);
               continue;
