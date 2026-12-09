@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d87f6d249f6c85fbdd2d1b082a075a7f3916d159",
-  "editorRevision": "d87f6d249f6c85fbdd2d1b082a075a7f3916d159",
+  "qualifiedBase": "0a27ac7fe236f70342bf285ff3b027b942ef91b1",
+  "editorRevision": "0a27ac7fe236f70342bf285ff3b027b942ef91b1",
   "files": [
     {
       "path": "index.html",
@@ -5326,8 +5326,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/compositeProductProtection.ts",
-      "sha256": "27d9a30a00a89eec1e456d3b0c64763f3e4b862b80997d95ab7bb398b36407e9",
-      "bytes": 18753
+      "sha256": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846",
+      "bytes": 20546
     },
     {
       "path": "src/lib/automation/generalImage/compositionProtocol.ts",
