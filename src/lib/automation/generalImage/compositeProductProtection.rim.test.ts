@@ -24,7 +24,9 @@ for (let y = 0; y < size.height; y++) {
 }
 const matte = Uint8Array.from(coverage, a => Math.round(255 * a));
 const silhouette = Uint8Array.from(matte, a => a ? 255 : 0);
-const core = compositeProductCore(silhouette, size);
+// The rim is the fixed 2 px plus the matte's soft pixels up to the 4 px cap (adaptiveRim.test.ts).
+const deepCore = compositeProductCore(silhouette, size, 4);
+const core = compositeProductCore(silhouette, size).map((v, i) => v && (matte[i] === 255 || deepCore[i]) ? 255 : 0);
 const rim = [...silhouette.keys()].filter(i => silhouette[i] && !core[i]);
 const mix = (a: number, f: number[], b: number[]) => f.map((c, k) => encodeLinear(a * lin(c) + (1 - a) * lin(b[k]!)));
 const build = (background: (x: number, y: number) => number[]) => {
@@ -80,8 +82,8 @@ async function runPreview() {
 describe('ground-composite product rim at preview and native Keep', () => {
   it('unmixes the soft-matte rim toward the new floor while the eroded core stays byte-exact', async () => {
     expect(rim.length).toBeGreaterThan(150);
-    // The core still holds anti-aliased pixels (coverage below 1): only the outer 2 px may move.
-    expect(core.filter((v, i) => v && matte[i]! < 255).length).toBeGreaterThan(0);
+    // The whole 4 px soft ramp is within the cap: the locked core is full coverage only.
+    expect(core.filter((v, i) => v && matte[i]! < 255).length).toBe(0);
     const execution = await runPreview();
     const preview = execution.raster.data;
     const operation = buildLayerProgramOperationRaster(execution);
