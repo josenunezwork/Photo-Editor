@@ -246,7 +246,7 @@ describe('a removal reviewed on a reframed draft', () => {
     console.log(`[reframe-identity] removal ${reviewDigest(unframed)} reframe-only ${reviewDigest(reframeOnly)}`);
     // The unreframed removal still gets the difference panel (main's aligned path).
     expect(unframed.review.layerProgram!.review!.instructions).toContain('third panel');
-    // Captured on main (5acfda7555) with these fixtures.
+    // Captured on main (5acfda7555) with these fixtures; the branch must send the same bytes.
     expect(reviewDigest(unframed)).toBe('d4cd5cda3eb80c417d8715a9f95c9339ad776c238205a881673dd13ecabd334c');
     expect(reviewDigest(reframeOnly)).toBe('b6c133bfd4e15a443e8d9a557611fcebf5209a7b9ea84f2838fe971ace78ea5b');
   });
