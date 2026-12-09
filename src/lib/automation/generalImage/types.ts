@@ -28,6 +28,7 @@ import type { GeneralImageRegionCapability, GeneralImageRegionOperation, General
 import type { GeneralImageModelRefusalCause, GeneralImageImageServiceFailureKind, GeneralImageDispatchState } from './errors';
 import type { AreaEditCropPlan, AreaEditProviderTarget } from './areaEdit';
 import type { WholePhotoScalePlan } from './wholePhotoScale';
+import { GENERAL_IMAGE_LIMITS } from './generalImageLimits';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
 export const GENERAL_IMAGE_PROTOCOL = 'general-image-v13' as const;
@@ -39,7 +40,7 @@ export const GENERAL_IMAGE_NAMED_CONTINUATION_HEADER = 'X-Gimpshop-Named-Continu
 export const GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE = 'general-image-named-continuation-v1';
 export const GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER = 'X-Gimpshop-Preservation-Review';
 export const GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE = 'general-image-preservation-review-v1';
-export const GENERAL_IMAGE_LIMITS = /*#__PURE__*/ Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxPlannerInspectionViews: 4, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 1_200_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
+export { GENERAL_IMAGE_LIMITS };
 /** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
 export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = /*#__PURE__*/ Object.freeze({ min: 8, max: 48 });
 export const isGeneralImageModelCallCap = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.min && value <= GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS.max;

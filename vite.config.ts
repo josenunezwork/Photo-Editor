@@ -509,6 +509,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/shell/askIdleScheduler.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/generalImage/perceptualBracket.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/types.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/generalImageLimits.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/base64Shape.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/detailRetention.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/pixels.ts' },

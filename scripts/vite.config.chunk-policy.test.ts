@@ -1133,6 +1133,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/frameExtensionMatte.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/framing.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/framingRaster.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/generalImageLimits.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/generativeHallucination.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/glassContentsIntent.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/graphicPrintServiceShape.ts': ['project-method-contracts', 'agent-image-task'],
