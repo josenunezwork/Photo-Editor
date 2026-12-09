@@ -900,8 +900,10 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   // A loupe taken off the photo (narrow window, no source) is forgotten, as it always was: it comes back closed.
   const loupeMounted = showControls && loupeSource !== null;
   const loupeWasMounted = useRef(loupeMounted);
+  const closeUnmountedLoupe = useRef(changeLoupe);
+  closeUnmountedLoupe.current = changeLoupe;
   useLayoutEffect(() => {
-    if (loupeWasMounted.current && !loupeMounted) changeLoupe(CLOSED_LOUPE);
+    if (loupeWasMounted.current && !loupeMounted) closeUnmountedLoupe.current(CLOSED_LOUPE);
     loupeWasMounted.current = loupeMounted;
   }, [loupeMounted]);
   useImperativeHandle(reviewRef, () => showControls && layerRef.current
