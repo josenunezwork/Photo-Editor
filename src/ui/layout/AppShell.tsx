@@ -19,6 +19,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { conditionNotificationPolicy } from '@/lib/platform/notifications';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
@@ -1762,43 +1763,32 @@ function CanvasProjectPhotoConflict() {
   return <EditorNotice><ProjectEditorPhotoConflictNotice actions={actions} /></EditorNotice>;
 }
 
+/**
+ * The update notice is a toast that ends when its condition does: reloading
+ * replaces the page, so the toast needs no timer and no separate Later button
+ * (the toast's own Dismiss is that exit). It is raised once per session.
+ */
+export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is available.';
+
 function ServiceWorkerUpdateBanner() {
+  const actions = useOptionalCanvasActions();
   const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
   const noticeDismissed = useServiceWorkerUpdateStore((state) => state.noticeDismissed);
   const dismissUpdateNotice = useServiceWorkerUpdateStore((state) => state.dismissUpdateNotice);
+  const raised = useRef(false);
 
-  if (!updateReady || noticeDismissed) {
-    return null;
-  }
+  useEffect(() => {
+    if (!updateReady || noticeDismissed || raised.current || !actions) return;
+    raised.current = true;
+    // A toast's own dismissal must not bring it back when a second worker waits.
+    dismissUpdateNotice();
+    actions.showToast(SERVICE_WORKER_UPDATE_TOAST_MESSAGE, 'info', {
+      label: 'Reload',
+      run: () => reloadForServiceWorkerUpdate(),
+    }, undefined, conditionNotificationPolicy(null, 'service-worker-update'));
+  }, [actions, dismissUpdateNotice, noticeDismissed, updateReady]);
 
-  return (
-    <EditorNotice>
-      <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent bg-panel-raised'} role="status">
-        <RefreshCw
-          aria-hidden="true"
-          className="h-3.5 w-3.5 shrink-0 text-accent"
-        />
-        <span className={EDITOR_NOTICE_MESSAGE_CLASS}>
-          A new version of GIMPshop Web is available.
-        </span>
-        <button
-          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:h-11"
-          onClick={() => reloadForServiceWorkerUpdate()}
-          type="button"
-        >
-          Reload
-        </button>
-        <button
-          aria-label="Later: dismiss update notice"
-          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
-          onClick={() => dismissUpdateNotice()}
-          type="button"
-        >
-          Later
-        </button>
-      </div>
-    </EditorNotice>
-  );
+  return null;
 }
 
 /**
@@ -2401,22 +2391,9 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
 
   return (
     <EditorNotice>
-      {showHint ? (
-        <div
-          className={EDITOR_NOTICE_CLASS + ' animate-slide-up-fade border-border bg-panel font-medium'}
-          role="status"
-        >
-          Zen mode ·
-          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
-            F
-          </kbd>
-          or
-          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
-            Esc
-          </kbd>
-          to exit
-        </div>
-      ) : null}
+      <span className="sr-only" role="status">
+        {showHint ? 'Zen mode. Press F or Escape to exit.' : ''}
+      </span>
       <div className="ml-auto">
         <Tooltip content="Exit zen mode (F or Esc)" side="left">
           <IconButton

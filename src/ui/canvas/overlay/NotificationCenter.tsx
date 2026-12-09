@@ -297,14 +297,16 @@ function NotificationToast({ notification, onDismiss }: { notification: EditorNo
           {notification.action.label}
         </button>
       ) : null}
-      <IconButton
-        className="pointer-events-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-        label={'Dismiss notification: ' + notification.message}
-        onClick={() => onDismiss(notification.id)}
-        size="sm"
-      >
-        <X aria-hidden="true" className="h-3 w-3" />
-      </IconButton>
+      <Tooltip content="Dismiss">
+        <IconButton
+          className="pointer-events-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          label={'Dismiss notification: ' + notification.message}
+          onClick={() => onDismiss(notification.id)}
+          size="sm"
+        >
+          <X aria-hidden="true" className="h-3 w-3" />
+        </IconButton>
+      </Tooltip>
     </div>
   );
 }
