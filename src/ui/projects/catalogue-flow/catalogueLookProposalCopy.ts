@@ -20,7 +20,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   logoRemoved: 'corner logos removed',
   /** Shown only while the look keeps the photos' own size: photos of another size stay as they are and wait for a check. */
   otherSizes: (count: number) => count === 1 ? '1 photo is a different size. It stays at its own size and waits for your check.'
-    : `${countNoun(count, 'photo')} are a different size. They stay at their own size and wait for your check.`,
+    : `${count} photos are a different size. They stay at their own size and wait for your check.`,
   choosingSamples: 'Choosing three sample photos…',
   /** The first look on this device fetches its model once; the size is the download's own total, in decimal MB. */
   downloadingModel: ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
@@ -28,7 +28,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   trying: (done: number, total: number) => `Trying the look on sample ${Math.min(done + 1, total)} of ${total}…`,
   replacing: (from: string, to: string) => `${from} did not suit the look, so ${to} is tried instead.`,
   wideningMargin: 'Making room so no product is enlarged…',
-  starting: (done: number, total: number) => `Starting · reading ${done} of ${countNoun(total, 'photo')}…`,
+  starting: (done: number, total: number) => `Starting · reading ${done} of ${total} photos…`,
   saving: 'Saving the look…',
   waiting: 'Waiting',
   trialFailed: (name: string, reason: string) => `${name}: ${reason}`,
