@@ -856,14 +856,19 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
         const now = ports.now();
         // Re-read inside this transaction: a run that resumed or took a lease since the first read is left alone.
-        const records = (await listJobs(jobs)).filter(job => undoneByJob.has(job.id));
+        // Read the total before any row changes: a database that never stored one walks the receipts to find it.
+        const storedBytes = dryRun ? 0 : await readCandidateStorageTotal(items, candidates, requestResult);
+        const records: AutomationJobRecord[] = [];
         const itemsByJob = new Map<string, AutomationJobItem[]>();
-        for (const record of records) {
+        for (const record of (await listJobs(jobs)).filter(job => undoneByJob.has(job.id))) {
           const rows: AutomationJobItem[] = [];
-          for (let i = 0; i < (record.batchSummary?.total ?? 0); i += 1) {
+          for (let i = 0; i < record.batchSummary!.total; i += 1) {
             const item = decodeAutomationJobItem(await requestResult(items.get([record.id, i])));
             if (item) rows.push(item);
           }
+          // A run with a row that cannot be read is left whole, as every other ledger rewrite refuses it.
+          if (rows.length !== record.batchSummary!.total) continue;
+          records.push(record);
           itemsByJob.set(record.id, rows);
         }
         const superseded = new Set<string>();
@@ -879,12 +884,35 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const undone = undoneByJob.get(record.id)!;
           const stopped = record.status !== 'succeeded';
           const rows = itemsByJob.get(record.id)!;
+          const summary = record.batchSummary!;
+          const frees = (item: AutomationJobItem) => item.status === 'succeeded' && !!item.methodResult && !hasActiveKeep(item, undone)
+            && (stopped || superseded.has(JSON.stringify([record.id, item.ordinal])));
+          // A closed-tab run Review can still Resume: freed photos at the end of what it settled go back to waiting
+          // and the run rewinds to the first of them, so Resume prepares them again instead of skipping them. Freed
+          // photos before a photo that stays settled cannot rewind without redoing that photo, so they are skipped.
+          let rewindTo = summary.nextOrdinal;
+          if (record.status === 'interrupted' && summary.resumeSafety === 'safe') {
+            while (rewindTo > 0 && frees(rows[rewindTo - 1]!)) rewindTo -= 1;
+          }
           let removedBytes = 0;
           const nextRows = rows.map(item => {
-            if (item.status !== 'succeeded' || !item.methodResult || hasActiveKeep(item, undone)) return item;
-            if (!stopped && !superseded.has(JSON.stringify([record.id, item.ordinal]))) return item;
-            removedBytes += item.methodResult.storageBytes;
+            if (!frees(item)) return item;
+            removedBytes += item.methodResult!.storageBytes;
             released += 1;
+            if (item.ordinal >= rewindTo) {
+              const waiting: AutomationJobItem = {
+                jobId: record.id,
+                ordinal: item.ordinal,
+                attachmentId: item.attachmentId,
+                documentRefId: item.documentRefId,
+                status: 'pending',
+                startedAt: null,
+                endedAt: null,
+                exportCount: 0,
+                skipReason: null,
+              };
+              return waiting;
+            }
             const freed: AutomationJobItem = {
               jobId: record.id,
               ordinal: item.ordinal,
@@ -908,7 +936,6 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             await requestResult(candidates.delete(item.methodResult!.candidateId));
             await requestResult(items.put(next));
           }
-          const summary = record.batchSummary!;
           let processed = 0, skipped = 0, needsCheck = 0;
           for (const item of nextRows) {
             if (item.status === 'succeeded') processed += 1;
@@ -917,14 +944,15 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const nextSummary = {
             ...summary,
             candidateStorageBytes: sumCandidateBytes(nextRows),
+            completed: processed + skipped,
             processed,
             skipped,
             ...(summary.needsCheck !== undefined || needsCheck > 0 ? { needsCheck } : {}),
+            nextOrdinal: Math.min(summary.nextOrdinal, rewindTo),
           };
           await requestResult(jobs.put(validateRecord({ ...record, updatedAt: bumpedTime(record, now), batchSummary: nextSummary })));
         }
         if (!dryRun && bytes) {
-          const storedBytes = await readCandidateStorageTotal(items, candidates, requestResult);
           if (bytes > storedBytes) throw new Error('The staged candidate storage total is invalid.');
           await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes - bytes }));
         }
