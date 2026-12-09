@@ -132,6 +132,8 @@ export interface FrozenReplayCaptureInput {
   readonly workingWidth: number;
   readonly workingHeight: number;
   readonly capturedPrograms: ReadonlyMap<number, Readonly<{ mode: CapturedProgramTurnMode | 'final'; program: LayerProgram }>>;
+  /** Plan turns: the planner's parsed reply as it arrived, before the host rebound the turn to what it applied. */
+  readonly capturedReplies?: ReadonlyMap<number, LayerProgram>;
   readonly capturedRankPicks: readonly RecordedCompetitionRankPick[];
   readonly pendingProgramTurn: Readonly<{ turnIndex: number; mode: CapturedProgramTurnMode }> | null;
   /** The program the task ended with. */
@@ -140,6 +142,21 @@ export interface FrozenReplayCaptureInput {
   readonly retainedFrame: GeneralImageRetainedFrame | null | undefined;
   readonly observedWorkingMattes: ReadonlyMap<string, ResolvedMatte>;
   readonly observedWorkingAtlas: PartAtlas | null;
+}
+
+/**
+ * Writes a plan turn's own reply beside its applied program; undefined when there is none or the write failed. A
+ * fault here leaves the applied program and the rest of the capture as they would be without it.
+ */
+async function writeReplyProgram(runDir: string, runKey: string, turnIndex: number, reply: LayerProgram | undefined): Promise<string | undefined> {
+  if (!reply) return undefined;
+  try {
+    const validated = parseLayerProgram(reply);
+    if (!validated) return undefined;
+    const filename = `${turnIndex}.reply.json`;
+    await writeFile(assertCaptureFileInsideRunDir(runDir, 'programs', filename), `${JSON.stringify(validated, null, 2)}\n`, 'utf8');
+    return `runs/${runKey}/programs/${filename}`;
+  } catch { return undefined; }
 }
 
 /**
@@ -167,10 +184,12 @@ export async function writeFrozenReplayCapture(input: FrozenReplayCaptureInput):
       await writeFile(target, serialized, 'utf8');
       lastSerialized = serialized;
       programTurnIndex = turnIndex;
+      const replyFile = entry.mode === 'plan' ? await writeReplyProgram(runDir, runKey, turnIndex, input.capturedReplies?.get(turnIndex)) : undefined;
       recordedPrograms.push({
         turnIndex,
         mode: entry.mode,
         file: `runs/${runKey}/programs/${turnIndex}.json`,
+        ...(replyFile ? { replyFile } : {}),
       });
     }
     if (view.layerProgram) {
@@ -324,6 +343,8 @@ export function createFrozenReplayRecorder(options: {
 }): FrozenReplayRecorder {
   const { runKey, workingWidth, workingHeight, workingSourceSha256 } = options;
   const capturedPrograms = new Map<number, { mode: CapturedProgramTurnMode | 'final'; program: LayerProgram }>();
+  // observeView rebinds capturedPrograms to what the host applied; the planner's own plan replies stay here.
+  const capturedReplies = new Map<number, LayerProgram>();
   const capturedRankPicks: RecordedCompetitionRankPick[] = [];
   const observedWorkingMattes = new Map<string, ResolvedMatte>();
   const framed = new WeakMap<object, GeneralImageRetainedFrame>();
@@ -348,7 +369,10 @@ export function createFrozenReplayRecorder(options: {
           post: p.post,
           attempts: [],
         });
-        if (candidateProgram) capturedPrograms.set(turnIndex, { mode: 'plan', program: candidateProgram });
+        if (candidateProgram) {
+          capturedPrograms.set(turnIndex, { mode: 'plan', program: candidateProgram });
+          capturedReplies.set(turnIndex, candidateProgram);
+        }
         pendingProgramTurn = { turnIndex, mode: 'plan' };
         return candidateProgram !== null;
       }
@@ -423,6 +447,7 @@ export function createFrozenReplayRecorder(options: {
       workingWidth,
       workingHeight,
       capturedPrograms,
+      capturedReplies,
       capturedRankPicks,
       pendingProgramTurn,
       finalProgram: view.layerProgram,

@@ -161,7 +161,8 @@ describe('runPlannerReplay with a fake provider', () => {
     expect(backend.calls).toHaveLength(6);
     expect(backend.closed).toBe(1);
     expect(backend.calls.every(({ request }) => request.routingPolicyId === 'policy-1' && request.maxModelCostMicros === 1000)).toBe(true);
-    expect(summary.captures).toEqual({ selected: 3, rebuilt: 2, unrebuildable: { 'scoped-area-not-banked': 1 } });
+    expect(summary.captures).toEqual({ selected: 3, rebuilt: 2, unrebuildable: { 'scoped-area-not-banked': 1 }, references: { reply: 0, applied: 2 } });
+    expect(summary.perCapture.every(row => row.reference === 'applied')).toBe(true);
     const a = summary.perCapture.find(row => row.captureId === 'cap-a')!;
     expect(a.outcomes).toEqual({ admitted: 3 });
     expect(a.selfAgreement).toMatchObject({ replies: 3, pairs: 3, opKinds: 1, queryNouns: 1 });
@@ -446,5 +447,53 @@ describe('fix round 2', () => {
     await expect(assertPrivateOutDir(join(root, 'r2-chain'))).rejects.toThrow(/outside any git work tree/u);
     await symlink(join(root, 'r2-nowhere', 'deep'), join(root, 'r2-free'));
     await expect(assertPrivateOutDir(join(root, 'r2-free'))).resolves.toBe(join(root, 'r2-free'));
+  });
+});
+
+describe('agreement reference: the recorded planner reply when present', () => {
+  /** A capture whose turn-1 applied program is the host's generative rewrite and whose reply file is the planner's lama plan. */
+  async function addReplyCapture(id: string, replyFile: string, writeReply = true): Promise<void> {
+    await addCapture(id, {
+      capturedReplay: { programTurnIndex: 1, atlasMetaFile: `runs/${id}/scene/atlas-meta.json`,
+        programs: [{ turnIndex: 1, mode: 'plan', file: `runs/${id}/programs/1.json`, replyFile }], mattes: [], rankPicks: [] },
+    });
+    const { kind: _k, intent: _i, summary: _s, ...program } = plan('red dot');
+    const applied = { ...program, pre: [{ ...program.pre[0], source: { generative: { kind: 'remove', prompt: 'surface', refs: [] } } }] };
+    await writeFile(join(bank, 'runs', id, 'programs', '1.json'), JSON.stringify({ programId: 'p', ...applied, attempts: [] }));
+    if (writeReply) await writeFile(join(bank, 'runs', id, 'programs', '1.reply.json'), JSON.stringify({ programId: 'p', ...program, attempts: [] }));
+  }
+
+  it('compares against the reply file and says so; falls back to the applied program without one', async () => {
+    await addReplyCapture('cap-reply', 'runs/cap-reply/programs/1.reply.json');
+    const withReply = await rebuildFirstTurn(bank, 'cap-reply', new AbortController().signal);
+    expect(withReply.ok && withReply.turn.referenceSource).toBe('reply');
+    expect(withReply.ok && withReply.turn.reference?.opKinds).toEqual(['patch:inpaint']);
+    const old = await rebuildFirstTurn(bank, 'cap-a', new AbortController().signal);
+    expect(old.ok && old.turn.referenceSource).toBe('applied');
+    const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-reply'], repeats: 1, concurrency: 1, backend: fakeBackend(() => plan('red dot')) });
+    expect(summary.captures.references).toEqual({ reply: 1, applied: 0 });
+    const row = summary.perCapture[0]!;
+    expect(row.reference).toBe('reply');
+    // Today's planner gives the same lama plan the live planner gave: full agreement, not a drift against the host rewrite.
+    expect(row.referenceAgreement).toBe(1);
+    expect(row.referenceOpKinds).toEqual(['patch:inpaint']);
+  });
+
+  it('falls back to the applied program when the reply file is missing or points outside the capture', async () => {
+    await addReplyCapture('cap-reply-missing', 'runs/cap-reply-missing/programs/1.reply.json', false);
+    await addReplyCapture('cap-reply-foreign', 'runs/cap-a/programs/1.json');
+    for (const id of ['cap-reply-missing', 'cap-reply-foreign']) {
+      const result = await rebuildFirstTurn(bank, id, new AbortController().signal);
+      expect(result.ok && result.turn.referenceSource).toBe('applied');
+      expect(result.ok && result.turn.reference?.opKinds).toEqual(['patch:generative']);
+    }
+  });
+
+  it('a reply file never makes a held-out capture or a traversal path readable', async () => {
+    await addCapture('cap-reply-hidden', { split: 'heldout', capturedReplay: { programTurnIndex: 1,
+      programs: [{ turnIndex: 1, mode: 'plan', file: 'runs/cap-reply-hidden/programs/1.json', replyFile: 'runs/cap-reply-hidden/programs/1.reply.json' }], mattes: [], rankPicks: [] } });
+    await expect(rebuildFirstTurn(bank, 'cap-reply-hidden', new AbortController().signal)).rejects.toThrow(/held-out/u);
+    await addReplyCapture('cap-reply-escape', 'runs/cap-reply-escape/../../../etc/passwd');
+    await expect(rebuildFirstTurn(bank, 'cap-reply-escape', new AbortController().signal)).rejects.toThrow(/plain bank path/u);
   });
 });
