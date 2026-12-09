@@ -186,3 +186,89 @@ it('a fresh set draft during a retry leaves no stale patch from the retry', asyn
   expect(result.current.view.tiles[1]!.beforeUrl).toBe(fresh.beforeUrl);
   expect(result.current.view.tiles[1]!.status).toBe('ready');
 });
+
+it('Retry still prepares the photo after Stop', async () => {
+  storage.composite = (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', prepRetry: true });
+
+  // Stop is the header button during Keep All or an engine run; it must not strand a finished set's Retry.
+  act(() => result.current.stop());
+  let accepted = false;
+  act(() => { accepted = result.current.retryTile(result.current.view.tiles[1]!.id); });
+  expect(accepted).toBe(true);
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', prepRetry: false }));
+  expect(storage.calls.get('tile-2')).toBe(2);
+});
+
+it('Stop during a Retry puts the photo back to its error with Retry', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) await hold.opened;
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'preparing' });
+
+  act(() => result.current.stop());
+  await act(async () => {
+    hold.open();
+    await new Promise(resolve => setTimeout(resolve, 30));
+  });
+  expect(result.current.view.tiles[1]).toMatchObject({
+    status: 'error', prepRetry: true, checked: false, note: ASK_SET_COPY.previewFailed,
+  });
+
+  // And the restored Retry works.
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  expect(storage.calls.get('tile-2')).toBe(3);
+});
+
+it('a typed skip during a Retry stays skipped when the retry lands', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) await hold.opened;
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  await act(() => result.current.handleFollowUp('skip #2'));
+  expect(result.current.view.tiles[1]).toMatchObject({ skipped: true, checked: false });
+  const skipNote = result.current.view.tiles[1]!.note;
+
+  await act(async () => {
+    hold.open();
+    await new Promise(resolve => setTimeout(resolve, 30));
+  });
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', skipped: true, checked: false, note: skipNote });
+});
+
+it('a retried photo gets the same blur check as the rest of the set', async () => {
+  // Flat pixels have no detail, so every photo here reads as blurry.
+  storage.composite = (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  expect(result.current.view.tiles[0]!.isBlurry).toBe(true);
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  expect(result.current.view.tiles[1]!.isBlurry).toBe(true);
+
+  await act(() => result.current.handleFollowUp('skip the blurry ones'));
+  expect(result.current.view.tiles[0]).toMatchObject({ skipped: true });
+  expect(result.current.view.tiles[1]).toMatchObject({ skipped: true });
+});

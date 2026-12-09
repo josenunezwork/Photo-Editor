@@ -239,6 +239,16 @@ interface AskSetPrepTarget {
   readonly initialThumb: string | null;
 }
 
+/** The set's blur rule: very soft, or much softer than the set's median sharpness. */
+function isBlurryAgainstSet(sharpness: number, median: number): boolean {
+  return sharpness < 16 || (sharpness < median * 0.18 && sharpness < 34);
+}
+
+function setSharpnessMedian(internals: Iterable<{ readonly sharpnessScore: number }>): number {
+  const scores = [...internals].map(item => item.sharpnessScore).filter(Number.isFinite).sort((a, b) => a - b);
+  return scores.length > 0 ? scores[Math.floor(scores.length / 2)]! : 100;
+}
+
 /** What one set preparation run resolved once; a preparation Retry reuses it for one photo. */
 interface AskSetPrepContext {
   /** The run this context belongs to; a newer run (or Stop) aborts it. */
@@ -749,6 +759,17 @@ export function useAskSetController(options: {
   const prepAbortRef = useRef<AbortController | null>(null);
   /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
   const prepContextRef = useRef<AskSetPrepContext | null>(null);
+  /** The sharpness median the last preparation run settled its blur check on; a retried photo is judged against it. */
+  const prepSettledSharpRef = useRef<{ readonly ctx: AskSetPrepContext; readonly median: number } | null>(null);
+  /**
+   * One abort per preparation Retry in flight. A Retry owns its controller rather than hanging off the finished
+   * run's, so Stop after a run cannot strand Retry: Stop, closing and a fresh run abort only the retries still running.
+   */
+  const prepRetryAbortsRef = useRef(new Set<AbortController>());
+  const abortPrepRetries = useCallback(() => {
+    for (const retry of [...prepRetryAbortsRef.current]) retry.abort();
+    prepRetryAbortsRef.current.clear();
+  }, []);
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
   /** One abort per engine run whose tasks may still be open; Stop and closing abort every one. */
@@ -829,6 +850,7 @@ export function useAskSetController(options: {
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     revokeAllUrls();
     internalMapRef.current.clear();
@@ -847,7 +869,7 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [commitTiles, revokeAllUrls]);
+  }, [abortPrepRetries, commitTiles, revokeAllUrls]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -856,11 +878,12 @@ export function useAskSetController(options: {
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     revokeAllUrls();
-  }, [revokeAllUrls]);
+  }, [abortPrepRetries, revokeAllUrls]);
 
   const resolveLiveTileSource = useCallback(
     async (
@@ -1630,6 +1653,7 @@ export function useAskSetController(options: {
         });
       }
       prepAbortRef.current?.abort();
+      abortPrepRetries();
       keepAbortRef.current?.abort();
       fixAbortRef.current?.abort();
       setKeepingAll(false);
@@ -1637,6 +1661,7 @@ export function useAskSetController(options: {
       const abort = new AbortController();
       prepAbortRef.current = abort;
       prepContextRef.current = null;
+      prepSettledSharpRef.current = null;
       let replyPending = false;
       abort.signal.addEventListener('abort', () => {
         if (replyPending) reply(COPY.replyPreparationStopped, false);
@@ -1962,11 +1987,8 @@ export function useAskSetController(options: {
       if (abort.signal.aborted) return;
 
       // Settle provisional drafts once all reference measurements are available.
-      const sharpScores = [...internalMapRef.current.values()]
-        .map(item => item.sharpnessScore)
-        .filter(Number.isFinite)
-        .sort((a, b) => a - b);
-      const medSharp = sharpScores.length > 0 ? sharpScores[Math.floor(sharpScores.length / 2)]! : 100;
+      const medSharp = setSharpnessMedian(internalMapRef.current.values());
+      prepSettledSharpRef.current = { ctx, median: medSharp };
 
       if (toneMatchMod) {
         const finalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
@@ -2007,10 +2029,7 @@ export function useAskSetController(options: {
         current.map(tile => {
           if (isTileFrozen(tile.id)) return tile;
           const internal = internalMapRef.current.get(tile.id);
-          const blurry = Boolean(
-            internal
-              && (internal.sharpnessScore < 16 || (internal.sharpnessScore < medSharp * 0.18 && internal.sharpnessScore < 34)),
-          );
+          const blurry = Boolean(internal && isBlurryAgainstSet(internal.sharpnessScore, medSharp));
           return blurry === tile.isBlurry ? tile : { ...tile, isBlurry: blurry };
         }),
       );
@@ -2025,7 +2044,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
+    [abortPrepRetries, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -2847,39 +2866,55 @@ export function useAskSetController(options: {
     const internal = internalMapRef.current.get(tileId);
     const tile = tilesRef.current.find(item => item.id === tileId);
     const ctx = prepContextRef.current;
-    const parent = prepAbortRef.current;
     const entry = ctx?.targets.find(target => target.id === tileId);
-    if (!internal || !tile || !ctx || !entry || !parent || ctx.abort !== parent || parent.signal.aborted
+    // The context must belong to the latest run; a Stop that ended it (or the work after it) does not matter here.
+    if (!internal || !tile || !ctx || !entry || ctx.abort !== prepAbortRef.current
       || preparingRef.current || keepAbortRef.current || engineRunActiveRef.current || isTileFrozen(tileId)
       || tile.status !== 'error' || tile.skipped || tile.busyAction !== null) return false;
-    // A fresh preparation (or Stop, or closing) aborts the parent run, and with it this retry.
     const retry = new AbortController();
-    const stopRetry = () => retry.abort();
-    parent.signal.addEventListener('abort', stopRetry, { once: true });
+    prepRetryAbortsRef.current.add(retry);
     internal.revision += 1;
     commitTiles(current => current.map(item => item.id === tileId ? {
       ...item, status: 'preparing', prepRetry: false, checked: false, note: COPY.notePreparing,
     } : item));
+    // A skip typed or clicked while the photo prepares is the person's choice: the retry's result does not undo it.
+    const retryCtx: AskSetPrepContext = {
+      ...ctx,
+      patchTile: (id, updater) => ctx.patchTile(id, prev => {
+        const next = updater(prev);
+        return prev.skipped && !next.skipped ? { ...next, skipped: true, checked: false, note: prev.note } : next;
+      }),
+    };
+    const isCurrent = () => internalMapRef.current.get(tileId) === internal;
+    const showError = () => {
+      internal.errorNote = ASK_SET_COPY.previewFailed;
+      commitTiles(current => current.map(item => item.id === tileId && item.status === 'preparing' ? {
+        ...item, status: 'error', checked: false, prepRetry: true, note: item.skipped ? item.note : ASK_SET_COPY.previewFailed,
+      } : item));
+    };
     void (async () => {
       let outcome: AskSetPrepOutcome = 'failed';
       try {
-        outcome = await prepareSetTile(entry, ctx, retry.signal, 'retry');
+        outcome = await prepareSetTile(entry, retryCtx, retry.signal, 'retry');
       } catch {
         outcome = 'dropped';
       } finally {
-        parent.signal.removeEventListener('abort', stopRetry);
+        prepRetryAbortsRef.current.delete(retry);
       }
-      if (retry.signal.aborted || internalMapRef.current.get(tileId) !== internal) return;
-      if (outcome === 'dropped') {
-        internal.errorNote = ASK_SET_COPY.previewFailed;
-        commitTiles(current => current.map(item => item.id === tileId ? {
-          ...item, status: 'error', checked: false, prepRetry: true, note: ASK_SET_COPY.previewFailed,
-        } : item));
+      if (!isCurrent()) return;
+      // Stopped (Stop or closing): the photo goes back to its error with Retry, never a spinner left running.
+      if (retry.signal.aborted || outcome === 'aborted' || outcome === 'dropped') {
+        showError();
         return;
       }
       if (outcome !== 'failed') {
         internal.prepFailed = false;
         internal.errorNote = undefined;
+        // The same blur check the set's settle pass gave its siblings, against the same set median.
+        const settled = prepSettledSharpRef.current;
+        const median = settled?.ctx === ctx ? settled.median : setSharpnessMedian(internalMapRef.current.values());
+        const blurry = isBlurryAgainstSet(internal.sharpnessScore, median);
+        commitTiles(current => current.map(item => item.id === tileId && item.isBlurry !== blurry ? { ...item, isBlurry: blurry } : item));
       }
     })();
     return true;
@@ -3461,12 +3496,13 @@ export function useAskSetController(options: {
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.stop();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     markPreparing(false);
     setKeepingAll(false);
     setKeepProgress(null);
-  }, [markPreparing]);
+  }, [abortPrepRetries, markPreparing]);
 
   const resumeEnginePhoto = async (
     tileId: string,
@@ -3513,6 +3549,7 @@ export function useAskSetController(options: {
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
@@ -3522,7 +3559,7 @@ export function useAskSetController(options: {
     setKeepProgress(null);
     setOpen(false);
     setInspection(null);
-  }, [markPreparing]);
+  }, [abortPrepRetries, markPreparing]);
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);
