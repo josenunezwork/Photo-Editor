@@ -60,7 +60,7 @@ export function selectionClipsKeptWork(document: Document, baseline: Document | 
   while (prefix < baseline.layers.length && prefix < document.layers.length
     && JSON.stringify(document.layers[prefix]) === JSON.stringify(baseline.layers[prefix])) prefix += 1;
   const removed = baseline.layers.slice(prefix), added = document.layers.slice(prefix);
-  if (added.length === 0) return true;
+  if (removed.length === 0 && added.length === 0) return true;
   const kept = new Set(baseline.layers.slice(0, prefix).map(layer => layer.id));
   return [...removed, ...added].some(layer => layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'
     || (layer.parentId ?? null) !== null || kept.has(layer.id));

@@ -357,6 +357,9 @@ describe('selectionClipsKeptWork', () => {
     expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.5)]), baseline)).toBe(false);
     // ...or that drops an earlier selection-ignoring area layer while keeping whole-photo work.
     expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.5)]), doc([base, overlay, ask('cp-adj-1', 0.2), ask('cp-area', 0.1)]))).toBe(false);
+    // ...or that only drops that area layer, leaving the first look exactly as kept (layered and single-layer photos).
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.2)]), doc([base, overlay, ask('cp-adj-1', 0.2), ask('cp-area', 0.1)]))).toBe(false);
+    expect(selectionClipsKeptWork(doc([base]), doc([base, ask('cp-area', 0.1)]))).toBe(false);
   });
 
   it('still proves against the selection for anything else', () => {
