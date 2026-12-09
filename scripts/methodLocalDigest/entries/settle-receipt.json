@@ -1,17 +1,15 @@
 {
-  "base": "6ce3cfa7cd1f91f27981812a765a04bf4759bc6e20cd969beddf65095974bdf4",
-  "accepted": "ee321166e6e1c22a0e1436a8f423bfef44ea464bae6161f99a078afc46713b31",
+  "base": "ee321166e6e1c22a0e1436a8f423bfef44ea464bae6161f99a078afc46713b31",
+  "accepted": "9839ec0c6318eea44255b19f6f7df4618047a8fa967e0c29e75e801b82de6a20",
   "declarations": [
     {
-      "lane": "perf-open",
+      "lane": "p-pmstorage",
       "files": [
-        "src/lib/image/pngDecoder.ts",
-        "src/lib/image/open.ts",
-        "src/lib/image/decodeWorkerClient.ts",
-        "src/lib/image/decode.worker.ts"
+        "src/lib/automation/project/jobs/database.ts",
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "pngDecoder.ts: decodePngPixels now unfilters rows as they are inflated instead of holding the whole scanline stream; decoded RGBA is byte-identical to the previous decoder (sha-256 equal on 36 PNGs: 28 converted from 10 photos in RGB/RGBA/L/LA/8-bit and 4-bit palette/1-bit, 8 synthetic 3-48 MP incl. Adam7) and the error raised is identical on 2,800 corrupted streams. open.ts: a new optional sourceSha256 lets a caller that already hashed the file skip the provenance re-hash; only the provenance fingerprint source changes (same SHA-256 value), pixels and decode path are untouched, and no caller passes it unless it computed that hash, so no saved Look can produce different output. decodeWorkerClient.ts/decode.worker.ts/open.ts (second commit): the worker decode now receives the bytes the open already read (transferred) and runs decodeImageSurface on them instead of re-reading the same File, a large open's preview and full-size decodes share one worker, and the no-worker PNG ImageData views the decoded pixels instead of copying them; the decoder input bytes and decode functions are unchanged, so pixels are identical (tests compare against decodePngPixels) and no saved Look can produce different output."
+      "reason": "Adds one new method, releaseStoppedRunCandidates, reached only from a person's Free button in Review. Staging, Keep, Undo and every run path are unchanged, so no saved Look produces different output or holds."
     }
   ],
   "legacyIdentity": []

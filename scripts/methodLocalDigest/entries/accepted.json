@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/project/jobs/database.ts",
       "row": "ac5ebf3a94d36567fea3641cb5c56d44bd17625e5a37feccf239f50b2932653b",
-      "accepted": "ac5ebf3a94d36567fea3641cb5c56d44bd17625e5a37feccf239f50b2932653b"
+      "accepted": "1a2a58df469daa876d5e1f61d7e7aade249a5ea6a4e98aecc50175a179795171"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
@@ -255,7 +255,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
       "row": "a9258c36596cbadc2d1b71bc257157814c76a154ee7baa7a677a3a4759906e95",
-      "accepted": "a9258c36596cbadc2d1b71bc257157814c76a154ee7baa7a677a3a4759906e95"
+      "accepted": "6e3edad534abe7c6dc9dda57610f1d44bf288a599b7f2e425834f50a4dd69ea1"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",

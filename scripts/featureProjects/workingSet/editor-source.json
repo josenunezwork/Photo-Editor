@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "76e3e60ff86615c14aa7d9cf852abca732e81733",
-  "editorRevision": "76e3e60ff86615c14aa7d9cf852abca732e81733",
+  "qualifiedBase": "5bffd0627dcbc4d5eb1781751e1fca9820d39654",
+  "editorRevision": "5bffd0627dcbc4d5eb1781751e1fca9820d39654",
   "files": [
     {
       "path": "index.html",
@@ -6901,8 +6901,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/database.ts",
-      "sha256": "ac5ebf3a94d36567fea3641cb5c56d44bd17625e5a37feccf239f50b2932653b",
-      "bytes": 159981
+      "sha256": "1a2a58df469daa876d5e1f61d7e7aade249a5ea6a4e98aecc50175a179795171",
+      "bytes": 160376
     },
     {
       "path": "src/lib/automation/project/jobs/goalEnvelope.ts",
@@ -7056,8 +7056,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "sha256": "a9258c36596cbadc2d1b71bc257157814c76a154ee7baa7a677a3a4759906e95",
-      "bytes": 52289
+      "sha256": "6e3edad534abe7c6dc9dda57610f1d44bf288a599b7f2e425834f50a4dd69ea1",
+      "bytes": 60564
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorageReclaim.ts",
@@ -17566,8 +17566,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "9c6a005aba3d2dd2b232bae4e771e1de351e932b1b344f123dc2d658e6d8cd08",
-      "bytes": 83116
+      "sha256": "d2edb2936da8b11673db5013766b45e3a8c71c16a275dc216f578a0ed3a17be1",
+      "bytes": 84355
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -17591,8 +17591,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "a8b1dc40f2b42c7b3003b6dd3f507a3606fa3afee02f75204803b6e2d572df37",
-      "bytes": 130712
+      "sha256": "83b6e5191c3824a4547b0a2e7fd1a252a67853d026631e11a518bbf8b0cadebb",
+      "bytes": 132475
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -17678,6 +17678,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectMethodAuthoringPreviews.ts",
       "sha256": "77e7e2d6e23023f2aee8f6ea06c2eb8c24929f9fc8eeeeec821f8dd1aa541bd5",
       "bytes": 3275
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodAutoResumeNote.ts",
+      "sha256": "a38977ae8b0323a6b1e3c5d5e851cb8ad88ee00aa3f2b39fafc52ae0b2d0139b",
+      "bytes": 3403
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarkUi.ts",
@@ -17851,8 +17856,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunControlCopy.ts",
-      "sha256": "ee03a5430cb27638b99c3cc2a32f4d88ffde112daec0b15863ce4fc6458c8494",
-      "bytes": 2680
+      "sha256": "3cf050ae1e68945663c2849e34bbca9ad0bb8f07aae81db87e4d7848fa46e74f",
+      "bytes": 2890
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunningCopy.ts",
@@ -17916,8 +17921,13 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodStorageFullCopy.ts",
-      "sha256": "25ced69f2bbb02801b231d7b27082786ce15540fb7d2804fefc9f9316ade63c4",
-      "bytes": 518
+      "sha256": "7cefbb8b7a749ed3614e97efcedb212e97de1182cc5946d17c10eff0305a647d",
+      "bytes": 1680
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodStorageRelease.ts",
+      "sha256": "244389d06f74d4721f94cf06d3d3e8fd569489ab1e8bd23a73bad902b23a56e3",
+      "bytes": 2895
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodStudioCopy.ts",
@@ -18006,8 +18016,8 @@
     },
     {
       "path": "src/ui/projects/projectCardCopy.ts",
-      "sha256": "502d61f35e5e3e53de7b0a2d4d5ccf1c7fc9ed62b37ac1454df125d628a73348",
-      "bytes": 6104
+      "sha256": "16d45cfb5fd307134d97818c8718d0fd0d56b07bd62425ebd542779d1e840a07",
+      "bytes": 6157
     },
     {
       "path": "src/ui/projects/projectCleanupCopy.ts",
@@ -18311,8 +18321,8 @@
     },
     {
       "path": "src/ui/projects/projectWaitingModel.ts",
-      "sha256": "28869c6ee74a37721bda2d49a9bcc89dc173dea5808ca93e485f23027fca457b",
-      "bytes": 21186
+      "sha256": "40ef95728dc2f38fee744d4911142eb2ce7d998912a53a8632f8c4a2a674def0",
+      "bytes": 21125
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",

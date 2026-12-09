@@ -1,6 +1,0 @@
-{
-  "lane": "p-pmstorage",
-  "files": ["src/lib/automation/project/jobs/database.ts", "src/lib/automation/project/jobs/projectMethodStorage.ts"],
-  "kind": "equivalent",
-  "reason": "Adds one new method, releaseStoppedRunCandidates, reached only from a person's Free button in Review. Staging, Keep, Undo and every run path are unchanged, so no saved Look produces different output or holds."
-}
