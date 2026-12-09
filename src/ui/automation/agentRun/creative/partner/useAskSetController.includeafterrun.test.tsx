@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// Engine set after a run: the live spend line stays on screen, and a skipped queued photo included again can run.
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
