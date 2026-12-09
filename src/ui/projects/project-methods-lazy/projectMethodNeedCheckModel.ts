@@ -117,6 +117,11 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
+    'low-contrast': new Set([
+      PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
     'multiple-products': new Set([
       PROJECT_METHOD_SUBJECT_REASONS.multiple,
       projectMethodReasonText(['multiple products']),
@@ -359,6 +364,8 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
         return 'logo-check';
       }
       if (NO_PRODUCT_TOKENS.has(token)) return 'no-product-found';
+      // A quiet studio backdrop the product blends into: its cause is tone, not clutter, so it never joins a busy room.
+      if (token === 'low-contrast') return 'low-contrast';
       if (token === 'not-separated' && subjectRoute === 'busy-scene') return 'busy-background';
       if (OUTLINE_UNCERTAIN_TOKENS.has(token)) return 'outline-uncertain';
       if (token === 'stale-sample' || token === 'stale-subject-evidence' || token === 'stale-mark-evidence' || token === 'invalid-mark-evidence') {
