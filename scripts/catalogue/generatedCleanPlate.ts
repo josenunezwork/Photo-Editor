@@ -5,13 +5,14 @@ import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalI
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
-import { DEFAULT_MODELS, type SingleCallPayload, type SingleCallSamePhotoReference } from '../engine-eval/imggenCoreFlowPilot';
+import { DEFAULT_MODELS, GEMINI_NANO_BANANA_3_MODEL, type SingleCallPayload, type SingleCallSamePhotoReference } from '../engine-eval/imggenCoreFlowPilot';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
 import {
   createGeminiFrameMapping, GEMINI_REGISTRATION_LIMITS, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
 import { dilate } from '../generalImageWorker/collateralGate';
+import { geminiHardMaskImageSize, geminiHardMaskPlane, planGeminiHardMaskWindow } from '../generalImageWorker/geminiHardMask';
 import { geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
 import { GEMINI_SAME_PHOTO_REFERENCE_LABEL } from '../generalImageWorker/geminiSelectedReferenceContext';
 import { composeGenerativeZone } from '../generalImageWorker/composePaidCarrierResult';
@@ -350,10 +351,74 @@ export function selectCleanPlateSamePhotoReference(
   });
 }
 
+/**
+ * How one clean plate is sent. 'hard-mask' (owner decision 2026-12-09): Nano Banana 3 with the tagged hard mask, on a
+ * crop of the photo at its own resolution, at least 512 px a side and at most one megapixel. 'envelope': the earlier
+ * request, unchanged: Nano Banana 2.1, the mark's box with its margin resampled onto a 1K aspect canvas, an untagged
+ * mask and, for repeating hardware, one same-photo reference crop of at most 256 px.
+ */
+export type CleanPlateRoute = 'hard-mask' | 'envelope';
+/** Why a plate kept the envelope: recorded with the plate so a run shows how often each reason holds. */
+export type CleanPlateEnvelopeReason = 'forced' | 'no-hard-mask-window' | 'crop-over-one-megapixel' | 'crop-is-whole-photo'
+  | 'neighbour-touches-mark' | 'detached-shadow' | 'empty-hard-mask';
+export const CLEAN_PLATE_HARD_MASK_MODEL = GEMINI_NANO_BANANA_3_MODEL;
+/** One planned plate: what is sent (`payload`, and `sent` in numbers), its hold (`quote`) and how the reply is registered. */
+export interface CleanPlatePlan {
+  readonly mask: Uint8Array;
+  readonly roi: PixelRect;
+  readonly reference: Raster;
+  readonly transportedSource: Uint8Array;
+  readonly guide: Uint8Array;
+  readonly payload: SingleCallPayload;
+  readonly quote: number;
+  readonly route: CleanPlateRoute;
+  readonly envelopeReason?: CleanPlateEnvelopeReason;
+  readonly samePhotoReference?: SingleCallSamePhotoReference;
+  /** Pixel size of the picture sent, the part of the photo it shows, and for a hard mask how much of it is editable. */
+  readonly sent: { readonly width: number; readonly height: number; readonly cropWidth: number; readonly cropHeight: number;
+    readonly editablePixels?: number; readonly neighbourPixels?: number };
+}
+
+/**
+ * The hard-mask form of one plate, or the reason it cannot take it. The window is the envelope's own crop grown with
+ * real surrounding photo to 512 px a side (planGeminiHardMaskWindow: never padded, never upscaled, fully opaque). A crop
+ * past one megapixel would price as a 2K image, and a crop that is the whole photo would send more than a crop, so both
+ * keep the envelope, as does a mark an object touches or a shadow lying apart (the engine's own rule for this mask).
+ */
+function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect): { plan: CleanPlatePlan } | { reason: CleanPlateEnvelopeReason } {
+  const identity = createGeminiFrameMapping(roi.width, roi.height, roi.width, roi.height);
+  const window = identity && planGeminiHardMaskWindow({ sourceWidth: source.width, sourceHeight: source.height, ...roi, mapping: identity }, source.data);
+  if (!window) return { reason: 'no-hard-mask-window' as const };
+  const { x, y, width, height } = window;
+  if (geminiHardMaskImageSize(width, height) !== '1K') return { reason: 'crop-over-one-megapixel' as const };
+  if (width === source.width && height === source.height) return { reason: 'crop-is-whole-photo' as const };
+  const window_ = { x, y, width, height };
+  const reference = cropCleanPlateRaster(source, window_);
+  const cropped = maskCrop(mask, source.width, window_);
+  const guide = new Uint8Array(width * height * 4);
+  for (let i = 0; i < cropped.length; i++) guide[i * 4 + 3] = cropped[i]!;
+  const plane = geminiHardMaskPlane(reference.data, guide, width, height, null, true, true);
+  const refused = plane.editablePixels === 0 ? 'empty-hard-mask' as const : plane.neighbourOverlap ? 'neighbour-touches-mark' as const
+    : plane.detachedShadow ? 'detached-shadow' as const : null;
+  if (refused) return { reason: refused };
+  const png = (data: Uint8Array) => Buffer.from(encodePngBytes({ width, height, data })).toString('base64');
+  const prompt = paidPatchPrompt({ kind: 'remove', width, height, ...CLEAN_PLATE_BRIEF });
+  const payload: SingleCallPayload = { provider: 'gemini', model: CLEAN_PLATE_HARD_MASK_MODEL, prompt, patchKind: 'remove',
+    carrierWidth: width, carrierHeight: height, ratio: 'native', imageSize: '1K', quality: 'low', hardMask: true,
+    sourcePngBase64: png(reference.data), maskPngBase64: png(plane.rgba) };
+  const quote = geminiRegionalLowCostBound(payload.model, width, height, geminiRegionalPromptBytes(width, height, prompt, []),
+    geminiThinkingLevelForPatchKind(payload.patchKind, true), 0);
+  if (quote === null) throw new Error('No price bound for the clean-plate request.');
+  const sent = { width, height, cropWidth: width, cropHeight: height, editablePixels: plane.editablePixels, neighbourPixels: plane.neighbourPixels };
+  return { plan: { mask, roi: window_, reference, transportedSource: reference.data, guide, payload, quote, route: 'hard-mask' as const, sent } };
+}
+
 export function prepareCleanPlate(source: Raster, permission: Uint8Array, options: {
   readonly footprint?: Uint8Array;
   readonly protectedPixels?: Uint8Array;
-} = {}) {
+  /** 'envelope' sends every plate the earlier way (Nano Banana 2.1), for a saved setup or a comparison. Default 'auto'. */
+  readonly route?: 'auto' | 'envelope';
+} = {}): CleanPlatePlan | undefined {
   const { footprint, protectedPixels } = options;
   if ([footprint, protectedPixels].some(layer => layer && layer.length !== permission.length)) {
     throw new Error('Clean plate masks must use the source grid.');
@@ -367,8 +432,11 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   const box = bounds(mask, source.width, source.height);
   if (!box) return;
   const margin = Math.min(200, Math.max(80, Math.ceil(Math.max(box.width, box.height) * 0.3)));
-  const frame = prepareCleanPlateFrame(source, mask, withContext(box, margin, source));
+  const roi = withContext(box, margin, source);
+  const frame = prepareCleanPlateFrame(source, mask, roi);
   if (!frame) return;
+  const hard = options.route === 'envelope' ? { reason: 'forced' as const } : prepareHardMaskPlate(source, mask, roi);
+  if ('plan' in hard) return hard.plan;
   const samePhotoReference = selectCleanPlateSamePhotoReference(source, permission, mask, box, footprint);
   const { carrierWidth, carrierHeight, ratio, carrier, maskCarrier, ...plan } = frame;
   const pngBase64 = (data: Uint8Array) => Buffer.from(encodePngBytes({ width: carrierWidth, height: carrierHeight, data })).toString('base64');
@@ -397,7 +465,8 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
     samePhotoReference ? 1 : 0,
   );
   if (quote === null) throw new Error('No price bound for the clean-plate request.');
-  return { ...plan, ...(samePhotoReference ? { samePhotoReference } : {}), payload, quote };
+  return { ...plan, ...(samePhotoReference ? { samePhotoReference } : {}), payload, quote, route: 'envelope' as const,
+    envelopeReason: hard.reason, sent: { width: carrierWidth, height: carrierHeight, cropWidth: roi.width, cropHeight: roi.height } };
 }
 
 /**
@@ -448,9 +517,13 @@ export class CleanPlateHallucinationError extends Error {
   }
 }
 
-export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<ReturnType<typeof prepareCleanPlateFrame>>,
-  'reference' | 'transportedSource' | 'roi' | 'guide' | 'mask'>, candidate: Raster) {
+export function registerCleanPlate(source: Raster, plan: Pick<CleanPlatePlan, 'reference' | 'transportedSource' | 'roi' | 'guide' | 'mask'>
+  & { readonly route?: CleanPlateRoute }, candidate: Raster) {
   const { reference, transportedSource, roi, guide, mask } = plan;
+  // A hard-mask reply keeps the base's own dimensions; anything else is not the plate that was asked for.
+  if (plan.route === 'hard-mask' && (candidate.width !== reference.width || candidate.height !== reference.height)) {
+    throw new Error('Gemini returned incompatible clean-plate geometry.');
+  }
   const mapping = createGeminiFrameMapping(reference.width, reference.height, candidate.width, candidate.height);
   if (!mapping) throw new Error('Gemini returned incompatible clean-plate geometry.');
   const { pixels, ...registration } = registerGeminiCarrierFrame({

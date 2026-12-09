@@ -258,3 +258,32 @@ the per-photo review and the cohort matches with enough evidence. The worker run
 locally with networking disabled. `cohort-removal.json` records the selected output,
 the route and the rejection reasons. Use the files in `images/` for export. A photo
 that fails review is copied there byte-for-byte.
+
+### Paid clean plates in the class cascade
+
+Add `--class-cascade` to try a registered sibling photo first, then local removal, then
+one paid clean plate from Google for a photo both leave unfinished. `--no-paid` keeps
+the run on the device. `--spend-cap USD` sets the limit (default and maximum $3).
+
+What is sent for one photo:
+
+- One crop of the photo around the artwork, at the photo's own resolution, at least
+  512 px a side and at most one megapixel.
+- A black and white mask of the same size.
+- A fixed instruction.
+
+The model is `gemini-nano-banana-3`. The whole photo is never sent, and no file name
+or catalogue text is sent. Only pixels inside the artwork's permission are written back.
+
+Some photos cannot take that crop: a photo under 512 px a side, one with transparent
+pixels, one where another object touches the artwork or the artwork has a separate
+shadow, or one where the crop would be the whole photo. These are sent the earlier
+way, to `gemini-nano-banana-2.1`: the artwork's box with its margin, resampled to at
+most 1024 px, a mask, and for repeating hardware one clean crop of at most 256 px from
+the same photo. `cascade-routing.json` records the route and the reason for each photo.
+`--clean-plate-envelope` sends every clean plate the earlier way.
+
+One clean plate holds its quoted upper bound while it runs (up to $0.12 for the crop,
+up to $0.14 the earlier way). It settles at the cost of the usage Google reports,
+about $0.04 to $0.05. `--paid-batch` sends the same requests through the Batch API,
+one job per model, and holds and settles the same amounts. No batch discount is assumed.

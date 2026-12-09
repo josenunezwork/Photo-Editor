@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyCoreFlowReturnPipeline,
   buildAiKeysCommand,
+  ADMITTED_MODELS,
   buildGeminiInteractionsRequestBody,
   buildOfflineSmokeCases,
   classifyProviderFailure,
@@ -305,6 +306,26 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(result.outsideAuthorizedMaxDelta).toBe(0);
     expect(result.alphaDeltaMax).toBe(0);
     expect(result.paidFinalMae!).toBeLessThan(result.localMae!);
+  });
+
+  it('admits Nano Banana 3: no max_output_tokens on any body, and the tagged hard-mask body only for that model without a reference', () => {
+    expect(ADMITTED_MODELS.gemini).toContain('gemini-nano-banana-3');
+    const base = { provider: 'gemini' as const, prompt: paidPatchPrompt({ kind: 'remove', width: 640, height: 512 }), patchKind: 'remove' as const,
+      sourcePngBase64: 'AAAA', maskPngBase64: 'BBBB', carrierWidth: 640, carrierHeight: 512, ratio: '5:4', imageSize: '1K' as const, quality: 'low' as const };
+    type Body = { input: { type: string; annotations?: { reference_type: string }[] }[]; generation_config: Record<string, unknown>; response_format: Record<string, unknown> };
+    const envelope = JSON.parse(buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-3' })) as Body;
+    expect(envelope.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+    expect(envelope.response_format).toMatchObject({ mime_type: 'image/jpeg', aspect_ratio: '5:4' });
+    const earlier = JSON.parse(buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-2.1' })) as Body;
+    expect(earlier.generation_config).toEqual({ max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' });
+    const hard = JSON.parse(buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-3', hardMask: true })) as Body;
+    expect(hard.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+    expect(hard.response_format).toEqual({ type: 'image', mime_type: 'image/png', image_size: '1K', background: 'opaque' });
+    expect(hard.input.filter(part => part.type === 'image').map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
+    expect(() => buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-2.1', hardMask: true })).toThrow('not admitted');
+    const hex = 'a'.repeat(64);
+    expect(() => buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-3', hardMask: true,
+      samePhotoReference: { rect: { x: 0, y: 0, width: 64, height: 64 }, width: 64, height: 64, sourcePixelSha256: hex, pixelSha256: hex, pngBase64: 'UkVG' } })).toThrow('not admitted');
   });
 
   it('requests exact carrier pixel dimensions, aspect ratio, token headroom and task-aware thinking_level in the Gemini Interactions wire payload', () => {

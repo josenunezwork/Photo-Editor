@@ -12,6 +12,8 @@ import { createGeminiFrameMapping, type GeminiFocusWindow } from './geminiFrameM
 import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
 import type { PaidPatchKind } from './paidPatchPrompt';
 import type { GenerativeSoftZone } from './composePaidCarrierResult';
+import { geminiEditInput } from './geminiEditInput';
+import type { GeminiThinkingLevel } from './imagePrices';
 
 /** 'envelope' = the untagged mask picture and its sentence on an aspect canvas; 'hard-mask' = tagged base and mask at native size. */
 export type GeminiRegionalMaskMode = 'envelope' | 'hard-mask' | 'auto';
@@ -46,6 +48,25 @@ export function planGeminiHardMaskWindow(focus: GeminiFocusWindow, source: Uint8
   return mapping ? Object.freeze({ sourceWidth, sourceHeight, x, y, width, height, mapping }) : null;
 }
 
+/**
+ * The Interactions body of one tagged hard-mask call, shared by the engine's image service and the catalogue clean
+ * plate: the brief, then the base and the mask as lossless PNGs at the base's own size, tagged in that order. There is
+ * no aspect ratio (the reply keeps the base's dimensions) and no max_output_tokens (Nano Banana 3 rejects it).
+ */
+export function geminiHardMaskRequestBody(input: Readonly<{
+  model: string; width: number; height: number; basePngBase64: string; maskPngBase64: string; prompt: string;
+  patchKind: PaidPatchKind | undefined; thinkingLevel: GeminiThinkingLevel; imageSize: '1K' | '2K';
+}>): string {
+  const parts = geminiEditInput({
+    width: input.width, height: input.height, focused: true, sourcePngBase64: input.basePngBase64, maskPngBase64: input.maskPngBase64,
+    context: [], prompt: input.prompt, patchKind: input.patchKind, regionalDefault: true,
+  });
+  let images = 0;
+  const tagged = parts.map(part => part.type !== 'image' ? part
+    : { ...part, annotations: [{ type: 'image_metadata', reference_type: images++ === 0 ? 'base_image' : 'mask' }] });
+  return JSON.stringify({ model: input.model, input: tagged, store: false, tools: [], generation_config: { thinking_level: input.thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: input.imageSize, background: 'opaque' } });
+}
+
 /** Output tier for pricing a native-size reply: up to one megapixel is the 1K image, larger the 2K image. */
 export function geminiHardMaskImageSize(width: number, height: number): '1K' | '2K' {
   return width * height <= 1024 * 1024 ? '1K' : '2K';
@@ -69,6 +90,13 @@ const NEIGHBOUR_TOUCH_PX = 3;
  * mask touches is cut. Growth from the target (`seed`) through `region` stops at strong source edges; what it cannot
  * reach, in pieces that run to the region's outer boundary, is a neighbour. A piece enclosed by the target (a bar of
  * soap in its dish) is not. Returns the neighbour pixels and how many of them touch the target.
+ *
+ * The seed is the target grown 2 px so the growth clears the target's own outline, which also carries it over the edge
+ * it shares with an object that touches it: that object is then reached and never counted. `touchingObjects` adds a
+ * second pass for that case. The frame outside the seed, cut by the same edges, falls into pieces; when the seed's rim
+ * lies on more than one piece, every piece that stays inside the frame (an object, not the surface the frame cuts
+ * through) except the one holding most of the rim is a touching neighbour. Pieces the target encloses are not counted. The engine leaves it off until its extra
+ * envelope calls are measured; the catalogue clean plate turns it on.
  */
 export function geminiHardMaskNeighbours(
   source: Uint8Array,
@@ -77,6 +105,7 @@ export function geminiHardMaskNeighbours(
   width: number,
   height: number,
   marginPx: number,
+  touchingObjects = false,
 ): { neighbour: Uint8Array; touchingPixels: number } {
   const pixels = width * height;
   const luma = new Float32Array(pixels);
@@ -141,6 +170,36 @@ export function geminiHardMaskNeighbours(
     for (let k = 0; k < tail; k++) neighbour[queue[k]!] = 1;
     touchingPixels += touching;
   }
+  if (!touchingObjects) return { neighbour, touchingPixels };
+  // What the target encloses (the counter of a letter, the soap in its dish) is part of it, never a neighbour.
+  const visited = fillEnclosed(seed, width, height);
+  const pieces: { start: number; end: number; rim: number; bounded: boolean }[] = [];
+  tail = 0;
+  for (let start = 0; start < pixels; start++) {
+    if (!nearSeed[start] || barrier[start] || visited[start]) continue;
+    const first = tail;
+    queue[tail++] = start;
+    visited[start] = 1;
+    let rim = 0, bounded = true;
+    for (let head = first; head < tail; head++) {
+      const at = queue[head]!, x = at % width;
+      if (nearSeed[at]) rim++;
+      if (x === 0 || x === width - 1 || at < width || at >= pixels - width) bounded = false;
+      for (const next of [at - width, at + width, x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1]) {
+        if (next < 0 || next >= pixels || visited[next] || barrier[next]) continue;
+        visited[next] = 1;
+        queue[tail++] = next;
+      }
+    }
+    pieces.push({ start: first, end: tail, rim, bounded });
+  }
+  const widest = pieces.reduce((best, piece) => Math.max(best, piece.rim), 0);
+  const surround = pieces.findIndex(piece => piece.rim === widest);
+  for (const [index, piece] of pieces.entries()) {
+    if (index === surround || !piece.bounded || piece.rim < marginPx || piece.end - piece.start < minimumArea) continue;
+    for (let k = piece.start; k < piece.end; k++) if (region[queue[k]!]) neighbour[queue[k]!] = 1;
+    touchingPixels += piece.rim;
+  }
   return { neighbour, touchingPixels };
 }
 
@@ -203,8 +262,8 @@ function hasDetachedShadow(source: Uint8Array, zone: Uint8Array, covered: Uint8A
  * thin-matte growth and attached cast shadow (shadows outside the mask do not change), widened by the boundary margin,
  * minus protected pixels and, with `neighbourSafe`, minus every neighbouring object with a keep-out margin.
  * `neighbourOverlap` is set when a neighbour touches the target or the target wraps something it does not enclose: the
- * caller sends the envelope for that call, as it does when `detachedShadow` is set. White 255 = editable, black 0 = keep;
- * alpha is opaque.
+ * caller sends the envelope for that call, as it does when `detachedShadow` is set. `touchingObjects` also counts an
+ * object that touches the target (see geminiHardMaskNeighbours). White 255 = editable, black 0 = keep; alpha is opaque.
  */
 export function geminiHardMaskPlane(
   source: Uint8Array,
@@ -213,6 +272,7 @@ export function geminiHardMaskPlane(
   height: number,
   softZone: GenerativeSoftZone | null,
   neighbourSafe = false,
+  touchingObjects = false,
 ): { rgba: Uint8Array; editablePixels: number; shadowPixels: number; marginPx: number; neighbourPixels: number; neighbourTouchingPixels: number; wrappedPixels: number; neighbourOverlap: boolean; detachedShadow: boolean } {
   const pixels = width * height;
   if (source.length !== pixels * 4 || mask.length !== pixels * 4) throw new Error('Gemini hard mask dimensions are invalid.');
@@ -237,7 +297,7 @@ export function geminiHardMaskPlane(
   let keepOut: Uint8Array | null = null, neighbourPixels = 0, neighbourTouchingPixels = 0;
   if (tight) {
     const seed = dilateSquare(target, width, height, 2);
-    const found = geminiHardMaskNeighbours(source, seed, widened, width, height, marginPx);
+    const found = geminiHardMaskNeighbours(source, seed, widened, width, height, marginPx, touchingObjects);
     for (let i = 0; i < pixels; i++) if (found.neighbour[i]) neighbourPixels++;
     neighbourTouchingPixels = found.touchingPixels;
     if (neighbourPixels > 0) {

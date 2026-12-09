@@ -329,6 +329,42 @@ describe('hard-mask planning and mask content', () => {
   });
 });
 
+describe('an object that touches the target (touchingObjects)', () => {
+  const w = 600, h = 600;
+  // A blue target at (250..350, 250..300) on a grey surface; the write zone is the target itself, as the catalogue sends it.
+  const plane = (paint: (block: (x0: number, y0: number, x1: number, y1: number, rgb: readonly number[]) => void) => void, touchingObjects: boolean) => {
+    const source = new Uint8Array(w * h * 4), mask = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) source.set([200, 200, 200, 255], i * 4);
+    const block = (x0: number, y0: number, x1: number, y1: number, rgb: readonly number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) source.set(rgb, (y * w + x) * 4);
+    };
+    paint(block);
+    for (let y = 250; y < 300; y++) for (let x = 250; x < 350; x++) { source.set([30, 30, 200], (y * w + x) * 4); mask[(y * w + x) * 4 + 3] = 255; }
+    return geminiHardMaskPlane(source, mask, w, h, null, true, touchingObjects);
+  };
+
+  it('is missed by the growth from the target and found by the second pass, which sends the call to the envelope', () => {
+    const touching = (block: Parameters<Parameters<typeof plane>[0]>[0]) => block(350, 220, 440, 330, [120, 60, 20]);
+    const before = plane(touching, false);
+    expect(before.neighbourTouchingPixels).toBe(0);
+    expect(before.neighbourOverlap).toBe(false);
+    const after = plane(touching, true);
+    expect(after.neighbourTouchingPixels).toBeGreaterThanOrEqual(after.marginPx);
+    expect(after.neighbourOverlap).toBe(true);
+    // The found object is kept out of the sent mask beyond the keep-out band.
+    expect(after.rgba[(275 * w + 362) * 4]).toBe(0);
+    expect(before.rgba[(275 * w + 362) * 4]).toBe(255);
+  });
+
+  it('does not fire on a plain surface, a surface line under the target, or a tray the target sits wholly inside', () => {
+    expect(plane(() => undefined, true)).toMatchObject({ neighbourPixels: 0, neighbourOverlap: false });
+    // A dark seam runs across the whole frame under the target: both halves of the surface leave the frame.
+    expect(plane(block => block(0, 272, w, 278, [60, 60, 60]), true)).toMatchObject({ neighbourTouchingPixels: 0, neighbourOverlap: false });
+    // A tray around the target: one bounded piece holds the whole rim.
+    expect(plane(block => block(180, 180, 420, 370, [150, 170, 150]), true)).toMatchObject({ neighbourTouchingPixels: 0, neighbourOverlap: false });
+  });
+});
+
 describe('batch translation of the hard-mask body', () => {
   it('maps the tags to imageMetadata and the opaque background, and keeps a 2.1 body as before', () => {
     const masked = batchRequestFromInteractionsBody(JSON.stringify({ input: [{ type: 'text', text: 'brief' },

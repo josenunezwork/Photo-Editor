@@ -6,7 +6,7 @@ import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency N]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
-npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid] [--paid-batch [--batch-wait-minutes N]]
+npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid] [--paid-batch [--batch-wait-minutes N]] [--clean-plate-envelope]
 npm run catalogue:fix -- --input DIR --out EXISTING_CASCADE_DIR --collect-batch JOB_NAME|all-pending
 npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
@@ -26,6 +26,13 @@ Destinations must be separate from originals. Use --resume to verify and continu
 Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
 --class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.
+Each clean plate sends Google (gemini-nano-banana-3) one crop of the photo around the artwork at the photo's own resolution,
+at least 512 px a side and at most one megapixel, with a black and white mask of the same size and a fixed instruction.
+A photo that cannot take that crop is sent the earlier way (gemini-nano-banana-2.1): the artwork's box with its margin,
+resampled to at most 1024 px, a mask, and for repeating hardware one clean crop of at most 256 px from the same photo.
+The whole photo is never sent. --clean-plate-envelope sends every clean plate the earlier way. One clean plate holds its
+quoted upper bound of the cap while it runs (up to $0.12 for the crop, up to $0.14 the earlier way) and settles at the cost
+of the usage Google reports (about $0.04 to $0.05). --paid-batch holds and settles the same amounts; no batch discount is assumed.
 Generated clean-plate pilot and continuation also contact Gemini and require --spend-cap USD (maximum $3).
 The default review set is the fixed 48. --review-set FILE may select other registered photos graded shopReady: false.
 Continuation requires --review FILE with eight { id, sha256, shopReady, note } verdicts. Keep writes a separate native PNG.
@@ -57,6 +64,7 @@ async function main() {
   let paid = false;
   let noPaid = false;
   let paidBatch = false;
+  let cleanPlateEnvelope = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
@@ -75,6 +83,7 @@ async function main() {
     if (key === '--paid' && !paid) { paid = true; continue; }
     if (key === '--no-paid' && !noPaid) { noPaid = true; continue; }
     if (key === '--paid-batch' && !paidBatch) { paidBatch = true; continue; }
+    if (key === '--clean-plate-envelope' && !cleanPlateEnvelope) { cleanPlateEnvelope = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
       const mode = key.slice('--tone-anchors='.length);
@@ -109,6 +118,7 @@ async function main() {
   if (classCascade && !cohortMaskEngine) throw new Error('--class-cascade requires --cohort-mask-engine');
   if (paidBatch && !classCascade) throw new Error('--paid-batch requires --class-cascade');
   if (paidBatch && noPaid) throw new Error('--paid-batch cannot be combined with --no-paid');
+  if (cleanPlateEnvelope && (!classCascade || noPaid)) throw new Error('--clean-plate-envelope requires --class-cascade with paid clean plates');
   const spendCap = classCascadeSpendCap({ classCascade, paid, noPaid, spendCap: explicitSpendCap });
   if (classCascade && (resume || railExtrusion || ghostSuppression || toneHarmonisation)) {
     throw new Error('--class-cascade runs all local refinements and requires a fresh output');
@@ -124,6 +134,7 @@ async function main() {
     if (classCascade) {
       const { removeCatalogueClassCascade } = await import('./catalogueRemovalCascade');
       const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch,
+        ...(cleanPlateEnvelope ? { cleanPlateRoute: 'envelope' as const } : {}),
         ...(waitMinutes === undefined ? {} : { batchWaitMs: Math.round(Number(waitMinutes) * 60_000) }) });
       process.stdout.write(JSON.stringify(summary) + '\n');
       if ('pendingBatchJob' in summary) {
