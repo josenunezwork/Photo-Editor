@@ -168,15 +168,15 @@ describe('ProjectCard summary', () => {
 });
 
 describe('ProjectCard look', () => {
-  it('reads as one Meta line, with no hover slab and an Open pill only for keyboard focus', () => {
+  it('reads as one Meta line, with no hover slab and no Open pill (the card opens)', () => {
     const { container } = renderCard([photo(0), photo(1)]);
     expect(container.querySelector('[data-project-card-meta]')?.textContent).toMatch(/^2 photos · Edited \S/);
     const card = document.querySelector<HTMLButtonElement>(`[data-project-card="${project.id}"]`)!;
     expect(card.className).not.toMatch(/hover:bg-/);
-    const open = screen.getByRole('button', { name: PROJECT_CARD_COPY.openProject(project.name) });
-    expect(open.className).not.toMatch(/group-hover:opacity-100/);
-    expect(open.className).toMatch(/group-has-\[:focus-visible\]:opacity-100/);
-    expect(screen.getByRole('button', { name: `Project actions for ${project.name}` }).className).toMatch(/group-hover:opacity-100/);
+    expect(screen.queryByRole('button', { name: PROJECT_CARD_COPY.openProject(project.name) })).toBeNull();
+    const menu = screen.getByRole('button', { name: `Project actions for ${project.name}` });
+    expect(menu.className).toMatch(/group-hover:opacity-100/);
+    expect(menu.getAttribute('title')).toBe('Project actions');
   });
 });
 
