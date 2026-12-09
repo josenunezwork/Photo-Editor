@@ -11,8 +11,8 @@
    "label": "handle (Chromium folder pick in Project Detail: ingest keeps a file handle; the photo is decoded when opened and when exported)",
    "score": {
     "total": 66,
-    "passed": 64,
-    "opened": 60,
+    "passed": 65,
+    "opened": 61,
     "failedSafely": 4,
     "byCategory": {
      "png": {
@@ -22,8 +22,8 @@
      },
      "jpeg": {
       "total": 12,
-      "passed": 11,
-      "opened": 11
+      "passed": 12,
+      "opened": 12
      },
      "tiff": {
       "total": 13,
@@ -87,13 +87,6 @@
      }
     },
     "failures": [
-     {
-      "failure": "wrong-orientation",
-      "count": 1,
-      "files": [
-       "jpeg-xmp-orient6.jpg"
-      ]
-     },
      {
       "failure": "layers-lost",
       "count": 1,
@@ -539,11 +532,11 @@
     {
      "file": "jpeg-xmp-orient6.jpg",
      "category": "jpeg",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-orientation",
-     "detail": "project photo 160x240, expected 240x160"
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "psd-text-smart-adjust.psd",
@@ -704,8 +697,8 @@
    "label": "snapshot (drop or picker without a file handle: ingest decodes and stores full pixels)",
    "score": {
     "total": 66,
-    "passed": 64,
-    "opened": 60,
+    "passed": 65,
+    "opened": 61,
     "failedSafely": 4,
     "byCategory": {
      "png": {
@@ -715,8 +708,8 @@
      },
      "jpeg": {
       "total": 12,
-      "passed": 11,
-      "opened": 11
+      "passed": 12,
+      "opened": 12
      },
      "tiff": {
       "total": 13,
@@ -780,13 +773,6 @@
      }
     },
     "failures": [
-     {
-      "failure": "wrong-orientation",
-      "count": 1,
-      "files": [
-       "jpeg-xmp-orient6.jpg"
-      ]
-     },
      {
       "failure": "layers-lost",
       "count": 1,
@@ -1232,11 +1218,11 @@
     {
      "file": "jpeg-xmp-orient6.jpg",
      "category": "jpeg",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-orientation",
-     "detail": "project photo 160x240, expected 240x160"
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "psd-text-smart-adjust.psd",
