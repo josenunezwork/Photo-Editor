@@ -441,25 +441,16 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
     renderDialog(
       <PreferencesDialog
         appearance={DEFAULT_APPEARANCE}
-        backgroundColor="#ffffff"
         canResetWorkspace
         experienceMode="essentials"
-        foregroundColor="#000000"
         onAccentChange={vi.fn()}
-        onBackgroundChange={vi.fn()}
         onExperienceModeChange={vi.fn()}
-        onForegroundChange={vi.fn()}
         onOpenChange={vi.fn()}
-        onResetColors={vi.fn()}
         onResetWorkspace={vi.fn()}
         onThemeChange={vi.fn()}
-        onTogglePanels={vi.fn()}
         onTogglePixelGrid={vi.fn()}
-        onToggleRulers={vi.fn()}
         open
-        showPanels
         showPixelGrid={false}
-        showRulers
       />,
     );
 
