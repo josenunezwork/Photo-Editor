@@ -282,8 +282,6 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'provider-unavailable': 'The model Ask uses isn’t responding. Your request and draft are saved; try again in a moment.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
-  'invalid-plan': 'I couldn’t turn this request into an edit I can check. Try saying it another way.',
-  'internal-failure': 'Something went wrong while preparing this edit. Try again.',
 };
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {

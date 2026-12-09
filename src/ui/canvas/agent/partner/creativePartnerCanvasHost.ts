@@ -1,5 +1,4 @@
 import { isSizedProductFrameV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
-import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
@@ -634,7 +633,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           operations: graph.operations, submittedIds: new Set([...submitted, clauseId]),
         });
         const next = parseCreativeAssignmentBriefV1({ ...brief, clauses });
-        if (!next) return refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ clauses })));
+        if (!next) return refused('capacity');
         brief = next;
         submitted.add(clauseId);
         continue;
@@ -822,7 +821,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         });
         return brief
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-          : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
+          : refused('capacity');
       };
       type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
       const interpretLayout = (value: LayoutOperation, replaceKind?: 'crop' | 'frame-subject') => {
@@ -859,7 +858,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           instanceId,
           result: graph && brief
             ? { code: 'interpreted' as const, graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-            : refused(recordCreativeAssignmentRefusalV1('whole-photo-step-plan', creativeAssignmentParseRefusalV1({ operations, regions: activeRegions, clauses: consolidated }))),
+            : refused('capacity'),
         };
       };
       const choice = request.attempt.origin === 'local' ? readSquareCropChoiceV1(request.text) : null;
@@ -963,7 +962,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
                 });
                 return brief
                   ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-                  : refused(recordCreativeAssignmentRefusalV1('sky-needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
+                  : refused('capacity');
               }
               if (!alpha8) return refused('unsupported');
               if (native !== adapter || !environmentCurrent()) return refused('stale-source');
@@ -1044,7 +1043,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidated });
             return brief
               ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-              : refused(recordCreativeAssignmentRefusalV1('square-frame-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
+              : refused('capacity');
           }
           const adapter = native;
           const preparation = await loadSubjectBackground();
@@ -1344,7 +1343,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               regions = [...regions, markedAreaRegion];
             }
           }
-          if (!regions.some(item => item.regionId === markedAreaRegion!.regionId)) return refused(recordCreativeAssignmentRefusalV1('marked-area-region-cap', 'capacity'));
+          if (!regions.some(item => item.regionId === markedAreaRegion!.regionId)) return refused('capacity');
           interpretGraph = { ...interpretGraph, regions };
           interpretScope = { kind: 'region', regionId: markedAreaRegion.regionId };
         }
@@ -1491,16 +1490,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const protectedClauseId = `intent-${request.attempt.intentRevision}-protection`;
       let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
       if (compound?.unboundProtection) {
-        const clauses = consolidateCreativeAssignmentClausesV1({
-          clauses: [...request.brief.clauses, {
-            clauseId: protectedClauseId, wording: compound.unboundProtection, required: true, acceptanceMethod: 'human',
-            operation: null, scope: request.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [],
-          }],
-          operations: request.graph.operations, submittedIds: new Set([protectedClauseId]),
+        const brief = parseCreativeAssignmentBriefV1({
+          ...request.brief,
+          clauses: consolidateCreativeAssignmentClausesV1({
+            clauses: [...request.brief.clauses, {
+              clauseId: protectedClauseId, wording: compound.unboundProtection, required: true, acceptanceMethod: 'human',
+              operation: null, scope: request.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [],
+            }],
+            operations: request.graph.operations, submittedIds: new Set([protectedClauseId]),
+          }),
         });
-        const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses });
-        interpreted = brief ? { code: 'interpreted', brief, graph: request.graph, submittedClauseIds: [protectedClauseId] }
-          : refused(recordCreativeAssignmentRefusalV1('protected-brief', creativeAssignmentParseRefusalV1({ clauses })));
+        interpreted = brief ? { code: 'interpreted', brief, graph: request.graph, submittedClauseIds: [protectedClauseId] } : refused('capacity');
       } else if (compound && compound.steps.length > 1
         && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {

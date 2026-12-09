@@ -181,16 +181,13 @@ export interface CreativeAssignmentInputContextV1 {
  * carry (`.codex/cp0-contracts-and-decisions.md` § 35). They are different facts with different answers,
  * so they are different reasons:
  * splitting a request or withdrawing a part resolves the second and does nothing for the first.
- * `invalid-plan` (a graph or brief that fails validation without any list over its limit) and
- * `internal-failure` (a caught exception) are neither: answering them with `capacity` told a person
- * with a fresh photo that their draft was full.
  */
 export type CreativeAssignmentRefusalV1 =
   | 'invalid-input' | 'unsupported' | 'mark-removal-not-isolated' | 'needs-source' | 'needs-target' | 'needs-clarification'
   | 'stale-source' | 'stale-attempt' | 'stale-frame' | 'stale-region' | 'stale-context'
   | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'clause-budget' | 'cancelled' | 'busy'
   | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'
-  | 'recovery-required' | 'publication-refused' | 'invalid-plan' | 'internal-failure';
+  | 'recovery-required' | 'publication-refused';
 export type CreativeAssignmentRefusedV1 = Readonly<{ code: 'refused'; reason: CreativeAssignmentRefusalV1 }>;
 export interface CreativeAssignmentEvidenceBindingV1 {
   readonly attempt: CreativeAssignmentAttemptV1;

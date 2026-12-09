@@ -1,7 +1,6 @@
 import { COLOR_NEUTRAL } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it, vi } from 'vitest';
-import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';
 import { applyCreativeAssignmentContextV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -408,17 +407,6 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.send('Supported request');
     expect(f.controller.client.getView().refusal).toBeNull();
     await finished(f.controller);
-  });
-
-  it('answers a stage that proposes no draft with an invalid plan, not a full draft', async () => {
-    clearDiagnostics();
-    const f = fixture();
-    f.stages.propose.mockResolvedValueOnce({ code: 'proposed', drafts: [] });
-    f.send('Make these white');
-    await until(f.controller, (view) => view.refusal !== null);
-    expect(f.controller.client.getView().refusal).toBe('invalid-plan');
-    expect(getDiagnostics().map(entry => entry.detail)).toEqual(['draft-proposal:invalid-plan']);
-    clearDiagnostics();
   });
 
   it('announces an unsupported-only request as unsupported instead of asking for an answer', async () => {

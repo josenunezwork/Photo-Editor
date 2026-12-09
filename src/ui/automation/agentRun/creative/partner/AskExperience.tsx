@@ -783,19 +783,15 @@ export function AskExperience(props: AskExperienceProps) {
     if (removalArea.current?.key !== replyRequestKey) removalArea.current = { key: replyRequestKey, mask: markedMask };
     else removalArea.current.mask ??= markedMask;
     if (!declinedRemoval) return;
-    // A decline stays pending, never spent, until a handler exists and the request's own mask is still live: an engine
-    // offered after the refusal settles still gets the handoff once. Staleness is bounded by `replyRequestKey` (a newer
-    // request drops the old key) and by the mask identity below, so an old decline cannot reopen for another request
-    // or another mark.
+    // Settled once, with or without an engine: pairing one later never reopens an old decline.
+    reviewedDeclines.current.add(replyRequestKey);
     const mask = removalArea.current.mask;
+    removalArea.current = null;
     if (mask) {
       const liveArea = resolveActiveAskArea(useEditorStore.getState().document);
       if (!isAskMarkedArea(liveArea) || liveArea.featheredMask !== mask) return;
     }
-    if (!onReviewDeclinedRemoval) return;
-    reviewedDeclines.current.add(replyRequestKey);
-    removalArea.current = null;
-    onReviewDeclinedRemoval(latestMessage.text);
+    onReviewDeclinedRemoval?.(latestMessage.text);
   }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
