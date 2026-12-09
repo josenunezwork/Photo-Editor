@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "47e46d4b26c1e31582506d7bb934c6c9ce325d53",
-  "editorRevision": "47e46d4b26c1e31582506d7bb934c6c9ce325d53",
+  "qualifiedBase": "dbb9c1ccbec700af53b700eb6185a79ceeb9c077",
+  "editorRevision": "dbb9c1ccbec700af53b700eb6185a79ceeb9c077",
   "files": [
     {
       "path": "index.html",
@@ -13251,8 +13251,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "0e3f82604e6b2471729eb66517a6870c62fc7b8d10598fcb090c1a90a22b179f",
-      "bytes": 561343
+      "sha256": "d85186729dfd138236b3edb4408917080a0ad7eb03eb458c7c46a50f9017cfbb",
+      "bytes": 567356
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13546,13 +13546,18 @@
     },
     {
       "path": "src/ui/canvas/contextRestoreApply.ts",
-      "sha256": "c35cc61af8c7a89fab426c6f49d5e7f39373c1ee8e263dba142d960be8d1aedb",
-      "bytes": 7879
+      "sha256": "ea8c4acf9768c5682afc74378f258f3e6802f2642c49c06da86927433d7ba261",
+      "bytes": 18375
     },
     {
       "path": "src/ui/canvas/contextRestorePlan.ts",
-      "sha256": "8c9ce9604bab01a82348fb75a49da44b2b708ee197d1a552aad74560d80656e2",
-      "bytes": 16749
+      "sha256": "efdf610c099dab46e7a407ae93df514568ef69cc61adea9fe0cec62273568ba4",
+      "bytes": 24031
+    },
+    {
+      "path": "src/ui/canvas/contextRestoreSettle.ts",
+      "sha256": "8dcd957a144d61c53d1448c289c85a7c577dfc3303f9ba8aa5f68b3b1ddb26a3",
+      "bytes": 2298
     },
     {
       "path": "src/ui/canvas/creativePartner/series/seriesNativeHost.ts",
@@ -13693,6 +13698,11 @@
       "path": "src/ui/canvas/hooks/compositeExportActions.ts",
       "sha256": "ad4ef7ca715963e1689b00c57200ef88f16afbabf30661f3472df42d4c9e6be4",
       "bytes": 23534
+    },
+    {
+      "path": "src/ui/canvas/hooks/contextRestoreSource.ts",
+      "sha256": "539e89988392dc82f358094b5bf0d4c2b4e7f988539db4f3e756a343a8eb717f",
+      "bytes": 7540
     },
     {
       "path": "src/ui/canvas/hooks/cropPreviewEntryCopy.ts",
@@ -13841,8 +13851,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "a709f09d94608062487a14718839a51b5c46841946dbcb2338a60d97fbc5bfcc",
-      "bytes": 225493
+      "sha256": "23b774d0b66790ee1f1f798acb61d7e591413d66db9f50f39a7c00ce01865b2d",
+      "bytes": 226222
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
