@@ -27,6 +27,7 @@ import {
 } from './projectDocuments';
 import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
 import { isProjectPhotoOpenInThisTab, withProjectPhotoWrite } from './projectPhotoOpenLock';
+import { isBoundedLocalLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryDocumentRef } from './types';
 
 /** Maximum stored candidates (handles and untouched snapshots combined) read per dropped file before importing. */
@@ -312,6 +313,8 @@ export interface SidewaysRecordFix {
   readonly storedWidth: number;
   readonly storedHeight: number;
   readonly meta: HandleMeta;
+  /** Handle records: the row's revisionAtAdd when it was proven (null when it had none); a row whose value changed is not rewritten. */
+  readonly revisionAtAdd?: number | null;
   /** The dropped file (handle records): the correction re-reads its hash, SOF frame and XMP quarter turn. */
   readonly file?: File;
   /** Set when the record is a stored snapshot: its proven untouched import head and the file to decode upright. */
@@ -349,6 +352,8 @@ async function isStoredSidewaysFrame(
   stored: { readonly width: number; readonly height: number },
   decoded: { readonly width: number; readonly height: number },
 ): Promise<boolean> {
+  // A square frame turned a quarter is the same size, so a square record is never the sideways one.
+  if (stored.width === stored.height) return false;
   if (decoded.width !== stored.height || decoded.height !== stored.width) return false;
   const frame = await xmpQuarterTurnFrame(file);
   return frame !== null && frame.width === stored.width && frame.height === stored.height;
@@ -380,12 +385,12 @@ function rememberReconciledCandidate(
   }
 }
 
-export type PhotoRecordReconciledListener = (projectId: string, documentId: string) => void;
+export type PhotoRecordReconciledListener = (projectId: string, documentId: string) => void | Promise<void>;
 const reconciledListeners = new Set<PhotoRecordReconciledListener>();
 
 /**
  * Calls `listener` after a sideways record's upright correction commits, so an in-memory library view
- * can reload that photo's row. Returns the unsubscribe. A listener that throws is ignored.
+ * can reload that photo's row. Returns the unsubscribe. A listener that throws or rejects is ignored.
  */
 export function onPhotoRecordReconciled(listener: PhotoRecordReconciledListener): () => void {
   reconciledListeners.add(listener);
@@ -395,7 +400,7 @@ export function onPhotoRecordReconciled(listener: PhotoRecordReconciledListener)
 function notifyPhotoRecordReconciled(projectId: string, documentId: string): void {
   for (const listener of [...reconciledListeners]) {
     try {
-      listener(projectId, documentId);
+      Promise.resolve(listener(projectId, documentId)).catch(() => undefined);
     } catch {
       // A view's refresh never changes the correction's outcome.
     }
@@ -408,6 +413,9 @@ export async function reconcileSidewaysRecord(
   fix: SidewaysRecordFix,
   thumbnail: string | null,
 ): Promise<void> {
+  // Only a bounded local image is written: an empty canvas ('data:,'), a stored-thumbnail reference or
+  // any other string would leave an upright row with no thumbnail, or with the sideways one.
+  if (!isBoundedLocalLibraryThumbnail(thumbnail)) return;
   if (fix.snapshot) {
     await reconcileSidewaysSnapshot(projectId, fix, fix.snapshot, thumbnail);
     return;
@@ -423,7 +431,8 @@ export async function reconcileSidewaysRecord(
  * Refused (the row stays sideways for a later add) when: no thumbnail could be made, so the record
  * never turns upright with a sideways thumbnail; the photo is open in an editor in this or another tab
  * (the row write runs under the photo write gate every head writer takes); the project is in Recently
- * deleted; or the dropped file is not the stored bytes with the stored size as its own sideways frame.
+ * deleted; the row gained versions, a replaced source, an original handle or a new revisionAtAdd since
+ * the proof; or the dropped file is not the stored bytes with the stored size as its own sideways frame.
  */
 async function reconcileSidewaysHandle(
   projectId: string,
@@ -441,6 +450,11 @@ async function reconcileSidewaysHandle(
     && doc.sourceByteHash === fix.sourceByteHash
     && doc.width === fix.storedWidth
     && doc.height === fix.storedHeight
+    // The unedited-row lineage the proof required (buildExistingPhotoCandidateIndex, isProvingCandidateStillCurrent).
+    && (doc.revisionAtAdd ?? null) === (fix.revisionAtAdd ?? null)
+    && (doc.versions === undefined || doc.versions.length === 0)
+    && doc.replacedSource === undefined
+    && doc.originalHandle === undefined
   );
   const now = Date.now();
   const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
@@ -640,6 +654,7 @@ export async function proveDuplicateStoredCopy(
                     sourceByteHash: candidate.hintHash,
                     storedWidth: candidate.width,
                     storedHeight: candidate.height,
+                    revisionAtAdd: candidate.revisionAtAdd,
                     meta: decodedMeta,
                     file: source.file,
                   },

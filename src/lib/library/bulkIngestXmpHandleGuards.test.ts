@@ -249,3 +249,114 @@ describe('a sideways handle record set upright on re-add', () => {
     expect(reconciled).toEqual([]);
   });
 });
+
+// A square frame: a quarter turn of it is the same size, so it is never stored sideways.
+const squareFrame = [...seg(0xc0, [8, 0x06, 0x40, 0x06, 0x40, 1, 1, 0x11, 0]), ...seg(0xda, [1, 1, 0, 0, 63, 0]), 1, 2, 3, 0xff, 0xd9];
+const squareFile = () => new File([Uint8Array.from([0xff, 0xd8, ...xmp(6), ...squareFrame])], 'big.jpg', { type: 'image/jpeg' });
+
+describe('a sideways handle correction refuses rows and inputs it did not prove', () => {
+  const lineageChanges: ReadonlyArray<readonly [string, Partial<LibraryDocumentRef>]> = [
+    ['an archived version', { versions: [{ id: 'v1', tileDocumentId: 'tile-old', savedAt: 5, estimatedBytes: 100, revisionAtSave: 1 }] }],
+    ['a replaced source', { replacedSource: { tileDocumentId: 'tile-new', archivedVersionId: 'v1', priorVersionIds: ['v1'] } }],
+    ['an original handle', { originalHandle: { kind: 'file', name: 'original.jpg' } as unknown as FileSystemFileHandle }],
+    ['a new revisionAtAdd', { revisionAtAdd: 5 }],
+  ];
+  it.each(lineageChanges)('a row given %s after the proof is not rewritten', async (_label, change) => {
+    const file = jpegFile();
+    await storeHandleRecord(file);
+    const fix = await provenFix(file);
+    const proven = (await loadProject('p1'))!;
+    await saveProject({ ...proven, updatedAt: proven.updatedAt + 1, documents: proven.documents.map((doc) => ({ ...doc, ...change })) });
+    const before = await loadProject('p1');
+    expect(before!.documents[0]).toMatchObject(change);
+    await reconcileSidewaysRecord('p1', fix, NEW_THUMB);
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+
+  it.each(['data:,', 'gimpshop-library-thumbnail:d1', 'https://example.com/t.png', ''])('a thumbnail that is not a bounded local image (%j) refuses the whole correction', async (thumbnail) => {
+    const file = jpegFile();
+    await storeHandleRecord(file);
+    const fix = await provenFix(file);
+    const before = await withLibraryThumbnailDataUrls((await loadProject('p1'))!);
+    await reconcileSidewaysRecord('p1', fix, thumbnail);
+    expect(await withLibraryThumbnailDataUrls((await loadProject('p1'))!)).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+
+  it('a square quarter-turn file never claims an upright square row is sideways', async () => {
+    const file = squareFile();
+    await storeHandleRecord(file, 1600, 1600);
+    const before = await loadProject('p1');
+    await reconcileSidewaysRecord('p1', {
+      docId: 'd1', sourceByteHash: await sha256Blob(file), storedWidth: 1600, storedHeight: 1600, file,
+      meta: { title: 'big', width: 1600, height: 1600, layerCount: 1, thumbnailSource: null },
+    }, NEW_THUMB);
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+
+  it('an async listener that rejects is ignored after the write commits', async () => {
+    const file = jpegFile();
+    await storeHandleRecord(file);
+    const fix = await provenFix(file);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const off = onPhotoRecordReconciled(async () => { throw new Error('async boom'); });
+    try {
+      await reconcileSidewaysRecord('p1', fix, NEW_THUMB);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      off();
+      process.off('unhandledRejection', onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
+    expect(await storedRow()).toMatchObject({ width: 1600, height: 2400 });
+    expect(reconciled).toEqual(['p1/d1']);
+  });
+
+  // Each guard below is the only one that refuses its case: deleting it turns the test red.
+  it('a stale fix replayed after the row is upright writes nothing (the stored-size check)', async () => {
+    const file = jpegFile();
+    await storeHandleRecord(file);
+    const fix = await provenFix(file);
+    await reconcileSidewaysRecord('p1', fix, NEW_THUMB);
+    const before = await loadProject('p1');
+    await reconcileSidewaysRecord('p1', fix, OLD_THUMB);
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual(['p1/d1']);
+  });
+
+  it('a dropped file that is not the stored bytes writes nothing (the dropped-file hash check)', async () => {
+    const file = jpegFile();
+    await storeHandleRecord(file);
+    const fix = await provenFix(file);
+    const other = new File([file, new Uint8Array([0])], file.name, { type: file.type });
+    const before = await loadProject('p1');
+    await reconcileSidewaysRecord('p1', { ...fix, file: other }, NEW_THUMB);
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+
+  it('a photo opened in this tab while the write waits for its gate is not rewritten (the in-transaction open check)', async () => {
+    const file = jpegFile();
+    await storeHandleRecord(file);
+    const fix = await provenFix(file);
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (name: string, optionsOrCallback: unknown, maybeCallback?: (lock: { name: string } | null) => unknown) => {
+          const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback)!;
+          // The editor opens here: after the pre-check, before the row write runs.
+          syncOpenProjectPhotoLocks(new Set([projectPhotoLockKey('p1', 'd1')]));
+          return await callback({ name });
+        },
+        query: async () => ({ held: [] }),
+      },
+    });
+    const before = await loadProject('p1');
+    await reconcileSidewaysRecord('p1', fix, NEW_THUMB);
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+});
