@@ -460,6 +460,12 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  * - `aiTreatmentCompanion.ts` — a dimensions map key.
  * - `paidPatchPrompt.ts` — the size the image model is told in its prompt. It is
  *   model input, not copy, and changing its bytes changes what every paid edit asks for.
+ * - `generalImageProgramTask.ts` — the repair-finding strip line (`… px x… y… WxH`)
+ *   sent to the planner beside the review strip. It is model input, not copy.
+ * - `removalFloorTrigger.ts` — the local-hotspot escalation reason (`… at x,y WxH`).
+ *   It is a telemetry/witness line read by the run log and the planner, never rendered.
+ * - `handBuiltLookWords.ts` — the look-words normaliser folds `×` and `3x4` into one
+ *   spelling (` x `) so typed words match; its output feeds matching, nothing renders it.
  * - `projectMethodSynthesis.ts` — the `W x H:digest` text a role raster digest is
  *   hashed from. The digest binds approved evidence, so its bytes are a contract.
  * - `Document.ts`, `layerStyleMeta.ts` — search-alias term lists. They push BOTH
@@ -477,8 +483,11 @@ export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
   'src/lib/automation/generalImage/paidPatchPrompt.ts': 1,
   'src/lib/automation/generalImage/projectMethodSynthesis.ts': 1,
+  'src/lib/automation/generalImage/sources/removalFloorTrigger.ts': 1,
+  'src/automationRuntime/generalImage/generalImageProgramTask.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
   'src/lib/command/commandAliases.ts': 3,
+  'src/ui/projects/project-methods-lazy/handBuiltLookWords.ts': 1,
 };
 
 export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
@@ -1712,7 +1721,9 @@ export const ASK_CONTRAST_PAIRS = [
 
 /** Both themes keep Ask labels and frames legible independently of the personal accent. */
 export function askContrasts(tokens: string): { failures: string[]; measurements: string[] } {
-  const blocks = [...tokens.matchAll(/:root(?:\[data-theme='light'\])?\s*\{([^}]+)\}/g)];
+  // Top-level theme blocks only: an indented `:root` (the reduced-motion media block) carries no
+  // colours and would re-measure the light pairs under a third label.
+  const blocks = [...tokens.matchAll(/^:root(?:\[data-theme='light'\])?\s*\{([^}]+)\}/gm)];
   const base = new Map<string, string>();
   const failures: string[] = [];
   const measurements: string[] = [];
