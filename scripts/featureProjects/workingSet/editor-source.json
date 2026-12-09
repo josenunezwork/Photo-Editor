@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4b309d6f15dd7386632e75302c7afd2e6e96206a",
-  "editorRevision": "4b309d6f15dd7386632e75302c7afd2e6e96206a",
+  "qualifiedBase": "0fa42616b01b8b2494c63df533ff430185bae557",
+  "editorRevision": "0fa42616b01b8b2494c63df533ff430185bae557",
   "files": [
     {
       "path": "index.html",
@@ -1961,8 +1961,8 @@
     },
     {
       "path": "scripts/list-source-pins.ts",
-      "sha256": "03ecc55cda07088645392611e9c6da87a9a62eb94bd36fa00a2cfa8010b6874c",
-      "bytes": 118974
+      "sha256": "47aef05770b72149ca92f8a6f893241b9d4d5b2d8eda86b0197f86f49fce4f15",
+      "bytes": 119197
     },
     {
       "path": "scripts/local-ai-companion-plugin.ts",
