@@ -173,7 +173,7 @@ function StatusValue({ className, compactLabel, meta }: { className?: string; co
   return (
     <Tooltip content={meta.tooltip} side="top">
       <span aria-describedby={descriptionId} className={'relative ' + (className ?? 'truncate text-secondary')} ref={hostRef}
-        style={compactLabel ? { width: fullWidth, minWidth: 0 } : undefined} title={meta.tooltip}>
+        style={compactLabel ? { width: fullWidth, minWidth: 0 } : undefined}>
         {compactLabel ? (
           <span aria-hidden="true" className="invisible absolute h-0 w-0 overflow-hidden">
             <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
