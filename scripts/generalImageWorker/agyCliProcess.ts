@@ -237,6 +237,8 @@ export interface AgyProcessResult {
   readonly sessionReused?: boolean;
   readonly notSignedIn?: true;
   readonly usageLimited?: true;
+  /** A used-up quota that waiting a moment will not cure; always set alongside `usageLimited`. */
+  readonly quotaExhausted?: true;
 }
 
 export interface AgyAcpRunner {
@@ -325,11 +327,14 @@ async function removeWorkspaceBounded(workspace: string, deadline: number): Prom
   }
 }
 
-function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean }> {
+function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
   // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
   const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
   const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
-  return { notSignedIn, usageLimited };
+  // A per-minute or retry-in limit clears on its own; only a used-up quota is told apart from a rate limit.
+  const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
+    && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
+  return { notSignedIn, usageLimited, quotaExhausted };
 }
 
 function sanitizeErrorDetail(raw: string): string | undefined {
@@ -640,8 +645,8 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     ...(errorDetail ? { errorDetail } : {}),
   });
 
-  const { notSignedIn, usageLimited } = succeeded
-    ? { notSignedIn: false, usageLimited: false }
+  const { notSignedIn, usageLimited, quotaExhausted } = succeeded
+    ? { notSignedIn: false, usageLimited: false, quotaExhausted: false }
     : classifyFailureDiagnostics(combinedDiag);
 
   return Object.freeze({
@@ -649,6 +654,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     receipt,
     ...(notSignedIn ? { notSignedIn: true as const } : {}),
     ...(usageLimited ? { usageLimited: true as const } : {}),
+    ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
   });
 }
 
@@ -1466,8 +1472,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         failure: turn.failure,
         ...(errorDetail ? { errorDetail } : {}),
       });
-      const { notSignedIn, usageLimited } = succeeded
-        ? { notSignedIn: false, usageLimited: false }
+      const { notSignedIn, usageLimited, quotaExhausted } = succeeded
+        ? { notSignedIn: false, usageLimited: false, quotaExhausted: false }
         : classifyFailureDiagnostics(combinedDiag);
 
       return Object.freeze({
@@ -1478,6 +1484,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         ...(sessionReused ? { sessionReused: true } : {}),
         ...(notSignedIn ? { notSignedIn: true as const } : {}),
         ...(usageLimited ? { usageLimited: true as const } : {}),
+        ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
       });
     },
 

@@ -465,7 +465,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
             settled = true;
             error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
             // Never retry on a quota or rate limit: stop launching and keep what is measured.
-            if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-auth') stoppedEarly ??= error;
+            if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-quota' || thrown.refusalCause === 'provider-auth') stoppedEarly ??= error;
           } else if (signal.aborted) {
             error = 'aborted';
           } else {

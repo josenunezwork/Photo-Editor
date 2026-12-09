@@ -11,7 +11,7 @@ import {
 } from '../generalImageWorker/agyCliProtocol';
 import { runClaudeCliProcess, verifyClaudeExecutable } from '../generalImageWorker/claudeCliProcess';
 import { parseClaudeStream } from '../generalImageWorker/claudeCliProtocol';
-import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
+import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable, type CodexProcessResult } from '../generalImageWorker/codexCliProcess';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import { CODEX_JUDGE_MODEL, prepareJudgeEvidence, type JudgeInput } from './judge';
 import type { RecordedModelUsage } from './types';
@@ -141,6 +141,12 @@ export function readClaudeCalibrationAnswer(stdout: Uint8Array, model: string): 
   return JSON.stringify(item.structured_output);
 }
 
+// rejudge.ts and judgeAgreement.ts halt at once on "subscription limit"; a used-up quota must keep tripping them.
+export function codexCalibrationFailure(result: CodexProcessResult): string {
+  const cause = codexProcessRefusalCause(result);
+  return `Codex judge failed (${result.receipt.failure ?? (cause === 'provider-quota' ? 'subscription limit' : cause) ?? 'exit'}).`;
+}
+
 export interface CalibrationJudge {
   readonly family: JudgeFamily;
   readonly model: string;
@@ -170,7 +176,7 @@ export async function openCalibrationJudge(
         deadline: performance.now() + TIMEOUT_MS, schemaText: SCHEMA, prompt: evidence.prompt, images: evidence.images,
       }, turnSignal);
       if (result.receipt.exitCode !== 0 || result.receipt.failure) {
-        throw new Error(`Codex judge failed (${result.receipt.failure ?? codexProcessRefusalCause(result) ?? 'exit'}).`);
+        throw new Error(codexCalibrationFailure(result));
       }
       return new TextDecoder('utf-8', { fatal: true }).decode(result.lastMessage);
     } };

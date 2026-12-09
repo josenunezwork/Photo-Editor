@@ -198,12 +198,12 @@ describe('runPlannerReplay with a fake provider', () => {
     expect(summary.paired!.p).toBe(0.5);
   });
 
-  it('stops launching on a rate limit and keeps the partial result', async () => {
+  it.each(['provider-rate-limited', 'provider-quota'] as const)('stops launching on %s and keeps the partial result', async cause => {
     const backend = fakeBackend((_request, call) => call === 1 ? plan('red dot')
-      : new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:exit', 'provider-rate-limited'));
+      : new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:exit', cause));
     const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, backend });
     expect(backend.calls).toHaveLength(2);
-    expect(summary.stoppedEarly).toBe('provider-refused/provider-rate-limited');
+    expect(summary.stoppedEarly).toBe(`provider-refused/${cause}`);
     expect(summary.arms.A!.outcomes).toEqual({ admitted: 1, 'provider-error': 1 });
     expect(summary.arms.A!.admissionRate).toBe(1);
   });

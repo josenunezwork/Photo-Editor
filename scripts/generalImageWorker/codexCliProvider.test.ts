@@ -133,7 +133,7 @@ describe('Codex CLI routing policy', () => {
     ['reconnecting 403', { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: true }, 'provider-unavailable'],
     ['terminal authorization 403', { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: false }, 'provider-auth'],
     ['upstream 503', { serverError: 'serverOverloaded', httpStatus: 503 }, 'provider-unavailable'],
-    ['billing 402', { httpStatus: 402 }, 'provider-rate-limited'],
+    ['billing 402', { httpStatus: 402 }, 'provider-quota'],
   ] as const)('carries the closed app-server refusal cause for %s', async (_label, detail, refusalCause) => {
     vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
     vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue(warmFailure({
@@ -420,7 +420,7 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     const failed = (usageLimited: boolean) => ({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, ...(usageLimited ? { usageLimited: true as const } : {}) });
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(false));
     const provider = backend({ onUnavailable: said });
-    for (const refusalCause of ['provider-rate-limited', 'provider-rate-limited', null]) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause });
+    for (const refusalCause of ['provider-quota', 'provider-quota', null]) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause });
     expect(said.mock.calls).toEqual([[CODEX_CLI_USAGE_LIMIT]]);
   });
   it('maps a nonzero exit to a provider refusal', async () => {

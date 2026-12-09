@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { createCodexQuotaPause, weeklyCodexUsedPercent } from './codexQuota';
+import { codexQuotaRefusal, createCodexQuotaPause, weeklyCodexUsedPercent } from './codexQuota';
 
 vi.mock('node:timers/promises', () => ({
   setTimeout: (ms: number, value: undefined, { signal }: { signal: AbortSignal }) => new Promise((resolve, reject) => {
@@ -95,5 +95,14 @@ describe('Codex score quota pause', () => {
     expect(onStop).toHaveBeenCalledExactlyOnceWith(reason);
     expect(onPause).not.toHaveBeenCalled();
     expect(readWeekly).toHaveBeenCalledTimes(reason === 'weekly' ? 1 : 0);
+  });
+});
+
+describe('codexQuotaRefusal', () => {
+  it('reads both the quota and the rate-limit cause, billing only for a 402', () => {
+    expect(codexQuotaRefusal(new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:exit:402', 'provider-quota'))).toBe('billing');
+    expect(codexQuotaRefusal(new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:protocol-error:usageLimitExceeded', 'provider-quota'))).toBe('usage');
+    expect(codexQuotaRefusal(usage)).toBe('usage');
+    expect(codexQuotaRefusal(new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:exit', 'provider-unavailable'))).toBeNull();
   });
 });

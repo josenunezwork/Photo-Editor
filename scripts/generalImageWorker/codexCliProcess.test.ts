@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
+import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexProcessRefusalCause, codexProviderStatusCause, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -155,5 +155,16 @@ describe('Codex process owner', () => {
     expect(streamed.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
     expect(streamed.receipt.seconds).toBeGreaterThanOrEqual(0.5);
     expect(Buffer.from(streamed.lastMessage).toString()).toBe('{}');
+  });
+});
+
+describe('Codex quota cause', () => {
+  const receipt = { pid: 1, exitCode: 1, seconds: 1, stdoutBytes: 0, stderrBytes: 0, lastMessageBytes: 0, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, failure: null } as const;
+  it('names a billing 402 and a usage limit as a used-up quota, and keeps 429 a rate limit', () => {
+    expect(codexProviderStatusCause(402)).toBe('provider-quota');
+    expect(codexProviderStatusCause(429)).toBe('provider-rate-limited');
+    expect(codexProcessRefusalCause({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt, usageLimited: true })).toBe('provider-quota');
+    expect(codexProcessRefusalCause({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt, providerHttpStatus: 402 })).toBe('provider-quota');
+    expect(codexProcessRefusalCause({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt, providerHttpStatus: 429 })).toBe('provider-rate-limited');
   });
 });
