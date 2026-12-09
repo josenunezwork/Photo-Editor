@@ -45,7 +45,7 @@ export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keep
   if (view.preparing && counts.total === 0) return ASK_SET_COPY.preparing;
   const prepared = view.tiles.filter(tile => tile.status !== 'preparing').length;
   if (view.preparing && (prepared < counts.total || !counts.drafts)) return COPY.preparingProgress(prepared, counts.total);
-  if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine')) {
+  if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped)) {
     if (view.engineRunning) return COPY.enginePreparingDrafts;
     if (!counts.kept) return COPY.replyNeedsEngine;
   }
