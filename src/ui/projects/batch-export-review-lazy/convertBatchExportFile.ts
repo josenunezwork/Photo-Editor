@@ -1,6 +1,7 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import type { ProjectExportFence } from '@/lib/library/batchExport';
 import {
@@ -31,7 +32,9 @@ async function decodeProjectPhoto(
   }
   if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
     // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
-    const { width, height, data } = await decodeBlobToImageData(file, { colorSpaceConversion: 'default' });
+    // Browsers apply only Exif orientation; an XMP-only one is carried over as Exif first.
+    const oriented = await jpegFileWithXmpOrientation(file);
+    const { width, height, data } = await decodeBlobToImageData(oriented, { colorSpaceConversion: 'default' });
     return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
   }
   // The browser handles profiles, higher sample depths and EXIF. Read the

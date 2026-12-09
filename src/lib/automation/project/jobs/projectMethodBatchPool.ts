@@ -236,6 +236,21 @@ export interface ProjectMethodPoolProgress {
   readonly pending: readonly ProjectMethodPendingPhoto[];
   /** Photos a worker problem sent to a second worker; a pause and Resume in this tab keep the count. */
   readonly retried: number;
+  /** The same photos by ordinal, so a reader can join them with the run's saved retry notes without counting one twice. */
+  readonly retriedOrdinals: readonly number[];
+}
+
+const WORKER_RETRY_NOTE = /^Photo ([1-9]\d{0,8}) needed another worker\.$/;
+
+/** The run's saved note that this photo (zero-based ordinal) needed another worker; Review counts these after a reload. */
+export function projectMethodWorkerRetryNote(ordinal: number): string {
+  return `Photo ${ordinal + 1} needed another worker.`;
+}
+
+/** The zero-based ordinal a worker retry note names, or null for any other message. */
+export function projectMethodWorkerRetryOrdinal(message: string): number | null {
+  const match = WORKER_RETRY_NOTE.exec(message);
+  return match ? Number(match[1]) - 1 : null;
 }
 
 interface JobWorkerProgress {
@@ -268,7 +283,8 @@ function jobWorkerProgress(jobId: string): JobWorkerProgress {
 export function projectMethodPoolProgress(jobId: string): ProjectMethodPoolProgress | null {
   const progress = workerProgressByJob.get(jobId);
   if (!progress) return null;
-  return { pending: [...progress.pending.values()], retried: progress.pools.size > 0 ? progress.retried.size : 0 };
+  const retriedOrdinals = progress.pools.size > 0 ? [...progress.retried] : [];
+  return { pending: [...progress.pending.values()], retried: retriedOrdinals.length, retriedOrdinals };
 }
 
 type Post = (message: ProjectMethodWorkerRequest, transfer?: Transferable[]) => void;
@@ -286,12 +302,15 @@ export class ProjectMethodBatchPool {
   private closed = false;
   private config?: ProjectMethodWorkerConfig;
   private turns?: ProjectMethodPortTurns;
+  private onRetry?: (ordinal: number) => void;
   private readonly aborter = new AbortController();
 
   constructor(readonly width: number) {}
 
-  configure(config: ProjectMethodWorkerConfig, startOrdinal: number): void {
+  /** `onRetry` hears each photo once, when its second attempt has reached a worker, so the run can save it. */
+  configure(config: ProjectMethodWorkerConfig, startOrdinal: number, onRetry?: (ordinal: number) => void): void {
     this.config = config;
+    this.onRetry = onRetry;
     if (!this.closed) jobWorkerProgress(config.jobId).pools.add(this);
     this.turns = new ProjectMethodPortTurns(startOrdinal);
     for (const { worker } of this.slots) worker.postMessage({ kind: 'configure', config } satisfies ProjectMethodWorkerRequest);
@@ -443,7 +462,6 @@ export class ProjectMethodBatchPool {
     let connection: ObjectSegmentationConnection | undefined;
     // A closed pool never touches the shared record: a resumed pool of the same job owns it now.
     const progress = this.config && !this.closed ? jobWorkerProgress(this.config.jobId) : null;
-    if (progress?.failed.delete(ordinal)) progress.retried.add(ordinal);
     const sent = this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
       async service(call, post, id, callerSignal) {
         const signal = AbortSignal.any([lifetime, callerSignal]);
@@ -476,7 +494,12 @@ export class ProjectMethodBatchPool {
       },
       deadlineMs,
     });
-    // Registered once the worker has the task, so a pool that could not hand it over leaves nothing pending.
+    // Registered once the worker has the task, so a pool that could not hand it over leaves nothing pending and
+    // counts no retry: a refusal at capacity keeps the failed mark for the attempt that does reach a worker.
+    if (progress?.failed.delete(ordinal) && !progress.retried.has(ordinal)) {
+      progress.retried.add(ordinal);
+      this.onRetry?.(ordinal);
+    }
     const entry = { ordinal, startedAt: Date.now() };
     progress?.pending.set(ordinal, entry);
     // A disposed pool must not remove the entry a resumed run's pool set for the same photo.

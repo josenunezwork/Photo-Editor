@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -117,9 +117,11 @@ export function createGeneralImageTaskController(
   // call: the graphic print's retry, and only for a turn whose input can reach the print. Set from the turn's own
   // input just before the spend ledger starts it, and put in the view (`paidStartExtraSlots`) for the paid controls
   // shown during that task; the control beside Start asks the same question of the input it would send. Corrections
-  // and repairs are one-call turns.
-  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null) => declaredExtraPaidSlots({
+  // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and only
+  // for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
+  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => declaredExtraPaidSlots({
     graphicPrintRetry: options.paidGraphicPrint !== false && turn !== null && turnMaySendGraphicPrint(turn),
+    nearMissRefine: start && options.nearMissSecondPaid === 'auto',
   });
   let startTurnExtraSlots = extraSlotsForTurn(null);
   const deliveryGate = options.deliveryPolicy?.gate;
@@ -352,6 +354,9 @@ export function createGeneralImageTaskController(
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
     && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
+  /** Whether the near-miss second call may be sent now: the service is available and the turn's own near-miss slot is free. */
+  const nearMissCapacity = () => !isLocalFrameTask() && serviceAvailability(true, false) === 'available' && status?.imageService != null
+    && nearMissSlotFits(spend.turnSlots(), regionalImageCallCeilingMicros(status.imageService));
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
     const blocker = readImageRouteBlocker({
@@ -1013,8 +1018,10 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
-      startTurnExtraSlots = extraSlotsForTurn(input);
-      spend.startTask(startTurnExtraSlots);
+      // Continue / Start again word this turn with the stopped task's slots (`shownTurnExtraSlots`): the ledger's
+      // give-back follows that wording, though a continuation declares no near-miss slot of its own.
+      startTurnExtraSlots = extraSlotsForTurn(input, false);
+      spend.startTask(startTurnExtraSlots, shownTurnExtraSlots(startTurnExtraSlots, view.paidStartExtraSlots));
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -1123,6 +1130,7 @@ export function createGeneralImageTaskController(
     fail,
     setWholePhotoHoldStop: end => { wholePhotoHoldStop = end; },
     imageServiceCapacity: regional => imageServiceCapacity(regional),
+    nearMissCapacity,
     imageRouteBlocker: () => imageRouteBlocker(),
     waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,
@@ -1354,8 +1362,10 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
+        // Start again words this turn with the longer of its own slots and the previous task's: its disclosure record.
+        const shownBefore = view.paidStartExtraSlots;
         startTurnExtraSlots = extraSlotsForTurn(input);
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots, shownTurnExtraSlots(startTurnExtraSlots, shownBefore));
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1449,8 +1459,9 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      // A repair the person asks for is shown as one image, like a correction, so it declares one call.
-      spend.startTurn(1);
+      // A repair the person asks for is shown as one image, like a correction, so it declares one call. While it runs,
+      // Send and Answer word it with the task's slots (tries), so that is its disclosure record.
+      spend.startTurn(1, view.paidStartExtraSlots ?? []);
       layerProgramSession.steerEpoch += 1;
       layerProgramSession.pendingSteerDirection = null;
       layerProgramSession.pendingForcedRepairDoubt = doubt;
@@ -1680,7 +1691,8 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      spend.startTurn(1);
+      // Shown as one image; while it runs, Send and Answer word it with the task's slots (tries): its disclosure record.
+      spend.startTurn(1, view.paidStartExtraSlots ?? []);
       set({ pendingPaidTurn: Object.freeze({ remainingImages: 1, pausedProposalImages: null }) });
       if (layerProgramSession && layerProgramSession.taskId === view.taskId) {
         layerProgramSession.steerEpoch += 1;

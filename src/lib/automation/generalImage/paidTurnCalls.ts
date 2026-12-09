@@ -9,7 +9,8 @@
  * must fit a free extra slot, so a turn never sends more calls, or holds more, than was shown.
  *
  * A slot promises a count and an amount of money, nothing else: its kind only fixes how much it may hold, and any
- * paid call of the turn that fits the hold may take it.
+ * paid call of the turn that fits the hold may take it. The one exception is the near-miss slot: only the near-miss
+ * second call (`nearMissSlotFits`) may take it, and no other call can ever see it (`paidTurnSlotFor` skips it).
  */
 
 /** Runaway stop: no turn has more paid image call slots than this, whatever its routes declare. */
@@ -18,8 +19,11 @@ export const GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN = 3;
 /** The most one regional (crop-only) call reserves: the 2K regional reservation. */
 export const PAID_REGIONAL_SLOT_HOLD_MICROS = 200_000;
 
-/** The size of an extra call slot: it fixes the slot's worst-case hold and nothing else. A whole-photo call never fits a regional slot. */
-export type PaidTurnSlotKind = 'regional' | 'whole-photo';
+/**
+ * The size of an extra call slot: it fixes the slot's worst-case hold and nothing else. A whole-photo call never fits a
+ * regional slot. `near-miss` holds what a regional slot holds and is reserved for the near-miss second call alone.
+ */
+export type PaidTurnSlotKind = 'regional' | 'whole-photo' | 'near-miss';
 
 /**
  * Why a route may need a paid call beyond the first in one turn. A route that is not declared here gets no extra
@@ -31,6 +35,12 @@ export interface PaidTurnRouteCalls {
    * send a graphic at all (`turnMaySendGraphicPrint`) on a controller that has not switched the print off.
    */
   readonly graphicPrintRetry?: boolean;
+  /**
+   * A reviewed paid removal with a small localized leftover may take ONE focused second regional call on it
+   * (`nearMissSecondPaid`, draft ADR w7-nearmiss); a crop-only call. Its slot is planned last (dropped first when the
+   * allowance is short) and is the near-miss call's own.
+   */
+  readonly nearMissRefine?: boolean;
 }
 
 /**
@@ -52,12 +62,13 @@ export function turnMaySendGraphicPrint(turn: Readonly<{
 export function declaredExtraPaidSlots(routes: PaidTurnRouteCalls = {}): readonly PaidTurnSlotKind[] {
   const slots: PaidTurnSlotKind[] = [];
   if (routes.graphicPrintRetry === true) slots.push('regional');
+  if (routes.nearMissRefine === true) slots.push('near-miss');
   return Object.freeze(slots.slice(0, GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN - 1));
 }
 
 /** The worst-case hold of one slot of this kind, given the most the service holds for any one call. */
 export function paidSlotHoldMicros(kind: PaidTurnSlotKind, maxCallHoldMicros: number): number {
-  return kind === 'regional' ? Math.min(maxCallHoldMicros, PAID_REGIONAL_SLOT_HOLD_MICROS) : maxCallHoldMicros;
+  return kind !== 'whole-photo' ? Math.min(maxCallHoldMicros, PAID_REGIONAL_SLOT_HOLD_MICROS) : maxCallHoldMicros;
 }
 
 /**
@@ -97,6 +108,8 @@ export interface PaidTurnSlots {
   readonly freeExtraHolds: readonly number[];
   /** The hold shown for a first call of this kind; it may not reserve more. Null when the service's own per-call hold is the only bound, or before the turn is planned. */
   readonly firstHoldMicros?: number | null;
+  /** The hold of the turn's near-miss slot while it is free; only the near-miss second call may take it. */
+  readonly nearMissHoldMicros?: number | null;
 }
 
 /**
@@ -120,4 +133,26 @@ export function paidTurnSlotFor(turn: PaidTurnSlots, holdMicros: number): 'first
  */
 export function mayDispatchPaidCallThisTurn(turn: PaidTurnSlots, holdMicros: number): boolean {
   return paidTurnSlotFor(turn, holdMicros) !== null;
+}
+
+/**
+ * Whether the near-miss second call, reserving `holdMicros`, fits the turn's own near-miss slot: the turn's first call
+ * has been taken and the near-miss slot shown for the turn is still free and covers the hold. No other slot counts.
+ */
+export function nearMissSlotFits(turn: PaidTurnSlots, holdMicros: number): boolean {
+  const hold = turn.nearMissHoldMicros;
+  return holdMicros > 0 && !turn.firstFree && hold !== null && hold !== undefined && holdMicros <= hold;
+}
+
+/**
+ * The extra call slots a control that begins a turn from an existing task words that turn with: the longer of the
+ * slots the turn's own input declares and the task's (`view.paidStartExtraSlots`), so no control shows fewer tries
+ * than its turn may make. The spend ledger records the same answer as the turn's disclosure (`startTurn`).
+ */
+export function shownTurnExtraSlots(
+  declared: readonly PaidTurnSlotKind[],
+  taskSlots: readonly PaidTurnSlotKind[] | null | undefined,
+): readonly PaidTurnSlotKind[] {
+  const task = taskSlots ?? [];
+  return declared.length >= task.length ? declared : task;
 }

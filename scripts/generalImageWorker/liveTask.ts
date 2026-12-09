@@ -105,6 +105,9 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   });
 }
 
+/** The live task runs with the near-miss second call on (its own slot, within --max-image-cost); the product UI leaves it off. */
+export const LIVE_TASK_NEAR_MISS = 'auto' as const;
+
 /**
  * What the paid control beside Start shows for this request, by the rule the panel uses, for the receipt: one image,
  * its tries and the most they hold. Null without an image allowance, and for a marked-area run: there the panel
@@ -120,7 +123,10 @@ export function liveTaskPaidShownBeforeStart(
   if (planner.imageCost === null || options.maxImageCostMicros <= 0 || options.markedArea) return null;
   return describePendingPaidAction({
     entry: 'start', allowImageServices: true, perImageMicros: planner.imageCost, maxCallHoldMicros: planner.imageCost, view, remainingAllowanceMicros: options.maxImageCostMicros,
-    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput) }),
+    // The live task's controller declares the near-miss slot for its Start turn (LIVE_TASK_NEAR_MISS), so the line
+    // recorded as shown includes it, as the turn it plans does.
+    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput),
+      nearMissRefine: LIVE_TASK_NEAR_MISS === 'auto' }),
   });
 }
 
@@ -414,6 +420,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
       createTaskId: () => 'live-task',
       ...(options.paidGraphicPrint ? {} : { paidGraphicPrint: false }),
+      nearMissSecondPaid: LIVE_TASK_NEAR_MISS,
       ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
     });
     let firstCandidateSeconds: number | null = null;

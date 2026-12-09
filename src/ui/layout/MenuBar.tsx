@@ -587,8 +587,6 @@ export function MenuBar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const showPanels = useEditorStore((state) => state.showPanels);
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const undo = useEditorStore((state) => state.undo);
@@ -663,9 +661,6 @@ export function MenuBar() {
   const invertSelection = useEditorStore((state) => state.invertSelection);
   const clearRecentFiles = useEditorStore((state) => state.clearRecentFiles);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
-  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
-  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const resetColors = useEditorStore((state) => state.resetColors);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const toggleGuides = useEditorStore((state) => state.toggleGuides);
   const toggleAnnotations = useEditorStore((state) => state.toggleAnnotations);
@@ -2281,7 +2276,8 @@ export function MenuBar() {
     };
 
     const layerColorItem = (colorLabel: LayerColorLabel, label: string): DropdownItem => ({
-      label: (activeLayer?.colorLabel === colorLabel ? '✓ ' : '') + 'Label: ' + label,
+      label: 'Label: ' + label,
+      checked: activeLayer?.colorLabel === colorLabel,
       disabled: !hasActiveLayer,
       onSelect: () => {
         if (activeLayer) {
@@ -4548,25 +4544,16 @@ export function MenuBar() {
           />
           <PreferencesDialog
             appearance={appearance}
-            backgroundColor={backgroundColor}
             experienceMode={experienceMode}
-            foregroundColor={foregroundColor}
             canResetWorkspace={canResetWorkspace}
             onAccentChange={setAppearanceAccent}
-            onBackgroundChange={(color) => setBackgroundColor(color, true, 'preference')}
-            onForegroundChange={(color) => setForegroundColor(color, true, 'preference')}
             onExperienceModeChange={changeExperienceMode}
             onOpenChange={setPreferencesDialogOpen}
             onThemeChange={setAppearanceTheme}
-            onResetColors={() => resetColors('preference')}
             onResetWorkspace={openResetWorkspaceDialog}
-            onTogglePanels={togglePanels}
             onTogglePixelGrid={togglePixelGrid}
-            onToggleRulers={toggleRulers}
             open={preferencesDialogOpen}
-            showPanels={showPanels}
             showPixelGrid={showPixelGrid}
-            showRulers={showRulers}
           />
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />

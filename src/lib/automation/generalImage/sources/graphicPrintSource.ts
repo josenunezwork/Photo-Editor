@@ -3,8 +3,10 @@
  *
  * The on-device placement is both the reference and the fallback. In order: the surface check (no call when the
  * graphic's ink is too close to the surface colour), one paid call whose mask is the placement's own ink outline, the
- * fidelity judgement against the placement, and at most one more call after a rejection. The paid print is returned
- * only when it is accepted; in every other case the on-device placement is returned unchanged and a plain note says why.
+ * fidelity judgement against the placement, and at most one more call after a rejection. That second call is not a
+ * repeat: its request adds one sentence naming what the first reply got wrong (`graphicPrintRetryPrompt`). The paid
+ * print is returned only when it is accepted; in every other case the on-device placement is returned unchanged and a
+ * plain note says why.
  *
  * Money and consent are not decided here. `ctx.runGenerative` is the existing paid port: it refuses without a call when
  * the graphic is not approved for sending or the regional hold cannot cover the call, and it settles every reply that
@@ -17,10 +19,12 @@ import type { RgbaImage } from '@/lib/marketplace/types';
 import { assetInkColours } from '@/lib/automation/generalImage/graphicSubstrate';
 import { alphaBounds } from '@/lib/automation/generalImage/graphicFidelity';
 import { GRAPHIC_PRINT_NOT_SENT } from '@/lib/automation/generalImage/graphicPrintServiceShape';
-import { judgeGraphicPrint, planGraphicPrint, type GraphicPrintVerdict } from '@/lib/automation/generalImage/graphicPrintRoute';
+import { graphicPrintRetryKind, graphicPrintRetryPrompt, judgeGraphicPrint, planGraphicPrint, type GraphicPrintRetryKind, type GraphicPrintVerdict } from '@/lib/automation/generalImage/graphicPrintRoute';
 import type { RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext } from './types';
 
+/** The service's reason for a reply it charged and refused because the print's ink left its outline. */
+export const GRAPHIC_PRINT_OUTGREW_OUTLINE = 'boundary-spill-rejected';
 /** One first call and one retry after a rejection. A third reply is never bought. */
 export const GRAPHIC_PRINT_MAX_CALLS = 2;
 /** The surface the checks read: the ink's box grown by this share of its shorter side (never under 8 px). */
@@ -33,9 +37,9 @@ export type GraphicPrintOutcomeKind =
   | 'not-offered'
   /** Refused before any call: the graphic's ink would vanish on this surface. */
   | 'surface-too-close'
-  /** The paid port made no usable reply (not approved, hold too small, service failure). */
+  /** The paid port made no usable reply (not approved, hold too small, service failure, a reply refused for a reason no retry addresses). */
   | 'unavailable'
-  /** Every reply was judged and rejected. */
+  /** Every reply was judged and rejected, or refused by the service for leaving its outline. */
   | 'rejected'
   | 'accepted';
 
@@ -45,8 +49,12 @@ export interface GraphicPrintOutcome {
   readonly calls: number;
   /** Replies that came back and were judged; each of these was charged. */
   readonly judged: number;
+  /** Replies that came back and were charged: the judged ones plus any the service refused after the call. */
+  readonly charged: number;
   /** The judgement of each reply, in order. */
   readonly rejections: readonly string[];
+  /** What each charged and discarded reply got wrong, in order (`graphicPrintRetryKind`). */
+  readonly faults: readonly GraphicPrintRetryKind[];
   /** Bytes outside the outline that differ from the pre-paid crop in what is returned. Always 0. */
   readonly outsideChanged: number;
 }
@@ -87,6 +95,18 @@ function contentKey(parts: readonly Uint8Array[], dims: readonly number[]): stri
   return `${dims.join('x')}:${a.toString(16)}:${b.toString(16)}`;
 }
 
+const FAULT_WORDS: Readonly<Record<GraphicPrintRetryKind, string>> = Object.freeze({
+  size: 'its size or outline differed',
+  colour: 'its colours differed',
+  shape: 'shapes or letters were missing or changed',
+});
+
+/** What the discarded prints got wrong, in plain words, each fault once. */
+function faultWords(faults: readonly GraphicPrintRetryKind[]): string {
+  const words = [...new Set(faults)].map(fault => FAULT_WORDS[fault]);
+  return words.length ? ` (${words.join('; ')})` : '';
+}
+
 /** What a person reads in the activity trail. No amounts: the receipt carries those. */
 export function graphicPrintNote(outcome: GraphicPrintOutcome): string | null {
   switch (outcome.kind) {
@@ -94,12 +114,13 @@ export function graphicPrintNote(outcome: GraphicPrintOutcome): string | null {
     case 'surface-too-close':
       return 'The graphic’s colour is too close to this surface for the image model to print it faithfully, so nothing was sent and the on-device placement is shown.';
     case 'unavailable':
+      if (outcome.charged > 0) return 'The image model’s print could not be used here, so the on-device placement is shown. One paid reply was charged and discarded.';
       return outcome.calls === 0 || outcome.rejections.some(reason => reason.includes(GRAPHIC_PRINT_NOT_SENT)) ? null
         : 'The image model’s print could not be used here, so the on-device placement is shown. If a reply was received, it was charged and discarded.';
     case 'rejected':
-      return `The image model’s print did not match your graphic closely enough, so the on-device placement is shown. ${outcome.judged === 1 ? 'One paid print was' : `${String(outcome.judged)} paid prints were`} charged and discarded.`;
+      return `The image model’s print did not match your graphic closely enough${faultWords(outcome.faults)}, so the on-device placement is shown. ${outcome.charged === 1 ? 'One paid print was' : `${String(outcome.charged)} paid prints were`} charged and discarded.`;
     case 'accepted':
-      return outcome.judged > 1
+      return outcome.charged > 1
         ? 'The graphic was printed by the image model and matches your graphic. A first print was charged and discarded.'
         : 'The graphic was printed by the image model and matches your graphic.';
   }
@@ -133,7 +154,7 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
     if (note) ctx.noteGraphicPrint?.(note);
     return crop;
   };
-  const idle = (kind: GraphicPrintOutcomeKind): GraphicPrintOutcome => ({ kind, calls: 0, judged: 0, rejections: [], outsideChanged: 0 });
+  const idle = (kind: GraphicPrintOutcomeKind): GraphicPrintOutcome => ({ kind, calls: 0, judged: 0, charged: 0, rejections: [], faults: [], outsideChanged: 0 });
   if (ctx.allowGraphicPrint !== true || !ctx.runGenerative || ctx.markReplace || local.width !== width || local.height !== height || alpha.length !== width * height) {
     return done(idle('not-offered'), local);
   }
@@ -175,24 +196,37 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
   };
 
   const rejections: string[] = [];
-  let calls = 0, judged = 0;
+  const faults: GraphicPrintRetryKind[] = [];
+  let calls = 0, judged = 0, charged = 0;
+  // The first request, then the same request with one sentence about what the reply before it got wrong.
+  let prompt = plan.prompt;
   while (calls < GRAPHIC_PRINT_MAX_CALLS) {
     ctx.signal?.throwIfAborted();
     calls++;
     let paid: RgbCrop;
     try {
       paid = await ctx.runGenerative({
-        cropOnly: true, patchKind: 'add-integrate', graphicPrint: true, prompt: plan.prompt, refs: [input.assetId],
+        cropOnly: true, patchKind: 'add-integrate', graphicPrint: true, prompt, refs: [input.assetId],
         rgbCrop, alpha: mask, ring: input.ring, softZone: { core, protect: new Uint8Array(width * height) },
       });
     } catch (error) {
       if (!(error instanceof SourceUnavailableError)) throw error;
       rejections.push(`unavailable: ${error.message}`);
-      // Nothing came back to judge. Before any reply, a second ask would meet the same refusal; after one, it is the retry.
-      if (judged === 0) break;
+      if (error.replyCharged === true) {
+        // A reply came back, was charged, and the service refused it. Only a print that outgrew its outline is a
+        // fault a second request can address; any other refusal (declined, blocked, unreadable) would meet itself again.
+        charged++;
+        if (error.replyRefusal !== GRAPHIC_PRINT_OUTGREW_OUTLINE) break;
+        faults.push('size');
+        prompt = graphicPrintRetryPrompt(plan.prompt, 'size');
+        continue;
+      }
+      // Nothing came back. Before any reply, a second ask would meet the same refusal; after one, it is the retry.
+      if (charged === 0) break;
       continue;
     }
     judged++;
+    charged++;
     const verdict = paid.width === width && paid.height === height
       ? judgeGraphicPrint({ before: rgbCrop, paid, localProjection: local, inkAlpha, mask, region, inkColours })
       : null;
@@ -200,7 +234,7 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
       const data = verdict.composite.data instanceof Uint8Array ? verdict.composite.data : Uint8Array.from(verdict.composite.data);
       const outsideChanged = countOutsideMaskChanges(rgbCrop.data, data, mask);
       if (outsideChanged === 0) {
-        const outcome: GraphicPrintOutcome = { kind: 'accepted', calls, judged, rejections, outsideChanged };
+        const outcome: GraphicPrintOutcome = { kind: 'accepted', calls, judged, charged, rejections, faults, outsideChanged };
         remember(outcome, data);
         return done(outcome, printedCrop(rgbCrop, data, local));
       }
@@ -208,10 +242,13 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
       continue;
     }
     rejections.push(verdict ? rejectionWords(verdict) : 'size-mismatch');
+    faults.push(graphicPrintRetryKind(verdict));
+    prompt = graphicPrintRetryPrompt(plan.prompt, faults[faults.length - 1]!);
   }
-  const outcome: GraphicPrintOutcome = { kind: judged > 0 ? 'rejected' : 'unavailable', calls, judged, rejections, outsideChanged: 0 };
+  // 'rejected' says a print was looked at and did not match; a charged reply refused for another reason is 'unavailable'.
+  const outcome: GraphicPrintOutcome = { kind: judged > 0 || faults.length > 0 ? 'rejected' : 'unavailable', calls, judged, charged, rejections, faults, outsideChanged: 0 };
   // A refusal before any reply is not remembered: consent or allowance may change before the next run.
-  if (judged > 0) remember(outcome, null);
+  if (charged > 0) remember(outcome, null);
   return done(outcome, local);
 }
 

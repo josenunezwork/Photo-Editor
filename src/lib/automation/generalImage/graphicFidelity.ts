@@ -5,11 +5,13 @@
  * model integrates the print with the scene's light, but may warp, misspell, recolour or move it. This gate
  * accepts the paid result only when it agrees with the local projection up to a small similarity transform:
  *
- * 1. Alignment: translation ±3% of the frame's long side, scale 0.9–1.1, rotation ±3° around the local ink,
- *    maximising the Sobel gradient correlation over the ink footprint (the convention of
- *    `measurePlacedArtworkGradientCorrelation` in logoPlacement.ts: byte luma, 3x3 Sobel, footprint plus a
- *    1 px border). A best fit on a search bound means the model warped or moved the graphic. A similarity
- *    absorbs a one-axis stretch as a uniform scale, so a separate fit with an x/y aspect measures it.
+ * 1. Alignment: translation ±3% of the frame's long side, scale 0.9–1.13, rotation ±3° around the local ink,
+ *    maximising the agreement of Sobel gradients over the ink footprint (byte luma, 3x3 Sobel, footprint plus a
+ *    1 px border, as `measurePlacedArtworkGradientCorrelation` in logoPlacement.ts samples them). The agreement
+ *    ignores which side of an edge is lighter: the on-device render can paint an ink lighter than a mid-dark
+ *    surface where the real print is darker, and a signed correlation then locks onto the wrong place. A best fit
+ *    on a search bound means the model warped or moved the graphic. A similarity absorbs a one-axis stretch as a
+ *    uniform scale, so a separate fit with an x/y aspect measures it.
  * 2. Ink: `before` is the clean plate (nothing was on the surface), so paid ink is where the aligned paid
  *    result differs from it by more than `inkDelta`; reference ink is where the local projection does. Paid ink
  *    outside the dilated reference is invented (extra glyphs); reference ink with no paid ink nearby is dropped.
@@ -21,7 +23,8 @@
  *    greys a little on steel. So a print whose inks miss those bands still passes when ONE tint toward the
  *    surface's own colour and ONE share of surface showing through explain every ink at once
  *    (`GRAPHIC_SURFACE_TINT`). A recolour of one ink, or a shift away from the surface colour, has no such
- *    explanation and is still rejected; the L* band applies either way.
+ *    explanation and is still rejected; the L* band applies either way. An asset ink under a tenth of the
+ *    graphic (a small accent) is not judged, and its pixels are kept out of the inks that are.
  *
  * Pure: no I/O. Work happens on a window around the ink, downsampled so the frame's long side is ≤ 1024 px.
  */
@@ -114,8 +117,12 @@ export const GRAPHIC_FIDELITY_THRESHOLDS = Object.freeze({
    * (curved candle, clipped bottle) 0.62-0.67; 0.6 let a synthetic hatched print (0.70) through.
    */
   minEdgeF1: 0.75,
-  /** x/y aspect of a one-axis stretch; an 8% stretch reads 1.08. */
-  maxAnisotropy: 1.05,
+  /**
+   * x/y aspect of a one-axis stretch; an 8% stretch reads 1.08. Was 1.05: on the graded replies eight prints that
+   * look right (edge agreement 0.90 to 1.00, no missing or extra ink) read 1.05 to 1.11, and the oversize prints
+   * of a box mask read 1.15 or more.
+   */
+  maxAnisotropy: 1.12,
   maxExtraInk: 0.03,
   maxMissingInk: 0.05,
   maxHueDeg: 8,
@@ -148,7 +155,11 @@ export const GRAPHIC_FIDELITY_SEARCH: GraphicFidelitySearch = Object.freeze({
   /** Share of the frame's long side. */
   translation: 0.03,
   minScale: 0.9,
-  maxScale: 1.1,
+  /**
+   * Was 1.10, which is where right prints land (seven graded replies fitted 1.10 to 1.13). Not above 1.15: at 1.20
+   * the gate accepts a graded-wrong print (an orange mark printed red-orange) that only its size holds back.
+   */
+  maxScale: 1.13,
   rotationDeg: 3,
 });
 
@@ -175,6 +186,8 @@ const MAX_WEAK_HUE_DELTA_E = 10;
 /** Ink pixels are clustered at this common luminance, so a shaded and a lit part of one ink stay one colour. */
 const CLUSTER_LUMINANCE = 0.18;
 const MIN_COLOUR_SHARE = 0.1;
+/** Asset inks under `MIN_COLOUR_SHARE` but at least this share are accents; anything smaller is edge blending. */
+const MIN_ACCENT_SHARE = 0.005;
 
 /**
  * How far a surface may pull a print's colours. `maxTint` is the exponent on the surface's own chromaticity as a
@@ -384,7 +397,8 @@ interface Pose { readonly tx: number; readonly ty: number; readonly scale: numbe
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-const MAX_ANISO = 1.05;
+/** Per-axis factor the warp probe may reach; the reading is its square, so 1.08 can report up to 1.17. */
+const MAX_ANISO = 1.08;
 
 /** Pattern search: try every ±1 step combination around the pose, move to the best, halve steps when stuck. */
 function refinePose(
@@ -495,10 +509,14 @@ function samplePoints(index: readonly number[], w: number, gx: Float32Array, gy:
   return out.subarray(0, k);
 }
 
-/** Pearson correlation of local gradients with paid gradients sampled at the posed points (rotated back). */
+/**
+ * Agreement of local gradients with paid gradients sampled at the posed points (rotated back): the summed size of
+ * their per-point dot products over the product of their norms, 0..1. Polarity-free, so an edge agrees whether the
+ * ink is lighter or darker than the surface in either image.
+ */
 function gradientScore(pts: Float64Array, pose: Pose, cx: number, cy: number, gx: Float32Array, gy: Float32Array, w: number, h: number): number {
   const cos = Math.cos(pose.rot * Math.PI / 180), sin = Math.sin(pose.rot * Math.PI / 180);
-  let sa = 0, sb = 0, sab = 0, saa = 0, sbb = 0, count = 0;
+  let sab = 0, saa = 0, sbb = 0;
   const a = pose.aniso ?? 1;
   for (let k = 0; k < pts.length; k += 4) {
     const dx = pts[k]! * a, dy = pts[k + 1]! / a;
@@ -515,12 +533,9 @@ function gradientScore(pts: Float64Array, pose: Pose, cx: number, cy: number, gx
       by = -sin * px + cos * py;
     }
     const ax = pts[k + 2]!, ay = pts[k + 3]!;
-    sa += ax + ay; sb += bx + by; sab += ax * bx + ay * by; saa += ax * ax + ay * ay; sbb += bx * bx + by * by;
-    count += 2;
+    sab += Math.abs(ax * bx + ay * by); saa += ax * ax + ay * ay; sbb += bx * bx + by * by;
   }
-  if (count === 0) return 0;
-  const cov = sab - sa * sb / count, va = saa - sa * sa / count, vb = sbb - sb * sb / count;
-  return va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : 0;
+  return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : 0;
 }
 
 function bilinear3(rgb: Float32Array, w: number, h: number, x: number, y: number, out: Float64Array): void {
@@ -632,6 +647,12 @@ function measureInkColours(
     bytes.set(normalisedBytes(linearOf(L[i * 3]!), linearOf(L[i * 3 + 1]!), linearOf(L[i * 3 + 2]!)), k * 3);
   });
   const brand = inks?.filter(c => c.share >= MIN_COLOUR_SHARE) ?? [];
+  // A small accent is not judged, but its pixels must not be averaged into the nearest judged ink: a bright leaf
+  // inside a dark wordmark otherwise reads as that wordmark having changed colour.
+  const accents = brand.length
+    ? (inks ?? []).filter(c => c.share < MIN_COLOUR_SHARE && c.share >= MIN_ACCENT_SHARE)
+      .map(ink => srgb8ToLab(...normalisedBytes(linearOf(ink.rgb[0]), linearOf(ink.rgb[1]), linearOf(ink.rgb[2]))))
+    : [];
   const clusters = brand.length
     ? brand.map(ink => ({ ...ink, lab: srgb8ToLab(...normalisedBytes(linearOf(ink.rgb[0]), linearOf(ink.rgb[1]), linearOf(ink.rgb[2]))) }))
     : clusterInkColours(bytes, picked.length).filter(c => c.share >= MIN_COLOUR_SHARE);
@@ -644,6 +665,7 @@ function measureInkColours(
       if (d < bestDistance) { bestDistance = d; bestIndex = j; }
     });
     if (bestIndex < 0) return;
+    for (const accent of accents) if ((accent.l - lab.l) ** 2 + (accent.a - lab.a) ** 2 + (accent.b - lab.b) ** 2 < bestDistance) return;
     const sum = sums[bestIndex]!;
     for (let c = 0; c < 3; c++) {
       sum.l[c]! += linearOf(L[i * 3 + c]!);

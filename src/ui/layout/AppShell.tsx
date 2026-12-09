@@ -42,7 +42,6 @@ import {
   Dialog,
   IconButton,
   Tooltip,
-  TooltipProvider,
 } from '@/ui/primitives';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
@@ -1197,8 +1196,7 @@ export function AppShell() {
           <Suspense fallback={null}>
             <AutomationRoot />
           </Suspense>
-          <TooltipProvider>
-            <EditorNoticeSeatContext.Provider value={noticeSeat}>
+          <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
               className="app-chrome relative grid h-full w-full overflow-hidden bg-app text-primary"
@@ -1463,8 +1461,7 @@ export function AppShell() {
                 />
               </Suspense>
             ) : null}
-            </EditorNoticeSeatContext.Provider>
-          </TooltipProvider>
+          </EditorNoticeSeatContext.Provider>
           {/*
             The host consumes the job coordinator, which now arrives with the lazy
             `AutomationRoot` above rather than from an ancestor provider. Both are

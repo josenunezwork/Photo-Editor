@@ -6,6 +6,7 @@ import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
   GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   generalImageVerificationMaxCropPairs,
+  pixelRectToNormRect,
   type UncoveredChange,
 } from './criticCoverageKernel';
 import type {
@@ -40,8 +41,7 @@ import {
   REFRAME_LAYER_ID,
   isDeterministicOnlyProgram,
   normRectToPixelRect,
-  pixelRectToNormRect,
-} from './measuredVerification';
+} from './measuredVerificationGeometry';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Review Vocabulary and Layer Eligibility — Primitive and layer kinds, calibration bars, and review skip rules.
 //   2. Review Prompts and Model Findings — Builds review inputs and validates returned defects.
@@ -1118,6 +1118,40 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { 
       - b.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
     || severityWeight(a) - severityWeight(b)
     || Number(resolvedWithoutRegression(b, a)) - Number(resolvedWithoutRegression(a, b));
+}
+
+/**
+ * Orders a paid draft's verdict against the local draft's on the reviewer-decided path (a soft measured showdown loss
+ * sent to the critic, `reviewerDecidesPaidShowdown`): the critic's reading decides. A review finding's `gating` flag
+ * comes from the calibration of the finding's layer kind, and the two drafts are different kinds (patch-generative vs
+ * patch-inpaint), so the same `surface` finding gates on the paid draft and advises on the local one. Live g-nearmiss
+ * short-2/short-3 (watch cable, 2026-12-09): paid 1 major + 1 minor surface (2 gating) lost to local 4 majors (0
+ * gating). Gating review findings therefore do not rank by count here. In order, the paid draft loses on:
+ * an unreviewed reply; more measured gating doubts (failed checks, grounding, surgery); a `partial` state no gating
+ * review finding explains (cannot-meet); a protected-detail finding the local verdict does not carry under the same
+ * findingId; more critical gating review findings (the calibrated cells are the best-proven ones); more intent or
+ * edit-effect findings (goal not met); then the severity weight of the critic's reading.
+ */
+export function compareReviewerDecidedPaidVerdicts(paid: Verdict, local: Verdict, options?: { readonly resolvedTargetFinding?: string }): number {
+  const measuredGating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating && doubt.from !== 'review').length;
+  const unexplainedPartial = (verdict: Verdict) => Number(verdict.state === 'partial'
+    && !verdict.doubts.some(doubt => doubt.gating && doubt.from === 'review'));
+  const protectedDetail = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'protected-detail');
+  const newProtectedDetail = protectedDetail(paid).some(doubt => doubt.findingId === undefined
+    || !protectedDetail(local).some(old => old.findingId === doubt.findingId));
+  const criticalGating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating && doubt.severity === 'critical').length;
+  const goalNotMet = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'intent' || doubt.primitive === 'edit-effect').length;
+  // A doubt without a severity weighs as major when the critic wrote it and as minor otherwise (an advisory measured note).
+  const readingWeight = (verdict: Verdict) => verdict.doubts.reduce((sum, doubt) =>
+    sum + (doubt.severity ? SEVERITY_WEIGHT[doubt.severity] : doubt.from === 'review' ? SEVERITY_WEIGHT.major : SEVERITY_WEIGHT.minor), 0);
+  return Number(Boolean(paid.reviewIncomplete)) - Number(Boolean(local.reviewIncomplete))
+    || measuredGating(paid) - measuredGating(local)
+    || unexplainedPartial(paid) - unexplainedPartial(local)
+    || (newProtectedDetail ? 1 : protectedDetail(paid).length - protectedDetail(local).length)
+    || criticalGating(paid) - criticalGating(local)
+    || goalNotMet(paid) - goalNotMet(local)
+    || readingWeight(paid) - readingWeight(local)
+    || compareLayerProgramVerdicts(paid, local, options);
 }
 
 export function withProductReviewConcerns(verdict: Verdict, facts: readonly ProductReviewFact[]): Verdict {

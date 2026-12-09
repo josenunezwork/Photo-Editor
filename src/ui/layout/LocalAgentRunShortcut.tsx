@@ -4,7 +4,7 @@ import { Tooltip } from '@/ui/primitives';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
-import { askButtonEnergy } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { askButtonEnergy } from '@/lib/shell/askEnergyChrome';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 
 export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: () => void; disabled?: boolean }) {

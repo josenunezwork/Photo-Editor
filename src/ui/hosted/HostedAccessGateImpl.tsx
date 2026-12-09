@@ -52,7 +52,6 @@ import {
   type HostedCapacityResponse,
 } from '@/lib/hosted/types';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
@@ -797,27 +796,13 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
           userId={userId}
         />
       ) : null}
-      {/*
-        * The gate is mounted ABOVE `AppShell` (see `App.tsx`), and `AppShell` is
-        * where the editor's `TooltipProvider` lives — so nothing the gate renders
-        * itself has a provider above it. Shared primitives reach for one:
-        * `Dialog` wraps its close affordance in a `Tooltip`, which throws
-        * `Tooltip must be used within TooltipProvider` and drops hosted sign-out
-        * into the error boundary before the Erase choice can appear (R61).
-        * Give the gate's own surfaces their own provider. `children` stays
-        * outside it so `AppShell` keeps owning the editor's tooltip behaviour.
-        * Radix's provider renders no DOM node, so the sibling order the blocking
-        * overlay and the dialog rely on is unchanged.
-        */}
-      <TooltipProvider>
-        {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
-        <SignOutChoiceDialog
-          busy={signOutBusy}
-          onCancel={() => setSignOutPromptOpen(false)}
-          onConfirm={(erase: boolean) => void performSignOut(erase)}
-          open={signOutPromptOpen}
-        />
-      </TooltipProvider>
+      {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
+      <SignOutChoiceDialog
+        busy={signOutBusy}
+        onCancel={() => setSignOutPromptOpen(false)}
+        onConfirm={(erase: boolean) => void performSignOut(erase)}
+        open={signOutPromptOpen}
+      />
     </HostedAccessContext.Provider>
   );
 }

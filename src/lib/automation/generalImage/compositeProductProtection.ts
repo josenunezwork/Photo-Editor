@@ -144,10 +144,17 @@ export function resolveCompositeProduct(
   return {
     interior: softEdge ? { size, alpha: interior, softEdge } : { size, alpha: interior },
     subjectRef: hasMatte ? subjectRef : null,
-    writeLimit: (roi, target) => workingExterior && target.width === atlas.workingSize.width
-      && target.height === atlas.workingSize.height && (size.width !== target.width || size.height !== target.height)
-      ? projectWriteScope(workingExterior, atlas.workingSize, target, roi)
-      : projectWriteScope(exterior, size, target, roi),
+    writeLimit: (roi, target) => {
+      const limit = workingExterior && target.width === atlas.workingSize.width
+        && target.height === atlas.workingSize.height && (size.width !== target.width || size.height !== target.height)
+        ? projectWriteScope(workingExterior, atlas.workingSize, target, roi)
+        : projectWriteScope(exterior, size, target, roi);
+      if (softEdge && (size.width !== target.width || size.height !== target.height)
+        && roi.x === 0 && roi.y === 0 && roi.width === target.width && roi.height === target.height) {
+        projectedLimits.set(target, { exterior: limit, coverage: softEdge.coverage, capPx: softEdge.capPx, from: size });
+      }
+      return limit;
+    },
   };
 }
 
@@ -160,6 +167,35 @@ const COMPOSITE_SOFT_RIM_STEP_PX = 2;
 
 /** Interiors keyed by alpha: the runner's preview rebuilds `{ size, alpha }` around the same array. */
 const softEdges = new WeakMap<Uint8Array, CompositeSoftEdge>();
+
+interface ProjectedLimit {
+  readonly exterior: Uint8Array;
+  readonly coverage: Uint8Array;
+  readonly capPx: number;
+  readonly from: Size;
+}
+
+/**
+ * Whole-grid write limits on another grid, keyed by the target raster. The runner's preview builds
+ * its interior from this limit and restores against the same raster, so the soft edge follows it.
+ */
+const projectedLimits = new WeakMap<object, ProjectedLimit>();
+
+/**
+ * The soft edge on the projected grid: coverage projected the way the interior's limit is, and the
+ * cap scaled by the grid ratio (floored, so the preview rim never reaches deeper than native Keep's).
+ */
+function projectedSoftEdge(target: object, interior: CompositeProductInterior): CompositeSoftEdge | undefined {
+  const projected = projectedLimits.get(target);
+  const { size, alpha } = interior;
+  if (!projected || projected.exterior.length !== alpha.length) return undefined;
+  for (let i = 0; i < alpha.length; i++) if (alpha[i] !== (projected.exterior[i] ? 0 : 255)) return undefined;
+  const ratio = Math.min(size.width / projected.from.width, size.height / projected.from.height);
+  const capPx = Math.floor(projected.capPx * ratio);
+  if (capPx <= COMPOSITE_RIM_PX) return undefined;
+  const coverage = projectWriteScope(projected.coverage, projected.from, size, { x: 0, y: 0, ...size });
+  return { coverage, capPx };
+}
 
 function measureSoftEdge(matte: Uint8Array, interior: Uint8Array, size: Size): CompositeSoftEdge | undefined {
   if (!interior.some((value, i) => value && matte[i]! > 0 && matte[i]! < 255)) return undefined;
@@ -205,10 +241,10 @@ interface CompositeRim {
  * join the fixed 2 px rim. Full-coverage pixels beyond 2 px stay core. Without a soft edge this
  * is the fixed rim exactly.
  */
-function compositeRim(interior: CompositeProductInterior): CompositeRim {
+function compositeRim(interior: CompositeProductInterior, source: object): CompositeRim {
   const { size, alpha } = interior;
   const core = compositeProductCore(alpha, size);
-  const softEdge = interior.softEdge ?? softEdges.get(alpha);
+  const softEdge = interior.softEdge ?? softEdges.get(alpha) ?? projectedSoftEdge(source, interior);
   if (!softEdge || softEdge.coverage.length !== alpha.length || softEdge.capPx <= COMPOSITE_RIM_PX) return { core, windowPx: RIM_WINDOW_PX };
   const { coverage, capPx } = softEdge;
   const reach = compositeProductCore(alpha, size, capPx);
@@ -323,7 +359,7 @@ export function restoreCompositeProduct(source: RgbaImage, result: RgbaImage, in
   if (source.width !== interior.size.width || source.height !== interior.size.height
     || result.width !== source.width || result.height !== source.height) throw new Error('Composite product grid changed.');
   const { size, alpha } = interior;
-  const { core, windowPx } = compositeRim(interior);
+  const { core, windowPx } = compositeRim(interior, source);
   const data = result.data.slice();
   for (let i = 0; i < alpha.length; i += 1) {
     if (!alpha[i]) continue;

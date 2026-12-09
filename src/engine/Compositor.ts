@@ -5612,7 +5612,11 @@ export class Compositor {
           layerTexture,
           layer.effects,
           this.sourceRevisions.get(layer.id) ?? 0,
-          this.selectionClip(document, layer, false),
+          // Effects kept for the whole layer (AdjustmentNode.selection) ignore the selection, so a marquee drag
+          // need not sync the selection or change the effect cache key when no enabled effect reads it.
+          layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
+            ? this.selectionClip(document, layer, false)
+            : null,
         ))
       : layerTexture;
 

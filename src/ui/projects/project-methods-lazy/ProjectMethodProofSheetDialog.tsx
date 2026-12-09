@@ -4,7 +4,6 @@ import { downloadBlob } from '@/lib/export/encode';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   defaultProofSheetScope,
   exportProofSheetBlob,
@@ -225,7 +224,6 @@ export function ProjectMethodProofSheetDialog({
   );
 
   return (
-    <TooltipProvider>
       <Dialog
         description={COPY.description}
         dismissable={saving === null}
@@ -375,6 +373,5 @@ export function ProjectMethodProofSheetDialog({
           </div>
         </div>
       </Dialog>
-    </TooltipProvider>
   );
 }

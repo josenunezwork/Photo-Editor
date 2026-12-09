@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { ResultSplitCompare } from '@/ui/canvas/overlay/ResultSplitCompare';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
 
@@ -21,15 +22,18 @@ export function askReducedMotion(): boolean {
  * the view changes, only while `quiet` (nothing running, no check in flight); every picture it drops is closed.
  */
 export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null, quiet = true): AskBeforeImage | null {
-  const document = useEditorStore(state => state.document);
+  const document = useDocumentExceptEffectPreview();
   const viewport = useEditorStore(state => state.viewport);
   const canvasSize = useEditorStore(state => state.canvasSize);
+  // The held document does not change during a slider drag, so a pending read would capture the live mid-drag photo;
+  // skip while a draft is open and read again when it settles (Escape restores the same document object).
+  const drafting = useEditorStore(state => state.effectDraft !== null);
   const [before, setBefore] = useState<AskBeforeImage | null>(null);
   const held = useRef<AskBeforeImage | null>(null);
   useEffect(() => {
     // Never while Ask is working or a draft's check is running: the read renders the photo once, and a proof in flight
     // must see only its own frame. Measured: a read during the check withdrew the draft as unproven.
-    if (!capture || !document || !quiet) return undefined;
+    if (!capture || !document || !quiet || drafting) return undefined;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void capture(controller.signal).then(next => {
@@ -41,7 +45,7 @@ export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null
       }, () => undefined);
     }, BEFORE_REFRESH_DELAY_MS);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [capture, document, viewport, canvasSize, quiet]);
+  }, [capture, document, viewport, canvasSize, quiet, drafting]);
   useEffect(() => () => { held.current?.image.close(); held.current = null; }, []);
   useEffect(() => { if (!capture) { held.current?.image.close(); held.current = null; setBefore(null); } }, [capture]);
   return before;

@@ -4,6 +4,7 @@ import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
+import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
@@ -45,6 +46,7 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isTiffSignature } from '@/lib/image/openableImageFile';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
@@ -54,7 +56,7 @@ import {
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, documentTextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -247,6 +249,33 @@ function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntime
   (options.deferPublication ?? ((immediate) => immediate()))(effect);
 }
 
+/**
+ * The Photoshop layers of a layered TIFF for File > Open, drop and recents, or `null` to open the flat
+ * image. A non-TIFF costs a 4-byte read and never loads the layer reader. The layers are used only when
+ * the reader keeps them (they composite to the TIFF's first image, no lossy warning, a sound group
+ * chain) and the document and every layer fit `maxTextureSize`, which the flat path would otherwise resize to.
+ */
+async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promise<ParsedPhotoshopDocument | null> {
+  try {
+    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+    const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+    // The flat path's document name (open.ts `documentNameFromFile`), so both opens title the tab alike.
+    const layered = await readTiffPhotoshopLayersFromFile(file, file.name.replace(/\.[^.]+$/, '') || 'Imported image');
+    if (!layered) return null;
+    // Every layer counts, visible or hidden: the layered open refuses any that exceeds the limit,
+    // where the flat path would have opened the file.
+    const { document, layerAssets, maskAssets } = layered.parsed;
+    if (documentTextureLimitError(document, maxTextureSize)) return null;
+    for (const asset of [...Object.values(layerAssets), ...Object.values(maskAssets)]) {
+      if (textureLimitError(asset, maxTextureSize)) return null;
+    }
+    return layered.parsed;
+  } catch {
+    // An unreadable file (or a failed reader chunk) is the flat path's to report, exactly as before.
+    return null;
+  }
+}
+
 function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]): void {
   for (const effect of effects) {
     try {
@@ -292,7 +321,8 @@ export interface DocumentIOPorts {
   readonly openImage: (file: File, mode?: FilePickerMode, options?: BatchOpenFileOptions) => Promise<boolean | void>;
   readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
   readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
-  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
+  /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
+  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
@@ -1056,12 +1086,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openPhotoshop = useCallback(
-    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, layeredTiff?: ParsedPhotoshopDocument) => {
       const compositor = compositorRef.current;
 
-      if (!compositor || !isPhotoshopFileCandidate(file)) {
+      // A layered TIFF arrives already read (and composite-checked) by the TIFF layer reader; it keeps
+      // the image recent-file kind its flat open would record.
+      if (!compositor || (!layeredTiff && !isPhotoshopFileCandidate(file))) {
         return;
       }
+      const recentKind: RecentFileKind = layeredTiff ? 'image' : 'project';
 
       const confirmed = await confirmDiscardIfNeeded();
 
@@ -1077,7 +1110,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       const content = await file.arrayBuffer();
       const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
-      const project = photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
+      const project = layeredTiff ?? photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const sourceProvenance = await sourceProvenancePromise;
 
@@ -1159,8 +1192,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const warningDetails = snapshotNotificationDetails(project.warnings);
       deferOpenPublication(options, () => {
         if (options.recordRecent !== false) {
-          rememberRecentFile(file.name, 'project');
-          captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
+          rememberRecentFile(file.name, recentKind);
+          captureRecentAssetRef.current(file.name, recentKind, options.recentCaptureToken);
         }
         if (warningSummary) {
           showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
@@ -2185,16 +2218,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return opened;
   }, [openOpenRaster, runAsNewDocumentTab]);
 
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
-    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
-      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+    const tabName = layeredTiff ? file.name.replace(/\.[^.]+$/, '') || 'Image' : file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop';
+    const opened = await runAsNewDocumentTab(tabName, async (transitionToken) => {
+      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff);
     }, {
       origin: { kind: 'opened-file', name: file.name },
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
-        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options); } }
+        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options, layeredTiff); } }
         : undefined,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
@@ -3595,6 +3629,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
 
         if (isSupportedImageFile(file)) {
+          // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
+          // reader has (and a document above this GPU's texture limit, which the flat path can resize)
+          // opens the flat first image exactly as before. Placing always takes the flat image.
+          const layeredTiff = mode === 'open' ? await readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0) : null;
+          if (layeredTiff) {
+            const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
+            return createOpenFileResult(opened === true);
+          }
           const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
           return createOpenFileResult(opened === true);
         }
@@ -3626,7 +3668,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeRecentCaptureTokensRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
+    [activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops

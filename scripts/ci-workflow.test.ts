@@ -42,6 +42,18 @@ describe('per-push CI workflow', () => {
     expect(unit).toContain('ENGINE_GUARD_PYTHON=');
   });
 
+  it('checks import path case in the static job, before the type-check', () => {
+    // A wrong-case import passes on macOS and fails only on this Linux runner.
+    const staticJob = jobText('static');
+    const step = staticJob.indexOf('- name: Validate import path case\n        run: npm run import-case:check\n');
+    expect(step).toBeGreaterThan(0);
+    expect(step).toBeLessThan(staticJob.indexOf('- name: Type-check\n'));
+    const scripts = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      scripts: Record<string, string>;
+    }).scripts;
+    expect(scripts['import-case:check']).toBe('vite-node scripts/check-import-case.ts');
+  });
+
   it('gives the static job full history, which the retired source-pin check reads', () => {
     expect(jobText('static')).toMatch(/uses: actions\/checkout@\S+\n\s+with:\n\s+fetch-depth: 0\n\s+filter: blob:none\n/u);
   });

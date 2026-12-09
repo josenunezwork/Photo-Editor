@@ -128,6 +128,8 @@ export interface AskSetTileView {
   readonly enginePreviewCandidateId?: string;
   /** The engine stopped on this photo; the tile offers Retry. */
   readonly engineRetry?: boolean;
+  /** This device could not prepare the photo; the tile offers Retry, which prepares it again on device. */
+  readonly prepRetry?: boolean;
   /** An engine task is open on this photo (drafting or asking); a new run leaves it alone. */
   readonly engineTaskOpen?: boolean;
 }
@@ -217,6 +219,8 @@ interface InternalTileData {
   engineDocumentId?: string;
   /** The engine stopped on this photo; Retry sends it again. */
   engineFailed?: boolean;
+  /** Preparing this photo on device failed; Retry prepares it again. */
+  prepFailed?: boolean;
   /** The run this photo's open engine task belongs to; its questions are answered under this signal. */
   engineAbort?: AbortController;
   /** The note a photo queued for the engine showed before the person skipped it. */
@@ -225,6 +229,49 @@ interface InternalTileData {
   errorNote?: string;
   defaultNote: string;
 }
+
+interface AskSetPrepTarget {
+  readonly id: string;
+  readonly name: string;
+  readonly projectId: string | null;
+  readonly projectRefId: string | null;
+  readonly tabId: string | null;
+  readonly initialThumb: string | null;
+}
+
+/** The set's blur rule: very soft, or much softer than the set's median sharpness. */
+function isBlurryAgainstSet(sharpness: number, median: number): boolean {
+  return sharpness < 16 || (sharpness < median * 0.18 && sharpness < 34);
+}
+
+function setSharpnessMedian(internals: Iterable<{ readonly sharpnessScore: number }>): number {
+  const scores = [...internals].map(item => item.sharpnessScore).filter(Number.isFinite).sort((a, b) => a - b);
+  return scores.length > 0 ? scores[Math.floor(scores.length / 2)]! : 100;
+}
+
+/** What one set preparation run resolved once; a preparation Retry reuses it for one photo. */
+interface AskSetPrepContext {
+  /** The run this context belongs to; a newer run (or Stop) aborts it. */
+  readonly abort: AbortController;
+  readonly compiled: AskSetCompiledIntent;
+  readonly project: LibraryProject | null;
+  readonly targets: readonly AskSetPrepTarget[];
+  readonly segmentationMod: typeof import('@/ui/projects/marketplace-batch-lazy/subjectCutout') | null;
+  readonly toneMatchMod: typeof import('@/lib/marketplace/toneMatch') | null;
+  readonly toneBounds: { readonly matchWhiteBalance: boolean; readonly scope: AskSetCompiledIntent['toneScope'] };
+  readonly referenceProfile: ReferenceLookProfile | null;
+  readonly unchangedReferenceTileId: string | null;
+  readonly collectedToneSamples: ProductToneSample[];
+  readonly provisionalAdjustments: Map<string, ImageToneAdjustment>;
+  readonly patchTile: (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => void;
+  readonly noteFirstPreview: () => void;
+}
+
+/**
+ * How one photo's preparation ended: 'dropped' has no draft and is not counted, 'choose' asks the person to pick
+ * the product, 'set-aside' is filtered out or the reference, 'failed' shows the preview error with Retry.
+ */
+type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed';
 
 function abortEngineRuns(runs: Set<AbortController>): void {
   for (const run of runs) run.abort();
@@ -710,6 +757,19 @@ export function useAskSetController(options: {
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   const prepAbortRef = useRef<AbortController | null>(null);
+  /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
+  const prepContextRef = useRef<AskSetPrepContext | null>(null);
+  /** The sharpness median the last preparation run settled its blur check on; a retried photo is judged against it. */
+  const prepSettledSharpRef = useRef<{ readonly ctx: AskSetPrepContext; readonly median: number } | null>(null);
+  /**
+   * One abort per preparation Retry in flight. A Retry owns its controller rather than hanging off the finished
+   * run's, so Stop after a run cannot strand Retry: Stop, closing and a fresh run abort only the retries still running.
+   */
+  const prepRetryAbortsRef = useRef(new Set<AbortController>());
+  const abortPrepRetries = useCallback(() => {
+    for (const retry of [...prepRetryAbortsRef.current]) retry.abort();
+    prepRetryAbortsRef.current.clear();
+  }, []);
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
   /** One abort per engine run whose tasks may still be open; Stop and closing abort every one. */
@@ -790,6 +850,7 @@ export function useAskSetController(options: {
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     revokeAllUrls();
     internalMapRef.current.clear();
@@ -808,7 +869,7 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [commitTiles, revokeAllUrls]);
+  }, [abortPrepRetries, commitTiles, revokeAllUrls]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -817,11 +878,12 @@ export function useAskSetController(options: {
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     revokeAllUrls();
-  }, [revokeAllUrls]);
+  }, [abortPrepRetries, revokeAllUrls]);
 
   const resolveLiveTileSource = useCallback(
     async (
@@ -1302,6 +1364,247 @@ export function useAskSetController(options: {
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
+  /**
+   * Prepares one photo of the set on this device: reads it, cuts it out when asked, analyses it and renders its
+   * draft. The set run calls it per photo; a preparation Retry calls it again for one photo ('retry' plans tone
+   * against the frozen set instead of joining the provisional plan).
+   */
+  const prepareSetTile = useCallback(
+    async (entry: AskSetPrepTarget, ctx: AskSetPrepContext, signal: AbortSignal, mode: 'set' | 'retry'): Promise<AskSetPrepOutcome> => {
+      const {
+        compiled, project, segmentationMod, toneMatchMod, toneBounds, referenceProfile, unchangedReferenceTileId,
+        collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview,
+      } = ctx;
+      const internal = internalMapRef.current.get(entry.id);
+      if (!internal) return 'dropped';
+      try {
+        const working = await readWorkingPixelsForTarget(entry, project);
+        if (signal.aborted) return 'aborted';
+        internal.sourceStamp = working.sourceStamp;
+        internal.workingWidth = working.width;
+        internal.workingHeight = working.height;
+        internal.workingRgba = working.data;
+
+        let cutoutSeed = compiled.backgroundFill && compiled.subjectFilter !== 'portrait' ? cutoutFromSourceAlpha(working) : null;
+        let cutoutMethod: SubjectCutoutMethod | null = null;
+        let cutoutRefusalReason: 'more-than-one-product' | null = null;
+        let hasFace = false;
+
+        if (segmentationMod && !cutoutSeed) {
+          try {
+            const cut = await cutTileSubject(segmentationMod, working, entry.id, signal);
+            if (signal.aborted) return 'aborted';
+            ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
+          } catch {
+            if (signal.aborted) return 'aborted';
+          }
+        }
+
+        const analyzed = await askPreparationWorkerClient.analyzeSetTile(
+          {
+            tileId: entry.id,
+            width: working.width,
+            height: working.height,
+            rgba: working.data,
+            cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
+            cutoutWidth: cutoutSeed?.workingWidth,
+            cutoutHeight: cutoutSeed?.workingHeight,
+            cutoutMethod,
+            sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
+            cutoutRefusalReason,
+            hasFace,
+            needsCutout: Boolean(compiled.backgroundFill),
+            frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
+            previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
+          },
+          signal,
+        );
+        if (signal.aborted) return 'aborted';
+        if (!analyzed) return 'dropped';
+
+        internal.statsSample = {
+          width: analyzed.statsWidth,
+          height: analyzed.statsHeight,
+          rgba: analyzed.statsRgba,
+        };
+        internal.statistics = analyzed.statistics;
+        internal.sharpnessScore = analyzed.sharpnessScore;
+        internal.toneSample = {
+          ...analyzed.toneSample,
+          productGroup: toneMatchMod?.productToneGroup(working.tonePath ?? entry.name),
+        };
+        if (cutoutSeed) {
+          cutoutSeed = {
+            ...cutoutSeed,
+            matteConfidence: analyzed.matteConfidence,
+            sourceBorderContact: analyzed.sourceBorderContact,
+          };
+        }
+        internal.cutout = cutoutSeed;
+
+        const beforeUrl = makePngUrl(analyzed.beforePng);
+
+        const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
+        // The person-or-pet flag can be wrong on a product. Where a click can still pick the product (a
+        // plain backdrop), the photo asks the person to choose it instead of being skipped as a portrait.
+        const choosableFace = isProductCutout && hasFace && analyzed.plainBackdrop && !cutoutSeed?.sourceAlphaCutout;
+        const filteredBySubject =
+          (compiled.subjectFilter === 'product' && hasFace && !choosableFace)
+          || (compiled.subjectFilter === 'portrait' && !hasFace);
+        const isRefSource = entry.id === unchangedReferenceTileId;
+
+        if (filteredBySubject || isRefSource) {
+          const rejectedForProduct = !isRefSource && compiled.subjectFilter === 'product' && hasFace;
+          const skipNote = isRefSource
+            ? COPY.noteReferenceSource
+            : compiled.subjectFilter === 'product'
+              ? COPY.noteSkippedPortrait
+              : COPY.noteSkippedNotPortrait;
+          internal.defaultNote = skipNote;
+          internal.operations = [];
+          patchTile(entry.id, prev => ({
+            ...prev,
+            status: 'ready',
+            beforeUrl,
+            afterUrl: rejectedForProduct ? null : beforeUrl,
+            subjectReview: rejectedForProduct ? 'scene-photo' : null,
+            checked: false,
+            skipped: !isRefSource,
+            isReferenceSource: isRefSource,
+            hasFace,
+            matteConfidence: analyzed.matteConfidence,
+            warmthScore: analyzed.warmthScore,
+            brightnessScore: analyzed.brightnessScore,
+            colorRangeFractions: analyzed.statistics?.colorRangeFractions,
+            note: skipNote,
+          }));
+          return 'set-aside';
+        }
+
+        // "Choose the Product" only where pointing works (a plain backdrop); elsewhere the photo is a scene
+        // photo, which the person can skip or send to the engine.
+        const scene = isProductCutout && !cutoutSeed?.sourceAlphaCutout
+          && ((hasFace && !choosableFace) || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
+        const chooseProduct = isProductCutout && (choosableFace || !cutoutSeed || analyzed.matteReason === 'more-than-one-product'
+          || analyzed.matteReason === 'no-subject');
+        if (scene || chooseProduct) {
+          const pointable = !scene && analyzed.plainBackdrop;
+          const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
+          internal.defaultNote = note;
+          internal.cutout = null;
+          patchTile(entry.id, prev => ({
+            ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
+            matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
+            pointRepairable: pointable,
+            warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
+            colorRangeFractions: analyzed.statistics?.colorRangeFractions,
+            note,
+          }));
+          return 'choose';
+        }
+
+        let provisionalTone: ImageToneAdjustment | null = null;
+        let retryToneSamples: readonly ProductToneSample[] | null = null;
+        if (toneMatchMod && mode === 'set') {
+          collectedToneSamples.push(internal.toneSample);
+          const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
+          provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
+          if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
+        } else if (toneMatchMod) {
+          // A retried photo joins the frozen set plan outside its targets, so no other draft or kept photo moves.
+          retryToneSamples = [
+            ...frozenToneSamplesRef.current.filter(sample => sample.id !== entry.id),
+            { ...internal.toneSample, includeInSetMedian: false, excludeFromTargets: true },
+          ];
+          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, retryToneSamples, internal.toneSample, compiled);
+        }
+        internal.toneAdjustment = provisionalTone;
+        compileTileOperations(internal, compiled, referenceProfile);
+        const operations = internal.operations;
+
+        const rendered = await askPreparationWorkerClient.renderSetTilePreview(
+          {
+            width: working.width,
+            height: working.height,
+            rgba: working.data,
+            cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
+            cutoutWidth: cutoutSeed?.workingWidth,
+            cutoutHeight: cutoutSeed?.workingHeight,
+            sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
+            hasFace,
+            matteConfidence: analyzed.matteConfidence,
+            sourceBorderContact: analyzed.sourceBorderContact,
+            backgroundFill: compiled.backgroundFill,
+            toneAdjustment: provisionalTone?.regional || (compiled.backgroundFill && cutoutSeed) ? provisionalTone : null,
+            operations,
+            previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
+          },
+          signal,
+        );
+        if (signal.aborted) return 'aborted';
+        if (!rendered) return 'dropped';
+
+        if (mode === 'set') noteFirstPreview();
+
+        const noChange = compiled.toneMatch === 'none' && !compiled.backgroundFill && operations.length === 0;
+        let afterUrl = rendered.framingIssue || noChange ? null : makePngUrl(rendered.afterPng);
+        const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
+        if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
+        const defaultNote = analyzed.matteReason === 'more-than-one-product'
+          ? COPY.noteMoreThanOneProduct
+          : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
+        internal.defaultNote = noChange ? ASK_SET_COPY.noChange : defaultNote;
+        let checked = Boolean(afterUrl) && framingConfidence !== 'low';
+        let deliveredNoChange = noChange;
+        let toneOutcome: AskSetTileView['toneOutcome'];
+        if (mode === 'retry' && toneMatchMod && afterUrl) {
+          // The set's settle pass already ran; this photo gets the same tone note and outcome on its own.
+          const delivered = deliveredTileTone(internal, compiled, referenceProfile);
+          internal.defaultNote = [...delivered.notes, internal.defaultNote].filter(Boolean).join(' · ');
+          toneOutcome = delivered.outcome;
+          checked = checked && delivered.hasChanges;
+          deliveredNoChange = !delivered.hasChanges;
+          if (!delivered.hasChanges) afterUrl = null;
+        }
+        if (retryToneSamples) frozenToneSamplesRef.current = retryToneSamples;
+        const nextAfterUrl = afterUrl;
+
+        patchTile(entry.id, prev => ({
+          ...prev,
+          status: 'ready',
+          beforeUrl,
+          afterUrl: nextAfterUrl,
+          checked,
+          noChange: deliveredNoChange,
+          ...(mode === 'retry' ? { toneOutcome } : {}),
+          skipped: false,
+          hasFace,
+          matteConfidence: framingConfidence,
+          subjectReview: framingConfidence === 'low' ? 'check-edges' : null,
+          pointRepairable: isProductCutout && analyzed.plainBackdrop && !hasFace && !cutoutSeed?.sourceAlphaCutout,
+          warmthScore: rendered.warmthScore,
+          brightnessScore: rendered.brightnessScore,
+          colorRangeFractions: analyzed.statistics?.colorRangeFractions,
+          note: internal.defaultNote,
+        }));
+      } catch {
+        if (signal.aborted) return 'aborted';
+        internal.prepFailed = true;
+        internal.errorNote = ASK_SET_COPY.previewFailed;
+        patchTile(entry.id, prev => ({
+          ...prev,
+          status: 'error',
+          checked: false,
+          prepRetry: true,
+          note: ASK_SET_COPY.previewFailed,
+        }));
+        return 'failed';
+      }
+      return 'drafted';
+    },
+    [makePngUrl, readWorkingPixelsForTarget],
+  );
+
   const runPreparation = useCallback(
     async (
       compiled: AskSetCompiledIntent,
@@ -1350,12 +1653,15 @@ export function useAskSetController(options: {
         });
       }
       prepAbortRef.current?.abort();
+      abortPrepRetries();
       keepAbortRef.current?.abort();
       fixAbortRef.current?.abort();
       setKeepingAll(false);
       setKeepProgress(null);
       const abort = new AbortController();
       prepAbortRef.current = abort;
+      prepContextRef.current = null;
+      prepSettledSharpRef.current = null;
       let replyPending = false;
       abort.signal.addEventListener('abort', () => {
         if (replyPending) reply(COPY.replyPreparationStopped, false);
@@ -1403,14 +1709,7 @@ export function useAskSetController(options: {
         else chosenScope = 'tabs';
       }
 
-      const rawTargets: Array<{
-        id: string;
-        name: string;
-        projectId: string | null;
-        projectRefId: string | null;
-        tabId: string | null;
-        initialThumb: string | null;
-      }> = [];
+      const rawTargets: AskSetPrepTarget[] = [];
 
       if (chosenScope === 'tabs') {
         for (const tab of docTabs) {
@@ -1650,11 +1949,21 @@ export function useAskSetController(options: {
       referenceProfileRef.current = referenceProfile;
       frozenToneSamplesRef.current = collectedToneSamples;
       const provisionalAdjustments = new Map<string, ImageToneAdjustment>();
-      let recordedFirstMs: number | null = null;
+      let recordedFirstMs = null as number | null;
 
       const patchTile = (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => {
         commitTiles(current => current.map(item => (item.id === tileId ? updater(item) : item)));
       };
+      const ctx: AskSetPrepContext = {
+        abort, compiled, project, targets: rawTargets, segmentationMod, toneMatchMod, toneBounds, referenceProfile,
+        unchangedReferenceTileId, collectedToneSamples, provisionalAdjustments, patchTile,
+        noteFirstPreview: () => {
+          if (recordedFirstMs !== null) return;
+          recordedFirstMs = Math.round(performance.now() - t0);
+          setFirstPreviewMs(recordedFirstMs);
+        },
+      };
+      prepContextRef.current = ctx;
 
       for (let idx = 0; idx < rawTargets.length; idx += 1) {
         if (abort.signal.aborted) return;
@@ -1667,220 +1976,19 @@ export function useAskSetController(options: {
           continue;
         }
 
-        try {
-          const working = await readWorkingPixelsForTarget(entry, project);
-          if (abort.signal.aborted) return;
-          internal.sourceStamp = working.sourceStamp;
-          internal.workingWidth = working.width;
-          internal.workingHeight = working.height;
-          internal.workingRgba = working.data;
-
-          let cutoutSeed = compiled.backgroundFill && compiled.subjectFilter !== 'portrait' ? cutoutFromSourceAlpha(working) : null;
-          let cutoutMethod: SubjectCutoutMethod | null = null;
-          let cutoutRefusalReason: 'more-than-one-product' | null = null;
-          let hasFace = false;
-
-          if (segmentationMod && !cutoutSeed) {
-            try {
-              const cut = await cutTileSubject(segmentationMod, working, entry.id, abort.signal);
-              if (abort.signal.aborted) return;
-              ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
-            } catch {
-              if (abort.signal.aborted) return;
-            }
-          }
-
-          const analyzed = await askPreparationWorkerClient.analyzeSetTile(
-            {
-              tileId: entry.id,
-              width: working.width,
-              height: working.height,
-              rgba: working.data,
-              cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
-              cutoutWidth: cutoutSeed?.workingWidth,
-              cutoutHeight: cutoutSeed?.workingHeight,
-              cutoutMethod,
-              sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
-              cutoutRefusalReason,
-              hasFace,
-              needsCutout: Boolean(compiled.backgroundFill),
-              frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
-              previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
-            },
-            abort.signal,
-          );
-          if (abort.signal.aborted || !analyzed) continue;
-
-          internal.statsSample = {
-            width: analyzed.statsWidth,
-            height: analyzed.statsHeight,
-            rgba: analyzed.statsRgba,
-          };
-          internal.statistics = analyzed.statistics;
-          internal.sharpnessScore = analyzed.sharpnessScore;
-          internal.toneSample = {
-            ...analyzed.toneSample,
-            productGroup: toneMatchMod?.productToneGroup(working.tonePath ?? entry.name),
-          };
-          if (cutoutSeed) {
-            cutoutSeed = {
-              ...cutoutSeed,
-              matteConfidence: analyzed.matteConfidence,
-              sourceBorderContact: analyzed.sourceBorderContact,
-            };
-          }
-          internal.cutout = cutoutSeed;
-
-          const beforeUrl = makePngUrl(analyzed.beforePng);
-
-          const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
-          // The person-or-pet flag can be wrong on a product. Where a click can still pick the product (a
-          // plain backdrop), the photo asks the person to choose it instead of being skipped as a portrait.
-          const choosableFace = isProductCutout && hasFace && analyzed.plainBackdrop && !cutoutSeed?.sourceAlphaCutout;
-          const filteredBySubject =
-            (compiled.subjectFilter === 'product' && hasFace && !choosableFace)
-            || (compiled.subjectFilter === 'portrait' && !hasFace);
-          const isRefSource = entry.id === unchangedReferenceTileId;
-
-          if (filteredBySubject || isRefSource) {
-            const rejectedForProduct = !isRefSource && compiled.subjectFilter === 'product' && hasFace;
-            const skipNote = isRefSource
-              ? COPY.noteReferenceSource
-              : compiled.subjectFilter === 'product'
-                ? COPY.noteSkippedPortrait
-                : COPY.noteSkippedNotPortrait;
-            internal.defaultNote = skipNote;
-            internal.operations = [];
-            patchTile(entry.id, prev => ({
-              ...prev,
-              status: 'ready',
-              beforeUrl,
-              afterUrl: rejectedForProduct ? null : beforeUrl,
-              subjectReview: rejectedForProduct ? 'scene-photo' : null,
-              checked: false,
-              skipped: !isRefSource,
-              isReferenceSource: isRefSource,
-              hasFace,
-              matteConfidence: analyzed.matteConfidence,
-              warmthScore: analyzed.warmthScore,
-              brightnessScore: analyzed.brightnessScore,
-              colorRangeFractions: analyzed.statistics?.colorRangeFractions,
-              note: skipNote,
-            }));
-            setPreparedCount(idx + 1);
-            await new Promise<void>(resolve => setTimeout(resolve, 0));
-            continue;
-          }
-
-          // "Choose the Product" only where pointing works (a plain backdrop); elsewhere the photo is a scene
-          // photo, which the person can skip or send to the engine.
-          const scene = isProductCutout && !cutoutSeed?.sourceAlphaCutout
-            && ((hasFace && !choosableFace) || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
-          const chooseProduct = isProductCutout && (choosableFace || !cutoutSeed || analyzed.matteReason === 'more-than-one-product'
-            || analyzed.matteReason === 'no-subject');
-          if (scene || chooseProduct) {
-            const pointable = !scene && analyzed.plainBackdrop;
-            const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
-            internal.defaultNote = note;
-            internal.cutout = null;
-            patchTile(entry.id, prev => ({
-              ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
-              matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
-              pointRepairable: pointable,
-              warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
-              colorRangeFractions: analyzed.statistics?.colorRangeFractions,
-              note,
-            }));
-            setPreparedCount(idx + 1);
-            continue;
-          }
-
-          if (toneMatchMod) collectedToneSamples.push(internal.toneSample);
-          let provisionalTone: ImageToneAdjustment | null = null;
-          if (toneMatchMod) {
-            const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
-            provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
-            if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
-          }
-          internal.toneAdjustment = provisionalTone;
-          compileTileOperations(internal, compiled, referenceProfile);
-          const operations = internal.operations;
-
-          const rendered = await askPreparationWorkerClient.renderSetTilePreview(
-            {
-              width: working.width,
-              height: working.height,
-              rgba: working.data,
-              cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
-              cutoutWidth: cutoutSeed?.workingWidth,
-              cutoutHeight: cutoutSeed?.workingHeight,
-              sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
-              hasFace,
-              matteConfidence: analyzed.matteConfidence,
-              sourceBorderContact: analyzed.sourceBorderContact,
-              backgroundFill: compiled.backgroundFill,
-              toneAdjustment: provisionalTone?.regional || (compiled.backgroundFill && cutoutSeed) ? provisionalTone : null,
-              operations,
-              previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
-            },
-            abort.signal,
-          );
-          if (abort.signal.aborted || !rendered) continue;
-
-          if (recordedFirstMs === null) {
-            recordedFirstMs = Math.round(performance.now() - t0);
-            setFirstPreviewMs(recordedFirstMs);
-          }
-
-          const noChange = compiled.toneMatch === 'none' && !compiled.backgroundFill && operations.length === 0;
-          const afterUrl = rendered.framingIssue || noChange ? null : makePngUrl(rendered.afterPng);
-          const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
-          if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
-          const defaultNote = analyzed.matteReason === 'more-than-one-product'
-            ? COPY.noteMoreThanOneProduct
-            : rendered.framingIssue ?? describeDefaultTileNote(compiled, framingConfidence);
-          internal.defaultNote = noChange ? ASK_SET_COPY.noChange : defaultNote;
-
-          patchTile(entry.id, prev => ({
-            ...prev,
-            status: 'ready',
-            beforeUrl,
-            afterUrl,
-            checked: Boolean(afterUrl) && framingConfidence !== 'low',
-            noChange,
-            skipped: false,
-            hasFace,
-            matteConfidence: framingConfidence,
-            subjectReview: framingConfidence === 'low' ? 'check-edges' : null,
-            pointRepairable: isProductCutout && analyzed.plainBackdrop && !hasFace && !cutoutSeed?.sourceAlphaCutout,
-            warmthScore: rendered.warmthScore,
-            brightnessScore: rendered.brightnessScore,
-            colorRangeFractions: analyzed.statistics?.colorRangeFractions,
-            note: internal.defaultNote,
-          }));
-        } catch {
-          if (abort.signal.aborted) return;
-          internal.errorNote = ASK_SET_COPY.previewFailed;
-          patchTile(entry.id, prev => ({
-            ...prev,
-            status: 'error',
-            checked: false,
-            note: ASK_SET_COPY.previewFailed,
-          }));
-        }
-
+        const outcome = await prepareSetTile(entry, ctx, abort.signal, 'set');
+        if (outcome === 'aborted') return;
+        if (outcome === 'dropped') continue;
         setPreparedCount(idx + 1);
+        if (outcome === 'choose') continue;
         await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
 
       if (abort.signal.aborted) return;
 
       // Settle provisional drafts once all reference measurements are available.
-      const sharpScores = [...internalMapRef.current.values()]
-        .map(item => item.sharpnessScore)
-        .filter(Number.isFinite)
-        .sort((a, b) => a - b);
-      const medSharp = sharpScores.length > 0 ? sharpScores[Math.floor(sharpScores.length / 2)]! : 100;
+      const medSharp = setSharpnessMedian(internalMapRef.current.values());
+      prepSettledSharpRef.current = { ctx, median: medSharp };
 
       if (toneMatchMod) {
         const finalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
@@ -1921,10 +2029,7 @@ export function useAskSetController(options: {
         current.map(tile => {
           if (isTileFrozen(tile.id)) return tile;
           const internal = internalMapRef.current.get(tile.id);
-          const blurry = Boolean(
-            internal
-              && (internal.sharpnessScore < 16 || (internal.sharpnessScore < medSharp * 0.18 && internal.sharpnessScore < 34)),
-          );
+          const blurry = Boolean(internal && isBlurryAgainstSet(internal.sharpnessScore, medSharp));
           return blurry === tile.isBlurry ? tile : { ...tile, isBlurry: blurry };
         }),
       );
@@ -1939,7 +2044,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, readWorkingPixelsForTarget, revokeAllUrls],
+    [abortPrepRetries, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -2756,8 +2861,69 @@ export function useAskSetController(options: {
     return true;
   }, [commitTiles, intent, isTileFrozen]);
 
-  const retryTile = useCallback((tileId: string) => queueTileForEngine(tileId,
-    (tile, internal) => tile.status === 'error' && internal.engineFailed === true), [queueTileForEngine]);
+  /** Prepares one photo again on this device after its preview failed; the rest of the set stays as it is. */
+  const retryPreparedTile = useCallback((tileId: string): boolean => {
+    const internal = internalMapRef.current.get(tileId);
+    const tile = tilesRef.current.find(item => item.id === tileId);
+    const ctx = prepContextRef.current;
+    const entry = ctx?.targets.find(target => target.id === tileId);
+    // The context must belong to the latest run; a Stop that ended it (or the work after it) does not matter here.
+    if (!internal || !tile || !ctx || !entry || ctx.abort !== prepAbortRef.current
+      || preparingRef.current || keepAbortRef.current || engineRunActiveRef.current || isTileFrozen(tileId)
+      || tile.status !== 'error' || tile.skipped || tile.busyAction !== null) return false;
+    const retry = new AbortController();
+    prepRetryAbortsRef.current.add(retry);
+    internal.revision += 1;
+    commitTiles(current => current.map(item => item.id === tileId ? {
+      ...item, status: 'preparing', prepRetry: false, checked: false, note: COPY.notePreparing,
+    } : item));
+    // A skip typed or clicked while the photo prepares is the person's choice: the retry's result does not undo it.
+    const retryCtx: AskSetPrepContext = {
+      ...ctx,
+      patchTile: (id, updater) => ctx.patchTile(id, prev => {
+        const next = updater(prev);
+        return prev.skipped && !next.skipped ? { ...next, skipped: true, checked: false, note: prev.note } : next;
+      }),
+    };
+    const isCurrent = () => internalMapRef.current.get(tileId) === internal;
+    const showError = () => {
+      internal.errorNote = ASK_SET_COPY.previewFailed;
+      commitTiles(current => current.map(item => item.id === tileId && item.status === 'preparing' ? {
+        ...item, status: 'error', checked: false, prepRetry: true, note: item.skipped ? item.note : ASK_SET_COPY.previewFailed,
+      } : item));
+    };
+    void (async () => {
+      let outcome: AskSetPrepOutcome = 'failed';
+      try {
+        outcome = await prepareSetTile(entry, retryCtx, retry.signal, 'retry');
+      } catch {
+        outcome = 'dropped';
+      } finally {
+        prepRetryAbortsRef.current.delete(retry);
+      }
+      if (!isCurrent()) return;
+      // Stopped (Stop or closing): the photo goes back to its error with Retry, never a spinner left running.
+      if (retry.signal.aborted || outcome === 'aborted' || outcome === 'dropped') {
+        showError();
+        return;
+      }
+      if (outcome !== 'failed') {
+        internal.prepFailed = false;
+        internal.errorNote = undefined;
+        // The same blur check the set's settle pass gave its siblings, against the same set median.
+        const settled = prepSettledSharpRef.current;
+        const median = settled?.ctx === ctx ? settled.median : setSharpnessMedian(internalMapRef.current.values());
+        const blurry = isBlurryAgainstSet(internal.sharpnessScore, median);
+        commitTiles(current => current.map(item => item.id === tileId && item.isBlurry !== blurry ? { ...item, isBlurry: blurry } : item));
+      }
+    })();
+    return true;
+  }, [commitTiles, isTileFrozen, prepareSetTile]);
+
+  const retryTile = useCallback((tileId: string) => internalMapRef.current.get(tileId)?.prepFailed
+    ? retryPreparedTile(tileId)
+    : queueTileForEngine(tileId, (tile, internal) => tile.status === 'error' && internal.engineFailed === true),
+  [queueTileForEngine, retryPreparedTile]);
 
   /** Sends a photo pointing cannot fix (no product isolated on a busy background) to the engine. */
   const sendTileToEngine = useCallback((tileId: string) => queueTileForEngine(tileId,
@@ -3330,12 +3496,13 @@ export function useAskSetController(options: {
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.stop();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     markPreparing(false);
     setKeepingAll(false);
     setKeepProgress(null);
-  }, [markPreparing]);
+  }, [abortPrepRetries, markPreparing]);
 
   const resumeEnginePhoto = async (
     tileId: string,
@@ -3382,6 +3549,7 @@ export function useAskSetController(options: {
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
+    abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
@@ -3391,7 +3559,7 @@ export function useAskSetController(options: {
     setKeepProgress(null);
     setOpen(false);
     setInspection(null);
-  }, [markPreparing]);
+  }, [abortPrepRetries, markPreparing]);
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);

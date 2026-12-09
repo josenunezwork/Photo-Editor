@@ -6,7 +6,6 @@ import { useEditorStore } from '@/state/editorStore';
 
 /** Adjustment layers own no pixels; tone controls explicitly sample the displayed composite. */
 export function useAdjustmentHistogram(active: boolean, layerId: string, type: string, fallback: HistogramData | null) {
-  const revision = useEditorStore(state => state.document?.revision);
   const documentId = useEditorStore(state => state.document?.id);
   const replacementEpoch = useEditorStore(state => state.documentReplacementEpoch);
   const adjustment = useEditorStore(state => state.document?.layers.find(layer => layer.id === layerId)?.type === 'adjustment');
@@ -15,6 +14,8 @@ export function useAdjustmentHistogram(active: boolean, layerId: string, type: s
   const capturedOwner = useRef<string | null>(null);
   const owner = JSON.stringify([documentId, replacementEpoch, layerId]);
   const composite = adjustment && (type === 'levels' || type === 'curves');
+  // Only a composite sample follows the revision; elsewhere a drag tick must not re-render the node editor.
+  const revision = useEditorStore(state => composite ? state.document?.revision : undefined);
   useEffect(() => {
     if (!active || !composite || !bridge) return;
     if (capturedOwner.current === owner && revision !== undefined && isTransientRenderRevision(revision)) return;

@@ -53,8 +53,9 @@ Option 4.
   marker. The person's manual effects are never marked. Because the marker lives inside the effect, every Keep path
   that copies the effect array keeps it. The frame's trailing look layer is an adjustment layer marked `'ignore'`.
 - **`.gimpshop`.** Effects are saved whole, so the marker is written; the parser accepts only `'ignore'`. A file that
-  carries it is written at the manifest version that carries selection markers, so an older reader refuses it
-  rather than dropping it silently.
+  carries it is written at manifest version 6 or later. A reader older than version 6 refuses it. A version 6 or 7
+  reader that predates this change accepts it and drops the node marker, so the kept look falls back to following a
+  later marquee (the behaviour before this change); no pixels are lost.
 
 ## Consequences
 

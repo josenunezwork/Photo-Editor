@@ -1,8 +1,8 @@
 {
  "version": 1,
- "commit": "556f2b28bca852fa52701a1e5f69e1298012c4fe",
- "ranAt": "2026-12-09T05:29:52.530Z",
- "seconds": 36,
+ "commit": "9a2965716750ae5c87cb8c1cefffbb0e5c8d1327",
+ "ranAt": "2026-12-09T18:06:17.987Z",
+ "seconds": 79,
  "corpus": "tests/fixtures/compat/manifest.json",
  "files": 66,
  "headline": "handle",
@@ -11,8 +11,8 @@
    "label": "handle (Chromium folder pick in Project Detail: ingest keeps a file handle; the photo is decoded when opened and when exported)",
    "score": {
     "total": 66,
-    "passed": 64,
-    "opened": 60,
+    "passed": 66,
+    "opened": 62,
     "failedSafely": 4,
     "byCategory": {
      "png": {
@@ -22,13 +22,13 @@
      },
      "jpeg": {
       "total": 12,
-      "passed": 11,
-      "opened": 11
+      "passed": 12,
+      "opened": 12
      },
      "tiff": {
       "total": 13,
-      "passed": 12,
-      "opened": 12
+      "passed": 13,
+      "opened": 13
      },
      "heic": {
       "total": 2,
@@ -86,22 +86,7 @@
       "opened": 9
      }
     },
-    "failures": [
-     {
-      "failure": "wrong-orientation",
-      "count": 1,
-      "files": [
-       "jpeg-xmp-orient6.jpg"
-      ]
-     },
-     {
-      "failure": "layers-lost",
-      "count": 1,
-      "files": [
-       "tiff-photoshop-layers.tif"
-      ]
-     }
-    ]
+    "failures": []
    },
    "files": [
     {
@@ -539,11 +524,11 @@
     {
      "file": "jpeg-xmp-orient6.jpg",
      "category": "jpeg",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-orientation",
-     "detail": "project photo 160x240, expected 240x160"
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "psd-text-smart-adjust.psd",
@@ -557,11 +542,11 @@
     {
      "file": "tiff-photoshop-layers.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "layers-lost",
-     "detail": "1 layers, expected at least 2"
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "huge-12000x8000.jpg",
@@ -704,8 +689,8 @@
    "label": "snapshot (drop or picker without a file handle: ingest decodes and stores full pixels)",
    "score": {
     "total": 66,
-    "passed": 64,
-    "opened": 60,
+    "passed": 66,
+    "opened": 62,
     "failedSafely": 4,
     "byCategory": {
      "png": {
@@ -715,13 +700,13 @@
      },
      "jpeg": {
       "total": 12,
-      "passed": 11,
-      "opened": 11
+      "passed": 12,
+      "opened": 12
      },
      "tiff": {
       "total": 13,
-      "passed": 12,
-      "opened": 12
+      "passed": 13,
+      "opened": 13
      },
      "heic": {
       "total": 2,
@@ -779,22 +764,7 @@
       "opened": 9
      }
     },
-    "failures": [
-     {
-      "failure": "wrong-orientation",
-      "count": 1,
-      "files": [
-       "jpeg-xmp-orient6.jpg"
-      ]
-     },
-     {
-      "failure": "layers-lost",
-      "count": 1,
-      "files": [
-       "tiff-photoshop-layers.tif"
-      ]
-     }
-    ]
+    "failures": []
    },
    "files": [
     {
@@ -1232,11 +1202,11 @@
     {
      "file": "jpeg-xmp-orient6.jpg",
      "category": "jpeg",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-orientation",
-     "detail": "project photo 160x240, expected 240x160"
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "psd-text-smart-adjust.psd",
@@ -1250,11 +1220,11 @@
     {
      "file": "tiff-photoshop-layers.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "layers-lost",
-     "detail": "1 layers, expected at least 2"
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "huge-12000x8000.jpg",

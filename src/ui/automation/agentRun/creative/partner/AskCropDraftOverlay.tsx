@@ -6,6 +6,7 @@ import {
   type CropOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
@@ -52,7 +53,7 @@ export function AskCropDraftOverlay({
   onReposition,
 }: AskCropDraftOverlayProps) {
   const host = useCanvasArea();
-  const document = useEditorStore(state => state.document);
+  const document = useDocumentExceptEffectPreview();
   const viewport = useEditorStore(state => state.viewport);
   useEditorStore(state => state.canvasSize);
 

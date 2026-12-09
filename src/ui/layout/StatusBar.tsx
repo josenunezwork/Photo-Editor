@@ -4,6 +4,7 @@ import {
   useEditorStore,
 } from '@/state/editorStore';
 import { useCanvasPointer } from '@/state/canvasPointerStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -28,7 +29,7 @@ import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
-import { useCanvasActionsView, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -75,9 +76,11 @@ class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: 
   }
 }
 
-function SaveDetailsEntry({ actions, meta, className, savedProjectName, linked }: {
-  actions: CanvasActions | null; meta: StatusBarMeta; className: string; savedProjectName: string | null; linked: boolean;
+function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
+  meta: StatusBarMeta; className: string; savedProjectName: string | null; linked: boolean;
 }) {
+  // Its own view subscription: the active tab can change without an editor-store change.
+  const actions = useCanvasActionsView();
   const [visit, setVisit] = useState<Readonly<ProjectSaveDestination> | null>(null);
   // A new visit owns a fresh lazy request; Retry discards a failed one (retryableLazy).
   const Details = useMemo(() => visit ? retryableLazy(loadProjectSaveDetails) : null, [visit]);
@@ -204,6 +207,17 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
   );
 }
 
+/**
+ * The renderer's precision arrives through the canvas actions view, which the canvas
+ * re-publishes after its own commits (tab summaries). Reading it here keeps that second
+ * commit to this one field instead of the whole bar.
+ */
+function StatusBarColorPipelineField({ colorSettings }: { colorSettings: Parameters<typeof statusBarColorPipelineMeta>[0] }) {
+  const canvasActions = useCanvasActionsView();
+  const meta = statusBarColorPipelineMeta(colorSettings, canvasActions?.renderPrecision ?? null);
+  return <span className={statusBarFieldClass('color-pipeline') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={meta} /></span>;
+}
+
 function StatusBarCursorField() {
   // Cursor coordinates change on every pointermove; isolating the subscription
   // here prevents the whole status bar from re-deriving memory and layer copy.
@@ -216,9 +230,10 @@ function StatusBarCursorField() {
 }
 
 export function StatusBar() {
-  const canvasActions = useCanvasActionsView();
   const experienceMode = useEditorStore((state) => state.experienceMode);
-  const document = useEditorStore((state) => state.document);
+  // Nothing in the bar shows an effect's parameter values or opacity, so a slider drag
+  // (transient preview ticks) does not re-render it; commit and cancel do, once.
+  const document = useDocumentExceptEffectPreview();
   const dirty = useEditorStore((state) => state.dirty);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
@@ -247,7 +262,6 @@ export function StatusBar() {
   const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor });
   const paintStatusText = paintToolStatusText(activeTool, toolOptions);
   const paintStatusLabel = paintToolStatusLabel(activeTool);
-  const colorPipelineMeta = statusBarColorPipelineMeta(document?.colorSettings, canvasActions?.renderPrecision ?? null);
   const effectComparisonMeta = statusBarEffectComparisonMeta(
     compareEffectsEnabled,
     compareEffectsSplit,
@@ -305,7 +319,7 @@ export function StatusBar() {
           <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
         ) : null}
         <span className="shrink-0">
-          <SaveDetailsEntry actions={canvasActions} className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
+          <SaveDetailsEntry className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
         </span>
         <AutosaveProtectionIndicator />
         <div className={'hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center min-[760px]:flex ' + FACT_DOT}>
@@ -339,7 +353,7 @@ export function StatusBar() {
           own `overflow-hidden` is the only clip, and the fields that can
           truncate are the ones that give way. No zoom, document name or tool
           field: the view bar, the document tab and the tool rail show them. */}
-      <span className="shrink-0"><SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
+      <span className="shrink-0"><SaveDetailsEntry className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
       <AutosaveProtectionIndicator />
       {/* The Hint is the one field that is a sentence rather than a value, so
           it is the one field with a floor instead of a ceiling: a 380 px
@@ -355,7 +369,7 @@ export function StatusBar() {
       <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center ' + FACT_DOT}>
         <StatusValue className="truncate text-secondary" meta={hintMeta} />
       </span>
-      <span className={statusBarFieldClass('color-pipeline') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
+      <StatusBarColorPipelineField colorSettings={document.colorSettings} />
       <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}>{dimensionText(document.width, document.height)}</span>
       <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}>{document.dpi.toString() + ' dpi'}</span>
       <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue meta={documentStructureMeta} /></span>

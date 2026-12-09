@@ -1,5 +1,5 @@
 import { GeneralImageImageServiceError } from './errors';
-import { plannedExtraSlotHolds, type PaidTurnSlotKind } from './paidTurnCalls';
+import { plannedExtraSlotHolds, shownTurnExtraSlots, type PaidTurnSlotKind } from './paidTurnCalls';
 import type { GeneralImageImageReceipt, GeneralImageTaskView } from './types';
 
 export function canAutoRetryPaidImageFailure(
@@ -160,7 +160,7 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   // `fromForm`: the turn is begun with what is in the form (Start, the Send card), so the form's answer is exact.
   const startTurn = (fromForm = false) => {
     const formSlots = state.startExtraSlots ?? null;
-    const declared = formSlots === null ? taskSlots : fromForm || formSlots.length >= taskSlots.length ? formSlots : taskSlots;
+    const declared = formSlots === null ? taskSlots : fromForm ? formSlots : shownTurnExtraSlots(formSlots, taskSlots);
     extraHolds = startTurnExtraHolds(declared, state, perImage);
     countsTries = declared.length > 0;
     return 1 + extraHolds.length;

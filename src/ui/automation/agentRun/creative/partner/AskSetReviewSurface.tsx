@@ -10,6 +10,7 @@ import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnection
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
@@ -494,10 +495,10 @@ function SetTileCard({
           </button>
         ) : !tile.isReferenceSource ? (
           <>
-            {tile.status === 'error' ? tile.engineRetry && onRetry ? <button
+            {tile.status === 'error' ? (tile.engineRetry || tile.prepRetry) && onRetry ? <button
               type="button"
               data-ask-set-retry={tile.ordinal}
-              aria-label={COPY.retryLabel(tile.ordinal, tile.name)}
+              aria-label={tile.engineRetry ? COPY.retryLabel(tile.ordinal, tile.name) : COPY.retryPrepLabel(tile.ordinal, tile.name)}
               disabled={disabled || tile.skipped || tile.busyAction !== null}
               onClick={onRetry}
               className={ASK_CONTROL_CLASS}
@@ -584,6 +585,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
+  const modelDownload = useObjectModelDownload();
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent ? askSetEngineWords(view.intent, view.tiles) : null;
   const canReviewEngine = engineState === 'connected' || engineState === 'working' || engineState === 'replay';
@@ -681,7 +683,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true">{target}</p>
             {!waitingForTiles ? <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span> : null}
           </div>
-          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view)}</p>
+          <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view, modelDownload)}</p>
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
         </div>
 

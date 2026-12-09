@@ -10,7 +10,10 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
-import { isRasterImageFileName } from '@/lib/image/openableImageFile';
+import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
+import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
+import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
+import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
@@ -62,8 +65,12 @@ export async function readHandleMeta(
 
   switch (kind) {
     case 'raster': {
+      // A layered TIFF the editor opens as layers records its layer count, as a linked PSD does, so the
+      // project row and the opened document agree. Its size and thumbnail are the flat path's, unchanged.
+      // Only the count is kept: the decoded layers are released before the thumbnail decode.
+      const layerCount = (await readLayeredTiff(file, title))?.parsed.document.layers.length ?? 1;
       const scaled = await decodeScaledJpegThumbnail(file);
-      if (scaled) return { title, width: scaled.width, height: scaled.height, layerCount: 1, thumbnailSource: scaled.pixels };
+      if (scaled) return { title, width: scaled.width, height: scaled.height, layerCount, thumbnailSource: scaled.pixels };
       // Decode straight to the thumbnail edge — the handle keeps the full pixels.
       const opened = await (await import('@/lib/image/open')).openImageFile(file, {
         maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE,
@@ -75,7 +82,7 @@ export async function readHandleMeta(
           title,
           width: opened.originalWidth,
           height: opened.originalHeight,
-          layerCount: 1,
+          layerCount,
           thumbnailSource: opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
         };
       } finally {
@@ -153,6 +160,8 @@ async function decodeScaledJpegThumbnail(file: File): Promise<{ width: number; h
   if (!Decoder || typeof document === 'undefined' || typeof createImageBitmap !== 'function' || typeof file.stream !== 'function') return null;
   const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
   if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) return null;
+  // Browsers ignore XMP-only orientation; decode the same bytes the open path does so size and pixels agree.
+  file = await jpegFileWithXmpOrientation(file);
   const natural = await probeImageDimensionsFast(file);
   if (!natural || Math.max(natural.width, natural.height) <= LIBRARY_THUMBNAIL_MAX_EDGE) return null;
   // The same fit the full decode uses (open.ts `fitWithinTextureLimit`).
@@ -226,12 +235,25 @@ export async function readSnapshot(
   }
 }
 
+/**
+ * A TIFF that carries Photoshop layers (tag 37724) as its layers, or `null` for every other file and
+ * for any layered TIFF the layer reader doubts, which then opens flat as before.
+ */
+async function readLayeredTiff(file: File, title: string): Promise<TiffLayeredImage | null> {
+  // The 4-byte signature check stays here so a non-TIFF never loads the layer reader's chunk.
+  if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+  const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+  return readTiffPhotoshopLayersFromFile(file, title);
+}
+
 async function readRasterSnapshot(
   file: File,
   title: string,
   decodeWorker?: ImageWorkerDecoder,
   sourceSha256?: string,
 ): Promise<SnapshotDecode> {
+  const layered = await readLayeredTiff(file, title);
+  if (layered) return photoshopSnapshot(layered.parsed, title);
   const opened = await (await import('@/lib/image/open')).openImageFile(file, {
     ...(decodeWorker ? { decodeWorker } : {}),
     ...(sourceSha256 ? { sourceSha256 } : {}),
@@ -258,7 +280,10 @@ async function readRasterSnapshot(
 
 async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
   const { parsePhotoshopBuffer } = await loadPhotoshop();
-  const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+  return photoshopSnapshot(parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name }), title);
+}
+
+function photoshopSnapshot(parsed: ParsedPhotoshopDocument, title: string): SnapshotDecode {
   const composite = parsed.compositeAsset
     ? { width: parsed.compositeAsset.width, height: parsed.compositeAsset.height, data: parsed.compositeAsset.data }
     : null;

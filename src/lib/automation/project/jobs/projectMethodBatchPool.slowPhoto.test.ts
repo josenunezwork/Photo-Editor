@@ -46,11 +46,11 @@ it('reports a photo as pending from the moment its worker has it until the resul
   const running = pool('slow-job');
   const prepared = running.prepare(0, source(0), undefined, new Map());
 
-  expect(projectMethodPoolProgress('slow-job')).toEqual({ pending: [{ ordinal: 0, startedAt: 1_000 }], retried: 0 });
+  expect(projectMethodPoolProgress('slow-job')).toEqual({ pending: [{ ordinal: 0, startedAt: 1_000 }], retried: 0, retriedOrdinals: [] });
 
   workers.finish(0);
   await prepared;
-  expect(projectMethodPoolProgress('slow-job')).toEqual({ pending: [], retried: 0 });
+  expect(projectMethodPoolProgress('slow-job')).toEqual({ pending: [], retried: 0, retriedOrdinals: [] });
   running.dispose();
 });
 
@@ -64,7 +64,7 @@ it('counts a photo a worker problem sent to a second worker once, whether the se
   await expect(running.prepare(1, source(1), undefined, new Map())).rejects.toThrow('The worker failed.');
   await running.prepare(2, source(2), undefined, new Map());
 
-  expect(projectMethodPoolProgress('retry-job')).toEqual({ pending: [], retried: 2 });
+  expect(projectMethodPoolProgress('retry-job')).toEqual({ pending: [], retried: 2, retriedOrdinals: [0, 1] });
   running.dispose();
 });
 
@@ -74,7 +74,7 @@ it('does not count a photo prepared again after a pause stopped its worker', asy
   const stopped = first.prepare(0, source(0), undefined, new Map());
   first.dispose(new DOMException('Paused.', 'AbortError'));
   await expect(stopped).rejects.toThrow();
-  expect(projectMethodPoolProgress('pause-job')).toEqual({ pending: [], retried: 0 });
+  expect(projectMethodPoolProgress('pause-job')).toEqual({ pending: [], retried: 0, retriedOrdinals: [] });
 
   const resumed = pool('pause-job');
   void resumed.prepare(0, source(0), undefined, new Map()).catch(() => undefined);

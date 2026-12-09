@@ -14,6 +14,7 @@ import {
 } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
+import { isNearMissSecondPaidSource } from './nearMissRefinement';
 
 export { isPaidPatchKind, PAID_PATCH_KINDS, PAID_PATCH_PROMPT_LIMIT, paidPatchPrompt };
 export type { PaidPatchKind, PaidPatchPromptOptions };
@@ -73,6 +74,7 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       ? { core: removalZone.core, protect: removalZone.protect } : null;
     return ctx.runGenerative({
       ...(cropOnly ? { cropOnly: true as const } : {}),
+      ...(isNearMissSecondPaidSource(source) ? { nearMiss: true as const } : {}),
       ...(patchKind ? { patchKind } : {}),
       prompt,
       refs: source.generative.refs,

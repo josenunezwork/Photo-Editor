@@ -453,6 +453,17 @@ export interface RehearsalObservation {
   readonly substitute?: (atlas: PartAtlas) => PartAtlas;
   readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
     scope: MatteWriteScope | undefined) => void;
+  /** Compete on the ranker-configured production route (previews shared, ranking deferred); see `rehearsalRankingOptions`. */
+  readonly finalistPath?: true;
+}
+
+/**
+ * The competition's ranking settings. The rehearsal default (`false`) shares no previews, so a contested removal keeps
+ * its physical leader. `true` is what production passes when a ranker is configured (layerProgramFlow `canDeferRanking`):
+ * the $0 signal rule may pick the challenger, and a signal tie comes back as pending `finalists` without calling a ranker.
+ */
+export function rehearsalRankingOptions(finalistPath: boolean): { sharePreviews: boolean; deferRanking?: true } {
+  return finalistPath ? { sharePreviews: true, deferRanking: true } : { sharePreviews: false };
 }
 
 export interface RehearsalCompetitionFrame {
@@ -565,7 +576,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     } } : {}),
     stage: { atlas, grid: 'working', frame: null },
     proposals: landing ? proposals.filter(proposal => proposal.id === `${layer.id}:baseline` || proposal.sourceKind === 'fill:match-ring') : proposals,
-    sharePreviews: false,
+    ...rehearsalRankingOptions(observation?.finalistPath === true),
   });
   if (!competition) return failed('The local removal sources returned no draft.');
   observation?.competition?.(competition, matte, scope);
