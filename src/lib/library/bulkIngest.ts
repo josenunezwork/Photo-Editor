@@ -52,9 +52,11 @@ import {
   isUntouchedImportSnapshot,
   normalizeExactFileName,
   proveDuplicateStoredCopy,
+  reconcileHandleLayerCount,
   reconcileSidewaysRecord,
   SOURCE_BYTE_HASH_PATTERN,
   type ExistingPhotoCandidateIndex,
+  type HandleLayerCountFix,
   type SidewaysRecordFix,
 } from './bulkIngestDuplicates';
 import {
@@ -120,6 +122,8 @@ export interface IngestDeps {
   readConcurrency?: number;
   /** Sets upright a record proven a duplicate but stored sideways; defaults to {@link reconcileSidewaysRecord}. */
   reconcileSidewaysRecord?: (projectId: string, fix: SidewaysRecordFix, thumbnail: string | null) => Promise<void>;
+  /** Records the real layer count on a linked layered-TIFF row proven a duplicate; defaults to {@link reconcileHandleLayerCount}. */
+  reconcileHandleLayerCount?: (projectId: string, fix: HandleLayerCountFix) => Promise<void>;
 }
 
 /**
@@ -232,6 +236,14 @@ export async function ingestFilesToProject(
       recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   };
+  // Likewise: a failed count update leaves the row as it was, and the file is still already in the project.
+  const setLayerCount = async (fix: HandleLayerCountFix): Promise<void> => {
+    try {
+      await (deps.reconcileHandleLayerCount ?? reconcileHandleLayerCount)(projectId, fix);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
   let added = 0;
   let alreadyInProject = 0;
   let stopped = false;
@@ -313,7 +325,7 @@ export async function ingestFilesToProject(
   const pool = createOrderedReadPool<IngestOutcome>(
     total,
     poolSize,
-    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope, setUpright),
+    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope, setUpright, setLayerCount),
     () => opts.signal?.aborted === true,
   );
   let consumed = 0;
@@ -414,6 +426,7 @@ async function ingestOne(
   decodeWorker: ImageWorkerDecoder,
   hashScope: ProjectSnapshotHashScope,
   setUpright: (fix: SidewaysRecordFix) => Promise<void>,
+  setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -429,6 +442,7 @@ async function ingestOne(
       const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments, decodeWorker);
       if (verdict.duplicate) {
         if (verdict.sidewaysRecord) await setUpright(verdict.sidewaysRecord);
+        if (verdict.layerCountFix) await setLayerCount(verdict.layerCountFix);
         return { alreadyInProject: true };
       }
       predecodedMeta = verdict.decodedMeta;
