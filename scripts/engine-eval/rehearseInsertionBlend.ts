@@ -1547,7 +1547,7 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
       : exposureEv !== 1.2 && exposureEv !== -1.2) throw new Error('Missing planted exposure offset.');
     // A supplied EV isolates the existing exposure correction from lighting
     // inference. Colour and grain offsets remain hidden in this control.
-    operation = { op: 'masked-tone', params: { exposureMilliEv: -1_000 * exposureEv } };
+    operation = { op: 'masked-tone', params: { exposureMilliEv: -1_000 * exposureEv! } };
     run = (src, crop, alpha, ring, stage) => {
       routeCalls.maskedTone++;
       return runSource(src, crop, alpha, ring, stage);
@@ -1678,9 +1678,11 @@ function summary(rows: readonly Row[]) {
         shadowContactOffsetPxMean: mean(rendered.map(row => row.native.shadowShape?.contactOffsetPx ?? null)),
       } : {}),
       ...(first.family === 'studio-softbase' ? {
-        contactRowErrorPxMean: mean(rendered.map(row => 'contactRow' in row ? row.contactRow.rowError : null)),
-        contactRowAbsErrorPxMean: mean(rendered.map(row => 'contactRow' in row && row.contactRow.rowError !== null
-          ? Math.abs(row.contactRow.rowError) : null)),
+        contactRowErrorPxMean: mean(rendered.map(row => ('contactRow' in row ? row.contactRow?.rowError : null) ?? null)),
+        contactRowAbsErrorPxMean: mean(rendered.map(row => {
+          const error = 'contactRow' in row ? row.contactRow?.rowError : null;
+          return error === null || error === undefined ? null : Math.abs(error);
+        })),
       } : {}),
       maxOutside: rendered.length ? Math.max(...rendered.flatMap(row => [
         row.preview.outsideAuthorizedMaxDelta, row.native.outsideAuthorizedMaxDelta,
