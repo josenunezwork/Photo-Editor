@@ -40,6 +40,24 @@ import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type G
 import { WorkerComputePool } from './computePool';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
+// The rank cases need a removal pair that reaches the pairwise ranker. Since cx/w5-tie, `compareRemovalDrafts` keeps the
+// incumbent at $0 when both drafts score clean, and both drafts on this synthetic panel do (penalty ~0.2), so those cases
+// turn only a 'clean' verdict into 'tie' and record every real verdict. The clean rule is pinned in removalDraftSignals.test.ts.
+const removalCompare = vi.hoisted(() => ({ cleanAsTie: false, decisions: [] as string[] }));
+vi.mock('@/lib/automation/generalImage/sources/removalDraftSignals', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/sources/removalDraftSignals')>();
+  return {
+    ...actual,
+    compareRemovalDrafts: (...args: Parameters<typeof actual.compareRemovalDrafts>) => {
+      const result = actual.compareRemovalDrafts(...args);
+      removalCompare.decisions.push(result.decidedBy);
+      return removalCompare.cleanAsTie && result.decidedBy === 'clean'
+        ? { challengerWins: false, decidedBy: 'tie' as const }
+        : result;
+    },
+  };
+});
+
 const execFileAsync = promisify(execFile);
 const TEST_ORIGIN = 'http://127.0.0.1:6311';
 const TEST_TOKEN = 'f'.repeat(64);
@@ -84,6 +102,8 @@ const originalFetch = globalThis.fetch;
 afterEach(async () => {
   globalThis.fetch = originalFetch;
   vi.unstubAllGlobals();
+  removalCompare.cleanAsTie = false;
+  removalCompare.decisions.length = 0;
   while (activeClosers.length > 0) {
     const close = activeClosers.pop()!;
     await close().catch(() => undefined);
@@ -778,6 +798,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
     const reviewRequests: GeneralImageModelRequest[] = [];
     const planRequests: GeneralImageModelRequest[] = [];
     const crossesProtectedPanel = review === 'protected crossover';
+    removalCompare.cleanAsTie = true;
 
     const { client, layerSourceRequests } = await startLoopbackWorker(req => {
       if (req.layerProgram?.mode === 'review' && req.layerProgram.review?.candidateLabels) {
@@ -868,6 +889,8 @@ describe('real loopback worker path: program memory safety, slider steering safe
       return;
     }
     expect(layerSourceRequests.length).toBeGreaterThan(0);
+    // The real $0 comparison ran and judged the pair clean; only that verdict was turned into a tie above.
+    expect(removalCompare.decisions).toContain('clean');
     expect(rankRequests.length).toBe(1);
     expect(rankRequests[0]?.role).toBe('critic');
     expect(rankRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
