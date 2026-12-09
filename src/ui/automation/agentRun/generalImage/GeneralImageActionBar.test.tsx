@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_COPY as COPY, generalImagePaidHoldSummary } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
@@ -141,7 +141,7 @@ describe('GeneralImageActionBar', () => {
   });
 
   it('shows a prospective send hold with a direction, and retains disclosure for an empty Resume', () => {
-    const hold = '1 image · up to $0.50 held';
+    const hold = generalImagePaidHoldSummary(1, 500_000);
     const input = props({ selected: candidate, view: view('ready'), sendHoldSummary: hold });
     const { container, rerender } = render(<GeneralImageActionBar {...input} refiningResult />);
     const disclosure = () => container.querySelector('[data-general-image-paid-hold="send"]');
