@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "68606d29b3a198215f02f0cda6f5db97baf63064",
-  "editorRevision": "68606d29b3a198215f02f0cda6f5db97baf63064",
+  "qualifiedBase": "1d73af612876bf71b7764a0348de07b7547d6220",
+  "editorRevision": "1d73af612876bf71b7764a0348de07b7547d6220",
   "files": [
     {
       "path": "index.html",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextCatalogue.ts",
-      "sha256": "3ce6a2b97ff839ca48c30f8e28055f4026ea923a9490a865c16f7b3011f54769",
-      "bytes": 9420
+      "sha256": "e79e3f03920ce6783dc44ac51f00dbf94eb6bc772f6206102788f31a1be4357f",
+      "bytes": 9393
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextTestFixtures.ts",
