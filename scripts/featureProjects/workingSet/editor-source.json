@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "720f620e8f8389b79b8392ea55545bbf907e0f68",
-  "editorRevision": "720f620e8f8389b79b8392ea55545bbf907e0f68",
+  "qualifiedBase": "7c591e95efabc18e42b0c34554f2a3d10a6a5d98",
+  "editorRevision": "7c591e95efabc18e42b0c34554f2a3d10a6a5d98",
   "files": [
     {
       "path": "index.html",
@@ -5686,8 +5686,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/localFrameRequest.ts",
-      "sha256": "b3163ceb52c589b859a4405cd2f72e5e7b248afd3767ba5a6ffd22d5c4ead6c1",
-      "bytes": 8685
+      "sha256": "4a0d2024a90cf03e498559bb3dc6041b83f4bd555de9b5f54a30437142982a34",
+      "bytes": 10361
     },
     {
       "path": "src/lib/automation/generalImage/localFrameRunner.ts",
@@ -5766,8 +5766,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "da36c84f4d6e531d0d9c590801c3566ddc2f9dd37c92c1bed99bbc43523fb70a",
-      "bytes": 95459
+      "sha256": "9e2ac5d1bd4be941bec51378a262de192defb0db695cb3cc9a4c5a616d653578",
+      "bytes": 96554
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
