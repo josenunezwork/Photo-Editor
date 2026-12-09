@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a5dc4a9a0fc09d10576b4086448d16d4f2be44aa",
-  "editorRevision": "a5dc4a9a0fc09d10576b4086448d16d4f2be44aa",
+  "qualifiedBase": "50e471f0c35b805626dd5787eccb3333dfc59669",
+  "editorRevision": "50e471f0c35b805626dd5787eccb3333dfc59669",
   "files": [
     {
       "path": "index.html",
@@ -9940,6 +9940,11 @@
       "bytes": 1632
     },
     {
+      "path": "src/lib/segmentation/objectModelDownload.ts",
+      "sha256": "d4b7bf5f9fea0c86c4617ed872b1d792792e89e1fff991ca52aba1274258371f",
+      "bytes": 2095
+    },
+    {
       "path": "src/lib/segmentation/objectSegmentationPort.ts",
       "sha256": "db4b4b6fe5cf4194224a0efb2017ebb23465186189e7595f24f546ed445a1463",
       "bytes": 3555
@@ -11346,8 +11351,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
-      "sha256": "1423b9e29e58e449b3c1e8a630a6aadc379cf0d17e0a6943538c69230ba52146",
-      "bytes": 7848
+      "sha256": "5603e17ec844670637cd6a26fe52d868b234ded28d6e351189873776061fdbce",
+      "bytes": 8213
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushObject.ts",
@@ -11361,8 +11366,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
-      "sha256": "8d23759e76ac9dfee47eb21d8d9c0a174703ba4b0b04fe275bdc931e6c494709",
-      "bytes": 1971
+      "sha256": "c25da8ae1786f249ce1c4ca24fd974a71943f9e7d8e72670eb2329d35cd72cc4",
+      "bytes": 2121
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaHideCover.ts",
@@ -11386,8 +11391,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaState.ts",
-      "sha256": "07186c9487a1345eca4f0955fc8453a5f959cbfa34415a6251462485be0bea8e",
-      "bytes": 16821
+      "sha256": "950f7eb3871e3aa7a2eba6e8ce37d1c642a82718fbba868e40134ab9158e47f4",
+      "bytes": 18155
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaWording.ts",
@@ -14311,18 +14316,18 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts",
-      "sha256": "68532c1831eab6ae932d709b7773b9b4095505b1dec657002bc25ebe709c9440",
-      "bytes": 3242
+      "sha256": "ff5cdc587e0c11a306b6320d11866bbfd65debb72a8a816648afd45fa554de8d",
+      "bytes": 3578
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationClient.ts",
-      "sha256": "80fc6ccf58477852fa0728ad25783047ae47642af9ffe06484023675553a2ad8",
-      "bytes": 1863
+      "sha256": "3dd6c38d543d4c882df01a414eb6cf1ce347a9915396059bd25ee1014832e600",
+      "bytes": 2203
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
-      "sha256": "4c2419a6d05030821b3f0f64629f308e6ead76a1ff3b1af089932b72a3dd50b9",
-      "bytes": 8848
+      "sha256": "94eb5a36d2b29937c31ac30ef360d097cd953479ce28fd03b4eafd52f38440d9",
+      "bytes": 10949
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts",
@@ -17186,8 +17191,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "bbba95253b92b240e7628e706b3f1bf78611d9f502cc25b3d5c75cd64980f96d",
-      "bytes": 21912
+      "sha256": "efbd6a8acd6cb4d893b4677849bc085d3a4d259e82e45714a24926db4ac4e336",
+      "bytes": 22215
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -17226,8 +17231,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "20f57954a7a5a1a4d683f65e506c05bcc473042f2dcb510f50b1b609c55c60fb",
-      "bytes": 4283
+      "sha256": "f1ab685bd957ba1330edb3108b22cb4c8e31a94af41e090e8fa6371b412867d9",
+      "bytes": 4630
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -17268,6 +17273,11 @@
       "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
       "sha256": "bd2546a27fd7e408913736fa5927d91b5a58fe345f3ab1d0254d3114aaec7b44",
       "bytes": 916
+    },
+    {
+      "path": "src/ui/projects/catalogue-flow/useObjectModelDownload.ts",
+      "sha256": "4dc74117e30ee60c60f1218e935a5eab49cc2326efc8fa998c74c0e89d8d5c7c",
+      "bytes": 476
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookApply.ts",
