@@ -142,6 +142,7 @@ import {
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
+import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -568,6 +569,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         startContext?: 'blank-canvas' | null;
         transitionToken?: DocumentTransitionToken;
         initialSavedSelections?: readonly SavedSelection[];
+        /** What the document was opened from, so a display reset before its first checkpoint can rebuild it. */
+        reopenSource?: ContextReopenSource;
       },
     ) => {
       // A backing handle names a particular opened archive, not merely a tab.
@@ -579,6 +582,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
+      // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
+      if (options?.reopenSource) recordContextReopenSource(nextDocument, options.reopenSource);
     },
     [activeDocumentTabIdRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, setDocument],
   );
@@ -684,6 +689,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             dirty: false,
             savedProjectName: null,
             transitionToken,
+            reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
           });
         } catch (error) {
           publicationFailed = true;
@@ -1263,6 +1269,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         savedProjectName: null,
         startContext: 'blank-canvas',
         transitionToken,
+        reopenSource: { kind: 'blank', width: safeWidth, height: safeHeight, fill: [fillColor[0], fillColor[1], fillColor[2], fillColor[3]] },
       });
       showInstalledDocumentToast('Created new document', 'success');
     },
@@ -1310,7 +1317,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       : sample.document;
 
-    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
+    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
     showInstalledDocumentToast('Opened layered sample project', 'success');
 
     if (hasRemainder) {

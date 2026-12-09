@@ -103,7 +103,9 @@ import {
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
-import { restoreContextFromCheckpoint } from './contextRestoreApply';
+import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
+import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
+import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
@@ -2980,12 +2982,18 @@ export function CanvasView() {
       return undefined;
     }
 
+    // The three refs contextRestoreSettle.ts keeps consistent: who owns the cold
+    // pages, whether a restore is pending, and whether rendering is halted.
+    const contextRestoreRefs: ContextRestoreRefs<ResourceManager> = {
+      pending: contextRestorePendingRef, halted: renderHaltedRef, owner: contextResourceOwnerRef,
+    };
+
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
-      contextRestorePendingRef.current = true;
-      contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;
-      contextResourceOwnerRef.current?.suspendPaging();
+      // Halts, marks the restore pending and keeps the page owner right: a loss
+      // while a restore is pending never replaces it (contextRestoreSettle.ts).
+      noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
@@ -3015,6 +3023,52 @@ export function CanvasView() {
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
+    type ContextReopenCompositor = import('@/engine/Compositor').Compositor;
+    // Every await in the re-open is followed by these checks: the context it
+    // started on is still live and still halted under this restore, no tab
+    // change, draft or lease owns the stores, and the tab signature has not moved.
+    const contextReopenRequestFor = (
+      compositor: ContextReopenCompositor,
+    ): ContextReopenRequest<ResourceManagerSnapshot, ResourceManager, DocumentTabSession, PreparedContextReopen> => ({
+      readState: () => {
+        const editor = useEditorStore.getState();
+        return {
+          checkpoint: resourceCheckpointRef.current,
+          signature: resourceCheckpointSignature(documentTabsRef.current),
+          currentTabs: documentTabsRef.current,
+          currentActiveTabId: activeDocumentTabIdRef.current,
+          currentActiveDocument: editor.document,
+          currentActiveHistory: editor.history,
+          currentSavedSelections: editor.savedSelections,
+          tabTransitionActive: tabTransitionRef.current,
+          storeBusy: contextRestoreStoreBusy(editor, useDocumentTabsStore.getState()),
+        };
+      },
+      stillAllowed: () => compositorRef.current === compositor && !compositor.isContextLost()
+        && renderHaltedRef.current && contextRestorePendingRef.current,
+      resourceOwner: contextResourceOwnerRef.current,
+      target: {
+        restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
+        adoptPagedResources: (owner) => { owner.transferPagedResourcesTo(compositor.resources); noteContextPagesMoved(contextRestoreRefs, compositor.resources); },
+        clearRestoredResources: () => compositor.resources.disposeAll(),
+      },
+      reopenSourceRevision: (documentId) => contextReopenSourceFor(documentId)?.revision ?? null,
+      prepare: async (documentId) => {
+        const recorded = contextReopenSourceFor(documentId);
+        if (!recorded) throw new Error('No source was recorded for this document.');
+        return prepareContextReopen(recorded.source, { maxTextureSize: compositor.caps.maxTextureSize });
+      },
+      install: (prepared, document) => installPreparedReopen(prepared, document as EditorDocument, {
+        resources: compositor.resources,
+        uploadImageToLayer: (layerId, source) => compositor.uploadImageToLayer(layerId, source),
+        clearLayer: (layerId, color) => compositor.clearLayer(layerId, color),
+      }),
+      release: releasePreparedContextReopen,
+      publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+      captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+      publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+    });
+
     const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
       const compositor = new Compositor(canvas);
@@ -3031,7 +3085,7 @@ export function CanvasView() {
           resourceOwner: contextResourceOwnerRef.current,
           target: {
             restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
-            adoptPagedResources: (owner) => owner.transferPagedResourcesTo(compositor.resources),
+            adoptPagedResources: (owner) => { owner.transferPagedResourcesTo(compositor.resources); noteContextPagesMoved(contextRestoreRefs, compositor.resources); },
             clearRestoredResources: () => compositor.resources.disposeAll(),
           },
           currentSignature: resourceCheckpointSignature(documentTabsRef.current),
@@ -3047,21 +3101,28 @@ export function CanvasView() {
           publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
         });
         if (outcome.kind !== 'none') {
-          contextResourceOwnerRef.current = null;
           exactContextRestore = true;
           if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
         }
       }
-
-      renderHaltedRef.current = restoringContext && !exactContextRestore;
+      // Tabs no checkpoint covers yet (opened moments ago) are rebuilt from what
+      // they were opened from, when they are still exactly as opened. The context
+      // stays halted and the restore pending until that finishes or degrades.
+      const contextReopen = restoringContext && !exactContextRestore ? contextReopenRequestFor(compositor) : null;
+      const reopening = contextReopen !== null && contextReopenAvailable(contextReopen);
+      // A restore settles only on a live context: one lost again before its
+      // event arrives stays halted and pending, so the next restore retries.
+      // A re-open settles later, in settleReopen.
+      const restoreSettled = !restoringContext
+        || settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());
+      if (!restoringContext) renderHaltedRef.current = false;
       compositorRef.current = compositor;
 
-      if (!restoringContext || exactContextRestore) {
+      if (restoreSettled) {
         setEngineError(null);
-      } else {
+      } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
-      contextRestorePendingRef.current = false;
       const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
       const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
       setResourceBridge({
@@ -3180,6 +3241,27 @@ export function CanvasView() {
           return currentDocument ? compositor.runBenchmark(currentDocument, iterations) : null;
         },
       });
+      if (reopening && contextReopen) {
+        // Only this restore may settle it: a later loss, teardown or new context
+        // replaces compositorRef and the late result is dropped.
+        const settleReopen = (outcome: ContextReopenOutcome) => {
+          if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;
+          // Pending clears, and rendering resumes, only for a re-open on a live
+          // context. Anything else stays halted and pending (degraded), so a
+          // context lost again is retried by its next restore.
+          if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
+            dirtyRef.current = true;
+            setEngineError(null);
+            if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+          } else {
+            setEngineError(engineDegradedState());
+          }
+        };
+        void reopenContextFromSources(contextReopen).then(
+          settleReopen,
+          () => settleReopen({ kind: 'none', reason: 'reopen-failed' }),
+        );
+      }
     } catch (error) {
       compositorRef.current?.dispose();
       compositorRef.current = null;
@@ -5495,6 +5577,10 @@ export function CanvasView() {
               activeTabId: activeTabIdBeforeCapture,
               savedSelections: savedSelectionsBeforeCapture,
             };
+            // A covered document resumes from this checkpoint now, so its open source is no longer held.
+            const coveredDocumentIds = tabsBeforeCapture.flatMap((tab) => tab.session?.document ? [tab.session.document.id] : []);
+            forgetContextReopenSources(coveredDocumentIds);
+            pruneContextReopenSources(new Set(coveredDocumentIds));
             // Read by the context-loss proof to judge the cost of the early first checkpoint.
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
