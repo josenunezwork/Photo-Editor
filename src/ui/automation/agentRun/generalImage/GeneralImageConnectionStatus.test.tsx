@@ -5,7 +5,7 @@ import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
@@ -19,15 +19,19 @@ it('explains the optional engine and reports clipboard failure with a next step'
   vi.stubGlobal('navigator', { clipboard: { writeText } });
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
   expect(screen.getByText(COPY.absent)).toBeTruthy();
-  expect(screen.queryByText(COPY.command)).toBeNull();
-  expect(screen.queryByRole('button', { name: COPY.copy })).toBeNull();
+  expect(screen.getByText(COPY.fixIt)).toBeTruthy();
+  expect(screen.getAllByText(COPY.command)).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  // The setup panel shows the same command, so the Fix it row steps aside rather than repeat it.
+  expect(screen.queryByText(COPY.fixIt)).toBeNull();
+  expect(screen.getAllByText(COPY.command)).toHaveLength(1);
   expect(screen.getByText(COPY.setup)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
   expect(await screen.findByText(COPY.copyFailed)).toBeTruthy();
   expect(writeText).toHaveBeenCalledExactlyOnceWith(COPY.command);
   fireEvent.click(screen.getByRole('button', { name: COPY.hideSetup }));
-  expect(screen.queryByText(COPY.command)).toBeNull();
+  expect(screen.queryByText(COPY.setup)).toBeNull();
+  expect(screen.getByText(COPY.fixIt)).toBeTruthy();
 });
 
 it('opens complete setup directly when Ask requests it', () => {
@@ -98,16 +102,16 @@ it('keeps the replay label visible while working', () => {
 
 const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boolean, readonly string[]])[] = [
   ['checking', { phase: 'checking', worker: null }, false, []],
-  ['absent', { phase: 'absent', worker: null }, false, [COPY.showSetup]],
+  ['absent', { phase: 'absent', worker: null }, false, [COPY.copy, COPY.showSetup]],
   ['origin-refused', { phase: 'origin-refused', worker: null }, false, [COPY.copyRestart, COPY.checkAgain]],
-  ['proof-required', { phase: 'proof-required', worker: null }, false, []],
-  ['found', { phase: 'found', worker: null }, false, [COPY.connect]],
-  ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.showSetup]],
-  ['runtime-unavailable', { phase: 'connected', worker: { ...candidateFixtureStatus, runtime: 'unavailable' } }, false, [COPY.showSetup]],
+  ['proof-required', { phase: 'proof-required', worker: null }, false, [COPY.copyRestart]],
+  ['found', { phase: 'found', worker: null }, false, [COPY.connect, COPY.copyDoctor]],
+  ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.copyDoctor, COPY.showSetup]],
+  ['runtime-unavailable', { phase: 'connected', worker: { ...candidateFixtureStatus, runtime: 'unavailable' } }, false, [COPY.copyDoctor, COPY.showSetup]],
   ['connected', { phase: 'connected', worker: candidateFixtureStatus }, false, []],
   ['working', { phase: 'connected', worker: candidateFixtureStatus }, true, []],
-  ['interrupted', { phase: 'interrupted', worker: null }, true, [COPY.checkAgain]],
-  ['capacity', { phase: 'capacity', worker: null }, true, [COPY.checkAgain]],
+  ['interrupted', { phase: 'interrupted', worker: null }, true, [COPY.copyRestart, COPY.checkAgain]],
+  ['capacity', { phase: 'capacity', worker: null }, true, [COPY.copyRestart, COPY.checkAgain]],
   ['replay', { phase: 'connected', worker: { ...candidateFixtureStatus, workerId: 'replay-engine', providerReady: false } }, true, []],
 ];
 it('covers every engine state with one sentence and its next step', () => {
@@ -137,17 +141,20 @@ it('does not discover on an inactive indicator, focus, or a closed-panel timer',
   expect(generalImageConnection.discover).not.toHaveBeenCalled();
 });
 
-it('checks once when the panel opens and leaves an absent engine alone until Check', async () => {
+it('checks once when the panel opens, re-checks an absent engine on focus with a debounce, and never polls it', async () => {
   vi.useFakeTimers();
   render(<GeneralImageConnectionStatus working={false} onConnected={vi.fn()} />);
   expect(generalImageConnection.discover).toHaveBeenCalledOnce();
   fireEvent.focus(window);
-  act(() => vi.advanceTimersByTime(60_000));
-  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
-  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain })); });
   expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
+  fireEvent.focus(window);
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain })); });
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(3);
   expect(screen.getByText(COPY.absent)).toBeTruthy();
 });
 
@@ -262,7 +269,7 @@ it('uses consistent Title Case labels and a stable header badge width across pro
 
 it('names the localhost mismatch and links to the same page on the engine address', () => {
   absent.phase = 'proof-required'; absent.worker = null;
-  vi.stubGlobal('location', { hostname: 'localhost', protocol: 'http:', port: '5000', pathname: '/app/', search: '?p=1', hash: '#project-hub' });
+  vi.stubGlobal('location', { origin: 'http://localhost:5000', hostname: 'localhost', protocol: 'http:', port: '5000', pathname: '/app/', search: '?p=1', hash: '#project-hub' });
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
   expect(screen.getByText(/open on localhost, but the engine connects through 127\.0\.0\.1/u)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Open this page on 127.0.0.1' }).getAttribute('href')).toBe('http://127.0.0.1:5000/app/?p=1#project-hub');
@@ -270,8 +277,54 @@ it('names the localhost mismatch and links to the same page on the engine addres
 
 it('shows no host hint when the page is already on the engine address', () => {
   absent.phase = 'proof-required'; absent.worker = null;
-  vi.stubGlobal('location', { hostname: '127.0.0.1', protocol: 'http:', port: '5000', pathname: '/', search: '', hash: '' });
+  vi.stubGlobal('location', { origin: 'http://127.0.0.1:5000', hostname: '127.0.0.1', protocol: 'http:', port: '5000', pathname: '/', search: '', hash: '' });
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.getByText(COPY.proofRequired)).toBeTruthy();
+});
+
+it.each(['absent', 'found', 'proof-required', 'origin-refused', 'capacity'] as const)('re-checks a %s engine when the window regains focus while shown', phase => {
+  vi.useFakeTimers();
+  absent.phase = phase;
+  render(<GeneralImageConnectionStatus working={false} onConnected={vi.fn()} />);
+  const before = vi.mocked(generalImageConnection.discover).mock.calls.length;
+  fireEvent.focus(window);
+  expect(generalImageConnection.discover).toHaveBeenCalledTimes(before + 1);
+});
+
+it('re-checks a few seconds after a command is copied', async () => {
+  vi.useFakeTimers();
+  const writeText = vi.fn(async (_text: string) => undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
+  expect(generalImageConnection.discover).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.copy })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(COPY.command);
+  expect(screen.getByText(COPY.copied)).toBeTruthy();
+  act(() => vi.advanceTimersByTime(ENGINE_RECHECK_AFTER_COPY_MS - 1));
+  expect(generalImageConnection.discover).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(generalImageConnection.discover).toHaveBeenCalledOnce();
+});
+
+it('offers one Fix it command in every state that is not ready, the project dialog included', () => {
+  const commands: Record<'start' | 'restart' | 'doctor', string> = { start: COPY.command, restart: COPY.command, doctor: COPY.doctorCommand };
+  for (const [state, connection, working] of STATES) {
+    const kind = ENGINE_FIX_COMMANDS[state];
+    const ready = state === 'connected' || state === 'working' || state === 'checking' || state === 'replay';
+    expect(kind === undefined).toBe(ready);
+    for (const variant of ['inline', 'project'] as const) {
+      absent.phase = connection.phase; absent.worker = connection.worker;
+      const { container, unmount } = render(<GeneralImageConnectionStatus variant={variant} active={false} working={working} onConnected={vi.fn()} />);
+      const rows = container.querySelectorAll('[data-engine-fix]');
+      // origin-refused always shows its restart command in the open setup panel instead.
+      const visible = state === 'origin-refused' ? container.querySelector('[data-engine-setup]') : rows[0];
+      if (kind === undefined) expect(rows).toHaveLength(0);
+      else {
+        expect(rows.length).toBeLessThanOrEqual(1);
+        expect(visible?.textContent).toContain(commands[kind]);
+      }
+      unmount();
+    }
+  }
 });
