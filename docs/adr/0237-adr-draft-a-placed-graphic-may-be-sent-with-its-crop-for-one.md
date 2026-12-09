@@ -32,7 +32,7 @@ was refused by the protocol, so a removal or repair could never carry one.
 - **Pixel lock.** The service writes the reply only inside the outline, refuses a reply whose ink spills past it
   (charged, discarded), and the existing runtime lock and the source hook each re-check that nothing outside the
   outline changed.
-- **Switch.** *Amended 2026-12-08 by `draft-graphicon.md`: the step is now on unless a task is created with
+- **Switch.** *Amended 2026-12-08 by `0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md`: the step is now on unless a task is created with
   `paidGraphicPrint: false`.* As first decided: the step is off unless a task is created with `paidGraphicPrint`;
   nothing in the app sets it, so a graphic is placed on the device and nothing is sent.
 - **Retry.** After a rejected reply the step asks once more, then keeps the on-device placement. For that, a task

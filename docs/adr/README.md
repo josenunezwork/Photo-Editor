@@ -253,3 +253,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0244 | [Draft ADR: the source mark clean runs in each parallel Prepare slot's child](0244-draft-adr-the-source-mark-clean-runs-in-each-parallel.md) |
 | 0245 | [Draft: the automatic Gemini route gets the Gemini ceiling](0245-draft-the-automatic-gemini-route-gets-the-gemini-ceiling.md) |
 | 0246 | [Draft ADR: the context-loss checkpoint keeps RGBA16F colour as half bits](0246-draft-adr-the-context-loss-checkpoint-keeps-rgba16f-colour.md) |
+| 0247 | [ADR — Draft: The paid graphic print is on by default; only a turn that can send a graphic declares its retry](0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md) |

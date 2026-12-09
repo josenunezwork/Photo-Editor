@@ -1,4 +1,4 @@
-# ADR — Draft: The paid graphic print is on by default; only a turn that can send a graphic declares its retry
+# ADR 0247 — ADR — Draft: The paid graphic print is on by default; only a turn that can send a graphic declares its retry
 
 Decided by the owner, 2026-12-08 ("turn it on by default and film it", about the paid print of a placed graphic).
 Written by the graphicon lane (Claude Fable 5.2). Amends ADR 0237 (the switch) and builds on ADRs 0239, 0240 and
