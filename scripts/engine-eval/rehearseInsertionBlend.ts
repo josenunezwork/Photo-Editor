@@ -1370,6 +1370,19 @@ export async function replayDefaultRoute(
 }
 
 // ── 6. Replay Dispatch and Legacy Cases ────────────────────────────────────────
+/**
+ * The rehearsal's native Keep. The product's Keep (layerProgramFlow and the canvas host) hands the retained
+ * operation's `productInterior` to the publication so the unmixed rim is restored; without it the bank scores a
+ * Keep a person never gets (preview and Keep differed on 17 of 40 ground-composite cases).
+ */
+export function renderRehearsalKeep(
+  source: RgbaImage,
+  retained: ReturnType<typeof buildLayerProgramOperationRaster>,
+  allowed: Uint8Array,
+) {
+  return renderLayerProgramPublication(source, retained.programSteps!, allowed, retained.productInterior);
+}
+
 async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route, inspectPrefix?: string) {
   if (route === perspective) return replayPerspective(item, packet, size, assetSize, inspectPrefix);
   if (route === 'ask-default' || route === 'catalogue-default') {
@@ -1461,7 +1474,7 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
         : undefined,
     });
     const retained = buildLayerProgramOperationRaster(draft);
-    const publication = renderLayerProgramPublication(source, retained.programSteps!, allowed);
+    const publication = renderRehearsalKeep(source, retained, allowed);
     const preview = score(source, draft.raster, truth, masks);
     const native = score(source, publication.after, truth, masks);
     const previewSha256 = digest(draft.raster.data);
