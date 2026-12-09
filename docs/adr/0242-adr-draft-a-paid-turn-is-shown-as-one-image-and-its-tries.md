@@ -69,3 +69,14 @@ The second review found four gaps that must close before any extra call slot is 
   the test's marked-area plan sends the whole photo.
 - **Leaving the photo is not shown as a failure.** The result line reads "Nothing was changed. The whole photo was
   not sent." in place of the general "could not make this change" line.
+
+## Round five
+
+- **The stop takes only its own choices.** A typed answer, or the original request sent as one, is not accepted there;
+  the panel shows no answer box at the stop, and the one hold line sits beside "Send the whole photo" alone.
+- **A whole-photo call the engine's per-image limit can never cover is not offered.** The browser mirrors the Gemini
+  service's whole-photo minimum (a test pins the mirror to the service's own constants). Below it the turn asks for no
+  larger hold, reserves nothing and sends nothing. Before, the stop asked the person to agree to a hold the service
+  then refused unsent.
+- **When a limit alone kept the whole photo from being sent, the result line says so and how to allow it**: the
+  engine's per-image limit, or this request's image limit, with both amounts.

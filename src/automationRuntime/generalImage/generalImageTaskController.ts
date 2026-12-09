@@ -1478,6 +1478,8 @@ export function createGeneralImageTaskController(
           await begin();
           return;
         }
+        // Nothing typed answers this stop: only its own choices do, so no other words agree to the larger hold.
+        return;
       }
       // The answer control shows the service's per-call hold.
       agreeServiceHold();

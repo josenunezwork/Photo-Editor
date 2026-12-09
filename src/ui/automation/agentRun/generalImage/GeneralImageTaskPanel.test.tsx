@@ -173,6 +173,27 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.start).not.toHaveBeenCalled();
   });
 
+  it('takes only its own choices at the whole-photo stop, with the hold beside the send alone', async () => {
+    const options = [PIXEL_LOCK_COPY.wholePhotoHoldOption, PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption];
+    const view = { ...idle, taskId: 'task', phase: 'needs-input' as const, goal: 'Generate an apple here', question: { text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline, detail: PIXEL_LOCK_COPY.wholePhotoHoldBody, options }, summary: '', unmet: [] };
+    const task = controller(view);
+    await pairTask(task, 'Generate an apple here', serviceWorker);
+    await waitFor(() => expect(screen.getByRole('button', { name: PIXEL_LOCK_COPY.wholePhotoHoldOption })).toBeTruthy());
+    // No way to type an answer or to send the original words as one.
+    expect(screen.queryByRole('button', { name: RECOVERY_COPY.useOriginal })).toBeNull();
+    expect(screen.queryByText(RECOVERY_COPY.draftMeaning)).toBeNull();
+    expect(screen.queryByLabelText(COPY.answer)).toBeNull();
+    // The one paid line sits in the send's row; the choice that sends nothing carries none.
+    const send = document.querySelector('[data-general-image-whole-photo-stop="send"]')!;
+    const noSend = document.querySelector('[data-general-image-whole-photo-stop="no-send"]')!;
+    expect(send.textContent).toMatch(/Send the whole photo.*held/u);
+    expect(noSend.textContent).toBe(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption);
+    expect(send.textContent!.match(/ held/gu)).toHaveLength(1);
+    expect(send.closest('section')!.textContent!.endsWith(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption }));
+    await waitFor(() => expect(task.answer).toHaveBeenCalledWith(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption));
+  });
+
   it('fills the submitted request as an answer draft without answering or changing task authority', async () => {
     const view = { ...idle, taskId: 'task', phase: 'needs-input' as const, goal: 'Keep the blue lettering', question: { text: 'Which lettering should stay?', options: [] }, summary: 'Waiting for direction', unmet: ['Lettering is unclear'] };
     const task = controller(view);
@@ -1039,7 +1060,8 @@ describe('GeneralImageTaskPanel', () => {
     ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
     ['expired', 'expired', RESULT_COPY.timeExpired],
     ['unsupported', 'planner-unsupported', RESULT_COPY.unsupportedWithoutImageService],
-    ['unsupported with the image service', 'planner-unsupported', RESULT_COPY.unsupported],
+    // The fixture's engine allows $0.25 per image, below what a whole-photo call needs: the line says so.
+    ['unsupported with the image service', 'planner-unsupported', PIXEL_LOCK_COPY.wholePhotoEngineLimit('$1.50', '$0.25')],
   ] as const)('explains a %s request above Details', async (label, terminalReason, cause) => {
     const phase = label === 'unsupported with the image service' ? 'unsupported' : label;
     const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });

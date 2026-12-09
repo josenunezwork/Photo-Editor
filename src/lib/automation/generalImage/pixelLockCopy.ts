@@ -12,6 +12,8 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   wholePhotoHoldKeepOption: 'Keep the marked-area result',
   wholePhotoHoldLeaveOption: 'Leave the photo as it is',
   wholePhotoHoldKeptNote: 'This is what the marked area alone could do. The whole photo was not sent.',
+  wholePhotoEngineLimit: (needed: string, allowed: string) => `The engine could not make this change. Sending the whole photo was not possible: the image service needs up to ${needed} held for it, and this engine allows ${allowed} per image. To allow it, restart the engine with a per-image limit of at least ${needed}.`,
+  wholePhotoImageLimit: (needed: string, limit: string) => `The engine could not make this change. Sending the whole photo was not possible: it needs up to ${needed} held, and this request’s image limit is ${limit}. To allow it, choose Change the Request and set the image limit to at least ${needed}.`,
   wholePhotoHoldLeftNote: 'Nothing was changed. The whole photo was not sent.',
   showAreaBody: 'I couldn’t isolate that area cleanly on my own. Click or brush the area you want changed — everything outside stays untouched.',
   showAreaWholePhotoOption: 'Let the image model change the whole photo',

@@ -18,7 +18,8 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
-import { regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
+import { wholePhotoHoldStopChoice } from './generalImageProgramTask';
+import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from './imageRouteAvailability';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
@@ -71,8 +72,13 @@ vi.mock('./imageRouteAvailability', async importOriginal => {
   return { ...actual, regionalImageDisclosedHoldMicros };
 });
 
+/**
+ * A recipient whose whole-photo minimum the browser does not know (lite-first routing), so a fixture ceiling below the
+ * usual $1.50 minimum still plans whole-photo calls; a plain Gemini recipient that low is never offered one.
+ */
+const LOW_CEILING_REVISION = 'gemini-image-jpeg-v4-route-lite-first-v1';
 /** `area`: the person marked an area. `removal`: the plan asks for a crop-only removal call instead of a whole-photo one. */
-function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMicros: number, hold = REGIONAL, area = true, revision = 'gemini-image-jpeg-v4', removal = false, draftFirst = false) {
+function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMicros: number, hold = REGIONAL, area = true, revision = hold < WHOLE ? LOW_CEILING_REVISION : 'gemini-image-jpeg-v4', removal = false, draftFirst = false) {
   let edits = 0;
   const heldAtSend: number[] = [];
   let snapshot = (): { imageHeldMicros?: number } => ({});
@@ -353,6 +359,25 @@ describe('more than one paid image call in a turn', () => {
     }
   });
 
+  it('a Gemini recipient whose per-image ceiling is below the whole-photo minimum is never asked for one: no stop, nothing reserved or sent', async () => {
+    const service = (executionRevision: string, provider = 'gemini') => ({ provider, model: 'm', maxCostMicrosPerCall: 500_000, executionRevision });
+    expect(wholePhotoMinimumHoldMicros(service('gemini-image-jpeg-v4-nb3-v2'))).toBe(1_500_000);
+    expect(wholePhotoMinimumHoldMicros(service('gemini-image-jpeg-v4-lite-v1'))).toBe(300_000);
+    expect(wholePhotoMinimumHoldMicros(service('gemini-image-jpeg-v4-route-lite-first-v1'))).toBeNull();
+    expect(wholePhotoMinimumHoldMicros(service('x', 'openai'))).toBeNull();
+    const f = makeFixture(ONE, 2_000_000, 500_000, true, 'gemini-image-jpeg-v4');
+    try {
+      await f.start(false);
+      const ended = f.controller.getSnapshot();
+      expect(ended.question).toBeNull();
+      expect(ended).toMatchObject({ imageCostMicros: 0, imageHeldMicros: 0 });
+      expect(['unsupported', 'failed', 'partial']).toContain(ended.phase);
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
   it('leaving the photo at the whole-photo stop ends the turn cleanly, sends nothing and agrees to no larger hold', async () => {
     const f = makeFixture(ONE, 2_000_000, WHOLE);
     try {
@@ -368,6 +393,78 @@ describe('more than one paid image call in a turn', () => {
     } finally {
       f.controller.dispose();
     }
+  });
+
+  it('a correction after leaving the photo stops again: the no agreed to no larger hold', async () => {
+    const f = makeFixture(ONE, 2_000_000, WHOLE);
+    try {
+      await f.start(false);
+      await f.controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption);
+      expect(f.controller.getSnapshot().phase).toBe('unsupported');
+      // Same task, same marked area: only the stop's own yes lets the whole photo go.
+      const plan = vi.mocked(f.worker.propose).getMockImplementation()!;
+      vi.mocked(f.worker.propose).mockImplementation(async (request, signal) => request.layerProgram?.mode !== 'diff' ? plan(request, signal)
+        : generalImageTestTurn(request, {
+          kind: 'layer-program-diff', queries: [], removeLayerIds: ['l-1'], reframe: null, keepReframe: true, upsertPost: [], summary: 'Paid edit, redder',
+          intent: [{ id: 'int-2', say: PROMPT, layerId: 'l-2' }],
+          upsertPre: [{ id: 'l-2', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: `${PROMPT} Deeper red.`, refs: [] } }, detail: 'none' }],
+        }));
+      expect(f.controller.steer('Generate a deeper red apple here')).toBe('started');
+      await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe('needs-input'));
+      expect(f.controller.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+      expect(f.controller.getSnapshot()).toMatchObject({ imageCostMicros: 0, imageHeldMicros: 0 });
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('nothing typed answers the whole-photo stop: only its own choices do', async () => {
+    const f = makeFixture(ONE, 2_000_000, WHOLE);
+    try {
+      await f.start(false);
+      const stopped = f.controller.getSnapshot();
+      for (const typed of ['yes', 'Send it', PIXEL_LOCK_COPY.wholePhotoHoldOption.toLowerCase(), PIXEL_LOCK_COPY.wholePhotoHoldKeepOption]) {
+        await f.controller.answer(typed);
+        expect(f.controller.getSnapshot()).toMatchObject({ phase: 'needs-input', question: stopped.question, imageHeldMicros: 0 });
+      }
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+      // The stop is still live: its own yes sends.
+      await f.controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  describe('the second choice at the whole-photo stop', () => {
+    // No natural turn of the fixture reaches the stop holding a draft (see the next test), so the choice is built directly.
+    it('keeps the held draft by its id and does not end the turn as left', async () => {
+      const deliver = vi.fn(async () => true), leave = vi.fn();
+      const choice = wholePhotoHoldStopChoice('candidate-7', { current: () => true, deliver, leave });
+      expect(choice.options).toEqual([PIXEL_LOCK_COPY.wholePhotoHoldOption, PIXEL_LOCK_COPY.wholePhotoHoldKeepOption]);
+      await choice.end();
+      expect(deliver).toHaveBeenCalledExactlyOnceWith('candidate-7', PIXEL_LOCK_COPY.wholePhotoHoldKeptNote);
+      expect(leave).not.toHaveBeenCalled();
+    });
+    it('falls through to leaving the photo when the draft cannot be delivered', async () => {
+      const deliver = vi.fn(async () => false), leave = vi.fn();
+      await wholePhotoHoldStopChoice('candidate-7', { current: () => true, deliver, leave }).end();
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(leave).toHaveBeenCalledExactlyOnceWith(PIXEL_LOCK_COPY.wholePhotoHoldLeftNote);
+    });
+    it('offers Leave, and delivers nothing, when no draft is held; a superseded run does neither', async () => {
+      const deliver = vi.fn(async () => true), leave = vi.fn();
+      const none = wholePhotoHoldStopChoice(null, { current: () => true, deliver, leave });
+      expect(none.options).toEqual([PIXEL_LOCK_COPY.wholePhotoHoldOption, PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption]);
+      await none.end();
+      expect(deliver).not.toHaveBeenCalled();
+      expect(leave).toHaveBeenCalledExactlyOnceWith(PIXEL_LOCK_COPY.wholePhotoHoldLeftNote);
+      leave.mockClear();
+      await wholePhotoHoldStopChoice('candidate-7', { current: () => false, deliver, leave }).end();
+      expect(deliver).not.toHaveBeenCalled();
+      expect(leave).not.toHaveBeenCalled();
+    });
   });
 
   it('a turn that drafted on device and whose repair asks for the whole photo keeps its draft: no stop, nothing sent', async () => {

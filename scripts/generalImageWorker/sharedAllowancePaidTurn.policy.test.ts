@@ -8,6 +8,8 @@ import { createGeneralImageSpendLedger } from '@/automationRuntime/generalImage/
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS, GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
+import { GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_LITE_REVISION_SUFFIX, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_ROUTED_REVISION_SUFFIX } from './geminiImageService';
 import { createInMemoryImageReservationLedger, type ImageReservationLedger } from './imageReservationLedger';
 
 const HOLD = 200_000;
@@ -40,6 +42,14 @@ function task(workerLedger: ImageReservationLedger, taskId: string, sent: string
   }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels });
   return { spend, dispatch };
 }
+
+it('the browser reads the same whole-photo minimums the Gemini service enforces', () => {
+  const service = (executionRevision: string) => ({ provider: 'gemini', model: 'm', maxCostMicrosPerCall: 1, executionRevision });
+  expect(GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS).toBe(GEMINI_IMAGE_MIN_RESERVATION_MICROS);
+  expect(GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS).toBe(GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS);
+  expect(wholePhotoMinimumHoldMicros(service(`gemini-image-jpeg-v4${GEMINI_IMAGE_LITE_REVISION_SUFFIX}`))).toBe(GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS);
+  expect(wholePhotoMinimumHoldMicros(service(`gemini-image-jpeg-v4${GEMINI_ROUTED_REVISION_SUFFIX}`))).toBeNull();
+});
 
 describe('an extra paid call on an allowance shared with a sibling task', () => {
   it.each([

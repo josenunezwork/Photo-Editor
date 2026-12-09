@@ -134,7 +134,7 @@ import {
 import {
   generalImageDeliveryStaticIneligibility,
 } from './generalImageBestEffortDelivery';
-import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros } from './imageRouteAvailability';
+import { isGemini2KRevision, isGeminiAutoSizeRevision, REGIONAL_2K_RESERVATION_MICROS, regionalImageCallCeilingMicros, wholePhotoCallFitsServiceCeiling } from './imageRouteAvailability';
 import {
   decodeGeneralImagePixels,
   encodeGeneralImagePixels,
@@ -813,6 +813,27 @@ export function requestsRemovalRepair(text: string): boolean {
     || /^(?:clean\s+up|fix|tidy\s+up)\s+(?:the\s+)?(?:removal|removed\s+area|leftovers?|residue|remnants?|traces?)(?:\s+(?:left\s+)?(?:behind|from\s+the\s+removal))?$/iu.test(request);
 }
 
+/**
+ * The whole-photo stop's choices and what its second one does. The second choice never sends: it keeps the draft the
+ * task still holds, by that draft's id, or leaves the photo when there is none or the draft cannot be delivered.
+ */
+export function wholePhotoHoldStopChoice(draftId: string | null, io: Readonly<{
+  current: () => boolean;
+  deliver: (candidateId: string, text: string) => Promise<boolean>;
+  leave: (text: string) => void;
+}>): Readonly<{ options: readonly string[]; end: () => Promise<void> }> {
+  return Object.freeze({
+    options: Object.freeze([PIXEL_LOCK_COPY.wholePhotoHoldOption,
+      draftId !== null ? PIXEL_LOCK_COPY.wholePhotoHoldKeepOption : PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption]),
+    end: async () => {
+      if (!io.current()) return;
+      if (draftId !== null && await io.deliver(draftId, PIXEL_LOCK_COPY.wholePhotoHoldKeptNote)) return;
+      if (!io.current()) return;
+      io.leave(PIXEL_LOCK_COPY.wholePhotoHoldLeftNote);
+    },
+  });
+}
+
 function explicitlyRequestsImageSynthesis(goal: string): boolean {
   // Read only the person's instruction. A prompt or layer invented by the planner has no admission authority.
   return /^\s*(?:please\s+)?(?:generate|synthesize|outpaint)\b/iu.test(goal)
@@ -1339,7 +1360,10 @@ export function createGeneralImageProgramTask<RequestToken>(
       captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
     );
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
-    const canUseConfiguredImageService = status.imageService !== null && ports.imageServiceCapacity();
+    // A per-call ceiling below the service's whole-photo minimum can never send one: it is not offered, so the turn
+    // neither asks the person to agree to a hold the worker would refuse nor reserves anything for it.
+    const canUseConfiguredImageService = status.imageService !== null && wholePhotoCallFitsServiceCeiling(status.imageService)
+      && ports.imageServiceCapacity();
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
@@ -1410,6 +1434,9 @@ export function createGeneralImageProgramTask<RequestToken>(
       const serviceCeiling = cropOnly
         ? stepUp2K ? REGIONAL_2K_RESERVATION_MICROS : Math.min(regionalCeiling(), feasibilityOverrideCeiling ?? Infinity)
         : configuredCeiling;
+      if (!cropOnly && activeImageService && !wholePhotoCallFitsServiceCeiling(activeImageService)) {
+        throw new SourceUnavailableError('source:generative', 'The whole photo cannot be sent within the engine’s per-image limit.');
+      }
       const shownFirstHold = ports.spend.turnSlots();
       if (!cropOnly && activeImageService && shownFirstHold.firstFree && shownFirstHold.firstHoldMicros !== null
         && serviceCeiling > shownFirstHold.firstHoldMicros && ports.imageServiceCapacity(true)) {
@@ -2855,6 +2882,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (error instanceof WholePhotoHoldConsentRequiredError) {
         // Any draft this task still holds (from this run or an earlier run of the turn) stays keepable at the stop.
         const draftAtStop = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision).find(candidate => drafts.has(candidate.pixels)) ?? null;
+        const stopChoice = wholePhotoHoldStopChoice(draftAtStop?.id ?? null, {
+          current,
+          deliver: (candidateId, text) => deliverRetainedDraft('needs-input', undefined, null, { candidateId, text }),
+          leave: text => ports.fail(runEpoch, 'needs-input', text, 'unsupported'),
+        });
         ports.lifecycle.running = false;
         ports.journal('question', PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
         ports.set({
@@ -2863,18 +2895,10 @@ export function createGeneralImageProgramTask<RequestToken>(
           question: Object.freeze({
             text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline,
             detail: PIXEL_LOCK_COPY.wholePhotoHoldBody,
-            // The second choice never sends: it keeps a draft the turn already made, or leaves the photo.
-            options: Object.freeze([PIXEL_LOCK_COPY.wholePhotoHoldOption,
-              draftAtStop ? PIXEL_LOCK_COPY.wholePhotoHoldKeepOption : PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption]),
+            options: stopChoice.options,
           }),
         });
-        ports.setWholePhotoHoldStop(async () => {
-          if (!current()) return;
-          if (draftAtStop && await deliverRetainedDraft('needs-input', undefined, null,
-            { candidateId: draftAtStop.id, text: PIXEL_LOCK_COPY.wholePhotoHoldKeptNote })) return;
-          if (!current()) return;
-          ports.fail(runEpoch, 'needs-input', PIXEL_LOCK_COPY.wholePhotoHoldLeftNote, 'unsupported');
-        });
+        ports.setWholePhotoHoldStop(stopChoice.end);
         return;
       }
       if (repairStarted || (latestCandidate && !(error instanceof WholePhotoScopeRequiredError))) {
