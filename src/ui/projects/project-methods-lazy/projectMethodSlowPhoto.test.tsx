@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import type { ProjectMethodPoolProgress } from '@/lib/automation/project/jobs/projectMethodBatchPool';
+import { projectMethodWorkerRetryNote, type ProjectMethodPoolProgress } from '@/lib/automation/project/jobs/projectMethodBatchPool';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import * as snapshots from '@/lib/library/projectDocuments';
@@ -20,6 +20,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
   useAutomationJobCoordinator: () => ({ requestJobControl }),
 }));
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+const savedEvents = vi.hoisted(() => ({ value: [] as unknown[] }));
 const readMethodCandidate = vi.hoisted(() => vi.fn(async () => null));
 const ports = vi.hoisted(() => { const single = { estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
@@ -27,6 +28,7 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
   listItemsSince: async (_id: string, from: number, to: number) => ({ items: items.value.slice(from, to), corruptCount: 0 }),
   readMethodCandidate,
   readProjectMethodMarkSetJson: async () => null,
+  listEvents: async () => ({ events: savedEvents.value, corruptCount: 0 }),
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: vi.fn(), undoProjectMethodResult: vi.fn(),
   reconcileProjectMethodKeep: vi.fn(), reconcileProjectMethodUndo: vi.fn() }));
@@ -76,6 +78,7 @@ beforeEach(async () => {
   requestJobControl.mockReset().mockResolvedValue({ status: 'updated' });
   readMethodCandidate.mockClear();
   poolProgress.mockReset().mockReturnValue(null);
+  savedEvents.value = [];
   items.value = [{ jobId: 'job', ordinal: 0, attachmentId: 'm:0', documentRefId: 'a', status: 'succeeded', startedAt: 1, endedAt: 2,
     exportCount: 0, skipReason: null, methodResult: {} }];
 });
@@ -91,7 +94,7 @@ afterEach(() => {
 const NOW = 100_000;
 
 it('names the photo that has been in a worker longest, only once that passes the threshold', () => {
-  const progress = (startedAt: number[]): ProjectMethodPoolProgress => ({ retried: 1, pending: startedAt.map((at, ordinal) => ({ ordinal, startedAt: at })) });
+  const progress = (startedAt: number[]): ProjectMethodPoolProgress => ({ retried: 1, retriedOrdinals: [0], pending: startedAt.map((at, ordinal) => ({ ordinal, startedAt: at })) });
   expect(projectMethodRunWorkerStatus(null, NOW)).toEqual({ slowOrdinal: null, retried: 0 });
   expect(projectMethodRunWorkerStatus(progress([NOW - SLOW_PHOTO_MS]), NOW)).toEqual({ slowOrdinal: null, retried: 1 });
   expect(projectMethodRunWorkerStatus(progress([NOW - 2_000, NOW - SLOW_PHOTO_MS - 1]), NOW)).toEqual({ slowOrdinal: 1, retried: 1 });
@@ -102,7 +105,7 @@ it('says which photo the run is still working on after 15 seconds, and drops it 
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
   try {
     vi.setSystemTime(NOW);
-    poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 0, pending: [{ ordinal: 1, startedAt: NOW - 10_000 }] } : null);
+    poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 0, retriedOrdinals: [], pending: [{ ordinal: 1, startedAt: NOW - 10_000 }] } : null);
     renderReview(job());
     const status = () => screen.getAllByRole('status').map(node => node.textContent).join('|');
     await act(async () => undefined);
@@ -111,20 +114,35 @@ it('says which photo the run is still working on after 15 seconds, and drops it 
     await act(async () => { vi.advanceTimersByTime(6 * SLOW_PHOTO_POLL_MS); });
     expect(status()).toContain(`${COPY.preparing(1, 3)}. ${CONTROL_COPY.stillWorking('Photo b')}`);
 
-    poolProgress.mockReturnValue({ retried: 0, pending: [] });
+    poolProgress.mockReturnValue({ retried: 0, retriedOrdinals: [], pending: [] });
     await act(async () => { vi.advanceTimersByTime(SLOW_PHOTO_POLL_MS); });
     expect(status()).not.toContain(CONTROL_COPY.stillWorking('Photo b'));
   } finally { vi.useRealTimers(); }
 });
 
 it('shows how many photos needed another worker in the live run', async () => {
-  poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 2, pending: [] } : null);
+  poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 2, retriedOrdinals: [0, 2], pending: [] } : null);
+  renderReview(job());
+  expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
+});
+
+it('shows the saved retry count in a tab that is not running the job, as after a reload', async () => {
+  const note = (sequence: number, message: string) => ({ jobId: 'job', sequence, createdAt: 1, payload: { type: 'info', message } });
+  savedEvents.value = [note(1, projectMethodWorkerRetryNote(0)), note(2, 'It continued on its own.'), note(3, projectMethodWorkerRetryNote(2)),
+    note(4, projectMethodWorkerRetryNote(0))];
+  renderReview(job());
+  expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
+});
+
+it('counts a photo once when it is both saved and in the running tab', async () => {
+  savedEvents.value = [{ jobId: 'job', sequence: 1, createdAt: 1, payload: { type: 'info', message: projectMethodWorkerRetryNote(2) } }];
+  poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 2, retriedOrdinals: [0, 2], pending: [] } : null);
   renderReview(job());
   expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
 });
 
 it('shows no retry count and no slow photo for a paused run', async () => {
-  poolProgress.mockReturnValue({ retried: 2, pending: [{ ordinal: 1, startedAt: 0 }] });
+  poolProgress.mockReturnValue({ retried: 2, retriedOrdinals: [0, 2], pending: [{ ordinal: 1, startedAt: 0 }] });
   renderReview(job({ status: 'paused' }));
   expect(await screen.findByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
   expect(screen.queryByText(RUNNING_COPY.retried(2))).toBeNull();
