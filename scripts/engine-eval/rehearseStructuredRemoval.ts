@@ -208,14 +208,18 @@ function samplingGrid(mask: Raster, working: Raster): Raster {
     ? mask : resizeRgbaBilinear(mask, working.width, working.height);
 }
 
-function erodedInk(ink: Raster, working: Raster): Uint8Array {
+/** The binary ink (0/1) on the working grid. */
+export function rehearsalInkLabels(ink: Raster, working: Raster): Uint8Array {
   const sampled = samplingGrid(ink, working);
-  const alpha = Uint8Array.from({ length: working.width * working.height }, (_, i) => Number(sampled.data[i * 4]! > 128));
-  return erode(alpha, working.width, working.height, 2).map(value => value * 255);
+  return Uint8Array.from({ length: working.width * working.height }, (_, i) => Number(sampled.data[i * 4]! > 128));
 }
 
-function simulatedSam(ink: Raster, working: Raster): SceneModelTools {
-  const alpha = erodedInk(ink, working);
+function erodedInk(ink: Raster, working: Raster): Uint8Array {
+  return erode(rehearsalInkLabels(ink, working), working.width, working.height, 2).map(value => value * 255);
+}
+
+function simulatedSam(ink: Raster, working: Raster, mask?: SimulatedSamMask): SceneModelTools {
+  const alpha = mask ? mask(rehearsalInkLabels(ink, working), working.width, working.height) : erodedInk(ink, working);
   return {
     segmentText: async () => [{
       width: working.width, height: working.height, alpha, score: 0.95, scoreKind: 'detector-confidence',
@@ -298,9 +302,12 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
   return { width, height, data: downsampleWholePhotoRgba(native.data, native.width, native.height, width, height) };
 }
 
+/** Builds the simulated SAM mask (0/255) from the binary working-grid ink; absent, the ink is eroded by 2 px. */
+export type SimulatedSamMask = (ink: Uint8Array, width: number, height: number) => Uint8Array;
+
 export type RemovalGroundingMode =
   | { readonly kind: 'classical' }
-  | { readonly kind: 'simulation' }
+  | { readonly kind: 'simulation'; readonly mask?: SimulatedSamMask }
   | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true };
 
 type SegmentTools = SceneModelTools & {
@@ -351,7 +358,7 @@ export async function groundCase(item: RehearsalCase, path: string, mode: Remova
       } : {}),
     };
   } else if (mode.kind === 'simulation' && item.grounding === 'find' && item.erodedSam) {
-    tools = simulatedSam(await readImageRgba(join(path, 'ink.png')), working);
+    tools = simulatedSam(await readImageRgba(join(path, 'ink.png')), working, mode.mask);
   }
   const scene = buildTier0SceneModel({ pixels, nativeSize: native, documentRevision: item.id, tools });
   if (!scene) throw new Error(`Could not build a scene for ${item.id}.`);
