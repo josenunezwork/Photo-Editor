@@ -19,6 +19,12 @@ const MIN_SWEEP_LUMINANCE = 0.15;
 /** Most floor samples a mid-tone sweep may have off its median colour: grout, seams, grain and stone veins exceed it. */
 const MAX_SWEEP_OUTLIERS = 0.03;
 const AMBIENT_FLOOR = 0.04;
+/**
+ * Smallest backdrop share (255 - product alpha) for which a matte-edge pixel that fails the colour gate may still
+ * take its share of the shadow: below about 10% the share's darkening is under a level or two, and a matte that
+ * is only one or two levels off opaque marks a product pixel, not a mixed one.
+ */
+const MIN_EDGE_BACKDROP_SHARE = 26;
 const SQRT2 = Math.SQRT2;
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
@@ -294,6 +300,35 @@ export function renderStudioShadowPatch(
   const alpha = new Uint8Array(allowed.length);
   let changed = false;
   const castSigmaY = 0.62 * castLen;
+  const edgeReach = Math.ceil(4 * gridScale);
+  /** A mixed pixel holds at least its backdrop share of the sweep's light; a darker one is not over the sweep. */
+  const holdsBackdropShare = (p: number, productAlpha: number) => {
+    const share = 1 - productAlpha / 255;
+    for (let c = 0; c < 3; c++) {
+      if (SRGB8_TO_LINEAR[crop.data[p + c]!]! < 0.85 * share * SRGB8_TO_LINEAR[backdrop[c]!]!) return false;
+    }
+    return true;
+  };
+  /** True when the nearest ring of plain (alpha-0) pixels around a matte-edge pixel all pass the colour gate. */
+  const sweepBesideEdge = (x: number, y: number) => {
+    for (let r = 1; r <= edgeReach; r++) {
+      let seen = 0;
+      for (let ny = y - r; ny <= y + r; ny++) {
+        if (ny < firstY || ny >= endY) continue;
+        for (let nx = x - r; nx <= x + r; nx++) {
+          if (nx < firstX || nx >= endX || (Math.abs(nx - x) < r && Math.abs(ny - y) < r)) continue;
+          if (protect[(ny - firstY) * width + nx - firstX]) continue;
+          const q = (ny * roi.width + nx) * 4;
+          if (data[q + 3] !== 255) continue;
+          seen++;
+          if (Math.max(Math.abs(crop.data[q]! - backdrop[0]), Math.abs(crop.data[q + 1]! - backdrop[1]),
+            Math.abs(crop.data[q + 2]! - backdrop[2])) >= BACKDROP_TOLERANCE) return false;
+        }
+      }
+      if (seen) return true;
+    }
+    return false;
+  };
 
   for (let x = firstX; x < endX; x++) {
     const globalX = roi.x + x;
@@ -318,7 +353,11 @@ export function renderStudioShadowPatch(
 
       const red = data[p]!, green = data[p + 1]!, blue = data[p + 2]!;
       const delta = Math.max(Math.abs(red - backdrop[0]), Math.abs(green - backdrop[1]), Math.abs(blue - backdrop[2]));
-      if (delta >= BACKDROP_TOLERANCE) continue;
+      // A matte-edge pixel of a product unlike the sweep fails the colour gate on its product share alone.
+      // Judge its backdrop share by the plain floor beside it instead.
+      const besideEdge = delta >= BACKDROP_TOLERANCE;
+      if (besideEdge && !(productAlpha && 255 - productAlpha >= MIN_EDGE_BACKDROP_SHARE
+        && holdsBackdropShare(p, productAlpha) && sweepBesideEdge(x, y))) continue;
       // On a matte-edge pixel the product share explains the colour difference and the matte already
       // limits the write to the backdrop share, so only plain floor pixels fade by their distance.
       const floorWeight = productAlpha ? 1 : Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
@@ -353,7 +392,20 @@ export function renderStudioShadowPatch(
       const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
       if (eff <= 1e-4) continue;
-      if (productAlpha) {
+      let writeAlpha = coverage;
+      if (besideEdge && allowed[i]! >= 255 - productAlpha) {
+        // A dark product's edge holds less light than its backdrop share loses, so the patch cannot reach the
+        // truth at the backdrop-share weight. Remove exactly that share's lost light with a higher weight
+        // instead: out = in - (1-a)*B*(1-shade) per channel, which never touches the product share a*F.
+        const share = 1 - productAlpha / 255;
+        const value = [0, 1, 2].map(c => SRGB8_TO_LINEAR[data[p + c]!]!);
+        const loss = [0, 1, 2].map(c => share * SRGB8_TO_LINEAR[backdrop[c]!]!
+          * (1 - Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[c]!)));
+        let need = share;
+        for (let c = 0; c < 3; c++) if (value[c]! > 0) need = Math.max(need, loss[c]! / value[c]!);
+        writeAlpha = Math.min(255, Math.ceil(need * 255));
+        for (let c = 0; c < 3; c++) data[p + c] = encodeLinear(Math.max(0, value[c]! - loss[c]! * 255 / writeAlpha));
+      } else if (productAlpha) {
         // A matte-edge pixel is part product. Shading all of it would darken the product's share too and
         // leave a dark rim, so remove only the light the backdrop share loses: in - (1-a)*B*(1-shade) once
         // composited at `coverage`, never below the product share.
@@ -371,7 +423,7 @@ export function renderStudioShadowPatch(
         data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[2]));
       }
       if (data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue) {
-        alpha[i] = coverage;
+        alpha[i] = writeAlpha;
         changed = true;
       }
     }
