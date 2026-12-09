@@ -174,6 +174,26 @@ describe('typed look words on the request step', () => {
     expect(secondTried.definition.parameters[0]?.default).toBeCloseTo(0.125);
   });
 
+  it('dropping "a bit more room" from the words says the room was put back', async () => {
+    await openDialogRequest();
+    fireEvent.change(await screen.findByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'a bit more room' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledTimes(1));
+    await screen.findByRole('heading', { name: COPY.proofTitle });
+    fireEvent.click(screen.getByRole('button', { name: COPY.back }));
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
+    fireEvent.change(box, { target: { value: 'white background' } });
+    let line: string | null | undefined = null;
+    const observer = new MutationObserver(() => { line ??= document.querySelector('[data-project-method-request-understood]')?.textContent; });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledTimes(2));
+    observer.disconnect();
+    const second = mocks.trySamples.mock.calls[1]?.[1] as GeneralImageMethodVersion;
+    expect(second.definition.parameters[0]?.default).toBeCloseTo(0.075);
+    expect(line).toMatch(/room/);
+  });
+
   it('context words alone ("make it round") are not understood and hold the try', () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
     const round = reviseHandBuiltLook({ words: 'make it round', settings: { ...HAND_BUILT_DEFAULTS, name: '', request: '' } });

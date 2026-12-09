@@ -32,6 +32,17 @@ import { FormRow, FormSection } from './ProjectMethodFormRows';
  * trip to the sample check and Back does not lose it. Request and name are left out: the words live in the request.
  */
 const typedWordsApplied = new Map<string, { readonly from: HandBuiltMethodSettings; readonly made: string }>();
+/** The parts of the look that differ between two settings, in the words a person uses for them. */
+function undoneParts(now: HandBuiltMethodSettings, before: HandBuiltMethodSettings): string[] {
+  return [
+    now.background.toLowerCase() !== before.background.toLowerCase() ? 'background' : '',
+    now.size?.width !== before.size?.width || now.size?.height !== before.size?.height ? 'size' : '',
+    Math.abs(now.margin - before.margin) >= 0.0005 ? 'room' : '',
+    now.shadow !== before.shadow ? 'shadow' : '',
+    (now.logos?.policy ?? 'keep') !== (before.logos?.policy ?? 'keep') ? 'corner logos' : '',
+  ].filter(Boolean);
+}
+
 function lookKey(settings: HandBuiltMethodSettings): string {
   const { request: _request, name: _name, ...look } = settings;
   return JSON.stringify(look, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
@@ -292,7 +303,9 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       return;
     }
     if (revision.kind === 'undo') { onTry(); return; }
-    setReadBack({ words: typedWords, line: revision.reply });
+    const undone = from === settings ? [] : undoneParts(settings, from);
+    // Words dropped from the description put back what they had changed: say which part, never do it quietly.
+    setReadBack({ words: typedWords, line: undone.length ? `Put back the ${undone.join(', ')} the earlier words changed.` : revision.reply });
     // Nothing to change tries the look as it is; words it could not use wait for an edit, or a second click to try anyway.
     if (revision.reply !== HAND_BUILT_LOOK_WORDS_COPY.nothingChanged) return;
     if (from === settings) onTry();
