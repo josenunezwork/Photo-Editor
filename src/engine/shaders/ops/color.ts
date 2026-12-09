@@ -382,7 +382,9 @@ void main() {
     float shade = pow(diffuse / reference, pow(gain, -0.05));
     vec3 lit = mid * shade + (y - diffuse);
     // Gloss over a light colour rolls off toward white instead of clipping into a flat patch.
-    vec3 rolled = 0.8 + 0.2 * tanh((lit - 0.8) / 0.2);
+    // The argument is bounded: white paint on a black finish puts a glint near 70 (2000 at the reference floor),
+    // where a driver that evaluates tanh as a ratio of exponentials returns NaN. At 10 the result is already 1.0 in a float.
+    vec3 rolled = 0.8 + 0.2 * tanh(min((lit - 0.8) / 0.2, 10.0));
     lit = mix(lit, rolled, step(0.8, lit));
     outColor = vec4(mix(src.rgb, lit, uAmount), src.a);
     return;
