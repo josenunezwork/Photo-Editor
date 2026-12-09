@@ -97,20 +97,14 @@ describe('Project Hub Continue ownership', () => {
     expect(finder?.closest('header')).not.toBeNull();
   });
 
-  it('names the open action Open File, once, on Recents and hides header quick actions across Projects', () => {
-    useLibraryStore.setState({ hubSection: 'recents', hubProjectId: null });
-    const recents = renderHub(async () => false);
-    const open = recents.getAllByRole('button', { name: /open/i }).filter((button) => /file|image|pick/i.test(button.textContent ?? ''));
-    expect(open.map((button) => button.textContent?.trim())).toEqual(['Open File']);
-    expect(recents.getByRole('button', { name: 'Open File' }).closest('header')).not.toBeNull();
-    recents.unmount();
-
-    for (const hubProjectId of [null, 'selected-project'] as const) {
-      useLibraryStore.setState({ hubSection: 'projects', hubProjectId });
-      const projectsView = renderHub(async () => false);
-      expect(projectsView.queryByRole('button', { name: 'Open File' })).toBeNull();
-      expect(projectsView.queryByRole('button', { name: 'Import folder' })).toBeNull();
-      projectsView.unmount();
+  it('shows no header quick actions on Recents or Projects (Start carries them)', () => {
+    for (const [hubSection, hubProjectId] of [['recents', null], ['projects', null], ['projects', 'selected-project']] as const) {
+      useLibraryStore.setState({ hubSection, hubProjectId });
+      const view = renderHub(async () => false);
+      expect(view.queryByRole('button', { name: 'Open File' })).toBeNull();
+      expect(view.queryByRole('button', { name: 'Import folder' })).toBeNull();
+      expect(view.queryByRole('button', { name: /new document setup/i })).toBeNull();
+      view.unmount();
     }
   });
 

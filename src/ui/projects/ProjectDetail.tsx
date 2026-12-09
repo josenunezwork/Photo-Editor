@@ -46,7 +46,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, ImagePlus, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, HardDrive, History, ImagePlus, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -2652,7 +2652,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       }}
                       type="button"
                     >
-                      <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                      <Flag aria-hidden="true" className="h-3.5 w-3.5" />
                       Cull
                     </button>
                   </Tooltip>
