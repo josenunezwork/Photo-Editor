@@ -65,7 +65,6 @@ function renderReview(record: AutomationJobRecord, project = projectWith(snapsho
   render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} initialSection={initialSection} jobId="job" onDone={vi.fn()} project={project} />);
   return within(footer);
 }
-const setJob = (record: AutomationJobRecord) => act(() => useAutomationJobsStore.setState({ jobs: [record] }));
 
 beforeEach(async () => {
   versionJson = JSON.stringify(await sampleTestVersion());
