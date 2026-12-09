@@ -2540,3 +2540,14 @@ describe('Export for Web gives every refused control a reason a person can read'
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.clear })).toBeNull();
   });
 });
+
+for (const mode of ['pro', 'essentials'] as const) {
+  it('first export then choosing PNG keeps transparency (' + mode + ')', async () => {
+    useEditorStore.setState({ experienceMode: mode });
+    const user = userEvent.setup({ delay: null });
+    const { onSubmit } = renderExportDialog({ firstExport: true, initialFormat: 'png', initialBackground: 'transparent' });
+    await selectValue(user, 'Export format', 'png');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: mode === 'pro' ? exportSelectedActionLabel(1) : 'Export Image' }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.background).toBe('transparent');
+  });
+}

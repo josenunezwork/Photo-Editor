@@ -743,7 +743,8 @@ export function ExportDialog({
     const last = loadLastExportPreset();
     const web = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
     if (last) applyQuickPreset({ ...last, id: 'last-used' });
-    else if (web) applyQuickPreset(web);
+    // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
+    else if (web) applyQuickPreset({ ...web, background: exportBackground });
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
   }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);
