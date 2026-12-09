@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "df1f30fe8c71562490ba8ec786af296d8981f8e0",
-  "editorRevision": "df1f30fe8c71562490ba8ec786af296d8981f8e0",
+  "qualifiedBase": "c1b89488a01ebdbbf4177fb73892e0d36378dc33",
+  "editorRevision": "c1b89488a01ebdbbf4177fb73892e0d36378dc33",
   "files": [
     {
       "path": "index.html",
@@ -10471,7 +10471,7 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "ddef86940c99ab4341f5af85c0909a3fcd3409dea1656a2ce5eab5daffb4614a",
+      "sha256": "af6e2b02496e37559800261e59b957da736966bc69aa2a1477d39e0b0041856c",
       "bytes": 57312
     },
     {
@@ -15446,8 +15446,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "7628cd776473d99af44726a929a6da4eeeeb8443bf6894eb6cc2170fce6d842d",
-      "bytes": 21563
+      "sha256": "f274f5b0d55c698e29b3c43446b7dba2918dfda4332e7652bc4c1a3fe892b8db",
+      "bytes": 21542
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -15456,13 +15456,13 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "4d5f60f515bc1a4a574cc72bf2344277b0bae29699048c7f728c6303ff666d7e",
-      "bytes": 116928
+      "sha256": "43cd78ee8dc508c9ca8e46e9a9b36a52f7d08d93bc7f8541edd0832b2e6fdcca",
+      "bytes": 109288
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "01db1f338efc96ef83b7419a7b462a231ee122aeffa4cdd22ca36b16e798e7bb",
-      "bytes": 31587
+      "sha256": "613b8426ad9fd19caee56bf98e1fe29ad1eb3f4caeacc1700735e6f43c7487f0",
+      "bytes": 31594
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -15591,8 +15591,8 @@
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
-      "sha256": "a913722a37f6b29180c5cefd75cb7780b0169ea8454ae55fed34b79dd19da682",
-      "bytes": 7322
+      "sha256": "5d74a8d1d942a55567b69da464e92d7c6606cbaeea8c64985cff2ef968791300",
+      "bytes": 7171
     },
     {
       "path": "src/ui/layout/toolOptionsOverflow.ts",
