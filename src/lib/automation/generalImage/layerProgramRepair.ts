@@ -1632,9 +1632,10 @@ export async function repairRemovalFallbackDraft(input: Readonly<{
   const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, wanted);
   if (!ctx) return { outcome: 'not-applicable' };
   const { layer, patch, raster, native, roi, size, shape, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
-  if (!doubt.box) {
-    return { outcome: 'rejected', reason: 'The finding has no localized defect region to repair safely.' };
-  }
+  // An unboxed finding has no region to scope to, so the scoped fallback does not apply: the flow then runs the plain
+  // host step, which re-executes the whole layer and keeps it only if the measured checks and the review prefer it.
+  // Answering 'rejected' here would record a failed source and close the planner's repair turn for the layer.
+  if (!doubt.box) return { outcome: 'not-applicable' };
   const box = normRectToPixelRect(doubt.box, size.width, size.height);
   const bx0 = Math.max(0, box.x - roi.x);
   const by0 = Math.max(0, box.y - roi.y);

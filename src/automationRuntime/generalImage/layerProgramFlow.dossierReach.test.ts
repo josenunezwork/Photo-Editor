@@ -126,9 +126,10 @@ it('a paid removal draft with a ghost inside the matte gets a dossier witness li
   // Evidence only: the critic's clean call stands, no doubt is added and no further paid call follows.
   expect(verdictOf(outcome)?.state).toBe('clean');
   expect(verdictOf(outcome)?.doubts).toEqual([]);
-  // The same rungs as main on this fixture: the local retry, then the one paid call, and nothing after it.
+  // The local retry, then the one paid call, and nothing after it. The finding has no box, so the retry runs as the
+  // plain whole-layer host step and its measured check rolls it back (it no longer stops at the scoped fallback).
   expect(outcomeSummary(outcome)).toBe(JSON.stringify({ status: 'completed', state: 'clean', doubts: [], attempts: [
-    'host:retry-source:inpaint:lama/superseded/The finding has no localized defect region to repair safely.', 'source:generative/applied/'] }));
+    'host:retry-source:inpaint:lama/superseded/The repair leaves the same pixels at full size.', 'source:generative/applied/'] }));
 });
 
 it('a clean paid removal draft gets no dossier, and the critic receives the same payload as main', async () => {
