@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { decodeTiff } from './tiffDecoder';
 import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/bench/compat/writers';
-import { findTiffPhotoshopLayerBlock, readTiffPhotoshopLayers, tiffHasPhotoshopLayerTag, wrapLayerInfoAsPsd } from './tiffLayers';
+import { findTiffPhotoshopLayerBlock, MAX_LAYERED_TIFF_FILE_BYTES, readTiffPhotoshopLayers, readTiffPhotoshopLayersFromFile, tiffHasPhotoshopLayerTag, wrapLayerInfoAsPsd } from './tiffLayers';
 
 // The compatibility corpus is procedural (scripts/bench/compat/makeCorpus.ts), not photo data.
 // Node has no ImageData; the browser's own createImageData plays this part in the app.
@@ -50,6 +50,22 @@ describe('Photoshop layers in a TIFF (tag 37724)', () => {
     expect(await tiffHasPhotoshopLayerTag(new Blob([flat]))).toBe(false);
     expect(await readTiffPhotoshopLayers(flat, 'flat')).toBeNull();
     expect(await tiffHasPhotoshopLayerTag(new Blob([layered]))).toBe(true);
+  });
+
+  it('the file entry reads only TIFFs with the tag, within the size bound', async () => {
+    const result = await readTiffPhotoshopLayersFromFile(new Blob([layered]), 'poster');
+    expect(result?.parsed.document.layers.map((layer) => layer.name)).toEqual(['Chart', 'Hidden red']);
+    expect(await readTiffPhotoshopLayersFromFile(new Blob([flat]), 'flat')).toBeNull();
+    expect(await readTiffPhotoshopLayersFromFile(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0])]), 'png')).toBeNull();
+    expect(await readTiffPhotoshopLayersFromFile(new Blob([]), 'empty')).toBeNull();
+    // Above the PSD reader's own file ceiling: flat, and the bytes are never read.
+    let reads = 0;
+    const huge = { size: MAX_LAYERED_TIFF_FILE_BYTES + 1, slice: () => { reads += 1; return new Blob([layered]); }, arrayBuffer: async () => { reads += 1; return layered.buffer; } } as unknown as Blob;
+    expect(await readTiffPhotoshopLayersFromFile(huge, 'huge')).toBeNull();
+    expect(reads).toBe(0);
+    // A read that fails mid-way is a doubt, not a throw.
+    const failing = { size: layered.length, slice: () => { throw new Error('gone'); } } as unknown as Blob;
+    expect(await readTiffPhotoshopLayersFromFile(failing, 'gone')).toBeNull();
   });
 
   it('a block length past the tag falls back', async () => {
@@ -152,6 +168,16 @@ describe('Photoshop layers in a TIFF (tag 37724)', () => {
       const bytes = writeTiff({ width: 60, height: 40, bitsPerSample: 8, photometric: 2, samplesPerPixel: 4, extraAlpha: 1, samples: flat, compression: 8, bigEndian: true, imageSourceData: photoshopImageSourceData(psdLayerInfo(new Uint8Array(psd))) } as never);
       const result = await readTiffPhotoshopLayers(bytes, 'x');
       expect(result?.parsed.document.layers.map((layer) => layer.name)).toEqual(['Base', 'Half']);
+    });
+
+    it('the file entry every open surface uses keeps the same guarantees', async () => {
+      const read = (bytes: Uint8Array) => readTiffPhotoshopLayersFromFile(new Blob([bytes]), 'x');
+      // Within 3 levels of the first image: kept. 4 levels off: flat.
+      expect(await read(layeredTiff(60, 40, [0, 0, 252, 255], [base([0, 0, 255, 255])]))).not.toBeNull();
+      expect(await read(layeredTiff(60, 40, [0, 0, 251, 255], [base([0, 0, 255, 255])]))).toBeNull();
+      // Stale layers (a re-rendered first image) and a lossy reader warning: flat.
+      expect(await read(layeredTiff(60, 40, [0, 0, 255, 255], [base([0, 255, 0, 255])]))).toBeNull();
+      expect(await read(layeredTiff(60, 40, [10, 20, 30, 255], [base([10, 20, 30, 255]), { name: 'Invert', adjustment: { type: 'invert' } }]))).toBeNull();
     });
 
     it('a layer stack the reader cannot represent (a lossy warning) falls back', async () => {
