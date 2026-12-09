@@ -3,7 +3,7 @@ import { Maximize2 } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { Tooltip, TooltipProvider } from '@/ui/primitives/Tooltip';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import type { HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -96,11 +96,9 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
 
   // No section box: a Meta label whose sentence ("nothing is saved") is its tooltip and the stage's description.
   return <section aria-describedby={noteId} aria-labelledby="project-method-live-stage" className="grid min-w-0 content-start gap-2" data-project-method-live-stage="true">
-    <TooltipProvider>
-      <Tooltip content={COPY.note} side="bottom">
-        <h3 className="w-fit text-[11px] font-normal text-secondary" id="project-method-live-stage">{COPY.title}</h3>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip content={COPY.note} side="bottom">
+      <h3 className="w-fit text-[11px] font-normal text-secondary" id="project-method-live-stage">{COPY.title}</h3>
+    </Tooltip>
     <p className="sr-only" id={noteId}>{COPY.note}</p>
     <div aria-label={COPY.samples} className="flex flex-wrap gap-2" role="group">
       {samples.map(id => {

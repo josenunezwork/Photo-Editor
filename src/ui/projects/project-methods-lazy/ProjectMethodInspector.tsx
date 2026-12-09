@@ -7,7 +7,7 @@ import { ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, typ
 import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { ChevronLeft } from 'lucide-react';
-import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 import { PROJECT_HEADER_PRIMARY, PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
 import type { ProjectMethodGuides } from './projectMethodGuides';
 
@@ -137,11 +137,11 @@ export function ProjectMethodInspector(props: InspectorProps) {
         }}>
         <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-border px-3">
           <div className="flex min-w-0 items-center gap-1">
-            <TooltipProvider><Tooltip content={COPY.backTip} side="bottom">
+            <Tooltip content={COPY.backTip} side="bottom">
               <button aria-label={COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
-            </Tooltip></TooltipProvider>
+            </Tooltip>
             <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
           </div>
           <div className="flex justify-center" ref={setControlsSlot} />

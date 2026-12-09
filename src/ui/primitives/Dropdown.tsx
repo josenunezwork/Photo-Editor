@@ -7,7 +7,7 @@ import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorComm
 
 import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
 
-import { Tooltip, TooltipProvider } from './Tooltip';
+import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 
 export interface DropdownItem {
@@ -107,9 +107,7 @@ function DisabledReasonTip({ item, children }: { item: DropdownItem; children: R
   }
 
   return (
-    <TooltipProvider delayDuration={250}>
-      <Tooltip content={reason} side="right">{children}</Tooltip>
-    </TooltipProvider>
+    <Tooltip content={reason} side="right">{children}</Tooltip>
   );
 }
 
