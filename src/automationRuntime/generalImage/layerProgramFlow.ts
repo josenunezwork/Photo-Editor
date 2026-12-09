@@ -1880,14 +1880,6 @@ export function resolveCornerRepairWitness({
 }
 
 /**
- * Thin LayerProgram flow controller (§3 Flow):
- * 1. Plan (or 0-token parametric / 1-call model Diff)
- * 2. Ground queries ($0, pausing for Ask pick or 1 unattended Point call if ambiguous; missing -> skip with Doubt)
- * 3. Render + $0 measured checks (cached layers by `(parentDigest, layerHash)`) -> **keepable on arrival**
- * 4. Single-turn Review (skipped when deterministic-only or `!sharePreviews`), fenced by `steerEpoch`
- * 5. Monotonic layer-scoped host-first Repair (`nextRepair`), stopping ONLY on engine judgement (`clean`, `look`, `cannot-meet`) or safety limits.
- */
-/**
  * Every layer id in the removal lineage connected to `layerId`, walked in both directions: a touch-up and the layer it is
  * over, a repair attempt's target and its replacement layers. Disjoint removals stay separate components.
  */
@@ -1905,6 +1897,14 @@ export function removalSpendLineage(program: LayerProgram, layerId: string): Rea
   return component;
 }
 
+/**
+ * Thin LayerProgram flow controller (§3 Flow):
+ * 1. Plan (or 0-token parametric / 1-call model Diff)
+ * 2. Ground queries ($0, pausing for Ask pick or 1 unattended Point call if ambiguous; missing -> skip with Doubt)
+ * 3. Render + $0 measured checks (cached layers by `(parentDigest, layerHash)`) -> **keepable on arrival**
+ * 4. Single-turn Review (skipped when deterministic-only or `!sharePreviews`), fenced by `steerEpoch`
+ * 5. Monotonic layer-scoped host-first Repair (`nextRepair`), stopping ONLY on engine judgement (`clean`, `look`, `cannot-meet`) or safety limits.
+ */
 export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgramFlowOutcome> {
   const {
     programId,
