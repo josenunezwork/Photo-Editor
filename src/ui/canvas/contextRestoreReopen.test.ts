@@ -352,7 +352,7 @@ describe('re-open wiring', async () => {
   it('starts a re-open only when the checkpoint path refused, and keeps the context halted and pending meanwhile', () => {
     const initialize = canvasView.slice(canvasView.indexOf('const initialize = ({ Compositor }'), canvasView.indexOf('initializeRendererRef.current = initialize;'));
     expect(initialize).toContain('const contextReopen = restoringContext && !exactContextRestore ? contextReopenRequestFor(compositor) : null;');
-    expect(initialize).toContain('contextRestorePendingRef.current = reopening;');
+    expect(initialize).toContain('contextRestorePendingRef.current = !restoreSettled;');
     expect(initialize).toContain('} else if (!reopening) {\n        setEngineError(engineDegradedState());');
     const settle = initialize.slice(initialize.indexOf('const settleReopen'));
     expect(settle).toContain('if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;');
@@ -371,6 +371,21 @@ describe('re-open wiring', async () => {
     const lost = canvasView.slice(canvasView.indexOf('const handleContextLost ='), canvasView.indexOf('const handleContextRestored ='));
     expect(lost).toContain('if (!contextRestorePendingRef.current) {\n        contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;');
     expect(lost.indexOf('contextRestorePendingRef.current = true;')).toBeGreaterThan(lost.indexOf('contextResourceOwnerRef.current = compositorRef'));
+  });
+
+  it('round 2: a settle on a context lost again keeps it halted and pending; only a live re-open clears pending', () => {
+    const settle = canvasView.slice(canvasView.indexOf('const settleReopen'), canvasView.indexOf('} catch (error) {', canvasView.indexOf('const settleReopen')));
+    const success = settle.indexOf("if (outcome.kind === 'reopened' && !compositor.isContextLost()) {");
+    expect(success).toBeGreaterThan(-1);
+    const clears = [...settle.matchAll(/contextRestorePendingRef\.current = false;/g)].map((match) => match.index ?? -1);
+    expect(clears).toHaveLength(1);
+    expect(clears[0]).toBeGreaterThan(success);
+    expect(clears[0]).toBeLessThan(settle.indexOf('} else {', success));
+    const initialize = canvasView.slice(canvasView.indexOf('const initialize = ({ Compositor }'), canvasView.indexOf('const applyGpuBrushDabs'));
+    expect(initialize).toContain('const restoreSettled = !restoringContext || (exactContextRestore && !compositor.isContextLost());');
+    expect(initialize).toContain('renderHaltedRef.current = !restoreSettled;');
+    expect(initialize).toContain('contextRestorePendingRef.current = !restoreSettled;');
+    expect(initialize).not.toContain('contextRestorePendingRef.current = reopening;');
   });
 
   it('finding 5: a re-open that put covered tabs back at the checkpoint tells the person, Undo included', () => {

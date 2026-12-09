@@ -3144,16 +3144,19 @@ export function CanvasView() {
       // stays halted and the restore pending until that finishes or degrades.
       const contextReopen = restoringContext && !exactContextRestore ? contextReopenRequestFor(compositor) : null;
       const reopening = contextReopen !== null && contextReopenAvailable(contextReopen);
+      // A restore settles only on a live context: one lost again before its
+      // event arrives stays halted and pending, so the next restore retries.
+      const restoreSettled = !restoringContext || (exactContextRestore && !compositor.isContextLost());
 
-      renderHaltedRef.current = restoringContext && !exactContextRestore;
+      renderHaltedRef.current = !restoreSettled;
       compositorRef.current = compositor;
 
-      if (!restoringContext || exactContextRestore) {
+      if (restoreSettled) {
         setEngineError(null);
       } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
-      contextRestorePendingRef.current = reopening;
+      contextRestorePendingRef.current = !restoreSettled;
       const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
       const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
       setResourceBridge({
@@ -3277,8 +3280,11 @@ export function CanvasView() {
         // replaces compositorRef and the late result is dropped.
         const settleReopen = (outcome: ContextReopenOutcome) => {
           if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;
-          contextRestorePendingRef.current = false;
+          // Pending clears, and rendering resumes, only for a re-open on a live
+          // context. Anything else stays halted and pending (degraded), so a
+          // context lost again is retried by its next restore.
           if (outcome.kind === 'reopened' && !compositor.isContextLost()) {
+            contextRestorePendingRef.current = false;
             contextResourceOwnerRef.current = null;
             renderHaltedRef.current = false;
             dirtyRef.current = true;
