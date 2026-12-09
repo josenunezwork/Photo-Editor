@@ -11,9 +11,16 @@ import {
   type ReferenceLookProfile,
 } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
 import {
+  appendSetFollowUpWords,
+  emptySetFollowUpLog,
   resolveSetFollowUp,
+  undoNewestSetFollowUp,
+  undoNewestSetFollowUpFor,
+  withdrawSetFollowUpWords,
+  wordsFor,
   type AskSetTileDescriptor,
   type SetFollowUpConversationState,
+  type SetFollowUpLog,
 } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import {
   appendSetPhotoFollowUpWords,
@@ -197,9 +204,15 @@ interface InternalTileData {
   toneAdjustment: ImageToneAdjustment | null;
   sharpnessScore: number;
   operations: readonly CreativeAssignmentOperationValueV1[];
+  /** The operations before each effective word of `steerWords`; relative words ("a bit less") read it. */
   undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[];
-  /** Follow-up words in the order the person gave them; replayed whenever the base draft is recompiled. */
+  /**
+   * The follow-up words this photo's current draft was compiled with: `wordsFor(ordinal, log)` at that render. It
+   * is never a source of truth; a photo whose `steerWords` differ from `wordsFor` is redrafted.
+   */
   steerWords: string[];
+  /** The photo has an on-device draft that follow-up words apply to (not set aside, not waiting for a product). */
+  drafted?: boolean;
   undoReceipt: AskSetUndoReceipt | null;
   originalProjectPhoto?: AskSetProjectLookSample;
   keptProjectLook?: AskSetProjectLookSettings;
@@ -221,8 +234,6 @@ interface InternalTileData {
   engineFailed?: boolean;
   /** Preparing this photo on device failed; Retry prepares it again. */
   prepFailed?: boolean;
-  /** While preparation failed: when each of its own steerWords was given, on the whole-set words' clock. */
-  ownWordSeqs?: number[];
   /** The run this photo's open engine task belongs to; its questions are answered under this signal. */
   engineAbort?: AbortController;
   /** The note a photo queued for the engine showed before the person skipped it. */
@@ -275,86 +286,7 @@ interface AskSetPrepContext {
  */
 type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed';
 
-/**
- * The whole-set words in effect, in the order given. Each entry lists the photos holding it and the index of the
- * words in that photo's steerWords; Undo removes a holder, and an entry no photo holds is no longer in effect.
- * A photo whose preparation failed holds only its own words; its Retry drafts with these entries as they stand.
- * The record changes before anything awaits: new words go on it (pending) before their first render, and an Undo
- * takes its holders off before its first render, so a Retry landing at any point drafts with the final record.
- */
-interface AskSetWholeSetEntry {
-  readonly words: string;
-  /** When the words were given, on the same clock as a failed photo's own words (`ownWordSeqs`). */
-  readonly seq: number;
-  readonly holders: Map<string, number>;
-  /** The words are still being applied to the set; the entry stays in effect with no holder until that ends. */
-  pending: boolean;
-}
-
-interface AskSetWholeSetWords {
-  version: number;
-  nextSeq: number;
-  entries: AskSetWholeSetEntry[];
-}
-
-const emptyWholeSetWords = (): AskSetWholeSetWords => ({ version: 0, nextSeq: 0, entries: [] });
-
-/** A retried photo's words: the whole-set entries in effect and its own words, merged in the order given. */
-interface AskSetRetryDraftWords {
-  readonly words: string[];
-  readonly entries: ReadonlyMap<AskSetWholeSetEntry, number>;
-}
-
-function retryDraftWords(record: AskSetWholeSetWords, internal: InternalTileData): AskSetRetryDraftWords {
-  const own = internal.steerWords.map((words, index) => ({ words, seq: internal.ownWordSeqs?.[index] ?? -1, entry: null }));
-  const merged = [...record.entries.map(entry => ({ words: entry.words, seq: entry.seq, entry })), ...own]
-    .sort((a, b) => a.seq - b.seq);
-  const entries = new Map<AskSetWholeSetEntry, number>();
-  merged.forEach((item, index) => { if (item.entry) entries.set(item.entry, index); });
-  return { words: merged.map(item => item.words), entries };
-}
-
-/** Words given to a failed photo alone: they keep their place in time against the set's words for its Retry. */
-function appendOwnWords(record: AskSetWholeSetWords, internal: InternalTileData, words: string): void {
-  const seqs = internal.steerWords.map((_, index) => internal.ownWordSeqs?.[index] ?? -1);
-  internal.steerWords = [...internal.steerWords, words];
-  internal.ownWordSeqs = [...seqs, record.nextSeq++];
-}
-
-/** A retried photo lands holding the words it drafted with; each entry it drafted with records the photo's index. */
-function adoptWholeSetWords(record: AskSetWholeSetWords, internal: InternalTileData, draft: AskSetRetryDraftWords): void {
-  internal.steerWords = draft.words;
-  internal.ownWordSeqs = undefined;
-  for (const [entry, index] of draft.entries) {
-    if (record.entries.includes(entry)) entry.holders.set(internal.id, index);
-  }
-}
-
-/** Drops entries nobody holds (unless still being applied); any change bumps the version a Retry checks. */
-function settleWholeSetWords(record: AskSetWholeSetWords, changed: boolean): void {
-  const before = record.entries.length;
-  record.entries = record.entries.filter(entry => entry.pending || entry.holders.size > 0);
-  if (changed || record.entries.length !== before) record.version += 1;
-}
-
-/** The photo's words at `index` are being undone: it no longer holds that entry. Returns the entries it held. */
-function releaseWholeSetWords(record: AskSetWholeSetWords, tileId: string, index: number): AskSetWholeSetEntry[] {
-  const released = record.entries.filter(entry => entry.holders.get(tileId) === index);
-  for (const entry of released) entry.holders.delete(tileId);
-  settleWholeSetWords(record, released.length > 0);
-  return released;
-}
-
-/** The Undo did not happen on this photo: it holds the entries again, back in their place if they had dropped out. */
-function restoreWholeSetWords(record: AskSetWholeSetWords, tileId: string, index: number, entries: readonly AskSetWholeSetEntry[]): void {
-  if (entries.length === 0) return;
-  for (const entry of entries) {
-    entry.holders.set(tileId, index);
-    if (!record.entries.includes(entry)) record.entries.push(entry);
-  }
-  record.entries.sort((a, b) => a.seq - b.seq);
-  record.version += 1;
-}
+const sameWords = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word, i) => word === b[i]);
 
 function abortEngineRuns(runs: Set<AbortController>): void {
   for (const run of runs) run.abort();
@@ -506,7 +438,7 @@ function compileTileOperations(
   internal: AskSetReplanTileData,
   intent: AskSetCompiledIntent,
   referenceProfile: ReferenceLookProfile | null,
-): void {
+): string[] {
   const size = { width: internal.workingWidth, height: internal.workingHeight };
   let operations = compileSetPhotoOperations({
     intent,
@@ -518,15 +450,20 @@ function compileTileOperations(
     referenceProfile,
   });
   const undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[] = [];
-  for (const [index, words] of internal.steerWords.entries()) {
+  // Words that change nothing on this photo are passed over, as a follow-up that changed nothing never landed.
+  const effective: string[] = [];
+  for (const words of internal.steerWords) {
     const steered = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics, {
-      words: internal.steerWords.slice(0, index), undo: undoDraftStack,
+      words: effective, undo: undoDraftStack,
     });
+    if (steered === operations) continue;
     undoDraftStack.push(operations);
+    effective.push(words);
     operations = steered;
   }
   internal.operations = operations;
   internal.undoDraftStack = undoDraftStack;
+  return effective;
 }
 
 function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetCompiledIntent, rgba: Uint8Array) {
@@ -618,6 +555,7 @@ function toneAgainstFrozenSet(
   frozen: readonly ProductToneSample[],
   sample: ProductToneSample,
   intent: AskSetCompiledIntent,
+  keepOwnInMedian = false,
 ): ImageToneAdjustment | null {
   const bounds = { matchWhiteBalance: intent.toneMatch === 'full', scope: intent.toneScope };
   if (intent.toneScope !== 'whole-set') {
@@ -626,6 +564,14 @@ function toneAgainstFrozenSet(
     // Keep the original sample in the references while measuring the repaired foreground against them.
     const replacementId = sample.id + ':repair';
     const adjusted = planSetToneMatch([...frozen, { ...tagged, id: replacementId }], bounds).adjustments.get(replacementId);
+    return adjusted ? { ...adjusted, id: sample.id } : null;
+  }
+  if (keepOwnInMedian && frozen.some(item => item.id === sample.id)) {
+    // The photo's earlier sample stays in the median the rest of the set was matched to; its fresh sample is
+    // matched to that same target from outside it.
+    const replacementId = sample.id + ':retry';
+    const adjusted = planSetToneMatch([...frozen, { ...sample, id: replacementId, includeInSetMedian: false }], bounds)
+      .adjustments.get(replacementId);
     return adjusted ? { ...adjusted, id: sample.id } : null;
   }
   const others = frozen.filter(item => item.id !== sample.id);
@@ -890,9 +836,8 @@ export function useAskSetController(options: {
     lastFocusedOrdinals: [],
     pendingClarification: null,
   });
-  const wholeSetWordsRef = useRef<AskSetWholeSetWords>(emptyWholeSetWords());
-  /** The last whole-set words and the ordinals "undo that" names for them, while those ordinals are the last changed. */
-  const lastWholeSetWordsRef = useRef<{ readonly entry: AskSetWholeSetEntry; ordinals: number[] } | null>(null);
+  /** The review's follow-up words, append-only; every draft reads its words from here with `wordsFor`. */
+  const followUpLogRef = useRef<SetFollowUpLog>(emptySetFollowUpLog());
 
   const currentTargetProjectId = useCallback((): string | null => {
     const projectScopeId = readEffectiveAskProjectScopeId();
@@ -945,8 +890,7 @@ export function useAskSetController(options: {
     commitTiles([]);
     pendingReferenceRef.current = null;
     followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
-    wholeSetWordsRef.current = emptyWholeSetWords();
-    lastWholeSetWordsRef.current = null;
+    followUpLogRef.current = emptySetFollowUpLog();
     sessionProjectIdRef.current = null;
     setOpen(false);
     setIntent(null);
@@ -1467,19 +1411,19 @@ export function useAskSetController(options: {
       } = ctx;
       const internal = internalMapRef.current.get(entry.id);
       if (!internal) return 'dropped';
-      // A retried photo lands holding the whole-set words it drafted with. "Undo that" names the photos the last
-      // whole-set words changed, so a photo that lands holding those words joins them.
-      const landRetryWords = (draft: AskSetRetryDraftWords) => {
-        adoptWholeSetWords(wholeSetWordsRef.current, internal, draft);
-        const last = lastWholeSetWordsRef.current;
-        const ordinal = tilesRef.current.find(tile => tile.id === entry.id)?.ordinal;
-        if (!last || last.entry.pending || !draft.entries.has(last.entry) || ordinal === undefined
-          || followUpStateRef.current.lastChangedOrdinals !== last.ordinals || last.ordinals.includes(ordinal)) return;
-        last.ordinals = [...last.ordinals, ordinal].sort((a, b) => a - b);
-        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: last.ordinals };
-      };
+      internal.drafted = false;
       try {
-        const working = await readWorkingPixelsForTarget(entry, project);
+        // A Retry reads the photo as the library holds it now; the run's snapshot is the fallback only when that
+        // read fails and the snapshot names a different source (a re-read of the same source would fail alike).
+        const working = mode === 'retry'
+          ? await readWorkingPixelsForTarget(entry, null).catch(async (error: unknown) => {
+            const liveProject = useLibraryStore.getState().projects.find(item => item.id === entry.projectId);
+            const liveSource = liveProject?.documents.find(item => item.id === entry.projectRefId)?.source;
+            const runSource = project?.documents.find(item => item.id === entry.projectRefId)?.source;
+            if (signal.aborted || !runSource || runSource === liveSource) throw error;
+            return readWorkingPixelsForTarget(entry, project);
+          })
+          : await readWorkingPixelsForTarget(entry, project);
         if (signal.aborted) return 'aborted';
         internal.sourceStamp = working.sourceStamp;
         internal.workingWidth = working.width;
@@ -1593,7 +1537,6 @@ export function useAskSetController(options: {
           const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
           internal.defaultNote = note;
           internal.cutout = null;
-          if (mode === 'retry') landRetryWords(retryDraftWords(wholeSetWordsRef.current, internal));
           patchTile(entry.id, prev => ({
             ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
             matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
@@ -1606,19 +1549,16 @@ export function useAskSetController(options: {
         }
 
         let provisionalTone: ImageToneAdjustment | null = null;
-        let retryToneSamples: readonly ProductToneSample[] | null = null;
         if (toneMatchMod && mode === 'set') {
           collectedToneSamples.push(internal.toneSample);
           const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
           provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
           if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
         } else if (toneMatchMod) {
-          // A retried photo joins the frozen set plan outside its targets, so no other draft or kept photo moves.
-          retryToneSamples = [
-            ...frozenToneSamplesRef.current.filter(sample => sample.id !== entry.id),
-            { ...internal.toneSample, includeInSetMedian: false, excludeFromTargets: true },
-          ];
-          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, retryToneSamples, internal.toneSample, compiled);
+          // A retried photo is matched to the frozen set target exactly as its siblings were; the set is not
+          // rewritten, so no other draft or kept photo moves. A photo whose render failed after it was analysed
+          // is still in that median, as a never-failed photo would be, so its draft matches theirs.
+          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, frozenToneSamplesRef.current, internal.toneSample, compiled, true);
         }
         internal.toneAdjustment = provisionalTone;
         const renderDraft = (operations: readonly CreativeAssignmentOperationValueV1[]) => askPreparationWorkerClient.renderSetTilePreview(
@@ -1640,33 +1580,28 @@ export function useAskSetController(options: {
           },
           signal,
         );
-        // A retried photo drafts with the whole-set words in effect now and its own words, in the order given. It
-        // holds the set's words only once it lands, so a Retry that stops or fails leaves none on the photo.
-        let compiledOwnWords = internal.steerWords;
-        let compiledSetVersion = wholeSetWordsRef.current.version;
-        let draft: AskSetRetryDraftWords = { words: internal.steerWords, entries: new Map() };
+        // The draft carries the follow-up words in effect on this photo, read from the log at render time. Words
+        // given or undone while it renders change them: it renders again until it lands with the log as it stands
+        // (the last check and the landing patch below have no await between them).
         const compileDraft = () => {
-          compiledOwnWords = internal.steerWords;
-          compiledSetVersion = wholeSetWordsRef.current.version;
-          draft = mode === 'retry' ? retryDraftWords(wholeSetWordsRef.current, internal) : { words: internal.steerWords, entries: new Map() };
-          const candidate: AskSetReplanTileData = { ...internal, steerWords: draft.words };
+          const candidate: AskSetReplanTileData = { ...internal, steerWords: wordsFor(internal.ordinal, followUpLogRef.current) };
           compileTileOperations(candidate, compiled, referenceProfile);
           internal.operations = candidate.operations;
           internal.undoDraftStack = candidate.undoDraftStack;
+          internal.steerWords = candidate.steerWords;
           return candidate.operations;
         };
         let operations = compileDraft();
         let rendered = await renderDraft(operations);
         if (signal.aborted) return 'aborted';
         if (!rendered) return 'dropped';
-        // Words typed or undone while a Retry renders change its draft: the photo lands with the set's words as they stand.
-        while (mode === 'retry' && (internal.steerWords !== compiledOwnWords || wholeSetWordsRef.current.version !== compiledSetVersion)) {
+        while (!sameWords(internal.steerWords, wordsFor(internal.ordinal, followUpLogRef.current))) {
           operations = compileDraft();
           rendered = await renderDraft(operations);
           if (signal.aborted) return 'aborted';
           if (!rendered) return 'dropped';
         }
-        if (mode === 'retry') landRetryWords(draft);
+        internal.drafted = true;
 
         if (mode === 'set') noteFirstPreview();
 
@@ -1690,7 +1625,6 @@ export function useAskSetController(options: {
           deliveredNoChange = !delivered.hasChanges;
           if (!delivered.hasChanges) afterUrl = null;
         }
-        if (retryToneSamples) frozenToneSamplesRef.current = retryToneSamples;
         const nextAfterUrl = afterUrl;
 
         patchTile(entry.id, prev => ({
@@ -1875,8 +1809,7 @@ export function useAskSetController(options: {
       reviewRevisionRef.current += 1;
       internalMapRef.current.clear();
       followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
-      wholeSetWordsRef.current = emptyWholeSetWords();
-      lastWholeSetWordsRef.current = null;
+      followUpLogRef.current = emptySetFollowUpLog();
 
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
@@ -2237,6 +2170,58 @@ export function useAskSetController(options: {
       return 'updated';
     },
     [commitTiles, isTileFrozen, makePngUrl],
+  );
+
+  /**
+   * Redrafts one photo until its draft carries `wordsFor(ordinal, log)`. Each attempt reads the log when it
+   * plans, so a render that newer words or an Undo overtook is followed by another. 'updated' means the draft's
+   * operations changed; a kept photo is 'frozen'; a photo with no on-device draft, busy, or not ready is 'stale'.
+   */
+  const syncTileWords = useCallback(
+    async (
+      tileId: string,
+      activeIntent: AskSetCompiledIntent,
+      expectedReviewRevision: number,
+      patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
+    ): Promise<'updated' | 'unchanged' | 'frozen' | 'stale'> => {
+      let changed = false;
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        if (reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+        const internal = internalMapRef.current.get(tileId);
+        const live = tilesRef.current.find(item => item.id === tileId);
+        if (!internal || !live) return 'stale';
+        if (isTileFrozen(tileId)) return 'frozen';
+        if (!internal.drafted || live.status !== 'ready' || live.busyAction !== null || live.isReferenceSource) return changed ? 'updated' : 'stale';
+        const words = wordsFor(internal.ordinal, followUpLogRef.current);
+        if (sameWords(words, internal.steerWords)) return changed ? 'updated' : 'unchanged';
+        const candidate: AskSetReplanTileData = { ...internal, steerWords: words };
+        const effective = compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
+        if (JSON.stringify(candidate.operations) === JSON.stringify(internal.operations)) {
+          // The words change nothing on this photo: no render, the draft just records them.
+          internal.steerWords = words;
+          internal.undoDraftStack = candidate.undoDraftStack;
+          continue;
+        }
+        const revisionBefore = internal.revision;
+        const outcome = await commitTileDraftChange(tileId, activeIntent, expectedReviewRevision, () => ({
+          operations: candidate.operations,
+          undoDraftStack: candidate.undoDraftStack,
+          steerWords: words,
+          patchView: prev => patchView(internal, effective, prev),
+        }));
+        if (outcome === 'frozen') return 'frozen';
+        if (outcome === 'updated') {
+          changed = true;
+          continue;
+        }
+        // Refused (the render failed, or the photo changed): try again only if something moved since.
+        const current = internalMapRef.current.get(tileId);
+        if (current === internal && internal.revision === revisionBefore
+          && sameWords(words, wordsFor(internal.ordinal, followUpLogRef.current))) return changed ? 'updated' : 'stale';
+      }
+      return changed ? 'updated' : 'stale';
+    },
+    [commitTileDraftChange, isTileFrozen],
   );
 
   // ── 4. Keep and Per-Photo Undo ─────────────────────────────────────────────
@@ -3278,7 +3263,8 @@ export function useAskSetController(options: {
           toneSample: { ...analyzed.toneSample, productGroup: internal.toneSample?.productGroup },
           toneAdjustment,
           cutout: { ...cut.seed, hasFace: pointedHasFace, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
-          steerWords: [...internal.steerWords],
+          steerWords: wordsFor(internal.ordinal, followUpLogRef.current),
+          drafted: true,
           defaultNote: COPY.notePointFixed(describeDefaultTileNote(activeIntent, 'high')),
         };
         compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
@@ -3328,8 +3314,10 @@ export function useAskSetController(options: {
         }
       }
       if (fixed && inspectionTileRef.current === tileId) void inspectTile100(tileId);
+      // Words given or undone while the photo was being fixed reach it now.
+      if (fixed) void syncTileWords(tileId, activeIntent, reviewRevisionRef.current, () => ({}));
     },
-    [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, resolveLiveTileSource],
+    [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, resolveLiveTileSource, syncTileWords],
   );
 
   // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
@@ -3413,67 +3401,36 @@ export function useAskSetController(options: {
       }
 
       const activeReviewRevision = reviewRevisionRef.current;
-      const planSteeredDraft = (
-        internal: InternalTileData,
-        words: string,
-        patchView?: (prev: AskSetTileView) => Partial<AskSetTileView>,
+      const log = followUpLogRef.current;
+      /** Redrafts every photo whose words in effect changed; returns the photos whose draft changed. */
+      const syncAll = async (
+        patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
+        only?: ReadonlySet<string>,
       ) => {
-        const operations = appendSetPhotoFollowUpWords(
-          internal.operations,
-          words,
-          { width: internal.workingWidth, height: internal.workingHeight },
-          internal.statistics,
-          { words: internal.steerWords, undo: internal.undoDraftStack },
-        );
-        if (operations === internal.operations) return null;
-        return {
-          operations,
-          undoDraftStack: [...internal.undoDraftStack, internal.operations],
-          steerWords: [...internal.steerWords, words],
-          patchView: (tile: AskSetTileView) => ({
-            ...(tile.noChange ? { checked: true, note: words } : {}),
-            ...patchView?.(tile),
-          }),
-        };
+        const changed: AskSetTileView[] = [];
+        for (const tile of tilesRef.current) {
+          if (only && !only.has(tile.id)) continue;
+          if (reviewRevisionRef.current !== activeReviewRevision) break;
+          if (await syncTileWords(tile.id, intent, activeReviewRevision, patchView) === 'updated') {
+            changed.push(tilesRef.current.find(item => item.id === tile.id) ?? tile);
+          }
+        }
+        return changed;
       };
 
       if (resolved.kind === 'whole-set-adjust') {
         followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
-        const targets = tilesRef.current.filter(
-          t => !t.skipped && !t.isReferenceSource && t.status === 'ready' && t.busyAction === null,
-        );
-        // The words go on the set's record before the first render, so a Retry landing while the siblings render
-        // drafts with them; a photo whose preview failed holds no copy, and its Retry drafts with the record as it
-        // stands then (see prepareSetTile). Words that changed no photo leave the record when the loop ends.
-        const record = wholeSetWordsRef.current;
-        const entry: AskSetWholeSetEntry = { words: resolved.words, seq: record.nextSeq++, holders: new Map(), pending: true };
-        record.entries.push(entry);
-        record.version += 1;
-        const updatedOrdinals: number[] = [];
-        try {
-          for (const tile of targets) {
-            if (reviewRevisionRef.current !== activeReviewRevision) return true;
-            const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, (internal, live) =>
-              live.skipped || live.isReferenceSource ? null : planSteeredDraft(internal, resolved.words),
-            );
-            if (outcome === 'updated') {
-              updatedOrdinals.push(tile.ordinal);
-              const internal = internalMapRef.current.get(tile.id);
-              if (internal) entry.holders.set(tile.id, internal.steerWords.length - 1);
-            }
-          }
-        } finally {
-          entry.pending = false;
-          settleWholeSetWords(record, false);
-        }
+        // The words go on the log before the first render, so a Retry landing while the siblings render drafts
+        // with them. Kept photos never take them. Words that changed no photo are withdrawn when the loop ends.
+        const { words } = resolved;
+        const keptOrdinals = tilesRef.current.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
+        const entry = appendSetFollowUpWords(log, 'all', words, keptOrdinals);
+        const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
-        if (updatedOrdinals.length) {
-          // "Undo that" names every photo holding the words now, including a Retry that landed during the loop.
-          const holderOrdinals = tilesRef.current.filter(tile => entry.holders.has(tile.id)).map(tile => tile.ordinal);
-          lastWholeSetWordsRef.current = { entry, ordinals: holderOrdinals };
-          followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: holderOrdinals };
-        }
-        reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, resolved.words) : COPY.replyNoAdjustments,
+        if (changed.length === 0) withdrawSetFollowUpWords(entry);
+        const updatedOrdinals = changed.filter(tile => !tile.skipped).map(tile => tile.ordinal);
+        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
+        reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : COPY.replyNoAdjustments,
           updatedOrdinals.length > 0);
         return true;
       }
@@ -3552,37 +3509,30 @@ export function useAskSetController(options: {
       }
 
       if (action.type === 'adjust') {
-        const updatedOrdinals: number[] = [];
-        const heldOrdinals: number[] = [];
-        for (const tile of matchedTiles) {
-          if (reviewRevisionRef.current !== activeReviewRevision) return true;
-          if (isTileFrozen(tile.id)) {
-            heldOrdinals.push(tile.ordinal);
-            continue;
-          }
-          // Words for a photo whose preview failed stay on that photo; its Retry drafts with them.
-          const failedInternal = internalMapRef.current.get(tile.id);
-          const failedLive = tilesRef.current.find(item => item.id === tile.id);
-          if (failedInternal?.prepFailed && failedLive && (failedLive.status === 'error' || failedLive.status === 'preparing')) {
-            appendOwnWords(wholeSetWordsRef.current, failedInternal, action.words);
-            updatedOrdinals.push(tile.ordinal);
-            continue;
-          }
-          const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, internal =>
-            planSteeredDraft(internal, action.words, item => ({
-              skipped: false,
-              checked: item.matteConfidence !== 'low' ? true : item.checked,
-              note: `${internal.defaultNote} · ${action.words}`,
-            })),
-          );
-          if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
-          else if (outcome === 'frozen') heldOrdinals.push(tile.ordinal);
-        }
+        const { words } = action;
+        const heldOrdinals = matchedTiles.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
+        const openTiles = matchedTiles.filter(tile => !isTileFrozen(tile.id));
+        // A photo whose preview failed takes the words through the log; its Retry drafts with them.
+        const failedOrdinals = openTiles.filter(tile => {
+          const live = tilesRef.current.find(item => item.id === tile.id);
+          return internalMapRef.current.get(tile.id)?.prepFailed && (live?.status === 'error' || live?.status === 'preparing');
+        }).map(tile => tile.ordinal);
+        const entry = openTiles.length > 0 ? appendSetFollowUpWords(log, openTiles.map(tile => tile.ordinal), words) : null;
+        const changed = entry ? await syncAll((internal, _words, item) => ({
+          skipped: false,
+          checked: item.matteConfidence !== 'low' ? true : item.checked,
+          note: `${internal.defaultNote} · ${words}`,
+        }), new Set(openTiles.map(tile => tile.id))) : [];
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        for (const tile of openTiles) {
+          if (isTileFrozen(tile.id) && !heldOrdinals.includes(tile.ordinal)) heldOrdinals.push(tile.ordinal);
+        }
+        const updatedOrdinals = [...new Set([...changed.map(tile => tile.ordinal), ...failedOrdinals])].sort((a, b) => a - b);
+        if (entry && updatedOrdinals.length === 0) withdrawSetFollowUpWords(entry);
         if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
         const parts = [
-          ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, action.words)] : []),
-          ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals)] : []),
+          ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, words)] : []),
+          ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals.sort((a, b) => a - b))] : []),
         ];
         reply?.(parts.join(' ') || COPY.replyNoAdjustments, updatedOrdinals.length > 0);
         return true;
@@ -3591,98 +3541,67 @@ export function useAskSetController(options: {
       if (action.type === 'undo') {
         let refusedNote: string | null = null;
         const undoneOrdinals: number[] = [];
-        // Whole-set words being undone leave the set's record before the first undo render, so a Retry landing
-        // during the Undo drafts without them. A photo whose undo does not happen holds them again.
-        const record = wholeSetWordsRef.current;
-        const released = new Map<string, { readonly index: number; readonly entries: AskSetWholeSetEntry[] }>();
+        const isFailed = (tile: AskSetTileView) => Boolean(internalMapRef.current.get(tile.id)?.prepFailed)
+          && (tile.status === 'error' || tile.status === 'preparing');
+        // Undo marks the log before anything awaits, so a Retry or render landing during the Undo drafts without
+        // the words. "undo that" takes back the newest words wherever they apply; "undo #N" takes the newest words
+        // in effect on N off N alone. A Keep is undone on the photo itself and never touches the log.
+        const wordsBefore = new Map(tilesRef.current.map(tile => [tile.id, wordsFor(tile.ordinal, log)]));
+        const unmarked: AskSetTileView[] = [];
+        if (action.last) {
+          if (!matchedTiles.some(tile => tile.status === 'kept') && !undoNewestSetFollowUp(log)) unmarked.push(...matchedTiles);
+        } else {
+          for (const tile of matchedTiles) {
+            const live = tilesRef.current.find(item => item.id === tile.id) ?? tile;
+            if (live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null) continue;
+            if (!undoNewestSetFollowUpFor(log, tile.ordinal)) unmarked.push(live);
+          }
+        }
+        const wordsChanged = new Set(tilesRef.current
+          .filter(tile => !sameWords(wordsBefore.get(tile.id) ?? [], wordsFor(tile.ordinal, log)))
+          .map(tile => tile.id));
+
         for (const tile of matchedTiles) {
+          if (reviewRevisionRef.current !== activeReviewRevision) return true;
+          const live = tilesRef.current.find(item => item.id === tile.id);
+          if (live?.status !== 'kept') continue;
+          if (await undoSingleTileInternal(tile.id)) {
+            undoneOrdinals.push(live.ordinal);
+          } else {
+            refusedNote = tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoRefused;
+          }
+        }
+        // A photo with no words in effect to take back goes back to its state before the request: it is skipped.
+        for (const tile of unmarked) {
           const live = tilesRef.current.find(item => item.id === tile.id);
           const internal = internalMapRef.current.get(tile.id);
-          if (!live || !internal || live.status !== 'ready' || isTileFrozen(tile.id) || live.busyAction !== null
-            || internal.undoDraftStack.length === 0) continue;
-          const index = internal.steerWords.length - 1;
-          const entries = releaseWholeSetWords(record, tile.id, index);
-          if (entries.length > 0) released.set(tile.id, { index, entries });
+          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null) continue;
+          internal.revision += 1;
+          undoneOrdinals.push(live.ordinal);
+          commitTiles(current => current.map(item =>
+            item.id === tile.id && !isTileFrozen(tile.id) ? { ...item, skipped: true, checked: false, note: COPY.noteUndone } : item));
         }
-        const restoreReleased = (tileId: string) => {
-          const held = released.get(tileId);
-          released.delete(tileId);
-          if (held) restoreWholeSetWords(record, tileId, held.index, held.entries);
-        };
-        try {
-          for (const tile of matchedTiles) {
-            if (reviewRevisionRef.current !== activeReviewRevision) return true;
-            const live = tilesRef.current.find(item => item.id === tile.id);
-            const internal = internalMapRef.current.get(tile.id);
-            if (!live || !internal) continue;
-            if (live.status === 'kept') {
-              if (await undoSingleTileInternal(tile.id)) {
-                undoneOrdinals.push(live.ordinal);
-              } else {
-                refusedNote = tilesRef.current.find(item => item.id === tile.id)?.note ?? COPY.noteUndoRefused;
-              }
-            } else if (isTileFrozen(tile.id) || live.busyAction !== null) {
-              continue;
-            } else if (internal.prepFailed && (live.status === 'error' || live.status === 'preparing') && internal.steerWords.length > 0) {
-              // A photo whose preview failed holds only its own words; Undo takes the last of them back.
-              internal.steerWords = internal.steerWords.slice(0, -1);
-              internal.ownWordSeqs = internal.ownWordSeqs?.slice(0, internal.steerWords.length);
-              undoneOrdinals.push(live.ordinal);
-            } else if (internal.undoDraftStack.length > 0) {
-              const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, cur => {
-                if (cur.undoDraftStack.length === 0) return null;
-                const nextUndoStack = cur.undoDraftStack.slice(0, -1);
-                const nextOperations = cur.undoDraftStack.at(-1)!;
-                const nextSteerWords = cur.steerWords.slice(0, -1);
-                const lastSteer = nextSteerWords.at(-1);
-                return {
-                  operations: nextOperations,
-                  undoDraftStack: nextUndoStack,
-                  steerWords: nextSteerWords,
-                  patchView: () => ({ note: lastSteer ? `${cur.defaultNote} · ${lastSteer}` : cur.defaultNote }),
-                };
-              });
-              if (outcome === 'updated') {
-                undoneOrdinals.push(live.ordinal);
-                const undoneIndex = internal.steerWords.length;
-                // Released up front for the words then last; if other words had become last, those were undone.
-                if (released.get(tile.id)?.index !== undoneIndex) {
-                  restoreReleased(tile.id);
-                  releaseWholeSetWords(record, tile.id, undoneIndex);
-                }
-                released.delete(tile.id);
-              } else {
-                restoreReleased(tile.id);
-              }
-            } else if (!isTileFrozen(tile.id) && reviewRevisionRef.current === activeReviewRevision) {
-              internal.revision += 1;
-              undoneOrdinals.push(live.ordinal);
-              commitTiles(current =>
-                current.map(item =>
-                  item.id === tile.id && !isTileFrozen(tile.id)
-                    ? { ...item, skipped: true, checked: false, note: COPY.noteUndone }
-                    : item,
-                ),
-              );
-            }
-          }
-        } finally {
-          // Photos the loop did not reach (stale, frozen, or stopped) still hold their words.
-          for (const tileId of [...released.keys()]) restoreReleased(tileId);
+        for (const tile of tilesRef.current) {
+          if (wordsChanged.has(tile.id) && isFailed(tile) && (!action.last || !tile.skipped)) undoneOrdinals.push(tile.ordinal);
         }
+        const changed = await syncAll((internal, effective) => {
+          const lastWords = effective.at(-1);
+          return { note: lastWords ? `${internal.defaultNote} · ${lastWords}` : internal.defaultNote };
+        }, wordsChanged);
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        undoneOrdinals.push(...changed.filter(tile => !tile.skipped || matchedTiles.some(item => item.id === tile.id)).map(tile => tile.ordinal));
         // A refused Undo says so; it never reports a revert that did not happen.
         if (refusedNote !== null) {
           reply?.(refusedNote, false);
         } else if (undoneOrdinals.length > 0) {
-          reply?.(COPY.replyUndoneTiles(undoneOrdinals), true);
+          reply?.(COPY.replyUndoneTiles([...new Set(undoneOrdinals)].sort((a, b) => a - b)), true);
         }
         return true;
       }
 
       return false;
     },
-    [captureReply, commitTileDraftChange, commitTiles, engineStarted, intent, isTileFrozen, keepAll, open, runPreparation, scope, undoSingleTileInternal],
+    [captureReply, commitTiles, engineStarted, intent, isTileFrozen, keepAll, open, runPreparation, scope, syncTileWords, undoSingleTileInternal],
   );
 
   const changeScope = useCallback(

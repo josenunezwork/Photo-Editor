@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appendSetFollowUpWords,
+  emptySetFollowUpLog,
   resolveSetFollowUp,
+  undoNewestSetFollowUp,
+  undoNewestSetFollowUpFor,
+  withdrawSetFollowUpWords,
+  wordsFor,
   type AskSetTileDescriptor,
   type SetFollowUpConversationState,
 } from './setFollowUpResolver';
@@ -74,8 +80,11 @@ describe('setFollowUpResolver', () => {
 
   it('undoes the active set when the request refers to the whole change', () => {
     expect(resolveSetFollowUp('undo that', makeTiles().slice(0, 3), emptyState)).toMatchObject({
-      kind: 'resolved', ordinals: [1, 2, 3], action: { type: 'undo' },
+      kind: 'resolved', ordinals: [1, 2, 3], action: { type: 'undo', last: true },
     });
+    // A named photo's Undo is not "the last change".
+    expect(resolveSetFollowUp('undo #2', makeTiles(), emptyState)).toMatchObject({ action: { type: 'undo' } });
+    expect(resolveSetFollowUp('undo #2', makeTiles(), emptyState)).not.toMatchObject({ action: { last: true } });
   });
 
   it('resolves visible grid ordinals ("the third one") and chained "undo that one only"', () => {
@@ -140,5 +149,54 @@ describe('setFollowUpResolver', () => {
       action: { type: 'adjust', words: 'too warm' },
       focusOrdinals: [2],
     });
+  });
+});
+
+describe('set follow-up log', () => {
+  it('gives each photo the live entries that apply to it, in the order given', () => {
+    const log = emptySetFollowUpLog();
+    appendSetFollowUpWords(log, [2], 'warmer');
+    appendSetFollowUpWords(log, 'all', 'darker', [3]);
+    appendSetFollowUpWords(log, [1, 2], 'more contrast');
+    expect(wordsFor(1, log)).toEqual(['darker', 'more contrast']);
+    expect(wordsFor(2, log)).toEqual(['warmer', 'darker', 'more contrast']);
+    expect(wordsFor(3, log)).toEqual([]);
+    expect(wordsFor(4, log)).toEqual(['darker']);
+  });
+
+  it('"undo that" marks the newest live entry undone for every photo', () => {
+    const log = emptySetFollowUpLog();
+    appendSetFollowUpWords(log, [2], 'warmer');
+    appendSetFollowUpWords(log, 'all', 'darker');
+    expect(undoNewestSetFollowUp(log)?.words).toBe('darker');
+    expect(wordsFor(1, log)).toEqual([]);
+    expect(wordsFor(2, log)).toEqual(['warmer']);
+    expect(undoNewestSetFollowUp(log)?.words).toBe('warmer');
+    expect(undoNewestSetFollowUp(log)).toBeNull();
+    expect(log.entries).toHaveLength(2);
+  });
+
+  it('"undo #N" takes the newest words in effect on N, compared by seq across whole-set and numbered words, off N alone', () => {
+    const log = emptySetFollowUpLog();
+    appendSetFollowUpWords(log, [2], 'warmer');
+    appendSetFollowUpWords(log, 'all', 'darker');
+    expect(undoNewestSetFollowUpFor(log, 2)?.words).toBe('darker');
+    expect(wordsFor(2, log)).toEqual(['warmer']);
+    expect(wordsFor(1, log)).toEqual(['darker']);
+    expect(undoNewestSetFollowUpFor(log, 2)?.words).toBe('warmer');
+    expect(wordsFor(2, log)).toEqual([]);
+    expect(undoNewestSetFollowUpFor(log, 2)).toBeNull();
+    // The numbered entry no photo carries any more is undone; "undo that" now reaches the whole-set words.
+    expect(log.entries[0]!.undone).toBe(true);
+    expect(undoNewestSetFollowUp(log)?.words).toBe('darker');
+    expect(wordsFor(1, log)).toEqual([]);
+  });
+
+  it('withdrawn words never apply and are not what "undo that" reaches', () => {
+    const log = emptySetFollowUpLog();
+    appendSetFollowUpWords(log, 'all', 'warmer');
+    withdrawSetFollowUpWords(appendSetFollowUpWords(log, 'all', 'sharper'));
+    expect(wordsFor(1, log)).toEqual(['warmer']);
+    expect(undoNewestSetFollowUp(log)?.words).toBe('warmer');
   });
 });

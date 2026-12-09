@@ -24,7 +24,8 @@ export interface AskSetTileDescriptor {
 
 export type SetFollowUpAction =
   | { readonly type: 'adjust'; readonly words: string }
-  | { readonly type: 'undo' }
+  /** `last`: "undo that" / "undo" — the newest change; otherwise the named photos' newest words. */
+  | { readonly type: 'undo'; readonly last?: boolean }
   | { readonly type: 'skip'; readonly reasonNote?: string }
   | { readonly type: 'include' };
 
@@ -361,7 +362,7 @@ export function resolveSetFollowUp(
   if (follow?.kind === 'undo' && !/^undo it$/u.test(text)) {
     const eligible = tiles.filter(tile => !tile.skipped);
     const ordinals = eligible.filter(tile => state.lastChangedOrdinals?.includes(tile.ordinal) ?? !tile.kept).map(tile => tile.ordinal);
-    return { kind: 'resolved', ordinals, action: { type: 'undo' }, focusOrdinals: ordinals };
+    return { kind: 'resolved', ordinals, action: { type: 'undo', last: true }, focusOrdinals: ordinals };
   }
   if (follow && follow.kind !== 'first' && follow.kind !== 'reset' && follow.kind !== 'undo') return { kind: 'whole-set-adjust', words: text };
   if (readDraftScopeFollowUpV1(text, 'local') !== null) return { kind: 'photo-area' };
@@ -585,4 +586,81 @@ export function resolveSetFollowUp(
   }
 
   return null;
+}
+
+/**
+ * One follow-up instruction on a set review's append-only log: words for every photo (`'all'`) or for numbered
+ * photos. Entries are never removed or reordered; Undo only marks them.
+ */
+export interface SetFollowUpLogEntry {
+  readonly seq: number;
+  readonly target: 'all' | readonly number[];
+  readonly words: string;
+  /** The whole entry no longer applies ("undo that", or words that changed no photo). */
+  undone: boolean;
+  /** Photos the entry does not apply to: photos already kept when it was given, and "undo #N" for that photo alone. */
+  readonly excluded: number[];
+}
+
+/** The set review's follow-up words: the only record of which words are in effect on which photo. */
+export interface SetFollowUpLog {
+  nextSeq: number;
+  readonly entries: SetFollowUpLogEntry[];
+}
+
+export const emptySetFollowUpLog = (): SetFollowUpLog => ({ nextSeq: 0, entries: [] });
+
+function entryAppliesTo(entry: SetFollowUpLogEntry, ordinal: number): boolean {
+  return !entry.undone && !entry.excluded.includes(ordinal) && (entry.target === 'all' || entry.target.includes(ordinal));
+}
+
+function entryIsLive(entry: SetFollowUpLogEntry): boolean {
+  return !entry.undone && (entry.target === 'all' || entry.target.some(ordinal => !entry.excluded.includes(ordinal)));
+}
+
+/** The words in effect on photo `ordinal`: every live entry that applies to it, in the order given. */
+export function wordsFor(ordinal: number, log: SetFollowUpLog): string[] {
+  return log.entries.filter(entry => entryAppliesTo(entry, ordinal)).sort((a, b) => a.seq - b.seq).map(entry => entry.words);
+}
+
+/** Appends words for every photo or for the numbered photos; `excluded` names photos they never apply to. */
+export function appendSetFollowUpWords(
+  log: SetFollowUpLog,
+  target: 'all' | readonly number[],
+  words: string,
+  excluded: readonly number[] = [],
+): SetFollowUpLogEntry {
+  const entry: SetFollowUpLogEntry = {
+    seq: log.nextSeq++,
+    target: target === 'all' ? 'all' : [...target],
+    words,
+    undone: false,
+    excluded: [...excluded],
+  };
+  log.entries.push(entry);
+  return entry;
+}
+
+/** Words that changed no photo leave effect, as if never given. */
+export function withdrawSetFollowUpWords(entry: SetFollowUpLogEntry): void {
+  entry.undone = true;
+}
+
+/** "undo that": marks the newest live entry undone. Returns it, or null when no words are in effect. */
+export function undoNewestSetFollowUp(log: SetFollowUpLog): SetFollowUpLogEntry | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entryIsLive) ?? null;
+  if (newest) newest.undone = true;
+  return newest;
+}
+
+/**
+ * "undo #N": the newest entry in effect on photo N, compared by `seq` across whole-set and numbered words, stops
+ * applying to N. Other photos keep it. Returns the entry, or null when N has no words in effect.
+ */
+export function undoNewestSetFollowUpFor(log: SetFollowUpLog, ordinal: number): SetFollowUpLogEntry | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryAppliesTo(entry, ordinal)) ?? null;
+  if (!newest) return null;
+  newest.excluded.push(ordinal);
+  if (!entryIsLive(newest)) newest.undone = true;
+  return newest;
 }
