@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "150ff7c4c13b724ef8372cd44565845b872c0fe6",
-  "editorRevision": "150ff7c4c13b724ef8372cd44565845b872c0fe6",
+  "qualifiedBase": "3e92aeabbea5585d72fed98c23ddce605b3d3367",
+  "editorRevision": "3e92aeabbea5585d72fed98c23ddce605b3d3367",
   "files": [
     {
       "path": "index.html",
@@ -3276,8 +3276,8 @@
     },
     {
       "path": "src/engine/shaders/ops/color.ts",
-      "sha256": "8c390a1c6364c12b13034b74e164aff7aa88a8e77e95e5f752fa9b0efa9d4501",
-      "bytes": 18503
+      "sha256": "9e2b8287a9b7f7df6f99a03a5fbd466e8536f2df938939275952ae27305a12aa",
+      "bytes": 18754
     },
     {
       "path": "src/engine/shaders/ops/composite.ts",
@@ -11181,8 +11181,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx",
-      "sha256": "62dcbc0174a923e9248c5957937aa5baa9fd6d9c2e2ea1a1773bc6d30a12d175",
-      "bytes": 6544
+      "sha256": "1cd24cc50851385c4215b6672f989ce91e5d637ba6c71659dc7503028b15263b",
+      "bytes": 6790
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx",
