@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ba8e752b97f7f0854656adab3eb0a7a040806a0",
-  "editorRevision": "6ba8e752b97f7f0854656adab3eb0a7a040806a0",
+  "qualifiedBase": "86c3c1c87200ebc1572933e74c55e48917167741",
+  "editorRevision": "86c3c1c87200ebc1572933e74c55e48917167741",
   "files": [
     {
       "path": "index.html",
@@ -1581,7 +1581,7 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "9082fe57ff148e79fa3c478091df0bc9c85145e88a6cbdd339a891628c1ad7cf",
+      "sha256": "bc76a5e63b6f7b39136b0631165c2853c52b637f36d5e4961d8e5fdbb4c4b50c",
       "bytes": 41300
     },
     {
@@ -6596,7 +6596,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/nearMissRefinement.ts",
-      "sha256": "248ada2c81d8ab4f788e1928927a2fecaafbe8117254583bf0e8b97c5dc89dc0",
+      "sha256": "207eb7421c997225d7313ea79f9c2bb2179ec30a6f352468ebbb934b9e8d6686",
       "bytes": 19979
     },
     {
