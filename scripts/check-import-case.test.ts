@@ -95,7 +95,8 @@ describe('import-case check', () => {
   });
 
   it('tries a .js specifier against its TypeScript source', () => {
-    expect(resolutionCandidates('src/a.js').slice(0, 3)).toEqual(['src/a.js', 'src/a.ts', 'src/a.tsx']);
+    // TypeScript substitutes the extension before trying the file as written.
+    expect(resolutionCandidates('src/a.js').slice(0, 4)).toEqual(['src/a.ts', 'src/a.tsx', 'src/a.d.ts', 'src/a.js']);
   });
 
   it('scans only tracked sources and never returns a photo-fixture path', () => {
@@ -160,5 +161,34 @@ describe('review round 1', () => {
     expect(scan('src/app.ts').violations.map(v => v.actual)).toEqual([
       'src/lib/Types.d.ts', 'src/lib/Mod.d.mts', 'src/lib/Com.d.cts',
     ]);
+  });
+});
+
+describe('review round 2', () => {
+  it('checks imports after a JSX closing tag or a non-null division', () => {
+    const sources: Record<string, string> = {
+      'src/A.tsx': "export const A = () => <div><p>x</p><button onClick={() => { void import('./lib/Util'); }}>go</button></div>;\n",
+      'src/B.tsx': "export const B = () => <div><p>x</p>{`\n  multi\n`}</div>;\nexport const load = () => import('./lib/Util');\n",
+      'src/D.ts': "const n = [1][0]! / 2; const m = import('./lib/Util'); const k = 4 / 2;\n",
+      'src/R.ts': "const ok = !/['`]/u.test(s) && x; import('./lib/Util');\n",
+    };
+    for (const [file, text] of Object.entries(sources)) write(file, text);
+    expect(scan(...Object.keys(sources)).violations.map(v => v.file)).toEqual(['src/A.tsx', 'src/B.tsx', 'src/D.ts', 'src/R.ts']);
+  });
+
+  it('tries the .ts substitution of a .js specifier before the file as written', () => {
+    write('src/lib/foo.js');
+    write('src/lib/Foo.ts');
+    write('src/E.ts', "import { a } from './lib/foo.js';\n");
+    expect(scan('src/E.ts').violations.map(v => v.actual)).toEqual(['src/lib/Foo.ts']);
+  });
+
+  it('refuses unnormalised spellings of the photo-fixture folder', () => {
+    for (const path of ['tests//fixtures/photos/Case.ts', 'src/../tests/fixtures/photos/Case.ts', 'tests/./fixtures/Photos/Case.ts']) {
+      expect(isRefusedPath(path), path).toBe(true);
+    }
+    let reads = 0;
+    findImportCaseViolations(root, ['src/../tests/fixtures/photos/Case.ts'], () => { reads += 1; return ''; });
+    expect(reads).toBe(0);
   });
 });

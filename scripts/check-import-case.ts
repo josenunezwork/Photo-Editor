@@ -13,7 +13,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
 export const SCANNED_ROOTS = ['src', 'scripts', 'tests'] as const;
@@ -39,9 +39,27 @@ const JS_TO_TS: Readonly<Record<string, readonly string[]>> = {
  * Matched against masked source, so a word inside a comment or a string never counts.
  */
 const SPECIFIER_KEYWORD = /(?<![\w$.])(?:from|import|require|vi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock))(?![\w$])/gu;
-/** Characters after which a `/` starts a regular expression rather than a division. */
-const REGEX_AFTER = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));
-const REGEX_AFTER_WORD = /\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/u;
+/**
+ * Characters after which a `/` starts a regular expression. Deliberately short: when unsure the slash is
+ * a division, because a misread regex masks real imports while a misread division only risks a false
+ * report. `<` is left out (a JSX closing tag `</p>`); `>` counts only as an arrow `=>`; `!` counts only
+ * when it is not a non-null assertion (`x! / 2`).
+ */
+const REGEX_AFTER = new Set('(,=:[&|?{};+-*%~^'.split(''));
+const REGEX_AFTER_WORD = /(?<![\w$.])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/u;
+const NON_NULL_OPERAND = /[\w$)\]]$/u;
+
+/** Whether a `/` after the given already-emitted text opens a regular expression. */
+function slashOpensRegex(before: string): boolean {
+  const prev = before.slice(-1);
+  if (prev === '') return true;
+  if (prev === '!') {
+    const operand = before.slice(0, -1).replace(/!+$/u, '').trimEnd();
+    return !NON_NULL_OPERAND.test(operand) || REGEX_AFTER_WORD.test(operand);
+  }
+  if (prev === '>') return before.endsWith('=>');
+  return REGEX_AFTER.has(prev) || REGEX_AFTER_WORD.test(before);
+}
 /** Stands in for string, template and regular-expression content in masked source. */
 const FILL = '\u0001';
 
@@ -55,7 +73,7 @@ export interface CaseViolation {
 
 /** Whether a repository-relative path may be read or listed by this check, in any case and spelling. */
 export function isRefusedPath(relPath: string): boolean {
-  const normal = relPath.split(sep).join('/').replace(/\\/gu, '/').replace(/^(?:\.\/)+/u, '').toLowerCase();
+  const normal = posix.normalize(relPath.split(sep).join('/').replace(/\\/gu, '/')).replace(/^(?:\.\/)+/u, '').toLowerCase();
   return normal === EXCLUDED_PREFIX || normal.startsWith(`${EXCLUDED_PREFIX}/`) || HELD_OUT.test(normal);
 }
 
@@ -142,8 +160,7 @@ export function maskSource(source: string): string {
     } else if (c === '/') {
       flush(i);
       const before = tail();
-      const prev = before.slice(-1);
-      if (prev === '' || REGEX_AFTER.has(prev) || REGEX_AFTER_WORD.test(before.slice(-12))) {
+      if (slashOpensRegex(before)) {
         let j = i + 1;
         let inClass = false;
         while (j < source.length && source[j] !== '\n') {
@@ -242,10 +259,11 @@ export function resolutionCandidates(base: string, directory = false): string[] 
     for (const ext of SOURCE_EXTENSIONS) candidates.push(join(base, `index${ext}`));
     return candidates;
   }
-  candidates.push(base);
+  // TypeScript substitutes a `.js`-family extension before it tries the file as written.
   for (const [js, tsList] of Object.entries(JS_TO_TS)) {
     if (base.endsWith(js)) for (const ts of tsList) candidates.push(base.slice(0, -js.length) + ts);
   }
+  candidates.push(base);
   for (const ext of SOURCE_EXTENSIONS) candidates.push(base + ext);
   for (const ext of SOURCE_EXTENSIONS) candidates.push(join(base, `index${ext}`));
   return candidates;
