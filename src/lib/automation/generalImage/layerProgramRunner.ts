@@ -206,6 +206,12 @@ export interface RetainedProgramPatchLayer {
   readonly workingSource: Raster | null;
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
+  /**
+   * The draft's pixels in `roi` right after this layer ran (preview only): the patch as the draft showed it, after
+   * detail transfer, the write limit and `blend`. The removal witness reads it to take a later adjustment's writes
+   * back to what this layer left (layerProgramFlow `removalAloneRaster`).
+   */
+  readonly written?: Raster;
   readonly targetCoverage?: readonly GroundedMarkCoverage[];
   readonly preserveAlpha?: true;
   readonly preserveCoverage?: true;
@@ -1949,6 +1955,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeRoi: cached.nativeRoi,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
+            ...(target === 'preview' ? { written: sliceRgbCrop(cached.raster, effectiveMatte.roi) } : {}),
             ...(targetCoverage ? { targetCoverage } : {}),
             ...replayCoverage,
             ...(cached.preserveCoverage ? { preserveCoverage: true as const, preserveAlpha: true as const } : {}),
@@ -2102,6 +2109,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeRoi,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
+          ...(target === 'preview' ? { written: sliceRgbCrop(next, effectiveMatte.roi) } : {}),
           ...(targetCoverage ? { targetCoverage } : {}),
           ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),

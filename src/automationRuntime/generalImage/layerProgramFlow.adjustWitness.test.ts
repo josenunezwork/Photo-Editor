@@ -3,10 +3,12 @@
 // unadjusted ones. Synthetic pixels only.
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Layer, Raster, ReviewOverview, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { createLayerRenderCache, executeLayerProgram, type LayerProgramExecutionResult } from '@/lib/automation/generalImage/layerProgramRunner';
+import type { Layer, LayerProgram, PartAtlas, Raster, ReviewOverview, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import * as removalFloorTrigger from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
-import { runLayerProgramFlow, type LayerProgramFlowInput } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, removalAloneRaster, runLayerProgramFlow, type LayerProgramFlowInput } from './layerProgramFlow';
 import { createFixture, rect, size } from './layerProgramFlow.unionPaid.fixture';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -178,4 +180,152 @@ for (const [order, local] of [['removal', 'clean'], ['removal', 'ghost'], ['adju
     expect(fingerprint(result)).toEqual(MAIN[`${order}/${local}`]);
     expect(arrivedOnly(result), 'every witness draft is the same object the draft arrived as').toBe(true);
   });
+}
+
+// ── The removal alone, rebuilt from what each layer wrote (removalAloneRaster) ──
+// Real runner executions: the retained patches, adjustments and `written` crops are the ones the flow reads.
+const SURFACE = (i: number) => 120 + (i * 7) % TEXTURE;
+const R1 = rect(32, 30, 32, 10);
+// A high-contrast mark 10 px below R1's matte: inside R1's roi (its far ring), outside its matte.
+const R2 = rect(40, 50, 10, 4);
+const PROTECTED = rect(32, 30, 8, 10);
+function surfaceWithMarks(): Raster {
+  const raster = { ...size, data: new Uint8Array(size.width * size.height * 4) };
+  for (let i = 0; i < R1.length; i++) {
+    const tone = SURFACE(i);
+    raster.data.set(R1[i] ? [40, 30, 30, 255] : R2[i] ? [250, 250, 20, 255] : [tone, tone + 3, tone - 5, 255], i * 4);
+  }
+  return raster;
+}
+const masks: Record<string, Uint8Array> = { r1: R1, r2: R2, locker: LOCKER, corner: CORNER, guard: PROTECTED };
+const directAtlas = {
+  workingSize: size, nativeSize: size,
+  getMask: (ref: { part?: string }, _grid: unknown, roi?: { x: number; y: number; width: number; height: number }) => {
+    const mask = 'part' in ref && ref.part ? masks[ref.part] : undefined;
+    return mask ? roi ? projectOnto(mask, roi) : mask : null;
+  },
+  isReliable: () => true, listParts: () => Object.keys(masks), listPicks: () => [],
+} as unknown as PartAtlas;
+const lama = (id: string, extra: Partial<Extract<Layer, { kind: 'patch' }>> = {}): Extract<Layer, { kind: 'patch' }> =>
+  ({ id, kind: 'patch', where: { part: id }, detail: 'none', source: { inpaint: 'lama' }, ...extra });
+const lift = (part: 'locker' | 'corner'): Extract<Layer, { kind: 'adjust' }> => ({ ...brighten(part), id: 'lift' });
+async function execute(pre: Layer[], limit?: Uint8Array) {
+  const source = surfaceWithMarks();
+  const program: LayerProgram = { programId: 'alone', sourceSha256: 'b'.repeat(64), steerEpoch: 0, queries: [], pre, post: [],
+    reframe: null, intent: pre.map(layer => ({ id: `i-${layer.id}`, layerId: layer.id, say: 'Remove it and brighten.' })), attempts: [] };
+  // A flat fill at the surround's mean: what detail transfer grains, and what the write limit clips.
+  const runSource: RunSourceFn = (_operation, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 126) });
+  const execution = await executeLayerProgram({ program, atlas: directAtlas, target: 'preview', workingSource: source,
+    cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource,
+    ...(limit ? { writePermissionMask: { size, alpha: limit } } : {}) });
+  return { program, execution, source };
+}
+const roiOf = (execution: LayerProgramExecutionResult, id: string) => execution.retainedPatches.find(patch => patch.layerId === id)!;
+const alone = ({ program, execution }: Awaited<ReturnType<typeof execute>>, id = 'r1') => removalAloneRaster(program, execution, roiOf(execution, id), execution.raster);
+/** Pixels of `roi` where two rasters differ. */
+function diffIn(a: Raster, b: Raster, roi: Readonly<{ x: number; y: number; width: number; height: number }>, only?: Uint8Array) {
+  let count = 0;
+  for (let y = roi.y; y < roi.y + roi.height; y++) for (let x = roi.x; x < roi.x + roi.width; x++) {
+    const i = y * size.width + x;
+    if (only && !only[i]) continue;
+    for (let c = 0; c < 4; c++) if (a.data[i * 4 + c] !== b.data[i * 4 + c]) { count++; break; }
+  }
+  return count;
+}
+
+it('[R1, R2, brighten]: R1 read alone shows R2 removed in its ring, as [R1, R2] does', async () => {
+  const lifted = await execute([lama('r1'), lama('r2'), lift('locker')]);
+  const plain = await execute([lama('r1'), lama('r2')]);
+  const { roi } = roiOf(lifted.execution, 'r1');
+  // R2's mark lies inside R1's roi and outside its matte: the case this guards.
+  expect(diffIn(lifted.source, lifted.source, roi, R2)).toBe(0);
+  expect(R2.some((value, i) => value && i % size.width >= roi.x && i % size.width < roi.x + roi.width
+    && Math.floor(i / size.width) >= roi.y && Math.floor(i / size.width) < roi.y + roi.height)).toBe(true);
+  const read = alone(lifted);
+  expect(read).not.toBe(lifted.execution.raster);
+  expect(diffIn(read, plain.execution.raster, roi, R2), 'R2 mark pixels shown again').toBe(0);
+  expect(diffIn(read, plain.execution.raster, roi), 'roi pixels unlike [R1, R2]').toBe(0);
+});
+
+it('a grained flat fill then a brighten reads as the grained fill without the brighten', async () => {
+  const lifted = await execute([lama('r1', { detail: 'match-grain' }), lift('locker')]);
+  const plain = await execute([lama('r1', { detail: 'match-grain' })]);
+  const { roi, patch } = roiOf(lifted.execution, 'r1');
+  // The draft carries grain the retained patch does not: the case this guards.
+  expect(diffIn(plain.execution.raster, pasteInto(plain.source, patch, roi), roi, R1)).toBeGreaterThan(0);
+  expect(diffIn(alone(lifted), plain.execution.raster, roi)).toBe(0);
+});
+
+// The protected part reaches the removal two ways: the layer's `protect` (subtracted from its matte) and the write
+// limit (the photo's write permission, applied after the source composited over the unclipped matte).
+const OUTSIDE_PROTECTED = PROTECTED.map(value => value ? 0 : 255);
+for (const [how, layer, limit] of [['protect', lama('r1', { protect: { part: 'guard' } }), undefined],
+  ['write limit', lama('r1'), OUTSIDE_PROTECTED]] as const) {
+  it(`a removal clipped by a protected part (${how}) then a brighten: no protected pixel differs from the draft before the adjust`, async () => {
+    const lifted = await execute([layer, lift('locker')], limit);
+    const plain = await execute([layer], limit);
+    const { roi } = roiOf(lifted.execution, 'r1');
+    expect(diffIn(plain.execution.raster, plain.source, roi, PROTECTED), 'the draft left the protected part as it was').toBe(0);
+    expect(diffIn(alone(lifted), plain.execution.raster, roi, PROTECTED)).toBe(0);
+    expect(diffIn(alone(lifted), plain.execution.raster, roi)).toBe(0);
+  });
+}
+
+it('[removal] alone and [removal, adjust elsewhere] read the draft itself', async () => {
+  for (const pre of [[lama('r1')], [lama('r1'), lift('corner')], [lift('locker'), lama('r1')]]) {
+    const run = await execute(pre);
+    expect(alone(run)).toBe(run.execution.raster);
+  }
+});
+
+function pasteInto(base: Raster, crop: Raster, roi: Readonly<{ x: number; y: number; width: number; height: number }>): Raster {
+  const data = base.data.slice();
+  for (let y = 0; y < roi.height; y++) data.set(crop.data.subarray(y * roi.width * 4, (y + 1) * roi.width * 4), ((roi.y + y) * size.width + roi.x) * 4);
+  return { ...size, data };
+}
+
+// ── The paid-against-local comparison reads both drafts as the removals alone ──
+it('on "remove it and brighten" the contour reads and paidPatchWins compare drafts without the exposure lift', async () => {
+  const wins = vi.spyOn(paidPatchCompetition, 'paidPatchWins');
+  // Live-shaped: competition on and the repair-feasibility path production uses. (`markRemoval: true` with this object
+  // plan returns no valid program, so the scene keeps the fixture's flag.)
+  const live = { competitionConfig: { enabledKinds: { removal: true } } };
+  const result = await run('removal+adjust', 'ghost', live);
+  expect(result.calls.paid).toHaveLength(1);
+  expect(wins).toHaveBeenCalled();
+  const ring = ringPixels();
+  const source = sourceOf();
+  for (const call of wins.mock.calls) {
+    const { incumbent, paid } = call[0];
+    expect(liftedRing(incumbent, source, ring), 'local draft ring pixels carrying the lift').toBe(0);
+    expect(liftedRing(paid, source, ring), 'paid draft ring pixels carrying the lift').toBe(0);
+  }
+  // The comparison's contour reads: the numbers it records equal those of the same removal without the brighten.
+  const contours = (trace: readonly RegionalRepairTraceEvent[]) =>
+    trace.filter(event => event.stage === 'comparison').map(event => /contour local [^;]*/u.exec(event.reason)?.[0]);
+  const plain = await run('removal', 'ghost', live);
+  expect(contours(result.calls.trace)).toHaveLength(1);
+  expect(contours(result.calls.trace)[0]).toMatch(/^contour local 0\.\d+, paid /u);
+  expect(contours(result.calls.trace)).toEqual(contours(plain.calls.trace));
+});
+
+/** Ring pixels of the s1 removal: outside its matte, inside its roi. */
+function ringPixels() {
+  const s1 = rect(32, 30, 32, 10), out: number[] = [];
+  for (let y = 26; y < 44; y++) for (let x = 28; x < 68; x++) if (!s1[y * size.width + x]) out.push(y * size.width + x);
+  return out;
+}
+function liftedRing(raster: Raster, source: Raster, ring: readonly number[]) {
+  return ring.filter(i => raster.data[i * 4]! > source.data[i * 4]! + 20).length;
+}
+/** The source `run` builds: the surround texture around the dark s1 mark. */
+function sourceOf(): Raster {
+  const f = createFixture('single');
+  const mask = f.masks.s1!;
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i]) continue;
+    const tone = 120 + (i * 7) % TEXTURE;
+    f.source.data.set([tone, tone + 3, tone - 5, 255], i * 4);
+  }
+  return f.source;
 }
