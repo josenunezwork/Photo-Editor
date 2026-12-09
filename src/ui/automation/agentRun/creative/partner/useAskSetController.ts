@@ -1048,6 +1048,9 @@ export function useAskSetController(options: {
           if (!tile) return;
           const internal = internalMapRef.current.get(tile.id);
           if (!internal) continue;
+          // targets is a snapshot: a photo skipped since the run began is never captured, sent or charged.
+          const stillQueued = () => tilesRef.current.some(item => item.id === tile.id && item.status === 'needs-engine' && !item.skipped);
+          if (!stillQueued()) continue;
           let budgetAvailable = true;
           while (current()) {
             const ledger = await worker.spendLedger?.(assignmentId, abort.signal);
@@ -1127,11 +1130,14 @@ export function useAskSetController(options: {
                 transientLeaseDepthRef.current -= 1;
               }
             });
+            if (!stillQueued()) continue;
             const capture = await visitSource(async (canvas, target, isActive) => {
+              if (!stillQueued()) return null;
               const result = await canvas.capture(abort.signal, captureOptions);
               return result && isActive() && result.binding.documentId === target.documentId
                 && result.binding.revision === target.revision ? result : null;
             });
+            if (!stillQueued()) continue;
             if (!capture || !await sourceCurrent()) throw new Error(COPY.noteSaveFailed);
             captured = true;
             const canvas = createAskSetEngineCanvas({
@@ -1244,6 +1250,17 @@ export function useAskSetController(options: {
             internal.refreshEngineTile = update;
             controller.subscribe(update);
             controller.setPace(setup.pace);
+            if (!stillQueued()) {
+              controller.dispose();
+              engineControllersRef.current.delete(controller);
+              runControllers.delete(controller);
+              if (internal.engineController === controller) {
+                internal.engineController = undefined;
+                internal.refreshEngineTile = undefined;
+              }
+              commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, engineTaskOpen: false } : item));
+              continue;
+            }
             await controller.start({ assignmentId, assignmentAllowanceMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0,
               assignmentModelAllowanceMicros: setup.maxModelCostMicros, assignmentTotalAllowanceMicros: totalAllowance,
               candidateCount: 1, goal: words, assets: capture.selectionMask ? [capture.asset, capture.selectionMask] : [capture.asset],
@@ -3146,20 +3163,25 @@ export function useAskSetController(options: {
       const { action } = resolved;
 
       if (action.type === 'skip') {
-        const mutable = matchedTiles.filter(tile => !isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        const held = matchedTiles.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
+        // Same rule as toggleSkipTile: a queued photo cannot leave the queue while a run dispatches or its task is open.
+        const engineLocked = (tile: AskSetTileView) =>
+          tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
+        const canSkip = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
+        const mutable = matchedTiles.filter(canSkip).map(tile => tile.ordinal);
+        const held = matchedTiles.filter(tile => !canSkip(tile)).map(tile => tile.ordinal);
         if (mutable.length > 0) {
           commitTiles(current =>
-            current.map(tile =>
-              ordSet.has(tile.ordinal) && !isTileFrozen(tile.id)
-                ? {
-                    ...tile,
-                    skipped: true,
-                    checked: false,
-                    note: action.reasonNote ?? COPY.noteSkippedManual,
-                  }
-                : tile,
-            ),
+            current.map(tile => {
+              if (!ordSet.has(tile.ordinal) || !canSkip(tile)) return tile;
+              const internal = internalMapRef.current.get(tile.id);
+              if (!tile.skipped && tile.status === 'needs-engine' && internal) internal.queuedNote = tile.note;
+              return {
+                ...tile,
+                skipped: true,
+                checked: false,
+                note: action.reasonNote ?? COPY.noteSkippedManual,
+              };
+            }),
           );
         }
         const parts = [

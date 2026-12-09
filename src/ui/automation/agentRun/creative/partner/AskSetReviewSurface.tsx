@@ -619,14 +619,18 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const keepAllCount = counts.eligible;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
-  const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
+  const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped);
 
   // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
   // A photo whose task an earlier run left open (asking a question) is not started again, so it is not counted.
   const waitingEnginePhotos = view.tiles.filter(t => t.status === 'needs-engine' && !t.skipped && !t.engineDraft && !t.engineTaskOpen).length;
-  const activeEnginePhotos = Math.max(1, waitingEnginePhotos || view.tiles.filter(t => !t.skipped).length);
+  // A set step with no photo in the engine queue yet is estimated across the included photos. Once photos are
+  // queued, only waiting ones count: withdrawing the last one leaves nothing to run, not the whole set.
+  const engineQueueUsed = view.tiles.some(t => t.status === 'needs-engine');
+  const activeEnginePhotos = waitingEnginePhotos || (engineQueueUsed ? 0 : Math.max(1, view.tiles.filter(t => !t.skipped).length));
+  const nothingToRun = activeEnginePhotos === 0;
   const totalEngineMicros =
-    engineWords && engineCost?.perPhotoCostMicros !== null && engineCost?.perPhotoCostMicros !== undefined
+    engineWords && !nothingToRun && engineCost?.perPhotoCostMicros !== null && engineCost?.perPhotoCostMicros !== undefined
       ? engineCost.perPhotoCostMicros * activeEnginePhotos
       : null;
   const formattedEngineCost = totalEngineMicros !== null ? generalImageMoney(totalEngineMicros) : null;
@@ -728,7 +732,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             ))}
           </div> : null}
 
-          {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine') ? (
+          {view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped) ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
             </button>
@@ -787,7 +791,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
               {COPY.engineSharing}
             </> : COPY.engineUnavailableInBuild}</p>
-            {canReviewEngine ? <>
+            {canReviewEngine && !nothingToRun ? <>
               <p className="text-[11px] text-secondary">
                 {formattedEngineCost === null
                   ? COPY.engineEstimateUnavailable
@@ -798,7 +802,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               ) : null}
             </> : null}
           </div> : null}
-          {view.engineStarted ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
+          {view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
             <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
           ) : engineCost && canReviewEngine ? (
             <button

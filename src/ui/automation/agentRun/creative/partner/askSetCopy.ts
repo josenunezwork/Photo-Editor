@@ -268,10 +268,11 @@ export const ASK_SET_START_COPY = {
  */
 export function askSetEngineWords(
   intent: { readonly engineStepWords: string | null; readonly originalText: string },
-  tiles: readonly { readonly status: string; readonly skipped: boolean }[],
+  tiles: readonly { readonly status: string; readonly skipped: boolean; readonly engineTaskOpen?: boolean }[],
 ): string | null {
   if (intent.engineStepWords) return intent.engineStepWords;
-  return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped) ? intent.originalText.trim() || null : null;
+  // A photo whose task an earlier run left open is not waiting for a new run.
+  return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && !tile.engineTaskOpen) ? intent.originalText.trim() || null : null;
 }
 
 /**
