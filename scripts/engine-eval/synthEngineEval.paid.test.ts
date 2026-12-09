@@ -80,6 +80,9 @@ describe('synthetic suite stage scenes (paid escalation, repair, native Keep)', 
     expect(scene!.reached).toEqual(expect.arrayContaining(['repair', 'delta-review']));
     // Recorded facts on main, not pass bars: the brief and strip travel; the review after the repair has no dossier.
     expect(scene!.repair).toMatchObject({ failureBrief: true, findingStrip: true, dossierAfterRepair: false, turnsUsed: 7 });
+    // Recorded fact (tl11-synthhonest): the planner's donor refill raises the truth error inside the finding's box
+    // (0.615 -> 0.763), so the honest critic reports the finding worsened instead of resolved.
+    expect(scene!.repair).toMatchObject({ findingStatus: 'worsened', steps: [{ regionErrorBefore: 0.615, regionErrorAfter: 0.763 }] });
   }, 120_000);
 
   it('measures the draft against the native Keep for blur, sharpen and a crop then post blur, the same on two runs', async () => {

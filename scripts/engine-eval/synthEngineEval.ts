@@ -9,7 +9,10 @@
  *
  * The default runner is the stub runner: worker layer sources refuse, in-process sources still run, so the suite
  * needs neither Docker nor Python. A stub-runner score never stands for the default route a person gets from Ask.
- * VITE_AGENTIC_BUILD=true is required outside vitest: without it the client refuses the image worker.
+ * Neither runner offers LaMa (no `inpaintRegion` revision, no `lamaNative`), so `inpaint:lama` and the guided patch,
+ * which needs a passing LaMa candidate, are not reached by either; the card's `runnerOffers` says what was offered.
+ * Every scene runs on its own service (own segmenter memo, own task state), so a scene scores the same alone and in
+ * the full run. VITE_AGENTIC_BUILD=true is required outside vitest: without it the client refuses the image worker.
  */
 import { execFile } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -34,6 +37,7 @@ import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { GeneralImageRuntimeUnavailableError } from '../generalImageWorker/dockerRunner';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
+import { programLineWithoutPrelude } from '../generalImageWorker/pythonPreludes';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner } from '../generalImageWorker/service';
 import { isEntryModule } from '../lib/isEntryModule';
 import {
@@ -44,12 +48,17 @@ import {
   SYNTH_MODEL_MODES,
   type SynthAdapterLog,
   type SynthModelMode,
+  type SynthModelTurnRecord,
+  type SynthReviewProbe,
+  type SynthTruthReading,
   type SynthSamOptions,
   type SynthScriptOptions,
 } from './synthEngineAdapters';
+import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { buildSynthScenes, SYNTH_ALL_SCENE_IDS, SYNTH_SCENE_IDS, type SynthRaster, type SynthScene, type SynthSceneId } from './synthEngineScenes';
 
-export type SynthRunnerName = 'stub' | 'host-python';
+/** `custom` is any runner object a caller passes; `runnerLabel` names it. */
+export type SynthRunnerName = 'stub' | 'host-python' | 'custom';
 /**
  * Named engine stages a scene run can pass through; `reached` lists the ones observed, in this order. `paid-call` is a
  * regional paid call dispatched (any route), `paid-comparison` the paid-against-local decision after it, `delta-review`
@@ -77,7 +86,13 @@ export interface SynthSceneScore {
     terminalReason: string | null; stopReason: string | null; modelRefusal: string | null; keep: string;
   }>;
   readonly modelTurns: Readonly<Record<SynthModelMode, number>>;
-  readonly promptBytes: Readonly<Record<SynthModelMode, number>>;
+  /** Per mode that ran: contract and agy wire sizes per turn (mean and maximum), image parts by MIME type, wire cap. */
+  readonly prompt: Readonly<Partial<Record<SynthModelMode, SynthPromptScore>>>;
+  /**
+   * The old per-mode sum of contract text bytes over every turn, kept for one wave so earlier baselines stay comparable.
+   * It grows with the turn count, so a runner that stops early looks cheaper on it; read `prompt` instead.
+   */
+  readonly legacyPromptBytes: Readonly<Record<SynthModelMode, number>>;
   /** Review turns whose prompt carried verification-dossier lines. */
   readonly dossierReviews: number;
   /** Advisory missed-sibling boxes (0..10000 grid) the first review that listed any was given; empty when none did. */
@@ -110,8 +125,35 @@ export interface SynthPaidScore {
   readonly shadowLeft: number | null;
 }
 
+export interface SynthPromptScore {
+  readonly turns: number;
+  /** UTF-8 bytes of the shared contract's text parts, per turn. */
+  readonly meanBytes: number;
+  readonly maxBytes: number;
+  /** UTF-8 bytes of the text the agy projection sends, per turn that projected; null when none did. */
+  readonly wireMeanTextBytes: number | null;
+  readonly wireMaxTextBytes: number | null;
+  /** Image blocks the agy projection sent, by MIME type, over this mode's turns. */
+  readonly wireImages: Readonly<Record<string, number>>;
+  /** Whether every turn of this mode stayed under the agy wire cap. */
+  readonly wireCapHeld: boolean;
+}
+
+/** Truth error of the draft around one admitted repair turn: before (the repair's base) and after (the next review). */
+export interface SynthRepairStep {
+  readonly zoneErrorBefore: number | null;
+  readonly zoneErrorAfter: number | null;
+  /** Inside the repaired finding's box. */
+  readonly regionErrorBefore: number | null;
+  readonly regionErrorAfter: number | null;
+}
+
 export interface SynthRepairScore {
   readonly repairTurns: number;
+  /** One entry per admitted repair turn, in order; `after` is null when no review followed. */
+  readonly steps: readonly SynthRepairStep[];
+  /** How the last delta review after a repair disposed of the first finding; null when none ran. */
+  readonly findingStatus: 'resolved' | 'persists' | 'worsened' | null;
   /** Recorded facts on the first repair turn's request (present or absent), not pass bars. */
   readonly failureBrief: boolean;
   readonly findingStrip: boolean;
@@ -131,16 +173,22 @@ export interface SynthKeepScore {
 }
 
 export interface SynthScorecard {
-  readonly suite: 'synth-engine-v1';
+  readonly suite: 'synth-engine-v2';
   readonly seed: number;
   /** Which compute runner ran: `stub` means worker layer sources refused and only in-process sources ran. */
   readonly runner: SynthRunnerName;
+  /** The caller's name for a `custom` runner; null otherwise. */
+  readonly runnerLabel: string | null;
+  readonly runnerOffers: SynthRunnerOffers;
   readonly scenes: readonly SynthSceneScore[];
   readonly totals: Readonly<{
     outsideFetches: number;
     imageEditCalls: number;
     modelTurns: number;
-    promptBytes: number;
+    /** Per-mode contract and wire sizes over every scene's turns. */
+    prompt: Readonly<Partial<Record<SynthModelMode, SynthPromptScore>>>;
+    /** The old single prompt total (sum over every turn of every scene), kept for one wave; see `legacyPromptBytes`. */
+    legacyPromptBytes: number;
     meanTruthError: number | null;
     changedOutsideZone: number;
     protectedMaxChange: number;
@@ -152,10 +200,24 @@ export interface SynthScorecard {
   readonly composite: string;
 }
 
+/** What the compute runner offered the engine's layer sources. */
+export interface SynthRunnerOffers {
+  /** The qualified Python toolkit revision; null when no Python tools were qualified (worker sources refuse). */
+  readonly pythonToolkit: string | null;
+  /** Qualified helper names besides the toolkit, sorted. */
+  readonly pythonHelpers: readonly string[];
+  /** Whether an `inpaintRegion` (LaMa tile) revision was qualified. */
+  readonly inpaintRegion: boolean;
+  /** Whether the service had a native LaMa runner; the suite never passes one. */
+  readonly lamaNative: boolean;
+}
+
 export interface RunSynthEngineEvalOptions {
   readonly scenes?: readonly SynthScene[];
   readonly seed?: number;
-  readonly runner?: SynthRunnerName | GeneralImageComputeRunner;
+  readonly runner?: Exclude<SynthRunnerName, 'custom'> | GeneralImageComputeRunner;
+  /** Names a runner object on the card (`custom:<label>`); ignored for a named runner. */
+  readonly runnerLabel?: string;
   readonly script?: SynthScriptOptions;
   readonly sam?: SynthSamOptions;
   /** Wall time per scene; kept out of the scorecard so two runs compare equal. */
@@ -173,7 +235,10 @@ export const SYNTH_PAID_TASK_ALLOWANCE_MICROS = 2 * SYNTH_PAID_CALL_CEILING_MICR
 
 // ── 1. Runners ──────────────────────────────────────────────────────────────
 
-/** Worker sources refuse as if no sandbox ran; in-process sources (match-ring, guided patch, component-local) run. */
+/**
+ * Worker sources refuse as if no sandbox ran; in-process sources (match-ring, component-local) run. The guided patch
+ * does not: it needs a passing LaMa candidate, which this runner never offers.
+ */
 export function createSynthStubRunner(): GeneralImageComputeRunner {
   return {
     available: async () => true,
@@ -200,15 +265,57 @@ for asset in payload["assets"]:
     if asset["role"] == "source" and source_id is None:
         source_id = asset["id"]
 
+program = payload["program"]
+KNOWN = {"SyntaxError", "ImportError", "ModuleNotFoundError", "NameError", "TypeError", "ValueError", "IndexError", "KeyError", "MemoryError", "OverflowError", "AttributeError"}
+
+def refused(error, stage):
+    # The worker image's refusal shape for a program error (runtime/general-image-worker/bootstrap.py).
+    code = "program-error"
+    if stage == "compile" and isinstance(error, SyntaxError):
+        code = "syntax-error"
+    elif isinstance(error, (ImportError, ModuleNotFoundError)):
+        code = "import-unavailable"
+    elif isinstance(error, MemoryError):
+        code = "resource-limit"
+    elif stage == "result":
+        code = "invalid-result"
+    elif isinstance(error, AttributeError):
+        code = "attribute-unavailable"
+    line = None
+    maximum = program.count("\\n") + 1
+    if isinstance(error, SyntaxError) and isinstance(error.lineno, int) and 0 < error.lineno <= maximum:
+        line = error.lineno
+    cursor = error.__traceback__
+    while line is None and cursor is not None:
+        if cursor.tb_frame.f_code.co_filename == "<general-image-program>" and 0 < cursor.tb_lineno <= maximum:
+            line = cursor.tb_lineno
+        cursor = cursor.tb_next
+    name = type(error).__name__
+    sys.stdout.write(json.dumps({"kind": "refused", "diagnostic": {"stage": stage, "code": code, "exceptionClass": name if name in KNOWN else "other", "programLine": line}}))
+    sys.exit(0)
+
 ns = {}
-exec(compile(payload["program"], "<worker-layer-source>", "exec"), ns)
-res = ns["edit"](images, {"sourceAssetId": source_id})
-pixels = np.asarray(res["pixels"], dtype=np.uint8)
-sys.stdout.write(json.dumps({
-    "kind": "candidate",
-    "pixels": {"width": int(pixels.shape[1]), "height": int(pixels.shape[0]), "rgbaBase64": base64.b64encode(pixels.tobytes()).decode("ascii")},
-    "report": {"summary": str(res.get("summary", "ok")), "measurements": {str(k): float(v) for k, v in dict(res.get("measurements", {})).items() if isinstance(v, (int, float))}},
-}))
+try:
+    code_object = compile(program, "<general-image-program>", "exec")
+except Exception as error:
+    refused(error, "compile")
+try:
+    exec(code_object, ns)
+    res = ns["edit"](images, {"sourceAssetId": source_id})
+except Exception as error:
+    refused(error, "execute")
+try:
+    pixels = np.asarray(res["pixels"], dtype=np.uint8)
+    if pixels.ndim != 3 or pixels.shape[2] != 4:
+        raise ValueError("pixels must be height x width x 4")
+    out = {
+        "kind": "candidate",
+        "pixels": {"width": int(pixels.shape[1]), "height": int(pixels.shape[0]), "rgbaBase64": base64.b64encode(pixels.tobytes()).decode("ascii")},
+        "report": {"summary": str(res.get("summary", "ok")), "measurements": {str(k): float(v) for k, v in dict(res.get("measurements", {})).items() if isinstance(v, (int, float))}},
+    }
+except Exception as error:
+    refused(error, "result")
+sys.stdout.write(json.dumps(out))
 `;
 
 /** Runs the worker's prepared layer-source programs under the isolated host Python (no Docker, no network). */
@@ -224,8 +331,12 @@ export function createSynthHostPythonRunner(): GeneralImageComputeRunner {
       if (!prepared) return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
       const child = run(resolveIsolatedPython(), ['-I', '-c', PYTHON_BOOTSTRAP], { maxBuffer: 32 * 1024 * 1024, signal });
       child.child.stdin?.end(JSON.stringify({ program: prepared.program, assets: request.assets }));
+      // A program error comes back as the typed refusal the Docker runner returns; a failed process is a runtime fault.
       const { stdout } = await child;
-      return JSON.parse(stdout) as GeneralImageExperimentOutcome;
+      const outcome = JSON.parse(stdout) as GeneralImageExperimentOutcome;
+      return outcome.kind === 'refused' && prepared.lineOffset !== 0 ? {
+        ...outcome, diagnostic: { ...outcome.diagnostic, programLine: programLineWithoutPrelude(outcome.diagnostic.programLine, prepared.lineOffset) },
+      } : outcome;
     },
     cancel: async () => {},
   };
@@ -246,7 +357,7 @@ async function freePort(): Promise<number> {
 }
 
 /** Wraps fetch: the paired address goes to this run's port, loopback passes, anything else throws and is counted. */
-function installOfflineFetch(port: number): { outside: () => number; restore: () => void } {
+function installOfflineFetch(port: () => number): { outside: () => number; restore: () => void } {
   const original = globalThis.fetch;
   let outside = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -258,7 +369,7 @@ function installOfflineFetch(port: number): { outside: () => number; restore: ()
     }
     const headers = new Headers(init?.headers);
     if (!headers.has('Origin')) headers.set('Origin', ORIGIN);
-    return original(raw.replace(PAIRED, `http://127.0.0.1:${port}`), { ...init, headers });
+    return original(raw.replace(PAIRED, `http://127.0.0.1:${port()}`), { ...init, headers });
   }) as typeof fetch;
   return { outside: () => outside, restore: () => { globalThis.fetch = original; } };
 }
@@ -481,41 +592,97 @@ const zeroModes = (): Record<SynthModelMode, number> =>
 
 // ── 4. The suite ────────────────────────────────────────────────────────────
 
-/** Runs every scene through one loopback service and returns the scorecard; wall time stays out of it. */
+/** What the runner offered the engine's layer sources (the service is never given a native LaMa runner here). */
+function runnerOffers(runner: GeneralImageComputeRunner): SynthRunnerOffers {
+  const tools = runner.qualifiedPythonTools?.() ?? null;
+  return {
+    pythonToolkit: tools?.toolkitRevision ?? null,
+    pythonHelpers: tools ? Object.keys(tools).filter(key => key !== 'imageId' && key !== 'toolkitRevision').sort() : [],
+    inpaintRegion: tools !== null && 'inpaintRegion' in tools,
+    lamaNative: false,
+  };
+}
+
+/**
+ * Runs every scene, each on its own loopback service (own segmenter memo and task state), and returns the scorecard;
+ * wall time stays out of it.
+ */
 export async function runSynthEngineEval(options: RunSynthEngineEvalOptions = {}): Promise<SynthScorecard> {
   const seed = options.seed ?? DEFAULT_SEED;
   const scenes = options.scenes ?? buildSynthScenes(seed);
-  const runnerName: SynthRunnerName = typeof options.runner === 'object' ? 'stub' : options.runner ?? 'stub';
+  const runnerName: SynthRunnerName = typeof options.runner === 'object' ? 'custom' : options.runner ?? 'stub';
+  const runnerLabel = runnerName === 'custom' ? options.runnerLabel ?? 'unnamed' : null;
   const runner = typeof options.runner === 'object' ? options.runner
     : runnerName === 'host-python' ? createSynthHostPythonRunner() : createSynthStubRunner();
   const log: SynthAdapterLog = { turns: [], imageEditCalls: 0, samCalls: 0, samNouns: [], paid: [] };
-  let current: SynthScene = scenes[0]!;
-  const port = await freePort();
-  const service = createGeneralImageWorkerService({
-    origin: ORIGIN, port, token: TOKEN, workerId: 'synth-engine-eval',
-    backend: createSynthBackend(() => current, log, options.script),
-    runner,
-    sam31: createSynthSam(() => current, log, options.sam),
-  });
-  const offline = installOfflineFetch(port);
+  let port = 0;
+  const offline = installOfflineFetch(() => port);
   const results: SynthSceneScore[] = [];
   try {
-    await service.listen();
-    const client = createGeneralImageWorkerClient(`${PAIRED}#${TOKEN}`);
     for (const scene of scenes) {
-      current = scene;
       const started = Date.now();
-      results.push(await runScene(scene, client, log));
+      port = await freePort();
+      results.push(await runScene(scene, port, runner, log, options));
       options.onSceneTime?.(scene.id, Date.now() - started);
     }
   } finally {
     offline.restore();
-    await service.close().catch(() => undefined);
   }
-  return scorecard(seed, runnerName, results, offline.outside(), log.imageEditCalls);
+  return scorecard(seed, runnerName, runnerLabel, runnerOffers(runner), results, log.turns, offline.outside(), log.imageEditCalls);
 }
 
-async function runScene(scene: SynthScene, client: ReturnType<typeof createGeneralImageWorkerClient>, log: SynthAdapterLog): Promise<SynthSceneScore> {
+/**
+ * Truth error of a draft over the whole edit zone and inside `box` (0..10000 of the draft); a finding that names no
+ * box is read over the whole edit zone. Null off the truth grid.
+ */
+function truthReading(scene: SynthScene, image: Draft | null, box: NormRect | null): SynthTruthReading {
+  if (!image) return { zone: null, region: null };
+  const zone = zoneError(scene, image);
+  return { zone, region: box ? boxError(scene, image, box) : zone };
+}
+
+/** Mean absolute RGB level against the truth inside a 0..10000 box of the draft grid. */
+function boxError(scene: SynthScene, image: Draft, box: NormRect): number | null {
+  const { truth } = scene;
+  if (image.width !== truth.width || image.height !== truth.height) return null;
+  const x0 = Math.max(0, Math.floor((box.left * image.width) / 10000)), x1 = Math.min(image.width, Math.ceil((box.right * image.width) / 10000));
+  const y0 = Math.max(0, Math.floor((box.top * image.height) / 10000)), y1 = Math.min(image.height, Math.ceil((box.bottom * image.height) / 10000));
+  let sum = 0, count = 0;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const o = (y * image.width + x) * 4;
+      sum += Math.abs(image.rgba[o]! - truth.rgba[o]!) + Math.abs(image.rgba[o + 1]! - truth.rgba[o + 1]!) + Math.abs(image.rgba[o + 2]! - truth.rgba[o + 2]!);
+      count += 3;
+    }
+  }
+  return count === 0 ? null : round3(sum / count);
+}
+
+function promptScores(turns: readonly SynthModelTurnRecord[]): Partial<Record<SynthModelMode, SynthPromptScore>> {
+  const out: Partial<Record<SynthModelMode, SynthPromptScore>> = {};
+  for (const mode of SYNTH_MODEL_MODES) {
+    const own = turns.filter(turn => turn.mode === mode);
+    if (!own.length) continue;
+    const bytes = own.map(turn => turn.promptTextBytes);
+    const wire = own.map(turn => turn.wireTextBytes).filter((value): value is number => value !== null);
+    const wireImages: Record<string, number> = {};
+    for (const mime of own.flatMap(turn => turn.wireImageMimes).sort()) wireImages[mime] = (wireImages[mime] ?? 0) + 1;
+    out[mode] = {
+      turns: own.length,
+      meanBytes: Math.round(bytes.reduce((a, b) => a + b, 0) / bytes.length),
+      maxBytes: Math.max(...bytes),
+      wireMeanTextBytes: wire.length ? Math.round(wire.reduce((a, b) => a + b, 0) / wire.length) : null,
+      wireMaxTextBytes: wire.length ? Math.max(...wire) : null,
+      wireImages,
+      wireCapHeld: own.every(turn => turn.wireCapHeld),
+    };
+  }
+  return out;
+}
+
+async function runScene(
+  scene: SynthScene, port: number, runner: GeneralImageComputeRunner, log: SynthAdapterLog, options: RunSynthEngineEvalOptions,
+): Promise<SynthSceneScore> {
   const asset = assetOf(scene);
   const published: string[] = [];
   const turnStart = log.turns.length;
@@ -523,12 +690,28 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
   const editStart = log.imageEditCalls;
   const paidStart = log.paid.length;
   const kept = { value: null as KeptImage | null };
-  const controller = createGeneralImageTaskController(client, stubCanvas(scene, asset, published, kept), {
-    createTaskId: () => `synth-${scene.id}`,
+  let controller = null as ReturnType<typeof createGeneralImageTaskController> | null;
+  let flagged = null as Draft | null;
+  const underReview = () => (controller ? selectedDraft(controller.getSnapshot()) : null);
+  const probe: SynthReviewProbe = {
+    measure: box => truthReading(scene, underReview(), box),
+    markFlagged: () => { const draft = underReview(); flagged = draft ? { ...draft, rgba: draft.rgba.slice() } : null; },
+    measureFlagged: box => (flagged ? truthReading(scene, flagged, box) : null),
+  };
+  const service = createGeneralImageWorkerService({
+    origin: ORIGIN, port, token: TOKEN, workerId: 'synth-engine-eval',
+    backend: createSynthBackend(() => scene, log, options.script, () => probe),
+    runner,
+    sam31: createSynthSam(() => scene, log, options.sam),
   });
   let view: GeneralImageTaskView;
   let keep = 'not-offered';
   try {
+    await service.listen();
+    const client = createGeneralImageWorkerClient(`${PAIRED}#${TOKEN}`);
+    controller = createGeneralImageTaskController(client, stubCanvas(scene, asset, published, kept), {
+      createTaskId: () => `synth-${scene.id}`,
+    });
     await controller.start({
       goal: scene.goal,
       assets: [asset],
@@ -547,14 +730,15 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
       keep = kept.status;
     }
   } finally {
-    controller.dispose();
+    controller?.dispose();
+    await service.close().catch(() => undefined);
   }
   const turns = log.turns.slice(turnStart);
   const modelTurns = zeroModes();
-  const promptBytes = zeroModes();
+  const legacyPromptBytes = zeroModes();
   for (const turn of turns) {
     modelTurns[turn.mode] += 1;
-    promptBytes[turn.mode] += turn.promptTextBytes;
+    legacyPromptBytes[turn.mode] += turn.promptTextBytes;
   }
   const draft = selectedDraft(view);
   const measured = draft ? outsideAndProtected(scene, draft) : null;
@@ -602,8 +786,19 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
     shadowLeft: draft ? shadowLeft(scene, draft) : null,
   } : null;
   const repairTurn = firstRepair < 0 ? null : turns[firstRepair]!;
+  const steps = turns.flatMap((turn, index): SynthRepairStep[] => {
+    if (turn.mode !== 'repair' || turn.admission !== 'accepted') return [];
+    const next = turns.slice(index + 1).find(later => later.mode === 'review' && later.truth);
+    return [{
+      zoneErrorBefore: turn.truth?.zone ?? null, zoneErrorAfter: next?.truth?.zone ?? null,
+      regionErrorBefore: turn.truth?.region ?? null, regionErrorAfter: next?.truth?.region ?? null,
+    }];
+  });
+  const lastDelta = afterRepair.filter(turn => turn.deltaFindings.length).at(-1);
   const repair: SynthRepairScore | null = repairTurn ? {
     repairTurns: turns.filter(turn => turn.mode === 'repair').length,
+    steps,
+    findingStatus: lastDelta?.deltaFindings[0]?.status ?? null,
     failureBrief: repairTurn.failureBrief,
     findingStrip: repairTurn.findingStrip,
     reviewsAfterRepair: afterRepair.length,
@@ -635,7 +830,8 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
       keep,
     },
     modelTurns,
-    promptBytes,
+    prompt: promptScores(turns),
+    legacyPromptBytes,
     dossierReviews: turns.filter(turn => turn.mode === 'review' && turn.dossierPresent).length,
     missedSiblingBoxes: turns.find(turn => turn.mode === 'review' && turn.missedSiblingBoxes.length)?.missedSiblingBoxes ?? [],
     refusedReplies: turns.filter(turn => turn.admission !== 'accepted').map(turn => `${turn.mode}: ${turn.admission}`),
@@ -648,24 +844,32 @@ async function runScene(scene: SynthScene, client: ReturnType<typeof createGener
   };
 }
 
-function scorecard(seed: number, runner: SynthRunnerName, scenes: readonly SynthSceneScore[], outsideFetches: number, imageEditCalls: number): SynthScorecard {
+function scorecard(
+  seed: number, runner: SynthRunnerName, runnerLabel: string | null, offers: SynthRunnerOffers, scenes: readonly SynthSceneScore[],
+  turns: readonly SynthModelTurnRecord[], outsideFetches: number, imageEditCalls: number,
+): SynthScorecard {
   const errors = scenes.map(scene => scene.truthError).filter((value): value is number => value !== null);
   const meanTruthError = errors.length ? round3(errors.reduce((a, b) => a + b, 0) / errors.length) : null;
   const changedOutsideZone = scenes.reduce((sum, scene) => sum + (scene.changedOutsideZone ?? 0), 0);
   const protectedMaxChange = Math.max(0, ...scenes.map(scene => scene.protectedMaxChange ?? 0));
   const delivered = scenes.filter(scene => scene.truthError !== null).length;
   const modelTurns = scenes.reduce((sum, scene) => sum + Object.values(scene.modelTurns).reduce((a, b) => a + b, 0), 0);
-  const promptBytes = scenes.reduce((sum, scene) => sum + Object.values(scene.promptBytes).reduce((a, b) => a + b, 0), 0);
+  const legacyPromptBytes = scenes.reduce((sum, scene) => sum + Object.values(scene.legacyPromptBytes).reduce((a, b) => a + b, 0), 0);
+  const prompt = promptScores(turns);
+  const runnerText = runnerLabel === null ? runner : `${runner}:${runnerLabel}`;
   const reachedStages = SYNTH_STAGES.filter(stage => scenes.some(scene => scene.reached.includes(stage)));
   const composite = [
-    `runner=${runner}`, `seed=${seed}`, `delivered=${delivered}/${scenes.length}`,
+    `runner=${runnerText}`, `seed=${seed}`, `delivered=${delivered}/${scenes.length}`,
     `meanTruthErr=${meanTruthError ?? 'n/a'}`, `outside=${changedOutsideZone}`, `protectedMax=${protectedMaxChange}`,
-    `turns=${modelTurns}`, `promptKB=${Math.round(promptBytes / 1024)}`, `fetchOut=${outsideFetches}`, `paid=${imageEditCalls}`,
+    `turns=${modelTurns}`,
+    `promptB=${SYNTH_MODEL_MODES.filter(mode => prompt[mode]).map(mode => `${mode}:${prompt[mode]!.meanBytes}/${prompt[mode]!.maxBytes}`).join(',') || 'none'}`,
+    `wireCap=${Object.values(prompt).every(entry => entry.wireCapHeld) ? 'held' : 'broken'}`,
+    `legacyPromptKB=${Math.round(legacyPromptBytes / 1024)}`, `fetchOut=${outsideFetches}`, `paid=${imageEditCalls}`,
     `reached=${reachedStages.join(',') || 'none'}`, `stages=${reachedStages.length}/${SYNTH_STAGES.length}`,
   ].join(' ');
   return {
-    suite: 'synth-engine-v1', seed, runner, scenes,
-    totals: { outsideFetches, imageEditCalls, modelTurns, promptBytes, meanTruthError, changedOutsideZone, protectedMaxChange, delivered, reachedStages,
+    suite: 'synth-engine-v2', seed, runner, runnerLabel, runnerOffers: offers, scenes,
+    totals: { outsideFetches, imageEditCalls, modelTurns, prompt, legacyPromptBytes, meanTruthError, changedOutsideZone, protectedMaxChange, delivered, reachedStages,
       stagesReached: `${reachedStages.length}/${SYNTH_STAGES.length}` },
     composite,
   };
@@ -702,7 +906,7 @@ export function formatSynthTable(card: SynthScorecard): string {
   ].join(' '));
   const extras = card.scenes.flatMap(scene => [
     ...(scene.paid ? [`${scene.scene} paid: calls=${scene.paid.calls} posts=${scene.paid.posts} refusals=${scene.paid.refusals.join(',') || '-'} named=${scene.paid.targetNamed ?? '-'} winner=${scene.paid.winner ?? '-'} shadowLeft=${scene.paid.shadowLeft ?? '-'} reason=${scene.paid.reason ?? '-'}`] : []),
-    ...(scene.repair ? [`${scene.scene} repair: turns=${scene.repair.repairTurns} failureBrief=${scene.repair.failureBrief} strip=${scene.repair.findingStrip} reviewsAfter=${scene.repair.reviewsAfterRepair} dossierAfter=${scene.repair.dossierAfterRepair} turnsUsed=${scene.repair.turnsUsed}`] : []),
+    ...(scene.repair ? [`${scene.scene} repair: turns=${scene.repair.repairTurns} status=${scene.repair.findingStatus ?? '-'} truth=${scene.repair.steps.map(step => `${step.zoneErrorBefore ?? '-'}->${step.zoneErrorAfter ?? '-'} (box ${step.regionErrorBefore ?? '-'}->${step.regionErrorAfter ?? '-'})`).join(' ')} failureBrief=${scene.repair.failureBrief} strip=${scene.repair.findingStrip} reviewsAfter=${scene.repair.reviewsAfterRepair} dossierAfter=${scene.repair.dossierAfterRepair} turnsUsed=${scene.repair.turnsUsed}`] : []),
     ...(scene.missedSiblingBoxes.length ? [`${scene.scene} witness: missed-sibling boxes=${scene.missedSiblingBoxes.map(box => box.join(',')).join(' ')}`] : []),
     ...(scene.keep ? [`${scene.scene} keep: zoneDiff=${scene.keep.zoneDifference ?? '-'} edge draft=${scene.keep.draftEdgeWidth ?? '-'} kept=${scene.keep.keptEdgeWidth ?? '-'} kept ${scene.keep.keptSize.width}x${scene.keep.keptSize.height}`] : []),
   ]);

@@ -1,10 +1,12 @@
 /**
  * The three outside boundaries of the synthetic whole-engine suite, as options for `createGeneralImageWorkerService`:
  *
- * - a scripted `propose` that picks a reply for the mode it is asked (plan, review, rank, repair, diff) and sends it
- *   through the real model contract (`prepareGeneralImageModelContract`, the compact projection the agy planner
- *   uses) and the real provider-side admission (`validateGeneralImageModelProposal`), so prompt, schema and crop
- *   encoding breaks surface here; the service then runs its own admission over the same reply;
+ * - a scripted `propose` that picks a reply for the mode it is asked (plan, review, rank, repair, diff), projects the
+ *   request exactly as the agy planner sends it (`projectAgyRequest`: the compact contract, the preview re-encoding
+ *   and the wire cap; a projection that throws fails the turn as the agy provider would) and sends the reply through
+ *   the real provider-side admission (`validateGeneralImageModelProposal`); the service then runs its own admission
+ *   over the same reply. The review critic is honest about the scene's truth: a delta review resolves a finding only
+ *   when the truth error inside the finding's box went down after a planner repair (`SynthReviewProbe`);
  * - a `sam31` that answers from the scene's truth masks (optionally eroded), resized to the asked source grid;
  * - an `imageEdit` that throws and counts while paid calls are off; on a scene with a `paid` block it is the real Gemini
  *   full-frame service (`createGeminiFullFrameImageService`) with a stub fetcher that checks the POST (the brief names
@@ -16,6 +18,7 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
+import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type {
   GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal, GeneralImageServiceRequest, GeneralImageWorkerStatus,
@@ -34,6 +37,7 @@ import {
   type GeminiFocusWindow,
 } from '../generalImageWorker/geminiFrameMapping';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { projectAgyRequest } from '../generalImageWorker/agyCliProtocol';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
 import { detectPaidPatchKind } from '../generalImageWorker/paidPatchPrompt';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -52,12 +56,43 @@ const DOSSIER_HEADER = 'Verification dossier (device evidence';
 /** The dossier's hotspot line for the witness's advisory `missed-sibling` read (left, top, right, bottom). */
 const MISSED_SIBLING_LINE = /Witness hotspot missed-sibling at (\d+),(\d+),(\d+),(\d+)/g;
 
+/** Truth error (mean absolute RGB level, 0..255) of a draft: whole edit zone, and inside one finding's box (the zone when it names none). */
+export interface SynthTruthReading { readonly zone: number | null; readonly region: number | null }
+
+/**
+ * What the honest critic can measure, supplied per scene by the suite: the draft under review now, and the draft a
+ * first review flagged. `box` is on the 0..10000 grid of the reviewed draft; null measures no region.
+ */
+export interface SynthReviewProbe {
+  measure(box: NormRect | null): SynthTruthReading;
+  markFlagged(): void;
+  measureFlagged(box: NormRect | null): SynthTruthReading | null;
+}
+
+/** One delta-review disposition: the finding's region error on the flagged draft and now, and the status sent. */
+export interface SynthDeltaFinding {
+  readonly findingId: string;
+  readonly flaggedError: number | null;
+  readonly currentError: number | null;
+  readonly status: 'resolved' | 'persists' | 'worsened';
+}
+
 export interface SynthModelTurnRecord {
   readonly mode: SynthModelMode;
   readonly role: GeneralImageModelRequest['role'];
-  /** UTF-8 bytes of every text part the model would read: instructions, declarations, schema, metadata, guidance. */
+  /** UTF-8 bytes of every text part of the shared contract: instructions, declarations, schema, metadata, guidance. */
   readonly promptTextBytes: number;
   readonly previewCount: number;
+  /** UTF-8 bytes of the text the agy projection puts on the wire (system append and text blocks); null when it threw. */
+  readonly wireTextBytes: number | null;
+  /** MIME type of every image block the agy projection sends, in order. */
+  readonly wireImageMimes: readonly string[];
+  /** Whether the agy projection stayed under its wire cap (it threw otherwise and the turn failed). */
+  readonly wireCapHeld: boolean;
+  /** Review and repair turns: truth error of the draft under review at this turn (region: the first open finding's box). */
+  readonly truth: SynthTruthReading | null;
+  /** Delta reviews: how the honest critic disposed of each open finding. */
+  readonly deltaFindings: readonly SynthDeltaFinding[];
   readonly dossierPresent: boolean;
   /** Boxes (0..10000 grid) of the dossier's advisory missed-sibling hotspots in this turn's text, in listed order. */
   readonly missedSiblingBoxes: readonly (readonly [number, number, number, number])[];
@@ -95,6 +130,22 @@ export function modelTurnMode(request: GeneralImageModelRequest): SynthModelMode
   if (program.mode === 'review') return program.review?.candidateLabels ? 'rank' : 'review';
   if (program.mode === 'repair') return 'repair';
   return program.startingProgram ? 'diff' : 'plan';
+}
+
+/** The agy projection of this turn: wire text bytes and image MIME types, or the error it threw (the wire cap). */
+function wireProjection(request: GeneralImageModelRequest): { textBytes: number; mimes: string[] } | { error: unknown } {
+  try {
+    const projected = projectAgyRequest(request);
+    let textBytes = Buffer.byteLength(projected.systemAppend);
+    const mimes: string[] = [];
+    for (const block of projected.promptBlocks) {
+      if (block.type === 'text') textBytes += Buffer.byteLength(block.text);
+      else mimes.push(block.mimeType);
+    }
+    return { textBytes, mimes };
+  } catch (error) {
+    return { error };
+  }
 }
 
 function promptText(request: GeneralImageModelRequest): { bytes: number; text: string; previews: number } {
@@ -157,8 +208,29 @@ export interface SynthScriptOptions {
 /** How far the current task has got, as the script sees it: admitted review and repair turns so far. */
 export interface SynthTaskTurns { readonly reviews: number; readonly repairs: number }
 
+/**
+ * The honest delta review: a finding is `worsened` when the truth error inside its box rose against the flagged draft,
+ * `resolved` only when it fell and a planner repair has run (the engine's own local fixes before the planner's repair
+ * are held open so the repair turn is exercised), and `persists` otherwise, including when either side cannot be
+ * measured.
+ */
+export function deltaDispositions(
+  findings: readonly Readonly<{ findingId: string; box: NormRect | null }>[], turns: SynthTaskTurns, probe: SynthReviewProbe | null,
+): SynthDeltaFinding[] {
+  return findings.map(finding => {
+    const flaggedError = probe?.measureFlagged(finding.box)?.region ?? null;
+    const currentError = probe?.measure(finding.box).region ?? null;
+    const status = flaggedError === null || currentError === null ? 'persists'
+      : currentError > flaggedError ? 'worsened'
+        : currentError < flaggedError && turns.repairs > 0 ? 'resolved' : 'persists';
+    return { findingId: finding.findingId, flaggedError, currentError, status };
+  });
+}
+
 /** Picks the reply for the asked mode. Rank always prefers the first label the host offered. */
-export function scriptedReply(scene: SynthScene, request: GeneralImageModelRequest, turns: SynthTaskTurns, options: SynthScriptOptions): GeneralImageProposal {
+export function scriptedReply(
+  scene: SynthScene, request: GeneralImageModelRequest, turns: SynthTaskTurns, options: SynthScriptOptions, delta: readonly SynthDeltaFinding[] = [],
+): GeneralImageProposal {
   const mode = modelTurnMode(request);
   const program = request.layerProgram;
   if (mode === 'rank') {
@@ -169,15 +241,13 @@ export function scriptedReply(scene: SynthScene, request: GeneralImageModelReque
     } as GeneralImageProposal;
   }
   if (mode === 'review') {
-    const delta = program?.review?.deltaReview;
-    if (delta) {
-      // A delta review: the flagged seam persists after the engine's own local fix (so the planner's repair turn
-      // runs) and is resolved once the planner's repair has run.
-      const status = turns.repairs > 0 ? 'resolved' : 'persists';
+    if (program?.review?.deltaReview) {
+      // A delta review, disposed of by the truth error inside each finding's box (`deltaDispositions`).
+      const resolved = delta.length > 0 && delta.every(finding => finding.status === 'resolved');
       return {
         kind: 'layer-program-review', findings: [],
-        resolutions: (delta.openFindings ?? []).map(finding => ({ findingId: finding.findingId, status })),
-        summary: status === 'resolved' ? 'The seam is gone.' : 'The seam persists.',
+        resolutions: delta.map(finding => ({ findingId: finding.findingId, status: finding.status })),
+        summary: resolved ? 'The seam is gone.' : 'The seam is still there.',
       } as GeneralImageProposal;
     }
     const layerId = program?.review?.allowedLayerIds[0];
@@ -361,8 +431,10 @@ export function createSynthPaidImageService(current: () => SynthScene, log: Synt
   };
 }
 
-/** The scripted backend. `scene` is read at call time so one service can run every scene in turn. */
-export function createSynthBackend(current: () => SynthScene, log: SynthAdapterLog, options: SynthScriptOptions = {}): GeneralImageWorkerBackend {
+/** The scripted backend. `scene` is read at call time; `probe` is the honest critic's view of the scene's truth. */
+export function createSynthBackend(
+  current: () => SynthScene, log: SynthAdapterLog, options: SynthScriptOptions = {}, probe: () => SynthReviewProbe | null = () => null,
+): GeneralImageWorkerBackend {
   let task = '';
   let reviews = 0;
   let repairs = 0;
@@ -378,26 +450,46 @@ export function createSynthBackend(current: () => SynthScene, log: SynthAdapterL
     propose: async request => {
       const mode = modelTurnMode(request);
       if (task !== request.taskId) { task = request.taskId; reviews = 0; repairs = 0; }
-      const reply = scriptedReply(current(), request, { reviews, repairs }, options);
       const prompt = promptText(request);
+      const wire = wireProjection(request);
+      const review = request.layerProgram?.review;
+      const findingBox = review?.deltaReview?.openFindings[0]?.box ?? request.layerProgram?.repair?.doubt.box ?? null;
+      const truth = mode === 'review' || mode === 'repair' ? probe()?.measure(findingBox) ?? null : null;
+      const delta = mode === 'review' && review?.deltaReview
+        ? deltaDispositions(review.deltaReview.openFindings, { reviews, repairs }, probe()) : [];
+      const reply = scriptedReply(current(), request, { reviews, repairs }, options, delta);
       const result = turnResult(request, reply);
       let admission = 'accepted';
       let admitted: GeneralImageProposal | null = null;
-      try {
-        admitted = validateGeneralImageModelProposal({ proposal: reply }, request);
-      } catch (error) {
-        if (!(error instanceof GeneralImageModelTurnError)) throw error;
-        admission = error.detail ? `${error.reason}: ${error.detail}` : error.reason;
+      if ('error' in wire) {
+        // The agy provider never sends a turn its projection refused: the turn fails with the projection's error.
+        const error = wire.error;
+        admission = error instanceof GeneralImageModelTurnError ? `wire ${error.reason}: ${error.detail ?? '-'}` : `wire: ${String(error)}`;
+      } else {
+        try {
+          admitted = validateGeneralImageModelProposal({ proposal: reply }, request);
+        } catch (error) {
+          if (!(error instanceof GeneralImageModelTurnError)) throw error;
+          admission = error.detail ? `${error.reason}: ${error.detail}` : error.reason;
+        }
       }
       log.turns.push({
         mode, role: request.role, promptTextBytes: prompt.bytes, previewCount: prompt.previews,
+        wireTextBytes: 'error' in wire ? null : wire.textBytes,
+        wireImageMimes: 'error' in wire ? [] : wire.mimes,
+        wireCapHeld: !('error' in wire),
+        truth, deltaFindings: delta,
         dossierPresent: prompt.text.includes(DOSSIER_HEADER), admission, replyKind: reply.kind,
         missedSiblingBoxes: [...prompt.text.matchAll(MISSED_SIBLING_LINE)].map(hit =>
           [Number(hit[1]), Number(hit[2]), Number(hit[3]), Number(hit[4])] as const),
         failureBrief: (request.layerProgram?.repair?.failureBrief?.length ?? 0) > 0,
         findingStrip: request.previews.some(preview => preview.assetId === REPAIR_FINDING_STRIP_ID),
       });
+      if ('error' in wire) throw wire.error;
       if (!admitted) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt, admission);
+      // The draft a first review flags is the one every later delta review is measured against.
+      if (mode === 'review' && !review?.deltaReview && reply.kind === 'layer-program-review'
+        && (reply as { findings: readonly unknown[] }).findings.length > 0) probe()?.markFlagged();
       if (mode === 'review') reviews += 1;
       if (mode === 'repair') repairs += 1;
       return { ...result, proposal: admitted };
