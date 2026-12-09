@@ -34,7 +34,7 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
     skipped: tiles.filter(tile => tile.skipped).length,
     kept: tiles.filter(tile => tile.status === 'kept').length,
     unchanged: active.filter(tile => tile.noChange).length,
-    unavailable: tiles.filter(tile => tile.status === 'error').length,
+    unavailable: tiles.filter(tile => tile.status === 'error' && !tile.skipped).length,
   };
 }
 
