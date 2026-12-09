@@ -5,6 +5,7 @@ import type { GeneralImageFollowupFailureCause, GeneralImageFollowups as Followu
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_IMAGE_ROUTE_BLOCKED_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
+import { generalImagePaidHoldSummary } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine } from './generalImageFollowupCauseCopy';
 
 afterEach(cleanup);
@@ -46,7 +47,7 @@ function steps(count: number, selected: number, overrides: Partial<Followups> = 
 }
 
 it('hides the step strip and Undo on a lone first step and keeps the paid-hold line before the remaining chips', () => {
-  render(<GeneralImageFollowups session={steps(1, 1)} paidHoldSummary="1 image · up to $1.50 held" />);
+  render(<GeneralImageFollowups session={steps(1, 1)} paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)} />);
   expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.original })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.step(1) })).toBeNull();
@@ -107,7 +108,7 @@ it.each([
   ['false', false],
 ] as const)('shows no image-service fix offer while the engine route signal is %s', (_label, imageRouteAvailable) => {
   const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, ...imageRouteAvailable === undefined ? {} : { imageRouteAvailable } };
-  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
+  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary={generalImagePaidHoldSummary(1, 500_000)} />);
   for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
   expect(document.querySelector('[data-general-image-paid-hold="followup-chips"]')).toBeNull();
   expect(screen.queryByText(/If the image service runs/u)).toBeNull();
@@ -116,7 +117,7 @@ it.each([
 
 it('offers the image-service fixes once the engine says the route is available', () => {
   const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true };
-  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
+  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary={generalImagePaidHoldSummary(1, 500_000)} />);
   expect(screen.getByRole('button', { name: COPY.removal })).toBeTruthy();
   expect(screen.getByText(/If the image service runs/u)).toBeTruthy();
 });

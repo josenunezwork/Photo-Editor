@@ -54,6 +54,18 @@ describe('per-push CI workflow', () => {
     expect(scripts['import-case:check']).toBe('vite-node scripts/check-import-case.ts');
   });
 
+  it('caps every job with timeout-minutes, so a hung step cannot hold the runner and the queue for 6 h', () => {
+    // Run 48358445437: a unit shard never exited after its report and every later main push queued behind it.
+    const jobsSection = ci.slice(ci.indexOf('\njobs:\n'));
+    const jobs = [...jobsSection.matchAll(/\n {2}([a-z][\w-]*):\n/gu)].map(match => match[1] ?? '');
+    expect(jobs).toEqual(['static', 'unit', 'hosted-database', 'verdict']);
+    for (const job of jobs) {
+      const minutes = Number(jobText(job).match(/^ {4}timeout-minutes: (\d+)$/mu)?.[1]);
+      expect(minutes, `${job} timeout-minutes`).toBeGreaterThan(0);
+      expect(minutes, `${job} timeout-minutes`).toBeLessThanOrEqual(60);
+    }
+  });
+
   it('gives the static job full history, which the retired source-pin check reads', () => {
     expect(jobText('static')).toMatch(/uses: actions\/checkout@\S+\n\s+with:\n\s+fetch-depth: 0\n\s+filter: blob:none\n/u);
   });

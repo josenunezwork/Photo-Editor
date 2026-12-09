@@ -238,12 +238,19 @@ export async function readSnapshot(
 /**
  * A TIFF that carries Photoshop layers (tag 37724) as its layers, or `null` for every other file and
  * for any layered TIFF the layer reader doubts, which then opens flat as before.
+ * Layers are an extra: a file whose signature or layers cannot be read (a Blob without `arrayBuffer`,
+ * a short read, a layer block the reader throws on) also gets `null` and ingests as a flat raster,
+ * so this probe never fails a row the flat decode would have kept.
  */
 async function readLayeredTiff(file: File, title: string): Promise<TiffLayeredImage | null> {
-  // The 4-byte signature check stays here so a non-TIFF never loads the layer reader's chunk.
-  if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
-  const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
-  return readTiffPhotoshopLayersFromFile(file, title);
+  try {
+    // The 4-byte signature check stays here so a non-TIFF never loads the layer reader's chunk.
+    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+    const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+    return await readTiffPhotoshopLayersFromFile(file, title);
+  } catch {
+    return null;
+  }
 }
 
 async function readRasterSnapshot(

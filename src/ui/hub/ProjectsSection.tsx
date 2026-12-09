@@ -26,7 +26,7 @@ import {
 } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dropdown, Select, Tooltip } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
@@ -615,6 +615,8 @@ export function ProjectsSection() {
           signal: request.controller.signal,
         },
       );
+      // A photo already in the project, or one read before a stop or full storage, may have had its stored record set upright, which no store write mirrors.
+      if ((summary.alreadyInProject ?? 0) > 0 || summary.stopped) void refreshCachedProjectFromStorage(request.projectId);
 
       if (isCurrentIngest(request)) {
         const published = publishImportResult(request.resultTicket, {

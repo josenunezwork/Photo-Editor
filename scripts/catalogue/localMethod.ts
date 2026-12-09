@@ -49,6 +49,8 @@ export interface CatalogueMethodInput {
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly allowSmaller?: boolean;
+  /** A catalogue release run: a smaller frame must keep its shorter edge at `CATALOGUE_RELEASE_MIN_EDGE` or more. */
+  readonly catalogueRelease?: boolean;
   /** Optional reusable colour decoder; otherwise the shared decoder owns its lifetime. */
   readonly colorDecoder?: () => Promise<BrowserColorDecoder>;
   readonly subject?: CatalogueSubjectSupport;
@@ -133,6 +135,9 @@ export async function resolveCatalogueSubject(
 
 export type CatalogueFramingFallback = 'smaller-frame' | 'keep-size';
 
+/** Marketplaces offer zoom only from 1000 px on the shorter edge, so a release never ships a smaller frame below it. */
+export const CATALOGUE_RELEASE_MIN_EDGE = 1000;
+
 type CatalogueMethodResult = LocalMethodResult & {
   readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
@@ -199,8 +204,10 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
       const { artifact } = parsedMethod;
       const target = artifact.targetProfile;
-      const size = smallerLocalMethodCanvas(target, methodSource);
-      const kind = size ? 'smaller-frame'
+      const smaller = smallerLocalMethodCanvas(target, methodSource);
+      // Below the release minimum the photo keeps its first-pass hold (there is no keep-size: the source is smaller than the frame).
+      const size = smaller && input.catalogueRelease && Math.min(smaller.width, smaller.height) < CATALOGUE_RELEASE_MIN_EDGE ? null : smaller;
+      const kind = smaller && !size ? null : size ? 'smaller-frame'
         : methodSource.width >= target.width && methodSource.height >= target.height && result.receipt.keepSizeEligible === true
           ? 'keep-size' : null;
       if (kind) {

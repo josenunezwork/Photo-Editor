@@ -27,6 +27,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { geminiHardMaskMarginPx, planGeminiHardMaskWindow } from '../generalImageWorker/geminiHardMask';
 import { PAID_REMOVAL_RELIGHT_PER_1024_PX } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { createHash } from 'node:crypto';
 import jpeg from 'jpeg-js';
 import { geminiRegionalMaskImageNeeded } from '../generalImageWorker/geminiEditInput';
 import {
@@ -206,6 +207,8 @@ export interface DryRunScenarioResult {
   /** The edit instruction exactly as serialized in the POST. */
   readonly instruction: string | null;
   readonly metrics: Readonly<Record<string, number>>;
+  /** SHA-256 prefixes of the serialized POST and of the scripted reply bytes: a rerun compares them to place a flake. */
+  readonly wire: Readonly<{ post: string | null; reply: string | null }>;
 }
 
 /** Brief, zone, client source step and the dispatched request, as the flow and program task build them. */
@@ -355,7 +358,7 @@ export async function runPaidPipelineDryRunScenario(
   // The carrier the service will plan (same inputs); checked below against the source image it really sent.
   const avoid = geminiPlaneComponentBoxes(softRgba, W, H, 1, GEMINI_AVOID_BISECT_MIN_PIXELS);
   const plan = selectGeminiFullFramePlan(W, H, maskRgba, request.prompt, '1K', 'auto', MODEL, scene.source, true, request.patchKind, avoid);
-  if (!plan?.focus) return { name: scenario.name, issues: ['the synthetic crop has no regional focus plan'], outcome: 'refused', refusal: null, posts: 0, sentImages: 0, targetMentions: null, instruction: null, metrics: {} };
+  if (!plan?.focus) return { name: scenario.name, issues: ['the synthetic crop has no regional focus plan'], outcome: 'refused', refusal: null, posts: 0, sentImages: 0, targetMentions: null, instruction: null, metrics: {}, wire: { post: null, reply: null } };
   const focus = plan.focus;
   // The hard mask sends the planned crop grown to the model's minimum, at its own size; the reply is a PNG on that grid.
   const hardWindow = hard ? planGeminiHardMaskWindow(focus, scene.source) : null;
@@ -476,7 +479,21 @@ export async function runPaidPipelineDryRunScenario(
     if (receipt?.measurements?.regionalHardMask !== 1) issues.push('the receipt does not record a hard-mask call');
     if (receipt?.costStatus !== 'actual' || !(receipt.chargedMicros! > 0)) issues.push(`the receipt does not settle spend from usage (${String(receipt?.costStatus)}, ${String(receipt?.chargedMicros)})`);
   }
-  return { name: scenario.name, issues, outcome, refusal, posts: posts.length, sentImages, ...(hard ? { transport: 'hard-mask' as const } : {}), targetMentions, instruction: sentInstruction, metrics };
+  return { name: scenario.name, issues, outcome, refusal, posts: posts.length, sentImages, ...(hard ? { transport: 'hard-mask' as const } : {}), targetMentions, instruction: sentInstruction, metrics,
+    wire: { post: posts[0] === undefined ? null : sha(posts[0]), reply: reply ? sha(reply) : null } };
+}
+const sha = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+
+/**
+ * CI run 48358445437 refused cable-dark-lift once (alignment-outside-mask, textured residual 19.78) while the same process
+ * accepted it on the next run, and no Mac run reproduces it: the chain reads no clock, random, file or env on this path.
+ * An outcome that departs from the scenario's expectation is therefore run once more, for the record only: the issue stays,
+ * and it says whether the rerun agreed and whether the POST and reply bytes were identical, which places the next
+ * occurrence before the wire (brief, zone, encoding) or after it (decode, registration, composition).
+ */
+function rerunNote(first: DryRunScenarioResult, again: DryRunScenarioResult): string {
+  const same = (a: string | null, b: string | null) => a === b ? 'identical' : `differs (${String(a)} vs ${String(b)})`;
+  return `rerun in the same process was ${again.outcome}${again.refusal ? ` (${again.refusal})` : ''}; POST body ${same(first.wire.post, again.wire.post)}; reply ${same(first.wire.reply, again.wire.reply)}`;
 }
 
 export interface PaidPipelineDryRunReport {
@@ -497,7 +514,16 @@ export async function runPaidPipelineDryRun(scenarios: readonly DryRunScenario[]
   }) as typeof fetch;
   const results: DryRunScenarioResult[] = [];
   try {
-    for (const scenario of scenarios) results.push(await runPaidPipelineDryRunScenario(scenario));
+    for (const scenario of scenarios) {
+      const result = await runPaidPipelineDryRunScenario(scenario);
+      if (result.outcome !== scenario.expect) {
+        // Record-only: a rerun that throws must not lose the first run's issue, digests or the earlier results.
+        let note: string;
+        try { note = rerunNote(result, await runPaidPipelineDryRunScenario(scenario)); }
+        catch (error) { note = `rerun threw: ${error instanceof Error ? error.message || error.name : String(error)}`; }
+        results.push({ ...result, issues: [...result.issues, note] });
+      } else results.push(result);
+    }
   } finally {
     globalThis.fetch = original;
   }

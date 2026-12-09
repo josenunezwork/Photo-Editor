@@ -16,7 +16,6 @@ import {
   mutateProject,
   mutateProjectTileReferences,
   readCurrentProjectDocuments,
-  replaceProjectDocumentThumbnail,
   type ProjectMutationResult,
 } from './libraryDb';
 import {
@@ -28,6 +27,7 @@ import {
 } from './projectDocuments';
 import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
 import { isProjectPhotoOpenInThisTab, withProjectPhotoWrite } from './projectPhotoOpenLock';
+import { isBoundedLocalLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryDocumentRef } from './types';
 
 /** Maximum stored candidates (handles and untouched snapshots combined) read per dropped file before importing. */
@@ -313,6 +313,10 @@ export interface SidewaysRecordFix {
   readonly storedWidth: number;
   readonly storedHeight: number;
   readonly meta: HandleMeta;
+  /** Handle records: the row's revisionAtAdd when it was proven (null when it had none); a row whose value changed is not rewritten. */
+  readonly revisionAtAdd?: number | null;
+  /** The dropped file (handle records): the correction re-reads its hash, SOF frame and XMP quarter turn. */
+  readonly file?: File;
   /** Set when the record is a stored snapshot: its proven untouched import head and the file to decode upright. */
   readonly snapshot?: SidewaysSnapshotHead;
   /** The snapshot candidate that proved the record, so a correction can hand later copies the upright row. */
@@ -348,6 +352,8 @@ async function isStoredSidewaysFrame(
   stored: { readonly width: number; readonly height: number },
   decoded: { readonly width: number; readonly height: number },
 ): Promise<boolean> {
+  // A square frame turned a quarter is the same size, so a square record is never the sideways one.
+  if (stored.width === stored.height) return false;
   if (decoded.width !== stored.height || decoded.height !== stored.width) return false;
   const frame = await xmpQuarterTurnFrame(file);
   return frame !== null && frame.width === stored.width && frame.height === stored.height;
@@ -379,32 +385,81 @@ function rememberReconciledCandidate(
   }
 }
 
+export type PhotoRecordReconciledListener = (projectId: string, documentId: string) => void | Promise<void>;
+const reconciledListeners = new Set<PhotoRecordReconciledListener>();
+
 /**
- * Sets a sideways handle record upright: the thumbnail first, then the size, each only while the
- * stored row still holds the same file at the sideways size. Thumbnail first, because a record whose
- * size is already upright is proven a duplicate without this step, so a sideways thumbnail left behind
- * by a stop between the two writes would never be corrected; the other way round, the next add of the
- * file finds the size still sideways and finishes. A null thumbnail leaves the stored one.
+ * Calls `listener` after a sideways record's upright correction commits, so an in-memory library view
+ * can reload that photo's row. Returns the unsubscribe. A listener that throws or rejects is ignored.
  */
+export function onPhotoRecordReconciled(listener: PhotoRecordReconciledListener): () => void {
+  reconciledListeners.add(listener);
+  return () => { reconciledListeners.delete(listener); };
+}
+
+function notifyPhotoRecordReconciled(projectId: string, documentId: string): void {
+  for (const listener of [...reconciledListeners]) {
+    try {
+      Promise.resolve(listener(projectId, documentId)).catch(() => undefined);
+    } catch {
+      // A view's refresh never changes the correction's outcome.
+    }
+  }
+}
+
+/** Sets a sideways record (handle or untouched import snapshot) upright; see each path for when it refuses. */
 export async function reconcileSidewaysRecord(
   projectId: string,
   fix: SidewaysRecordFix,
   thumbnail: string | null,
 ): Promise<void> {
+  // Only a bounded local image is written: an empty canvas ('data:,'), a stored-thumbnail reference or
+  // any other string would leave an upright row with no thumbnail, or with the sideways one.
+  if (!isBoundedLocalLibraryThumbnail(thumbnail)) return;
   if (fix.snapshot) {
     await reconcileSidewaysSnapshot(projectId, fix, fix.snapshot, thumbnail);
     return;
   }
+  await reconcileSidewaysHandle(projectId, fix, thumbnail);
+}
+
+/**
+ * Sets a sideways handle record upright: size and thumbnail in ONE row write, only while the stored
+ * row still holds the same file at the sideways size, so a stop leaves the row wholly sideways and the
+ * next add of the file proves it again and finishes.
+ *
+ * Refused (the row stays sideways for a later add) when: no thumbnail could be made, so the record
+ * never turns upright with a sideways thumbnail; the photo is open in an editor in this or another tab
+ * (the row write runs under the photo write gate every head writer takes); the project is in Recently
+ * deleted; the row gained versions, a replaced source, an original handle or a new revisionAtAdd since
+ * the proof; or the dropped file is not the stored bytes with the stored size as its own sideways frame.
+ */
+async function reconcileSidewaysHandle(
+  projectId: string,
+  fix: SidewaysRecordFix,
+  thumbnail: string | null,
+): Promise<void> {
+  if (!thumbnail || !fix.file) return;
+  if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return;
+  const stored = { width: fix.storedWidth, height: fix.storedHeight };
+  if (!await isStoredSidewaysFrame(fix.file, stored, fix.meta)) return;
+  if (await computeSourceByteHash(fix.file) !== fix.sourceByteHash) return;
   const stillSideways = (doc: LibraryDocumentRef): boolean => (
     doc.id === fix.docId
     && doc.source.kind === 'handle'
     && doc.sourceByteHash === fix.sourceByteHash
     && doc.width === fix.storedWidth
     && doc.height === fix.storedHeight
+    // The unedited-row lineage the proof required (buildExistingPhotoCandidateIndex, isProvingCandidateStillCurrent).
+    && (doc.revisionAtAdd ?? null) === (fix.revisionAtAdd ?? null)
+    && (doc.versions === undefined || doc.versions.length === 0)
+    && doc.replacedSource === undefined
+    && doc.originalHandle === undefined
   );
-  if (thumbnail) await replaceProjectDocumentThumbnail(projectId, fix.docId, stillSideways, thumbnail);
   const now = Date.now();
-  await mutateProject(projectId, (project) => {
+  const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
+    if (project.deletedAt !== undefined) return null;
+    if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return null;
     const matches = project.documents.filter((doc) => doc.id === fix.docId);
     if (matches.length !== 1 || !stillSideways(matches[0]!)) return null;
     return {
@@ -412,10 +467,11 @@ export async function reconcileSidewaysRecord(
       // Like every project write, so sync and expected-updatedAt fences read before it see the change.
       updatedAt: Math.max(now, project.updatedAt + 1),
       documents: project.documents.map((doc) => (doc.id === fix.docId
-        ? { ...doc, width: fix.meta.width, height: fix.meta.height }
+        ? { ...doc, width: fix.meta.width, height: fix.meta.height, thumbnail }
         : doc)),
     };
-  });
+  }));
+  if (typeof gated !== 'string' && gated.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
 }
 
 /** True while the stored row is still exactly the sideways untouched import snapshot that was proven. */
@@ -514,6 +570,7 @@ async function reconcileSidewaysSnapshot(
     // A refused or failed row write must not keep the snapshot; a referenced one is never discarded.
     if (result?.status !== 'changed') await discardFreshProjectDocumentSnapshotV1(saved).catch(() => undefined);
   }
+  if (result?.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
   if (result?.status === 'changed' && fix.proven) {
     rememberReconciledCandidate(fix.proven, {
       ...fix.proven,
@@ -597,7 +654,9 @@ export async function proveDuplicateStoredCopy(
                     sourceByteHash: candidate.hintHash,
                     storedWidth: candidate.width,
                     storedHeight: candidate.height,
+                    revisionAtAdd: candidate.revisionAtAdd,
                     meta: decodedMeta,
+                    file: source.file,
                   },
                 }
               : { duplicate: true };
