@@ -10,7 +10,7 @@ import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/cl
 import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker, type GeneralImageFollowupPassTurn } from '@/automationRuntime/generalImage/generalImageFollowupController';
-import { GENERAL_IMAGE_SCREEN_PAID_ROUTES } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { GENERAL_IMAGE_SCREEN_PAID_ROUTES, screenControllerPaidOptions } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import {
@@ -200,8 +200,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       // The paid routes the panel words its controls with (`GENERAL_IMAGE_SCREEN_PAID_ROUTES`); a one-call follow-up pass
       // (begun from Ask's composer, which shows no paid line of its own) gets no near-miss slot.
       const createController = (turn?: GeneralImageFollowupPassTurn) => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
-        ...GENERAL_IMAGE_SCREEN_PAID_ROUTES,
-        ...(turn?.oneCall ? { nearMissSecondPaid: 'off' as const } : {}),
+        ...screenControllerPaidOptions(turn),
         programMemoryForProject: memoryForProject,
         includeLocalVariants: !handoff,
         allowSharedGroundingQuestion: !handoff,

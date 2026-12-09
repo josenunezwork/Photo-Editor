@@ -88,6 +88,15 @@ export interface GeneralImagePaidTurnRoutes {
 }
 
 /**
+ * The options a screen builds a task controller with: the screen routes, and for a pass begun where no paid line was
+ * shown (Ask's composer after a Keep) a one-call Start. The routes stay on, so the controller records every later turn
+ * as the panel's controls word it.
+ */
+export function screenControllerPaidOptions(turn?: Readonly<{ oneCall?: boolean }>): GeneralImagePaidTurnRoutes & Readonly<{ oneCallStart?: boolean }> {
+  return turn?.oneCall ? { ...GENERAL_IMAGE_SCREEN_PAID_ROUTES, oneCallStart: true } : GENERAL_IMAGE_SCREEN_PAID_ROUTES;
+}
+
+/**
  * The routes the product screens build every task controller with (GeneralImageTaskHost) and word every paid control
  * with (GeneralImageTaskPanel): one object, so a control is worded from the same switch that plans its turn. The
  * near-miss second call is on (owner 2026-11-20 "refine near-miss results"; draft ADR g-nearmissui).
@@ -152,6 +161,13 @@ export interface PendingPaidActionState {
    * (`followupPassExtraSlots`) instead of one image. Absent: the near-miss call is off and they show one image.
    */
   readonly routes?: GeneralImagePaidTurnRoutes | null;
+  /**
+   * The hold a first call beside a marked area is limited to (`regionalImageDisclosedHoldMicros`). The spend ledger
+   * plans a marked-area turn's extra slots beside that first hold, so the controls that begin a turn whose scope they
+   * cannot know (everything but Start and the Send card) plan beside the smaller of it and `perImageMicros`: they never
+   * show fewer tries than the turn plans. Absent: `perImageMicros`.
+   */
+  readonly regionalFirstCallHoldMicros?: number | null;
 }
 
 const ZERO_PENDING_PAID_ACTION: PendingPaidActionDescription = Object.freeze({
@@ -172,10 +188,13 @@ function remainingTurnImages(view: GeneralImageTaskView | null): number {
  * `perImage`. The controller plans the same turn with the largest hold for the first call and its own remainder,
  * so it never plans a slot this does not show.
  */
-function startTurnExtraHolds(declared: readonly PaidTurnSlotKind[], state: PendingPaidActionState, perImage: number): readonly number[] {
+function startTurnExtraHolds(declared: readonly PaidTurnSlotKind[], state: PendingPaidActionState, perImage: number, scopeKnown = true): readonly number[] {
+  const regional = state.regionalFirstCallHoldMicros;
+  const firstPlanned = !scopeKnown && regional !== null && regional !== undefined && Number.isSafeInteger(regional) && regional > 0
+    ? Math.min(perImage, regional) : perImage;
   return plannedExtraSlotHolds({
     declared,
-    firstCallHoldMicros: perImage,
+    firstCallHoldMicros: firstPlanned,
     maxCallHoldMicros: Math.max(perImage, state.maxCallHoldMicros ?? 0),
     headroomMicros: state.remainingAllowanceMicros,
   });
@@ -206,7 +225,7 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   const startTurn = (fromForm = false) => {
     const formSlots = state.startExtraSlots ?? null;
     const declared = formSlots === null ? taskSlots : fromForm ? formSlots : shownTurnExtraSlots(formSlots, taskSlots);
-    extraHolds = startTurnExtraHolds(declared, state, perImage);
+    extraHolds = startTurnExtraHolds(declared, state, perImage, fromForm);
     countsTries = declared.length > 0;
     return 1 + extraHolds.length;
   };
@@ -214,7 +233,7 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   const followupTurn = () => {
     const declared = followupPassExtraSlots(state.routes);
     if (declared.length === 0) return 1;
-    extraHolds = startTurnExtraHolds(declared, state, perImage);
+    extraHolds = startTurnExtraHolds(declared, state, perImage, false);
     countsTries = true;
     return 1 + extraHolds.length;
   };

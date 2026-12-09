@@ -12,6 +12,7 @@ import {
   describePendingPaidAction,
   followupPassExtraSlots,
   paidTurnExtraSlots,
+  screenControllerPaidOptions,
   type GeneralImagePaidEntryPointId,
 } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { plannedExtraSlotHolds } from '@/lib/automation/generalImage/paidTurnCalls';
@@ -138,15 +139,14 @@ function makeFixture(maxImageCostMicros: number, hold = REGIONAL, area = true, r
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
   let seq = 0;
-  // As GeneralImageTaskHost builds them: the screen routes, and the near-miss call off for a one-call pass.
+  // As GeneralImageTaskHost builds them (the screen routes; a one-call Start for a one-call pass).
   const create = (turn?: GeneralImageFollowupPassTurn) => {
     passes += 1;
     if (turn?.oneCall) oneCallPasses.push(passes);
     return createGeneralImageTaskController(worker, canvas, {
       createTaskId: () => `task-${String(++seq)}`,
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
-      ...GENERAL_IMAGE_SCREEN_PAID_ROUTES,
-      ...(turn?.oneCall ? { nearMissSecondPaid: 'off' as const } : {}),
+      ...screenControllerPaidOptions(turn),
     });
   };
   const controller = createGeneralImageFollowupController(create, canvas);
@@ -236,6 +236,29 @@ describe('screens with the near-miss call on: shown equals planned', () => {
       }
     });
   }
+});
+
+describe('controls whose turn scope is unknown plan beside the regional first hold (review round 1, agy-carbon)', () => {
+  it('a follow-up control on a $1.50 service with $0.50 left shows the slot the ledger plans for a marked-area pass', () => {
+    const service = 1_500_000, regional = 200_000, remaining = 500_000;
+    // What spend.planTurn plans for a follow-up pass beside a marked area: extras beside the regional first hold.
+    const ledgerPlan = plannedExtraSlotHolds({ declared: followupPassExtraSlots(GENERAL_IMAGE_SCREEN_PAID_ROUTES), firstCallHoldMicros: regional, maxCallHoldMicros: service, headroomMicros: remaining });
+    expect(ledgerPlan).toEqual([200_000]);
+    for (const entry of ['followup-chips', 'canvas-correction', 'send', 'retry', 'start-again'] as const) {
+      const line = describePendingPaidAction({
+        entry, allowImageServices: true, perImageMicros: service, maxCallHoldMicros: service, view: null, remainingAllowanceMicros: remaining,
+        startExtraSlots: paidTurnExtraSlots({ assets: [sourceAsset] }, GENERAL_IMAGE_SCREEN_PAID_ROUTES, true),
+        routes: GENERAL_IMAGE_SCREEN_PAID_ROUTES, regionalFirstCallHoldMicros: regional,
+      });
+      expect(line.tries).toBeGreaterThanOrEqual(1 + ledgerPlan.length);
+      expect(line.heldMicros).toBeGreaterThanOrEqual(regional + ledgerPlan.reduce((sum, hold) => sum + hold, 0));
+    }
+    // Start and the Send card know their scope and stay exact: a whole-photo Start plans beside the service hold.
+    expect(describePendingPaidAction({
+      entry: 'start', allowImageServices: true, perImageMicros: service, maxCallHoldMicros: service, view: null, remainingAllowanceMicros: remaining,
+      startExtraSlots: ['near-miss'], routes: GENERAL_IMAGE_SCREEN_PAID_ROUTES, regionalFirstCallHoldMicros: regional,
+    })).toEqual({ images: 1, tries: 1, heldMicros: service });
+  });
 });
 
 describe('screens with the near-miss call on: no turn sends more than its control showed (g-nearmiss review repros)', () => {

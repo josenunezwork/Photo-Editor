@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots } from '@/lib/automation/generalImage/paidTurnCalls';
+import { mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
 import { paidTurnExtraSlots } from '@/lib/automation/generalImage/paidActionDisclosure';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -123,6 +123,15 @@ export function createGeneralImageTaskController(
   // One function with the paid controls (`paidTurnExtraSlots`), so a control and the turn it begins cannot differ.
   const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => paidTurnExtraSlots(turn, options, start);
   let startTurnExtraSlots = extraSlotsForTurn(null);
+  /**
+   * What the paid controls word a turn of this controller with, at the least: the panel words Start, follow-up and
+   * continuation controls from the same routes (`paidTurnExtraSlots` of the routes, paidActionDisclosure.ts), whatever
+   * the current view holds. The spend ledger's disclosure record of every turn is the longest of the turn's own
+   * slots, the task's (`view.paidStartExtraSlots`) and these, so it is never shorter than what was shown.
+   */
+  const routeShownSlots = paidTurnExtraSlots(null, options, true);
+  const shownForTurn = (declared: readonly PaidTurnSlotKind[], taskSlots: readonly PaidTurnSlotKind[] | null | undefined) =>
+    shownTurnExtraSlots(shownTurnExtraSlots(declared, taskSlots), routeShownSlots);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -1020,7 +1029,7 @@ export function createGeneralImageTaskController(
       // Continue / Start again word this turn with the stopped task's slots (`shownTurnExtraSlots`): the ledger's
       // give-back follows that wording, though a continuation declares no near-miss slot of its own.
       startTurnExtraSlots = extraSlotsForTurn(input, false);
-      spend.startTask(startTurnExtraSlots, shownTurnExtraSlots(startTurnExtraSlots, view.paidStartExtraSlots));
+      spend.startTask(startTurnExtraSlots, shownForTurn(startTurnExtraSlots, view.paidStartExtraSlots));
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -1363,8 +1372,10 @@ export function createGeneralImageTaskController(
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
         // Start again words this turn with the longer of its own slots and the previous task's: its disclosure record.
         const shownBefore = view.paidStartExtraSlots;
-        startTurnExtraSlots = extraSlotsForTurn(input);
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots, shownTurnExtraSlots(startTurnExtraSlots, shownBefore));
+        // A one-call Start (`oneCallStart`, begun where no paid line was shown) declares and records no extra slot.
+        startTurnExtraSlots = extraSlotsForTurn(input, options.oneCallStart !== true);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots,
+          options.oneCallStart === true ? startTurnExtraSlots : shownForTurn(startTurnExtraSlots, shownBefore));
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1460,7 +1471,7 @@ export function createGeneralImageTaskController(
       rejectReplayedProgram();
       // A repair the person asks for is shown as one image, like a correction, so it declares one call. While it runs,
       // Send and Answer word it with the task's slots (tries), so that is its disclosure record.
-      spend.startTurn(1, view.paidStartExtraSlots ?? []);
+      spend.startTurn(1, shownForTurn([], view.paidStartExtraSlots));
       layerProgramSession.steerEpoch += 1;
       layerProgramSession.pendingSteerDirection = null;
       layerProgramSession.pendingForcedRepairDoubt = doubt;
@@ -1691,7 +1702,7 @@ export function createGeneralImageTaskController(
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
       // Shown as one image; while it runs, Send and Answer word it with the task's slots (tries): its disclosure record.
-      spend.startTurn(1, view.paidStartExtraSlots ?? []);
+      spend.startTurn(1, shownForTurn([], view.paidStartExtraSlots));
       set({ pendingPaidTurn: Object.freeze({ remainingImages: 1, pausedProposalImages: null }) });
       if (layerProgramSession && layerProgramSession.taskId === view.taskId) {
         layerProgramSession.steerEpoch += 1;

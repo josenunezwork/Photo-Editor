@@ -652,6 +652,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     maxCallHoldMicros: imageService?.maxCostMicrosPerCall ?? null,
     startExtraSlots,
     routes: paidRoutes,
+    regionalFirstCallHoldMicros: imageService ? regionalImageHoldMicros(imageService) : null,
   }, typicalImageMicros);
   const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
