@@ -781,10 +781,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
   const [split, setSplit] = useState(seed?.split ?? 0);
   const [comparing, setComparing] = useState(seed?.comparing ?? false);
-  // The loupe is tagged with its draft, so it is never drawn open over another one, even for the render before a reset.
-  const [loupe, setLoupe] = useState<LoupeState & Readonly<{ candidateId: string }>>(() => seed
-    ? { candidateId: seed.candidateId, open: seed.loupeOpen, mode: seed.loupeMode }
-    : { candidateId, ...CLOSED_LOUPE });
+  // A live loupe stays open across drafts (the local-to-enhanced upgrade, the filmstrip), as it always did. A loupe restored
+  // by Undo is tagged with its seed's draft until that draft paints, so it is never drawn open over another one.
+  const [loupe, setLoupe] = useState<LoupeState & Readonly<{ seedFor: string | null }>>(() => seed
+    ? { seedFor: seed.candidateId, open: seed.loupeOpen, mode: seed.loupeMode }
+    : { seedFor: null, ...CLOSED_LOUPE });
   // The one record of what is on the photo (Compare, split, loupe, and the draft they belong to). Every change writes it
   // inside the event or layout pass that makes it and tells the host at once, so a Discard in the next event snapshots
   // the view as shown. While a swap decodes it is still the shown draft's; before the first paint, the seed's or defaults.
@@ -801,9 +802,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   };
   useLayoutEffect(() => { viewChange.current?.(viewRef.current); }, []);
   const changeLoupe = (next: LoupeState) => {
-    const draftId = viewRef.current.candidateId;
-    setLoupe(previous => previous.candidateId === draftId && previous.open === next.open && previous.mode === next.mode
-      ? previous : { candidateId: draftId, ...next });
+    setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : { seedFor: previous.seedFor, ...next });
     updateView({ loupeOpen: next.open, loupeMode: next.mode });
   };
   const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
@@ -840,9 +839,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   useLayoutEffect(() => {
     if (!displayed) return;
     // A seeded view survives the seeded draft's first decode; any other picture starts clean, as before.
-    const seededPicture = seededFor.current === displayed.candidateId;
+    const seedPending = seededFor.current;
     seededFor.current = null;
-    if (seededPicture) return;
+    if (seedPending === displayed.candidateId) {
+      // The seed is used: from here on its loupe is a live one.
+      setLoupe(previous => previous.seedFor === null ? previous : { ...previous, seedFor: null });
+      return;
+    }
     setSplit(0);
     setComparing(false);
     setBeforeHold(null);
@@ -851,9 +854,14 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       updateView({ comparing: false, split: 0 });
       return;
     }
-    // Another draft: its loupe starts closed, whether or not the last one's loupe was ever mounted (narrow window, no source).
-    setLoupe({ candidateId: displayed.candidateId, ...CLOSED_LOUPE });
-    updateView(defaultCanvasView(displayed.candidateId));
+    if (seedPending !== null) {
+      // Another draft painted before the restored one: the restored view, loupe included, never carries onto it.
+      setLoupe({ seedFor: null, ...CLOSED_LOUPE });
+      updateView(defaultCanvasView(displayed.candidateId));
+      return;
+    }
+    // A live switch: Compare starts off on the new draft, and an open loupe stays open on it.
+    updateView({ candidateId: displayed.candidateId, comparing: false, split: 0 });
   }, [displayed]);
   useLayoutEffect(() => {
     if (!displayed) return undefined;
@@ -899,6 +907,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const canReview = showControls && !swapPending;
   // A loupe taken off the photo (narrow window, no source) is forgotten, as it always was: it comes back closed.
   const loupeMounted = showControls && loupeSource !== null;
+  const loupeOnShown = loupe.seedFor === null || loupe.seedFor === shown?.candidateId;
   const loupeWasMounted = useRef(loupeMounted);
   const closeUnmountedLoupe = useRef(changeLoupe);
   closeUnmountedLoupe.current = changeLoupe;
@@ -906,6 +915,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     if (loupeWasMounted.current && !loupeMounted) closeUnmountedLoupe.current(CLOSED_LOUPE);
     loupeWasMounted.current = loupeMounted;
   }, [loupeMounted]);
+  // The same rule for a restored loupe: if it is not on the photo when its draft is first presented, it is forgotten.
+  const seedLoupeUnshown = useRef(seed?.loupeOpen === true);
+  useLayoutEffect(() => {
+    if (!seedLoupeUnshown.current || !presented) return;
+    seedLoupeUnshown.current = false;
+    if (!loupeMounted) closeUnmountedLoupe.current(CLOSED_LOUPE);
+  }, [presented, loupeMounted]);
   useImperativeHandle(reviewRef, () => showControls && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held), closeLoupe: () => closeLoupeRef.current?.() ?? false }
     : null);
@@ -953,7 +969,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
   if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
   const discardButton = <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-    aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>;
+    aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>;
   // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
   const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
   const keepButton = keepLabel ? <button type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
@@ -1077,16 +1093,17 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           beforeHeld={before}
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
-          open={loupe.open && loupe.candidateId === shown?.candidateId}
-          mode={loupe.candidateId === shown?.candidateId ? loupe.mode : CLOSED_LOUPE.mode}
+          open={loupe.open && loupeOnShown}
+          mode={loupeOnShown ? loupe.mode : CLOSED_LOUPE.mode}
           onChange={changeLoupe}
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
         {/* A disabled button takes no pointer or focus, so a span carries each tooltip and the button never remounts when
-            it greys out; the reason Keep is held also rides its description (the check line under the row). The span is
+            it greys out; the reason Keep is held also rides its description (the check line under the row), and Discard is
+            described by a hidden copy of its tooltip, since the tooltip describes the span, not the focused button. The span is
             inline-flex, not display: contents, so it has a box the tooltip can be placed against. */}
-        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><span className="inline-flex">{discardButton}</span></Tooltip>
+        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><span className="inline-flex">{discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span></span></Tooltip>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}

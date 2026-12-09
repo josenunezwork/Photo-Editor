@@ -910,3 +910,79 @@ describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () =
     expect(await tipOf(keep)).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
   });
 });
+
+describe('GeneralImageCanvasResult round 4 (orchestrator review)', () => {
+  const loupeSource = { width: 2, height: 1, rgbaBase64: 'AQID/wECAw8=' };
+  const localPx = { width: 2, height: 1, rgbaBase64: 'Cg4S/woOEh8=' };
+  const enhancedPx = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
+  const loupeRegion = () => workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]');
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('keeps a live 1:1 loupe open through the local-to-enhanced upgrade, which adds the Local/Enhanced modes (as on main)', async () => {
+    const onViewChange = vi.fn();
+    const { props, view } = show({ candidateId: 'local-1', pixels: localPx, loupeSource, loupeLocalPixels: localPx, onViewChange });
+    fireEvent.click(screen.getByRole('button', { name: COPY.loupeOpen }));
+    expect(loupeRegion()).not.toBeNull();
+    view.rerender(<GeneralImageCanvasResult {...props} candidateId="enhanced-1" pixels={enhancedPx} loupeEnhancedPixels={enhancedPx} />);
+    await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result="enhanced-1"]')).not.toBeNull());
+    expect(loupeRegion()).not.toBeNull();
+    expect(within(loupeRegion()!).getByRole('button', { name: COPY.loupeEnhanced })).toBeTruthy();
+    expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'enhanced-1', loupeOpen: true }));
+  });
+
+  it('keeps a live loupe open through a filmstrip switch, but a restored seed never carries onto another draft', async () => {
+    const { props, view } = show({ loupeSource });
+    fireEvent.click(screen.getByRole('button', { name: COPY.loupeOpen }));
+    view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+    await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result="candidate-2"]')).not.toBeNull());
+    expect(loupeRegion()).not.toBeNull();
+    cleanup();
+    workspace.remove();
+    workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    const finishers: (() => void)[] = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(() => new Promise<void>(resolve => { finishers.push(resolve); })) });
+    const onViewChange = vi.fn();
+    try {
+      const seeded = show({ loupeSource, onViewChange, initialView: { candidateId: 'candidate-1', comparing: true, split: 40, loupeOpen: true, loupeMode: 'before' } });
+      await waitFor(() => expect(finishers.length).toBe(1));
+      seeded.view.rerender(<GeneralImageCanvasResult {...seeded.props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+      await waitFor(() => expect(finishers.length).toBe(2));
+      await act(async () => { finishers[1]!(); });
+      expect(workspace.querySelector('[data-general-image-canvas-result="candidate-2"]')).not.toBeNull();
+      expect(loupeRegion()).toBeNull();
+      expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-2', comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
+    } finally {
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+    }
+  });
+
+  it('a seeded loupe first shown on a narrow window is forgotten: it stays closed when the window widens', () => {
+    let wide = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
+      get matches() { return media === '(min-width: 1024px)' ? wide : false; },
+      media, onchange: null,
+      addEventListener: (_: string, listener: () => void) => { listeners.add(listener); },
+      removeEventListener: (_: string, listener: () => void) => { listeners.delete(listener); },
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })));
+    const onViewChange = vi.fn();
+    show({ loupeSource, onViewChange, initialView: { candidateId: 'candidate-1', comparing: false, split: 0, loupeOpen: true, loupeMode: 'before' } });
+    expect(loupeRegion()).toBeNull();
+    expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
+    act(() => { wide = true; listeners.forEach(listener => listener()); });
+    expect(screen.getByRole('button', { name: COPY.compare })).toBeTruthy();
+    expect(loupeRegion()).toBeNull();
+  });
+
+  it('the focused Discard button is itself described by its shortcut hint', () => {
+    show();
+    const discard = screen.getByRole('button', { name: COPY.discard });
+    const ids = (discard.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    expect(ids.length).toBeGreaterThan(0);
+    const described = ids.map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(described).toContain(askKeyTitle(COPY.discard, 'Esc'));
+    const hint = document.getElementById(ids[0]!)!;
+    expect(hint.className).toContain('sr-only');
+  });
+});
