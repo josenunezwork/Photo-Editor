@@ -46,6 +46,20 @@ export function creativePartnerKeptPixelAcceptedV1(a: Uint8Array | Float32Array,
   return true;
 }
 
+/**
+ * Whether a live selection bounds a whole-photo Keep. Every adjustment layer an Ask compile adds ignores the live
+ * selection (`adjustmentSelection: 'ignore'`, see `creativePartnerSelectionContext.ts`), so when the Keep only adds
+ * such layers above an unchanged baseline the edit covers the whole photo and there is no complement to prove.
+ * Anything else (effects appended to the photo layer, a layer that follows the selection) is still proved against it.
+ */
+export function selectionClipsKeptWork(document: Document, baseline: Document | undefined): boolean {
+  if (!baseline || document.layers.length <= baseline.layers.length) return true;
+  const added = document.layers.slice(baseline.layers.length);
+  if (added.some(layer => layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'
+    || baseline.layers.some(prior => prior.id === layer.id))) return true;
+  return JSON.stringify(document.layers.slice(0, baseline.layers.length)) !== JSON.stringify(baseline.layers);
+}
+
 /** Proves alpha and the unedited complement on the actual installed regional graph. */
 export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   renderer: Compositor; compiled: CreativeAssignmentCompiledV1; masks: readonly CreativePartnerAcceptedMaskV1[];
@@ -105,7 +119,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
     const maxAlpha = storage === 'rgba8' ? 255 : 1;
     const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4 * batchLimit) : new Float32Array(maxTilePixels * 4 * batchLimit);
     const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4 * batchLimit) : new Float32Array(maxTilePixels * 4 * batchLimit);
-    const selection = compiled.proofStages.length === 0 ? document.selection : null;
+    const selection = compiled.proofStages.length === 0 && selectionClipsKeptWork(document, input.baselineDocument) ? document.selection : null;
     const stageCount = selection ? 1 : compiled.proofStages.length;
     for (let stageIndex = 0; stageIndex < stageCount; stageIndex += 1) {
       let beforeDocument: Document;
