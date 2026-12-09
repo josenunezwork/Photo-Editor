@@ -10,6 +10,7 @@ import type { Options } from './args';
 import type { ImageRow } from './report';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
+import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
@@ -76,6 +77,8 @@ interface ReleaseDependencies {
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
   /** Only called with `--paid-outline`. */
   outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
+  /** The person check over the originals about to be released, whatever stage released them. */
+  personCheck?: (options: { input: string; method: unknown; sources: readonly string[] }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
 }
 const dependencies: ReleaseDependencies = {
   prepare: async options => {
@@ -93,6 +96,12 @@ const dependencies: ReleaseDependencies = {
   outline: async options => {
     const [{ runPaidOutline, sendPaidOutlineViaAiKeys }, { NANO_BANANA_3_OUTLINE_PRICING }] = await Promise.all([import('./paidOutline'), import('./paidOutlineSpend')]);
     return runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, send: sendPaidOutlineViaAiKeys, log: line => console.error(line) });
+  },
+  personCheck: async options => {
+    const { openReleasePersonCheck } = await import('./releasePersonCheck');
+    console.error(`Person check: ${options.sources.length} photo(s) about to be released.`);
+    const check = await openReleasePersonCheck(options.method);
+    try { return await check.run(options.input, options.sources); } finally { await check.close(); }
   },
 };
 
@@ -161,6 +170,8 @@ interface ReleaseRow {
   paidOutline?: true;
   /** Method released the photo on a smaller frame, or at native scale, because the source was too small to fill the frame. */
   smaller?: { width: number; height: number; note: string };
+  /** The release person check, on a row it held or whose person mask SAM 3.1 set aside. */
+  personCheck?: ReleasePersonReading;
 }
 
 /** What `--paid-outline` did: its summary and the second Method pass over the photos whose outline was admitted. */
@@ -225,7 +236,8 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
 }
 
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string,
-  skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame) {
+  skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame,
+  person?: ReadonlyMap<string, ReleasePersonReading>) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -250,20 +262,26 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
-    const smaller = !approved ? smallerRelease(written, frame) : undefined;
+    // Once the check ran, a released row it has no reading for is held, never released unchecked.
+    const reading = approved || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
+    // A person or hand in the original: held as a lifestyle photo, whichever stage would have released it.
+    const personHold = releasePersonHoldReason(reading);
+    const released = Boolean(approved || written) && !personHold;
+    const smaller = released && !approved ? smallerRelease(written, frame) : undefined;
     return {
-      source, status: approved || written ? 'released' : 'held', route: approved ? 'prepare' : written ? 'method' : null,
+      source, status: released ? 'released' : 'held', route: !released ? null : approved ? 'prepare' : 'method',
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
       sourceSha256: approved?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
-      outputs: approved ? approved.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
-        : written ? written.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })) : [],
+      outputs: !released ? [] : approved ? approved.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
+        : written!.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })),
       // Prepare's format refusal is not a reason to show once Method has taken the photo over.
-      reasons: approved || written ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
+      reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
       prepareReasons, methodReasons,
-      ...(!approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
-      ...(!approved && outlined ? { paidOutline: true as const } : {}),
+      ...(released && !approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
+      ...(released && !approved && outlined ? { paidOutline: true as const } : {}),
       ...(smaller ? { smaller } : {}),
+      ...(reading && reading.verdict !== 'clear' ? { personCheck: reading } : {}),
     };
   });
   const groups = new Map<string, string[]>();
@@ -475,8 +493,20 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
+    // Runs on every row about to be released, also when a later stage failed; a check that fails holds them all.
+    let person: ReadonlyMap<string, ReleasePersonReading> | undefined;
+    if (ports.personCheck) {
+      let releasing: string[] = [];
+      try {
+        releasing = combineReleaseReport(prepared, method, failure, skipped, outline, frame).rows.filter(row => row.status === 'released').map(row => row.source);
+        if (releasing.length) person = await ports.personCheck({ input, method: invocation.method, sources: releasing });
+      } catch (error) {
+        const reason = message(error).split('\n', 1)[0]!;
+        person = new Map(releasing.map(source => [source, { verdict: 'unavailable' as const, error: reason }]));
+      }
+    }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person); }
     catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame); }
     await atomic(out, 'report.json', report);
     return report;

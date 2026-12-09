@@ -67,6 +67,15 @@ it): source too small`). The top-level `releasedSmaller` counts both kinds, and 
 and folders are unchanged. `--no-smaller` holds them instead, as before; a resumed run keeps the setting it
 started with.
 
+A photo with a person or a hand in it is not released as a main image: it is held as a lifestyle photo
+(`room-scene:lifestyle-source`, grouped under `room-scene`), whichever stage would have released it. Before the
+report is written, every photo about to be released is checked on device with the bundled person model. A person
+mask lying almost wholly on the product (the model can call a watch or a mug a person) is set aside only when the
+object model measures it on the product and SAM 3.1, when installed, confidently sees no person or animal; without
+SAM it keeps the hold. The row carries `personCheck: { verdict, personShare, samSeesPerson }` when the model found a
+mask. A photo the check cannot read is held as `person-check-unavailable`. Its stage outputs stay on disk but are
+not listed as released.
+
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
 released paths relative to the output directory, original stage reasons, holds grouped by the check
