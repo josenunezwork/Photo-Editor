@@ -33,12 +33,16 @@ resume may use different numbers. `--dry-run` checks the originals, Look and out
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
 on the command line prints usage and exits 0.
 
-Use a flat folder of PNG/JPEG originals and an existing private output parent outside that
-folder. Other entries are not processed but are listed under `skipped` in the dry-run plan and in
-`report.json`: WebP, TIFF, HEIC and other photo formats (`unsupported-format`) and subfolders
+Use a flat folder of PNG, JPEG or WebP originals and an existing private output parent outside that
+folder. Prepare reads PNG and JPEG; WebP (and `.jpe`) originals go straight to Method, which decodes
+them. Other entries are not processed but are listed under `skipped` in the dry-run plan and in
+`report.json`: TIFF, HEIC, AVIF and other photo formats (`unsupported-format`) and subfolders
 (`subfolder-not-read`) count in `skippedPhotos` and make the exit code 2; other files are listed as
-`not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG, or move them into the
-top level, and use a fresh `--out`. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
+`not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and use a fresh `--out`.
+`--recursive` reads subfolders too: each folder that holds originals is released into the same
+relative folder under `--out` with its own `report.json`, every folder gets the same canvas size,
+and `release-tree.json` at the top sums them up and lists unreadable entries by relative path. Each
+folder is its own set for tone matching. `--recursive` cannot be combined with `--paid-outline`. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
 quality 95 for Prepare, and its square size comes from the folder: the largest of 1000, 1200,
 1600 or 2000 px that is no longer than the 25th-percentile long edge of the originals (read from
 headers; originals under 800 px count only when none reach it). A folder of 1000 px originals
@@ -187,7 +191,8 @@ to learn shared marks.
 
 ## Audit a folder before a run
 
-`audit-set` reads a flat folder of PNG/JPEG originals, derives the Look target a run would use,
+`audit-set` reads a flat folder of PNG, JPEG or WebP originals (`--recursive`: subfolders too, as
+one set, photos named by relative path), derives the Look target a run would use,
 and lists the photos that drift from the set. It is local, makes no provider request and writes
 nothing unless `--out` is given.
 

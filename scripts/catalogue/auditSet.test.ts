@@ -136,15 +136,15 @@ describe('audit-set', () => {
   it('lists unmeasured unreadable headers, other photo formats and subfolders instead of dropping them silently', async () => {
     const files: Record<string, Uint8Array | string> = {};
     for (let i = 0; i < 6; i++) files[`p${i}.png`] = photo(800, WARM, FG[i % FG.length]!);
-    Object.assign(files, { 'p2-zero.jpg': '', 'shot.webp': 'w', 'scan.tif': 't', 'notes.txt': 'n', '.DS_Store': 'd' });
+    Object.assign(files, { 'p2-zero.jpg': '', 'shot.avif': 'w', 'scan.tif': 't', 'notes.txt': 'n', '.DS_Store': 'd' });
     const { input } = await folder(files);
     await mkdir(join(input, 'more'));
     const audit = await auditCatalogueSet({ input, limit: 3 });
     expect(audit.unreadable).toEqual([
-      { source: 'p2-zero.jpg', reason: 'header-unreadable: empty, damaged or not a PNG/JPEG' },
+      { source: 'p2-zero.jpg', reason: 'header-unreadable: empty, damaged or not a PNG, JPEG or WebP' },
       { source: 'more/', reason: 'subfolder-not-read' },
       { source: 'scan.tif', reason: 'unsupported-format' },
-      { source: 'shot.webp', reason: 'unsupported-format' },
+      { source: 'shot.avif', reason: 'unsupported-format' },
     ]);
     expect(audit.notes.join(' ')).toContain('Measured 3 of 7');
   });
