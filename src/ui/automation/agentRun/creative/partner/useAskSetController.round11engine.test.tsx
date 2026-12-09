@@ -19,7 +19,8 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 11 (orchestrator post-check, findings 1 and 4). A new set that is stopped or closed before its tiles show
-// leaves the old set's engine state exactly as it was: its one spend assignment, its spend line and its open tasks.
+// leaves the old set's one spend assignment and its spend line. Round 12: Stop means one thing, so the old set's
+// engine calls stop as a plain Stop stops them (round12engine.test.tsx proves no paid call continues).
 
 const transport = vi.hoisted(() => ({ worker: null as unknown }));
 vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorkerClient: () => transport.worker }));
@@ -192,34 +193,51 @@ async function engineSetWithOpenQuestion() {
   return { hook, worker, assignmentIds, consent, readable: () => { secondReadable = true; } };
 }
 
-/** The old set's engine state after Stop: its one assignment, its spend line, its open question answerable. */
-async function expectOldEngineSetIntact(set: Awaited<ReturnType<typeof engineSetWithOpenQuestion>>) {
+/** What a person sees of the engine set: each photo's status, note and open question, and the spend line. */
+const engineView = (hook: Hook) => ({
+  tiles: hook.result.current.view.tiles.map(tile => [tile.id, tile.status, tile.note, tile.engineQuestion?.text ?? null, tile.skipped]),
+  spend: Boolean(hook.result.current.view.engineSpend),
+  running: hook.result.current.view.engineRunning,
+});
+
+/** Round 12: Stop means one thing; the control is the same engine set after a plain Stop (no new set pending). */
+async function plainStopView() {
+  const set = await engineSetWithOpenQuestion();
+  act(() => set.hook.result.current.stop());
+  const view = engineView(set.hook);
+  set.hook.unmount();
+  generalImageSessionSetup.clear();
+  return view;
+}
+
+/**
+ * The old set after Stop during a new set's read: exactly as a plain Stop leaves it (round 12: Stop's meaning does
+ * not depend on a pending new set), with its spend line and its one assignment kept for the next run.
+ */
+async function expectOldEngineSetAsPlainStop(set: Awaited<ReturnType<typeof engineSetWithOpenQuestion>>, control: ReturnType<typeof engineView>) {
   const { hook, worker, assignmentIds, consent } = set;
-  expect(hook.result.current.view.tiles.map(tile => tile.id)).toEqual(['tab-1', 'tab-2']);
-  expect(hook.result.current.view.engineSpend).toBeTruthy();
+  expect(engineView(hook)).toEqual(control);
+  expect(control.spend).toBe(true);
   set.readable();
   await act(() => hook.result.current.startEngine(consent));
   const proposed = vi.mocked(worker.propose).mock.calls.map(([req]) => req.assignmentId);
   expect(new Set([...assignmentIds, ...proposed]).size).toBe(1);
-  const pending = hook.result.current.view.tiles[0]!;
-  expect(pending.engineQuestion?.text).toBe('Which color?');
-  const before = vi.mocked(worker.propose).mock.calls.length;
-  await act(() => hook.result.current.answerEngineQuestion(pending.id, pending.engineQuestion!, 'Blue'));
-  expect(vi.mocked(worker.propose).mock.calls.length).toBeGreaterThan(before);
   act(() => hook.result.current.stop());
 }
 
-it('round 11 finding 4: Stop during a new set\'s read leaves the old set\'s open question answerable', async () => {
+it('round 11 finding 4 (round 12 Stop): Stop during a new set\'s read leaves the old engine set as a plain Stop does, its assignment kept', async () => {
+  const control = await plainStopView();
   const set = await engineSetWithOpenQuestion();
   await stoppedNewSet(set.hook, 'stop');
-  await expectOldEngineSetIntact(set);
+  await expectOldEngineSetAsPlainStop(set, control);
 });
 
 // Property invariant: whatever sequence of new sets is stopped before its tiles show (one, several in a row, or a
-// second new set started during the first one's read), the old set's engine state survives.
-it.each([11, 23, 37, 41, 53, 67])('round 11 property (seed %i): the old set\'s engine state survives every stopped new set', async seed => {
+// second new set started during the first one's read), the old set is left as a plain Stop leaves it.
+it.each([11, 23, 37, 41, 53, 67])('round 11 property (seed %i): every stopped new set leaves the old engine set as a plain Stop does', async seed => {
   let a = seed;
   const rand = () => { a = (a * 1103515245 + 12345) % 2147483648; return a / 2147483648; };
+  const control = await plainStopView();
   const set = await engineSetWithOpenQuestion();
   const { hook } = set;
   const events = 1 + Math.floor(rand() * 3);
@@ -239,8 +257,7 @@ it.each([11, 23, 37, 41, 53, 67])('round 11 property (seed %i): the old set\'s e
     thumbs.hold = null;
     held.open();
     await act(async () => { await Promise.all(preparations); });
-    expect(hook.result.current.view.engineSpend).toBeTruthy();
-    expect(hook.result.current.view.tiles[0]?.engineQuestion?.text).toBe('Which color?');
+    expect(engineView(hook)).toEqual(control);
   }
-  await expectOldEngineSetIntact(set);
+  await expectOldEngineSetAsPlainStop(set, control);
 });

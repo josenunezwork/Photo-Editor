@@ -653,7 +653,10 @@ async function runProperty(seed: number) {
 
   /** Every Retry shown, clicked, prepares the photo: it never sits refused or stuck. */
   const probeShownRetries = async (step: string) => {
-    for (const tile of view().tiles) {
+    // Read each photo live: the first Retry after a Stop settles the set's tone first, measuring the photos the run
+    // never reached as the run would have (one may then ask for its product instead of offering Retry).
+    for (const { id } of view().tiles) {
+      const tile = view().tiles.find(item => item.id === id)!;
       if (tile.status !== 'error' || !tile.prepRetry || tile.skipped) continue;
       reached.shownRetriesProbed += 1;
       reached.retries += 1;

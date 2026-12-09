@@ -324,11 +324,15 @@ it('round 11: every photo Stop marks during the warm-up can be retried, and Retr
   warm.open();
   await act(() => preparation);
   await settle();
-  for (const tile of hook.result.current.view.tiles) {
-    if (!tile.prepRetry) continue;
+  // Round 12: the first Retry settles the set's tone first, measuring the photos the run never reached as the run
+  // would have (a photo that needs its product chosen shows that); each photo still waiting is retried in turn.
+  for (const { id } of hook.result.current.view.tiles) {
+    const tile = hook.result.current.view.tiles.find(item => item.id === id)!;
+    if (!tile.prepRetry || tile.status !== 'error') continue;
     act(() => { expect(hook.result.current.retryTile(tile.id)).toBe(true); });
     await waitFor(() => expect(hook.result.current.view.tiles.find(item => item.id === tile.id)!.status).not.toMatch(/preparing|error/u));
   }
+  expect(hook.result.current.view.tiles.map(tile => tile.status).join()).not.toMatch(/preparing|error/u);
 });
 
 it('round 11: a whole-set follow-up after Stop during the warm-up reaches every photo it names through a Retry that runs', async () => {
@@ -348,11 +352,15 @@ it('round 11: a whole-set follow-up after Stop during the warm-up reaches every 
   await act(async () => { await hook.result.current.handleFollowUp('make them all warmer', words.accept); });
   expect(words.sent).toEqual([COPY.replyAdjustedTiles([1, 2], 'make it warmer')]);
   // Every photo the reply names offers a Retry that runs.
-  for (const tile of hook.result.current.view.tiles) {
-    expect(tile.prepRetry).toBe(true);
+  expect(hook.result.current.view.tiles.every(tile => tile.prepRetry)).toBe(true);
+  for (const { id } of hook.result.current.view.tiles) {
+    const tile = hook.result.current.view.tiles.find(item => item.id === id)!;
+    // Round 12: an earlier Retry's tone settle may already have measured this photo as the run would have.
+    if (tile.status !== 'error') continue;
     act(() => { expect(hook.result.current.retryTile(tile.id)).toBe(true); });
     await waitFor(() => expect(hook.result.current.view.tiles.find(item => item.id === tile.id)!.status).not.toMatch(/preparing|error/u));
   }
+  expect(hook.result.current.view.tiles.map(tile => tile.status).join()).not.toMatch(/preparing|error/u);
 });
 
 // ── Finding 6 and the busy rule: every action is refused while a change runs ─

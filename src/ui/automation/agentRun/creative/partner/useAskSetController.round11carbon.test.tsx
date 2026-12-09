@@ -512,7 +512,9 @@ it('Round 1 Finding 3 — UNDO-ROUNDTRIP (skipped failed photo): "make #2 warmer
   });
 });
 
-it('Round 1 Finding 4 — Tone on Retry (2-photo product group): a photo in a 2-photo SKU group that failed before analysis is toned on Retry like the control', async () => {
+// Round 12 (orchestrator finding 3) reverses this round-11 rule: a retried photo is matched to the frozen group target
+// its sibling was drafted with, never to a target holding its own fresh sample. The sibling had no peer, so neither does it.
+it('Round 1 Finding 4 (round 12 rule) — Tone on Retry (2-photo product group): a photo that failed before analysis is matched on Retry as its sibling was drafted', async () => {
   const titles = ['mug_1', 'mug_2'];
   const levels: Record<string, number> = { 'tile-1': 200, 'tile-2': 120 };
   const subjectOf = (value: number) => Uint8Array.from({ length: 1600 }, (_, i) => (i % 4 === 3 ? ((i >> 2) < 60 ? 0 : 255) : value));
@@ -539,7 +541,8 @@ it('Round 1 Finding 4 — Tone on Retry (2-photo product group): a photo in a 2-
   control.unmount();
 
   const retried = await run(true);
-  expect(retried.result.current.view.tiles[1]!.toneOutcome).toEqual({ matched: true, noPeers: false, matchedGroup: 'sku:mug' });
+  expect(retried.result.current.view.tiles[1]!.toneOutcome).toEqual(retried.result.current.view.tiles[0]!.toneOutcome);
+  expect(retried.result.current.view.tiles[1]!.toneOutcome).toMatchObject({ matched: false, noPeers: true });
 });
 
 it('Round 1 Finding 5 — Sharpness median (all-failed set): when every photo fails before analysis, Retries do not use the unmeasured 100 fallback median', async () => {
