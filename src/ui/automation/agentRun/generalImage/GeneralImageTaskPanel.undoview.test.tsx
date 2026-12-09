@@ -324,3 +324,65 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(loupe()).toBeNull();
   });
 });
+
+describe('Undo of a Discard restores what was on the photo while a draft decodes (u-undoview2)', () => {
+  const holdDecodes = () => {
+    const finishers: (() => void)[] = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(() => new Promise<void>(resolve => { finishers.push(resolve); })) });
+    return finishers;
+  };
+
+  it('a Discard during a same-draft repaint restores Compare off, as the repaint would have left it', async () => {
+    const task = await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    const finishers = holdDecodes();
+    // Same draft, new pixels: the split is hidden while the new picture decodes.
+    act(() => task.setView({ ...ready, candidates: [{ ...draft, pixels: { ...source } }, second] }));
+    await waitFor(() => expect(finishers.length).toBe(1));
+    expect(within(layer).queryByLabelText(CANVAS_COPY.slider)).toBeNull();
+    // Compare toggled during the swap changes nothing on the photo either.
+    fireEvent.click(compare(layer));
+    fireEvent.click(compare(layer));
+    fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(finishers.length).toBe(2));
+    await act(async () => { finishers.forEach(finish => finish()); });
+    const restored = await layerFor(draft.id);
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
+    expect(within(restored).queryByLabelText(CANVAS_COPY.slider)).toBeNull();
+    // The loupe was on the photo through the repaint, so it comes back.
+    expect(within(restored).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a Discard during a draft switch restores the open loupe on the draft that was switching in', async () => {
+    const task = await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    const finishers = holdDecodes();
+    act(() => task.setView({ ...ready, selectedCandidateId: second.id }));
+    await waitFor(() => expect(finishers.length).toBe(1));
+    expect(loupe()).not.toBeNull();
+    expect(within(layer).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(finishers.length).toBe(2));
+    await act(async () => { finishers.forEach(finish => finish()); });
+    const restored = await layerFor(second.id);
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
+    expect(within(restored).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(loupe()!).getByRole('img', { name: CANVAS_COPY.loupeBeforeAlt })).toBeTruthy();
+  });
+
+  it('the first Escape on a focused on-photo Discard discards, and its reason stays in the description', async () => {
+    await mountReady();
+    const layer = await layerFor(draft.id);
+    const discard = within(layer).getByRole('button', { name: CANVAS_COPY.discard });
+    act(() => discard.focus());
+    expect(discard.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(discard.getAttribute('aria-describedby')!)?.textContent).toContain(CANVAS_COPY.discard);
+    fireEvent.keyDown(discard, { key: 'Escape' });
+    expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
+    expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
+  });
+});

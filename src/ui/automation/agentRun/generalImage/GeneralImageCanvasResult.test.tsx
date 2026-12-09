@@ -16,7 +16,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASO
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
 
 /** The words the tooltip on `element` shows once it takes focus. */
-async function tipOf(element: Element): Promise<string> {
+async function tipOf(element: Element, via: 'focus' | 'pointer' = 'focus'): Promise<string> {
   const closeAll = async () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
@@ -24,7 +24,7 @@ async function tipOf(element: Element): Promise<string> {
   await closeAll();
   // A button takes focus; a plain label or dot is reached by the pointer (no pointerLeave: jsdom has no layout, which
   // Radix's exit-side maths needs).
-  if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
+  if (element.tagName === 'BUTTON' && via === 'focus') act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
   const text = (await screen.findByRole('tooltip')).textContent ?? '';
   await closeAll();
   if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).blur(); });
@@ -181,7 +181,8 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     for (const [name, label, ariaKey, hint] of controls) {
       const button = within(layer).getByRole('button', { name });
       expect(button.getAttribute('title')).toBeNull();
-      expect(await tipOf(button)).toBe(askKeyTitle(label, hint));
+      // Discard's tooltip is for the pointer: focused, its hint is the description, so Esc is never spent on a tooltip.
+      expect(await tipOf(button, name === COPY.discard ? 'pointer' : 'focus')).toBe(askKeyTitle(label, hint));
       expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
     }
     const before = within(layer).getByRole('button', { name: COPY.holdBefore });
@@ -799,7 +800,8 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
     try {
       view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
       expect(onViewChange).not.toHaveBeenCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: true }));
-      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-1', comparing: true, split: 35 }));
+      // What is on the photo meanwhile: the split is hidden, so Compare reads off, under the draft an Undo would remount.
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: false, split: 0 }));
       await act(async () => finishDecode());
       expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: false, split: 0 }));
     } finally {
@@ -906,7 +908,10 @@ describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () =
       expect(classes).not.toContain('contents');
       expect(classes).toContain('inline-flex');
     }
-    expect(await tipOf(discard)).toBe(askKeyTitle(COPY.discard, 'Esc'));
+    expect(await tipOf(discard, 'pointer')).toBe(askKeyTitle(COPY.discard, 'Esc'));
+    act(() => discard.focus());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => discard.blur());
     expect(await tipOf(keep)).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
   });
 });
