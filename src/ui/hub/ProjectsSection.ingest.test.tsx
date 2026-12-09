@@ -160,6 +160,21 @@ describe('Project card import ownership', () => {
     read.mockRestore();
   });
 
+  it.each([
+    ['stopped', { stopped: true }],
+    ['storage-full', { stopped: true, storageFull: 'Storage is full.' }],
+  ])('re-reads the project after an import that ended %s with no photo counted as already in it', async (_name, extra) => {
+    const read = vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue({ ...project('first', 'First project'), updatedAt: 5 });
+    getHandle.mockResolvedValue(null);
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [], total: 2, ...extra } as IngestSummary);
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'big.jpg', false);
+
+    await waitFor(() => expect(read).toHaveBeenCalledWith('first'));
+    read.mockRestore();
+  });
+
   it('adds all 1,200 folder photos dropped on an existing card', async () => {
     let resumeRead!: () => void;
     const reading = new Promise<void>((resolve) => { resumeRead = resolve; });

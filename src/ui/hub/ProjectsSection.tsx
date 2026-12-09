@@ -615,8 +615,8 @@ export function ProjectsSection() {
           signal: request.controller.signal,
         },
       );
-      // A photo already in the project may have had its stored record set upright, which no store write mirrors.
-      if ((summary.alreadyInProject ?? 0) > 0) void refreshCachedProjectFromStorage(request.projectId);
+      // A photo already in the project, or one read before a stop or full storage, may have had its stored record set upright, which no store write mirrors.
+      if ((summary.alreadyInProject ?? 0) > 0 || summary.stopped) void refreshCachedProjectFromStorage(request.projectId);
 
       if (isCurrentIngest(request)) {
         const published = publishImportResult(request.resultTicket, {
