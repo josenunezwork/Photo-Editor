@@ -54,6 +54,9 @@ export function useAskStarterThumbnails({
   const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   const redoTop = useEditorStore(state => state.history.redoStack.at(-1) ?? null);
   const replacementEpoch = useEditorStore(state => state.documentReplacementEpoch);
+  // A batch made stale by a drag is retried when the draft settles: Escape restores the exact held document, so no key
+  // above changes, and starters never render from a mid-drag document.
+  const drafting = useEditorStore(state => state.effectDraft !== null);
 
   useEffect(() => {
     if (!startersVisible) {
@@ -86,7 +89,7 @@ export function useAskStarterThumbnails({
   );
 
   useEffect(() => {
-    if (!active || !startersVisible || !documentId || !modelKey || !session?.renderStarterThumbnails) {
+    if (!active || !startersVisible || drafting || !documentId || !modelKey || !session?.renderStarterThumbnails) {
       return undefined;
     }
 
@@ -221,6 +224,7 @@ export function useAskStarterThumbnails({
   }, [
     active,
     startersVisible,
+    drafting,
     documentId,
     modelKey,
     historyTop,
