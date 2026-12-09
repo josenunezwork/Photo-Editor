@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, within } from '@testing-library/react';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +10,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasRe
 import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT as CHECK_LIMIT } from './generalImagePlainNotes';
 
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
-const render: typeof baseRender = (ui, options) => baseRender(ui, { wrapper: TooltipProvider, ...options });
+const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
 const pixels = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
 const KEEP = 'Keep This Result';

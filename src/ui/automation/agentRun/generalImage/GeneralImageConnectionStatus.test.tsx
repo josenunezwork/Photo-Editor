@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, screen, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ async function tipOf(element: Element): Promise<string> {
   return text;
 }
 
-const render: typeof baseRender = (ui, options) => baseRender(ui, { wrapper: TooltipProvider, ...options });
+const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {

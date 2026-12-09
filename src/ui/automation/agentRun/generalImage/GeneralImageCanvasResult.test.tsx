@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, screen, within, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { createRef } from 'react';
@@ -30,7 +31,7 @@ async function tipOf(element: Element): Promise<string> {
   return text;
 }
 
-const render: typeof baseRender = (ui, options) => baseRender(ui, { wrapper: TooltipProvider, ...options });
+const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
 const pixels = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
 let workspace: HTMLElement;
