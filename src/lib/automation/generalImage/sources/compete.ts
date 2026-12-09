@@ -660,14 +660,14 @@ export const CANDIDATE_CONNECTION_INTERRUPTED = 'The image worker connection was
 export const isTransientCandidateRefusal = (reason: string): boolean => reason === CANDIDATE_CONNECTION_INTERRUPTED;
 
 /**
- * Whether a source call's outcome shows that something beyond this process answered. A patch carrying an in-process
- * replay marker came from the on-device runner; any other patch, and any rejection other than a dropped connection, is
- * counted as an answer, because a worker refusal and an in-process refusal reach here as the same error class.
+ * Whether a source call's outcome shows that the worker answered. Only positive evidence counts: the worker-sources
+ * port tags a call whose worker reply it decoded (`markWorkerAnswered`), pixels or refusal. An untagged patch or
+ * refusal came from this process (a smooth-surround op shortcut, a source the worker does not offer, an encode
+ * failure), and a dropped connection is never an answer.
  */
 function sourceCallAnswered(outcome: { patch: RgbCrop } | { error: unknown }): boolean {
-  if ('error' in outcome) return !(outcome.error instanceof GeneralImageLayerSourceTransportError);
-  const { patch } = outcome;
-  return !patch.matchRingReplay && !patch.deviceDonorReplay && !patch.componentLocalReplay;
+  if ('error' in outcome) return outcome.error instanceof SourceUnavailableError && outcome.error.workerAnswered === true;
+  return outcome.patch.workerAnswered === true;
 }
 
 type CompletedCandidateRender = Extract<CandidateRender, { composited: CompositedLayerSource }>;

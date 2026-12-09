@@ -9,12 +9,26 @@ import type { ROLE_PROGRAM_SCHEMA } from '@/lib/automation/generalImage/roleProg
 /** Typed error thrown when a Source requires a paired worker or consent-gated provider that is not attached. */
 export class SourceUnavailableError extends Error {
   readonly sourceKind: string;
+  /** Set only where a worker's reply is decoded: this refusal came back from the worker, not from this process. */
+  declare readonly workerAnswered?: true;
 
   constructor(sourceKind: string, message: string) {
     super(message);
     this.name = 'SourceUnavailableError';
     this.sourceKind = sourceKind;
   }
+}
+
+/**
+ * Tags a decoded worker reply (a crop or a worker refusal) as evidence that the worker answered. The field is
+ * non-enumerable, so spreads, JSON, structured clones and equality checks never see it: competition's outage rule is
+ * its only reader. A frozen crop is copied (its enumerable fields only) before it is tagged.
+ */
+export function markWorkerAnswered<T extends RgbCrop | SourceUnavailableError>(value: T): T {
+  if (value.workerAnswered === true) return value;
+  const target = Object.isExtensible(value) ? value : { ...value } as T;
+  Object.defineProperty(target, 'workerAnswered', { value: true, enumerable: false });
+  return Object.isFrozen(value) ? Object.freeze(target) : target;
 }
 
 export interface WorkerRecolorRequest {
@@ -216,7 +230,7 @@ export function clampCropToMatte(
       }
     }
   }
-  return { width, height, roi: { ...roi }, data: out,
+  const clamped: RgbCrop = { width, height, roi: { ...roi }, data: out,
     ...(produced.seamContinuation ? { seamContinuation: produced.seamContinuation } : {}),
     ...(produced.railExtrusion ? { railExtrusion: produced.railExtrusion } : {}),
     ...(produced.surfaceAsset ? { surfaceAsset: produced.surfaceAsset } : {}),
@@ -227,4 +241,6 @@ export function clampCropToMatte(
     ...(produced.compressionRepairReplay ? { compressionRepairReplay: produced.compressionRepairReplay } : {}),
     // Grown coverage is a proposal the compositor bounds by its write zone; the clamped bytes above stay inside alpha.
     ...(produced.grownCoverage ? { grownCoverage: produced.grownCoverage } : {}) };
+  // A worker crop reaches the competition through this lock; the evidence that the worker answered survives it.
+  return produced.workerAnswered ? markWorkerAnswered(clamped) : clamped;
 }

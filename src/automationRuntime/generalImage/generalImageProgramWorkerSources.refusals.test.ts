@@ -2,7 +2,15 @@ import { expect, it, vi } from 'vitest';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
+
+const encoding = vi.hoisted(() => ({ fail: false }));
+vi.mock('@/lib/automation/generalImage/pixels', async importOriginal => {
+  const original = await importOriginal<typeof import('@/lib/automation/generalImage/pixels')>();
+  return { ...original, encodeGeneralImagePixels: (...args: Parameters<typeof original.encodeGeneralImagePixels>) =>
+    (encoding.fail ? null : original.encodeGeneralImagePixels(...args)) };
+});
 
 type Dispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
 
@@ -65,4 +73,31 @@ it('answers a refusal from the closed deterministic table from memory on first s
   for (let i = 0; i < 5; i++) await expect(attempt()).rejects.toBeDefined();
   // Main dispatched twice before trusting the refusal.
   expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+it('tags a decoded worker refusal and a decoded worker crop as answered, and not an encode failure before the request', async () => {
+  const dispatch = vi.fn<Dispatch>(async () => refusal);
+  const refused = await Promise.resolve(setup(dispatch, 'tag-refusal').attempt()).catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(SourceUnavailableError);
+  expect((refused as SourceUnavailableError).workerAnswered).toBe(true);
+
+  dispatch.mockImplementation(async request => ({
+    kind: 'pixels', pixels: (request as { crop: { width: number; height: number; rgbaBase64: string } }).crop, summary: '', measurements: {},
+  }));
+  const crop = await setup(dispatch, 'tag-crop').attempt();
+  expect(crop.workerAnswered).toBe(true);
+  expect(Object.keys(crop)).not.toContain('workerAnswered');
+
+  const { attempt } = setup(dispatch, 'tag-encode');
+  const sent = dispatch.mock.calls.length;
+  encoding.fail = true;
+  try {
+    const failure = await Promise.resolve(attempt()).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SourceUnavailableError);
+    expect((failure as SourceUnavailableError).message).toBe('Could not encode mark-removal crop.');
+    expect((failure as SourceUnavailableError).workerAnswered).toBeUndefined();
+  } finally {
+    encoding.fail = false;
+  }
+  expect(dispatch).toHaveBeenCalledTimes(sent);
 });

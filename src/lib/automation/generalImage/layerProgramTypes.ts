@@ -476,6 +476,11 @@ export interface RgbCrop extends RgbaImage {
    * only inside its write zone.
    */
   readonly grownCoverage?: Readonly<{ alpha: Uint8Array; data: Uint8Array }>;
+  /**
+   * Non-enumerable evidence that a worker's reply was decoded into this crop (`markWorkerAnswered`). Only competition's
+   * outage rule reads it; it is never serialised into a program, replay or receipt, and Keep ignores it.
+   */
+  readonly workerAnswered?: true;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */
