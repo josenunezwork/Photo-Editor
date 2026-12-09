@@ -41,12 +41,20 @@ export interface SetFollowUpConversationState {
   readonly pendingClarification: PendingSetClarification | null;
 }
 
+export type SetFollowUpTarget = 'ordinal' | 'focus' | 'clarification' | 'attribute' | 'subset' | 'last-changed';
+
 export type SetFollowUpResolution =
   | {
       readonly kind: 'resolved';
       readonly ordinals: readonly number[];
       readonly action: SetFollowUpAction;
       readonly focusOrdinals: readonly number[];
+      /**
+       * What picked the photos. Only 'ordinal' (explicit numbers: "#2", "the third one", "the last two") reads
+       * nothing but the text; 'focus' ("that one", "it") and 'clarification' read the conversation state, and
+       * 'attribute', 'subset' and 'last-changed' read the photos, all of which a message still queued may change.
+       */
+      readonly targetedBy: SetFollowUpTarget;
     }
   | {
       readonly kind: 'whole-set-adjust';
@@ -354,6 +362,7 @@ export function resolveSetFollowUp(
         ordinals: reply.ordinals,
         action: state.pendingClarification.pendingAction,
         focusOrdinals: reply.ordinals,
+        targetedBy: 'clarification',
       };
     }
   }
@@ -362,7 +371,7 @@ export function resolveSetFollowUp(
   if (follow?.kind === 'undo' && !/^undo it$/u.test(text)) {
     const eligible = tiles.filter(tile => !tile.skipped);
     const ordinals = eligible.filter(tile => state.lastChangedOrdinals?.includes(tile.ordinal) ?? !tile.kept).map(tile => tile.ordinal);
-    return { kind: 'resolved', ordinals, action: { type: 'undo', last: true }, focusOrdinals: ordinals };
+    return { kind: 'resolved', ordinals, action: { type: 'undo', last: true }, focusOrdinals: ordinals, targetedBy: 'last-changed' };
   }
   if (follow && follow.kind !== 'first' && follow.kind !== 'reset' && follow.kind !== 'undo') return { kind: 'whole-set-adjust', words: text };
   if (readDraftScopeFollowUpV1(text, 'local') !== null) return { kind: 'photo-area' };
@@ -378,6 +387,7 @@ export function resolveSetFollowUp(
       ordinals: blurry,
       action: { type: 'skip', reasonNote: 'Skipped — blurry' },
       focusOrdinals: blurry,
+      targetedBy: 'subset',
     };
   }
 
@@ -391,6 +401,7 @@ export function resolveSetFollowUp(
       ordinals: uncertain,
       action: { type: 'skip', reasonNote: 'Skipped — low-confidence matte' },
       focusOrdinals: uncertain,
+      targetedBy: 'subset',
     };
   }
 
@@ -407,6 +418,7 @@ export function resolveSetFollowUp(
         ordinals: state.lastFocusedOrdinals,
         action: { type: 'undo' },
         focusOrdinals: state.lastFocusedOrdinals,
+        targetedBy: 'focus',
       };
     }
     const ord = extractExplicitOrdinals(targetPhrase, maxOrdinal);
@@ -419,6 +431,7 @@ export function resolveSetFollowUp(
         ordinals: ord.ordinals,
         action: { type: 'undo' },
         focusOrdinals: ord.ordinals,
+        targetedBy: 'ordinal',
       };
     }
     const attr = resolveAttributeTarget(targetPhrase, tiles);
@@ -428,6 +441,7 @@ export function resolveSetFollowUp(
         ordinals: attr.ordinals,
         action: { type: 'undo' },
         focusOrdinals: attr.ordinals,
+        targetedBy: 'attribute',
       };
     }
     if (attr?.status === 'ambiguous') {
@@ -457,6 +471,7 @@ export function resolveSetFollowUp(
         ordinals: state.lastFocusedOrdinals,
         action,
         focusOrdinals: state.lastFocusedOrdinals,
+        targetedBy: 'focus',
       };
     }
     const ord = extractExplicitOrdinals(targetPhrase, maxOrdinal);
@@ -464,11 +479,11 @@ export function resolveSetFollowUp(
       if (ord.outOfRange !== undefined) {
         return { kind: 'out-of-range', requestedOrdinal: ord.outOfRange, maxOrdinal };
       }
-      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals };
+      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals, targetedBy: 'ordinal' };
     }
     const attr = resolveAttributeTarget(targetPhrase, tiles);
     if (attr?.status === 'unique') {
-      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals };
+      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals, targetedBy: 'attribute' };
     }
     if (attr?.status === 'ambiguous') {
       const pending: PendingSetClarification = {
@@ -535,6 +550,7 @@ export function resolveSetFollowUp(
         ordinals: state.lastFocusedOrdinals,
         action,
         focusOrdinals: state.lastFocusedOrdinals,
+        targetedBy: 'focus',
       };
     }
 
@@ -543,12 +559,12 @@ export function resolveSetFollowUp(
       if (ord.outOfRange !== undefined) {
         return { kind: 'out-of-range', requestedOrdinal: ord.outOfRange, maxOrdinal };
       }
-      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals };
+      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals, targetedBy: 'ordinal' };
     }
 
     const attr = resolveAttributeTarget(targetPhrase, tiles);
     if (attr?.status === 'unique') {
-      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals };
+      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals, targetedBy: 'attribute' };
     }
     if (attr?.status === 'ambiguous') {
       const pending: PendingSetClarification = {
@@ -568,6 +584,7 @@ export function resolveSetFollowUp(
       ordinals: bareAttr.ordinals,
       action: { type: 'include' },
       focusOrdinals: bareAttr.ordinals,
+      targetedBy: 'attribute',
     };
   }
   if (bareAttr?.status === 'ambiguous') {

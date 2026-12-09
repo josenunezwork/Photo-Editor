@@ -34,7 +34,7 @@ import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
-import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
+import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample, type ToneTarget } from '@/lib/marketplace/toneMatch';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
@@ -556,6 +556,7 @@ function toneAgainstFrozenSet(
   sample: ProductToneSample,
   intent: AskSetCompiledIntent,
   keepOwnInMedian = false,
+  frozenTarget: ToneTarget | null = null,
 ): ImageToneAdjustment | null {
   const bounds = { matchWhiteBalance: intent.toneMatch === 'full', scope: intent.toneScope };
   if (intent.toneScope !== 'whole-set') {
@@ -567,11 +568,31 @@ function toneAgainstFrozenSet(
     const adjusted = planSetToneMatch([...frozen, { ...tagged, id: replacementId }], bounds).adjustments.get(replacementId);
     return adjusted ? { ...adjusted, id: sample.id } : null;
   }
+  if (keepOwnInMedian && frozenTarget && frozen.some(item => item.id === sample.id)) {
+    // The photo's earlier sample is in the target the set was settled to, as a never-failed photo's is. That
+    // target was stored when the set was frozen; the fresh sample is matched to it, never to a median taken again
+    // over a pool holding the photo twice. A one-sample reference at the target gives back the target itself.
+    if (frozenTarget.targetLuminance === null) return { id: sample.id, exposureEv: 0, wbGains: [1, 1, 1], identity: true };
+    const anchorId = sample.id + ':set-target';
+    const anchor: ProductToneSample = {
+      id: anchorId,
+      subjectLuminance: frozenTarget.targetLuminance,
+      neutralPoint: frozenTarget.targetNeutralPoint,
+      neutralSource: 'identity',
+      p99ChannelLinear: 1,
+      sampledPixels: Number.MAX_SAFE_INTEGER,
+      includeInSetMedian: true,
+    };
+    return planSetToneMatch([anchor, { ...sample, includeInSetMedian: false }], bounds).adjustments.get(sample.id) ?? null;
+  }
   if (keepOwnInMedian && frozen.some(item => item.id === sample.id)) {
-    // The photo's earlier sample stays in the median the rest of the set was matched to; its fresh sample is
-    // matched to that same target from outside it.
+    // No stored target yet (the set has not settled): the fresh sample is matched from outside the frozen median.
+    // With no clean frozen sample the planner would fall back to every valid one, the fresh copy included, so
+    // the frozen samples stand in as clean, as the branch below does for the others.
     const replacementId = sample.id + ':retry';
-    const adjusted = planSetToneMatch([...frozen, { ...sample, id: replacementId, includeInSetMedian: false }], bounds)
+    const anyFrozenClean = frozen.some(item => item.includeInSetMedian !== false && item.subjectLuminance !== null && item.sampledPixels >= 32);
+    const reference = anyFrozenClean ? frozen : frozen.map(item => ({ ...item, includeInSetMedian: true }));
+    const adjusted = planSetToneMatch([...reference, { ...sample, id: replacementId, includeInSetMedian: false }], bounds)
       .adjustments.get(replacementId);
     return adjusted ? { ...adjusted, id: sample.id } : null;
   }
@@ -839,6 +860,8 @@ export function useAskSetController(options: {
   }, []);
   const referenceProfileRef = useRef<ReferenceLookProfile | null>(null);
   const frozenToneSamplesRef = useRef<readonly ProductToneSample[]>([]);
+  /** The whole-set tone target the set settled to (final plan); a Retry is matched to it, not to a new median. */
+  const frozenToneTargetRef = useRef<ToneTarget | null>(null);
   const followUpStateRef = useRef<SetFollowUpConversationState>({
     lastFocusedOrdinals: [],
     pendingClarification: null,
@@ -846,8 +869,8 @@ export function useAskSetController(options: {
   /** The review's follow-up words, append-only; every draft reads its words from here with `wordsFor`. */
   const followUpLogRef = useRef<SetFollowUpLog>(emptySetFollowUpLog());
   /**
-   * Which set a typed message belongs to. A new set (startSetDraft), close() and retire() move it on, so a message
-   * still waiting in the follow-up queue never reaches a set it was not typed for.
+   * Which set a typed message belongs to. Every set lifecycle event moves it on through `beginSetLifecycleEvent`,
+   * so a message still waiting in the follow-up queue never reaches a set, or a stopped set, it was not typed for.
    */
   const setGenerationRef = useRef(0);
   /** Typed messages and skip toggles numbered in the order the person sent them. */
@@ -859,9 +882,15 @@ export function useAskSetController(options: {
     list.push({ seq, skippedBefore });
     skipTogglesRef.current.set(tileId, list);
   }, []);
-  const nextSetGeneration = useCallback(() => {
+  /**
+   * The one place the set generation moves. Stop, close, retire and runPreparation (a new set, a scope change, the
+   * reference-photo answer, any later caller) all call it first, so every message still queued resolves true with
+   * no effect. Stop keeps the set and its skip toggles: a message already running still must not overwrite a toggle
+   * sent after it. A guard test finds every path that resets the set from the source and checks it calls this.
+   */
+  const beginSetLifecycleEvent = useCallback((event: 'stop' | 'close' | 'retire' | 'prepare') => {
     setGenerationRef.current += 1;
-    skipTogglesRef.current.clear();
+    if (event !== 'stop') skipTogglesRef.current.clear();
   }, []);
 
   const currentTargetProjectId = useCallback((): string | null => {
@@ -902,7 +931,7 @@ export function useAskSetController(options: {
   }, []);
 
   const retire = useCallback(() => {
-    nextSetGeneration();
+    beginSetLifecycleEvent('retire');
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
@@ -929,7 +958,7 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [abortPrepRetries, commitTiles, nextSetGeneration, revokeAllUrls]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, commitTiles, revokeAllUrls]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -1578,7 +1607,8 @@ export function useAskSetController(options: {
           // A retried photo is matched to the frozen set target exactly as its siblings were; the set is not
           // rewritten, so no other draft or kept photo moves. A photo whose render failed after it was analysed
           // is still in that median, as a never-failed photo would be, so its draft matches theirs.
-          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, frozenToneSamplesRef.current, internal.toneSample, compiled, true);
+          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, frozenToneSamplesRef.current, internal.toneSample, compiled, true,
+            frozenToneTargetRef.current);
         }
         internal.toneAdjustment = provisionalTone;
         const renderDraft = (operations: readonly CreativeAssignmentOperationValueV1[]) => askPreparationWorkerClient.renderSetTilePreview(
@@ -1690,6 +1720,7 @@ export function useAskSetController(options: {
       requestReply?: AskSetReplyHandler,
       prepOptions?: { readonly preserveKept?: boolean },
     ) => {
+      beginSetLifecycleEvent('prepare');
       engineValidityEpochRef.current += 1;
       abortEngineRuns(engineAbortsRef.current);
       for (const controller of engineControllersRef.current) controller.dispose();
@@ -1843,6 +1874,7 @@ export function useAskSetController(options: {
       setIntent(compiled);
       referenceProfileRef.current = null;
       frozenToneSamplesRef.current = [];
+      frozenToneTargetRef.current = null;
 
       const initialViews: AskSetTileView[] = rawTargets.map((entry, idx) => {
         const ordinal = idx + 1;
@@ -2072,6 +2104,8 @@ export function useAskSetController(options: {
 
       if (toneMatchMod) {
         const finalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
+        frozenToneTargetRef.current = { targetLuminance: finalPlan.targetLuminance, targetNeutralPoint: finalPlan.targetNeutralPoint,
+          referenceCount: finalPlan.referenceCount };
         await replanSetToneAdjustments({
           adjustments: finalPlan.adjustments,
           provisionalAdjustments,
@@ -2124,7 +2158,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [abortPrepRetries, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
+    [abortPrepRetries, beginSetLifecycleEvent, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -3672,8 +3706,10 @@ export function useAskSetController(options: {
   );
   /**
    * Sorts a message the moment it is sent, against the set as the person sees it: not a set message (the host
-   * handles it), silently swallowed (a non-number while a reference photo is awaited), a skip/include (applied at
-   * once), or a message for the queue.
+   * handles it), silently swallowed (a non-number while a reference photo is awaited), a skip/include that names
+   * explicit numbers (applied at once), or a message for the queue. A skip/include whose photos the resolver read
+   * from anything but the text ("that one", "it", a clarification answer, "the blurry ones", "the warm one") is
+   * queued: messages still waiting may move the focus or change the photos, so it resolves in its turn.
    */
   const classifyFollowUp = useCallback(
     (text: string):
@@ -3685,7 +3721,8 @@ export function useAskSetController(options: {
       if (pendingReferenceRef.current?.referenceLook) return { kind: REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'queue' : 'silent' };
       const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current);
       if (!resolved) return { kind: 'unhandled' };
-      if (resolved.kind === 'resolved' && (resolved.action.type === 'skip' || resolved.action.type === 'include')) {
+      if (resolved.kind === 'resolved' && resolved.targetedBy === 'ordinal'
+        && (resolved.action.type === 'skip' || resolved.action.type === 'include')) {
         return { kind: 'toggle', ordinals: resolved.ordinals, focusOrdinals: resolved.focusOrdinals, action: resolved.action };
       }
       return { kind: 'queue' };
@@ -3702,7 +3739,7 @@ export function useAskSetController(options: {
   const queuedFollowUpsRef = useRef(0);
   /**
    * A set message is accepted the moment it is sent: `onAccepted` records it and clears the composer then, so a
-   * second Send cannot queue it twice. Skip and include apply at once. Every other message waits its turn and
+   * second Send cannot queue it twice. Skip and include by number apply at once. Every other message waits its turn and
    * runs only after the one before settles, on the set it was typed for: if that set was closed or a new set
    * started meanwhile, it resolves true with no effect and no reply (that set is gone from the screen, and a line
    * about it would read as being about the set now showing). An accepted message always resolves true, so the host
@@ -3717,8 +3754,11 @@ export function useAskSetController(options: {
       const seq = ++followUpSeqRef.current;
       if (sorted.kind === 'toggle') {
         applySkipIncludeRef.current(sorted.ordinals, sorted.action, reply, seq);
-        // What "it" and "that one" point at moves in the order messages were sent, after those still queued.
+        // What "it" and "that one" point at moves in the order messages were sent, after those still queued,
+        // and only on the review the toggle was typed for (Stop keeps the review, so the focus still moves).
+        const toggleReview = reviewRevisionRef.current;
         const focus = () => {
+          if (reviewRevisionRef.current !== toggleReview) return;
           followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: sorted.focusOrdinals, pendingClarification: null };
         };
         if (queuedFollowUpsRef.current === 0) focus();
@@ -3736,13 +3776,8 @@ export function useAskSetController(options: {
     },
     [captureReply],
   );
-  const startSetDraft = useCallback(
-    (...args: Parameters<typeof runPreparation>) => {
-      nextSetGeneration();
-      return runPreparation(...args);
-    },
-    [nextSetGeneration, runPreparation],
-  );
+  /** A new set; runPreparation moves the set generation on, as every path into it does. */
+  const startSetDraft = runPreparation;
 
   const changeScope = useCallback(
     (nextScope: AskSetResolvedScope) => {
@@ -3753,6 +3788,8 @@ export function useAskSetController(options: {
   );
 
   const stop = useCallback(() => {
+    // A message still queued (a "keep it" included) was typed before Stop: it is dropped, never run after it.
+    beginSetLifecycleEvent('stop');
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.stop();
     prepAbortRef.current?.abort();
@@ -3762,7 +3799,7 @@ export function useAskSetController(options: {
     markPreparing(false);
     setKeepingAll(false);
     setKeepProgress(null);
-  }, [abortPrepRetries, markPreparing]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, markPreparing]);
 
   const resumeEnginePhoto = async (
     tileId: string,
@@ -3803,7 +3840,7 @@ export function useAskSetController(options: {
   };
 
   const close = useCallback(() => {
-    nextSetGeneration();
+    beginSetLifecycleEvent('close');
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
@@ -3820,7 +3857,7 @@ export function useAskSetController(options: {
     setKeepProgress(null);
     setOpen(false);
     setInspection(null);
-  }, [abortPrepRetries, markPreparing, nextSetGeneration]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, markPreparing]);
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);

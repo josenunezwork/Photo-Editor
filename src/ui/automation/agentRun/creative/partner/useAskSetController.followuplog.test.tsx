@@ -455,16 +455,20 @@ type Op =
   | { readonly kind: 'undoN'; readonly n: number }
   | { readonly kind: 'skip'; readonly n: number }
   | { readonly kind: 'include'; readonly n: number }
+  /** "keep it": only ever queued behind a lifecycle event, so it must never run. */
+  | { readonly kind: 'keep' }
   | { readonly kind: 'retry'; readonly n: number; readonly during: Op | null }
   /** Two typed messages sent back to back: the second is sent while the first still renders, neither awaited. */
   | { readonly kind: 'together'; readonly first: Op; readonly second: Op }
   /** Words that render, a second message queued behind them, then a typed skip/include that applies at once. */
   | { readonly kind: 'midQueue'; readonly first: Op; readonly second: Op; readonly toggle: Op }
   /**
-   * Words that render and a message queued behind them (plus, sometimes, a typed toggle), then the set is closed
-   * and reopened, or a new set starts: neither message reaches the new set, which starts with no words.
+   * Words that render and a message queued behind them (plus, sometimes, a typed toggle), then a lifecycle event:
+   * the set is closed and reopened, a new set starts, the scope is changed (the set is prepared again), or Stop.
+   * The queued message (words, or "keep it") never runs. After close/new/scope the set starts with no words; after
+   * Stop the set stays, with the running message's words and the toggle.
    */
-  | { readonly kind: 'restart'; readonly via: 'close' | 'new'; readonly first: Op; readonly queued: Op; readonly toggle: Op | null };
+  | { readonly kind: 'restart'; readonly via: 'close' | 'new' | 'scope' | 'stop'; readonly first: Op; readonly queued: Op; readonly toggle: Op | null };
 
 const opText = (op: Op): string => {
   switch (op.kind) {
@@ -474,10 +478,12 @@ const opText = (op: Op): string => {
     case 'undoN': return `undo #${op.n}`;
     case 'skip': return `skip #${op.n}`;
     case 'include': return `include #${op.n}`;
+    case 'keep': return 'keep it';
     case 'retry': return `retry #${op.n}`;
     case 'together': return `${opText(op.first)} + ${opText(op.second)}`;
     case 'midQueue': return `${opText(op.first)} + ${opText(op.second)} + now ${opText(op.toggle)}`;
-    case 'restart': return `${opText(op.first)} + ${opText(op.queued)}${op.toggle ? ` + now ${opText(op.toggle)}` : ''} + ${op.via === 'close' ? 'close, reopen' : 'new set'}`;
+    case 'restart': return `${opText(op.first)} + ${opText(op.queued)}${op.toggle ? ` + now ${opText(op.toggle)}` : ''} + ${
+      { close: 'close, reopen', new: 'new set', scope: 'change scope', stop: 'Stop' }[op.via]}`;
   }
 };
 
@@ -508,8 +514,12 @@ function applyToModel(log: SetFollowUpLog, op: Op, count: number): void {
     applyToModel(log, op.first, count);
     applyToModel(log, op.second, count);
   }
-  // A new set starts with an empty log; the messages typed to the old one never reach it.
-  if (op.kind === 'restart') log.entries.length = 0;
+  // A new set starts with an empty log; the messages typed to the old one never reach it. Stop keeps the set:
+  // the running message's words stay, the queued message is dropped.
+  if (op.kind === 'restart') {
+    if (op.via === 'stop') applyToModel(log, op.first, count);
+    else log.entries.length = 0;
+  }
 }
 
 function mulberry32(seed: number) {
@@ -596,7 +606,7 @@ function scenario(seed: number): Scenario {
           ? { kind: 'all', verb: pick(['warmer', 'darker'] as const) }
           : { kind: 'one', n: pick(ordinals), verb: pick(['warmer', 'darker'] as const) });
         const op: Op = {
-          kind, via: pick(['close', 'new'] as const), first: words(), queued: words(),
+          kind, via: pick(['close', 'new', 'scope', 'stop', 'stop'] as const), first: words(), queued: rand() < 0.4 ? { kind: 'keep' } : words(),
           toggle: rand() < 0.5 ? { kind: pick(['skip', 'include'] as const), n: pick(ordinals) } : null,
         };
         track(op);
@@ -606,6 +616,12 @@ function scenario(seed: number): Scenario {
   };
   const track = (op: Op) => {
     if (op.kind === 'together' || op.kind === 'midQueue') return; // their parts were tracked as they were drawn
+    if (op.kind === 'restart' && op.via === 'stop') {
+      // Stop keeps the set: the running words, then the toggle typed after them; the queued message never runs.
+      track(op.first);
+      if (op.toggle) track(op.toggle);
+      return;
+    }
     applyToModel(log, op, count);
     if (op.kind === 'restart') {
       // Every photo is read again for the new set (only first reads fail), so none awaits a Retry.
@@ -686,7 +702,13 @@ async function runScenario(sc: Scenario, failing: boolean) {
     return pixelsOf(150);
   };
   const renders = holdFollowUpRenders();
-  const hook = renderHook(() => useAskSetController({ actions: null }));
+  // Keep All must never start once a lifecycle event has dropped a queued "keep it" (no step keeps otherwise).
+  const keepWatch = { started: false };
+  const hook = renderHook(() => {
+    const controller = useAskSetController({ actions: null });
+    if (controller.view.keepingAll) keepWatch.started = true;
+    return controller;
+  });
   await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
   for (const op of sc.ops) {
     if (op.kind === 'midQueue' || op.kind === 'restart') {
@@ -706,13 +728,29 @@ async function runScenario(sc: Scenario, failing: boolean) {
       if (op.kind === 'midQueue' && whileHeld) reached.toggleBehindQueue += 1;
       if (op.kind === 'restart') {
         if (whileHeld) reached.restartWhileQueued += 1;
+        if (whileHeld) reached.restartVia.add(op.via);
+        if (whileHeld && op.queued.kind === 'keep') reached.keepDroppedVia.add(op.via);
         if (op.via === 'close') act(() => hook.result.current.close());
-        await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
+        if (op.via === 'close' || op.via === 'new') await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
+        if (op.via === 'stop') act(() => hook.result.current.stop());
+        if (op.via === 'scope') {
+          rememberProjectPhotoSelection('project', Array.from({ length: sc.count }, (_, i) => `photo-${i + 1}`));
+          // Preparation turns `preparing` on only after its first read, so wait for every photo to be read again.
+          const readsBefore = Array.from({ length: sc.count }, (_, i) => storage.calls.get(`tile-${i + 1}`) ?? 0);
+          act(() => hook.result.current.changeScope('selection'));
+          await waitFor(() => {
+            expect(readsBefore.every((before, i) => (storage.calls.get(`tile-${i + 1}`) ?? 0) > before)).toBe(true);
+            expect(hook.result.current.view.preparing).toBe(false);
+          });
+          rememberProjectPhotoSelection('project', []);
+        }
       }
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
       renders.hold = null;
       renderGate.open();
       await act(async () => { await first; await second; await toggled; });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(keepWatch.started, `Keep All started after ${opText(op)}`).toBe(false);
       continue;
     }
     if (op.kind === 'together') {
@@ -768,6 +806,7 @@ async function runScenario(sc: Scenario, failing: boolean) {
     renderGate.open();
     await act(() => step);
   }
+  expect(keepWatch.started, 'Keep All started').toBe(false);
   return hook;
 }
 
@@ -789,6 +828,7 @@ const SEEDS = Array.from({ length: 32 }, (_, i) => 1009 + i * 7919);
 /** How many Retry landings happened while a follow-up's render was held (the race the log must survive). */
 const reached = {
   landedDuringHeldRender: 0, landedDuringStep: 0, togetherWhileHeld: 0, allFailedSets: 0, toggleBehindQueue: 0, restartWhileQueued: 0,
+  restartVia: new Set<string>(), keepDroppedVia: new Set<string>(),
 };
 
 it('the whole-set and numbered words store the same words for the oracle to replay', () => {
@@ -851,6 +891,8 @@ it('the property sequences reach every step kind, Retry landing mid-step include
     }
   }
   for (const kind of ['all', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'together', 'midQueue', 'restart']) expect(kinds).toContain(kind);
+  const vias = new Set(SEEDS.flatMap(seed => scenario(seed).ops.flatMap(op => (op.kind === 'restart' ? [op.via] : []))));
+  expect([...vias].sort()).toEqual(['close', 'new', 'scope', 'stop']);
   expect([...kinds].filter(kind => kind.startsWith('retry-during-')).length).toBeGreaterThanOrEqual(3);
 });
 
@@ -870,4 +912,10 @@ it('the property runs typed a skip/include behind queued messages, and closed or
   console.info(`toggles typed behind a queue: ${reached.toggleBehindQueue}, restarts with messages queued: ${reached.restartWhileQueued}`);
   expect(reached.toggleBehindQueue).toBeGreaterThanOrEqual(3);
   expect(reached.restartWhileQueued).toBeGreaterThanOrEqual(3);
+});
+
+it('the property runs hit every lifecycle event with a message queued, and dropped a queued "keep it" at Stop', () => {
+  console.info(`lifecycle events with a message queued: ${[...reached.restartVia].sort().join(',')}; "keep it" dropped at: ${[...reached.keepDroppedVia].sort().join(',')}`);
+  expect([...reached.restartVia].sort()).toEqual(['close', 'new', 'scope', 'stop']);
+  expect(reached.keepDroppedVia.has('stop')).toBe(true);
 });
