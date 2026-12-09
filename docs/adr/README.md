@@ -242,3 +242,9 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0233 | [Draft: catalogue release holds detached islands and reports what it did not read](0233-draft-catalogue-release-holds-detached-islands-and-reports.md) |
 | 0234 | [Draft: Method sets corner marks aside before counting products; Prepare's logo check resumes from its answers](0234-draft-method-sets-corner-marks-aside-before-counting.md) |
 | 0235 | [Draft ADR — Energy: light only where Ask is working, in the photo's own colours](0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md) |
+| 0236 | [Draft ADR — Energy, second pass: explicit state, a quieter frame, and where Keep goes](0236-draft-adr-energy-second-pass-explicit-state-a-quieter-frame.md) |
+| 0237 | [ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes](0237-adr-draft-a-placed-graphic-may-be-sent-with-its-crop-for-one.md) |
+| 0238 | [Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)](0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md) |
+| 0239 | [ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum](0239-adr-draft-a-turn-may-make-more-than-one-paid-image-call-the.md) |
+| 0240 | [ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum](0240-adr-draft-paid-call-slots-each-extra-call-in-a-turn-has-its.md) |
+| 0241 | [catalogue release: a last on-device outline, and an opt-in paid outline](0241-catalogue-release-a-last-on-device-outline-and-an-opt-in.md) |

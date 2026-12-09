@@ -1,0 +1,380 @@
+/**
+ * Pins the rule for more than one paid image call in a turn: nothing is sent that was not reserved first, a call
+ * after the first must fit an extra slot the paid control showed, a turn never sends more calls or holds more than
+ * was shown, and a one-call turn reads as it always did.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCanvasPort,
+  type GeneralImageModelRequest,
+  type GeneralImageWorkerPort,
+} from '@/lib/automation/generalImage/types';
+import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
+
+/**
+ * A route with a reason to ask again, as the graphic retry and a second removal draft have, made greedy: after
+ * every reply it asks for another draft, four times in all, and stops only when the paid port refuses.
+ */
+vi.mock('@/lib/automation/generalImage/sources/generativeSource', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/sources/generativeSource')>();
+  const { SourceUnavailableError } = await import('@/lib/automation/generalImage/sources/types');
+  const execute: typeof actual.generativeSourcePlugin.execute = async (...args) => {
+    let draft = await actual.generativeSourcePlugin.execute(...args);
+    for (let ask = 1; ask < 4; ask += 1) {
+      try {
+        draft = await actual.generativeSourcePlugin.execute(...args);
+      } catch (error) {
+        if (!(error instanceof SourceUnavailableError)) throw error;
+        break;
+      }
+    }
+    return draft;
+  };
+  return { ...actual, generativeSourcePlugin: Object.freeze({ ...actual.generativeSourcePlugin, execute }) };
+});
+
+const WHOLE = 1_500_000;
+const REGIONAL = 200_000;
+const CHARGE = 47_000;
+const PROMPT = 'Make locker glass contents realistic';
+const sourceAsset: GeneralImageAsset = { id: 'source', name: 'photo.webp', role: 'source', ...encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))! };
+const maskBytes = new Uint8Array(4 * 2 * 4);
+for (let i = 0; i < 4; i += 1) maskBytes.set([255, 255, 255, 255], i * 4);
+const personMask: GeneralImageAsset = { id: 'mask', name: 'Marked area', role: 'mask', ...encodeGeneralImagePixels(4, 2, maskBytes)! };
+const draft = (shade: number) => {
+  const bytes = new Uint8Array(4 * 2 * 4).fill(120);
+  for (let i = 0; i < 4; i += 1) bytes[i * 4] = shade;
+  return encodeGeneralImagePixels(4, 2, bytes)!;
+};
+
+/**
+ * A task whose one generative layer is run by the greedy route above. Its calls are whole-photo calls at the
+ * service hold `hold`: with a $0.20 service they fit a regional slot, with a $1.50 service they do not. The critic
+ * accepts whatever comes back, so only the turn rule decides how many paid calls leave.
+ */
+function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMicros: number, hold = REGIONAL) {
+  let edits = 0;
+  const heldAtSend: number[] = [];
+  let snapshot = (): { imageHeldMicros?: number } => ({});
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker-turns', runtime: 'ready' as const, provider: 'openai', model: 'planner',
+      providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: hold, executionRevision: 'gemini-image-jpeg-v4' } as const,
+      generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+    })),
+    propose: vi.fn(async (request: GeneralImageModelRequest) => request.layerProgram?.mode === 'review'
+      ? generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Looks real.' })
+      : generalImageTestTurn(request, {
+        kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Paid edit',
+        intent: [{ id: 'int-1', say: PROMPT, layerId: 'l-1' }],
+        pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: PROMPT, refs: [] } }, detail: 'none' }],
+      })),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(async request => {
+      edits += 1;
+      // What the ledger held at the moment this call left: its own hold must already be in it.
+      heldAtSend.push(snapshot().imageHeldMicros ?? 0);
+      return { pixels: draft(120 + 20 * edits), summary: `Draft ${String(edits)}`, measurements: {}, chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
+    }),
+    cancel: vi.fn(async () => undefined),
+  };
+  const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+  let seq = 0;
+  const controller = createGeneralImageTaskController(worker, canvas, {
+    createTaskId: () => `task-${String(++seq)}`,
+    createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    ...options,
+  });
+  snapshot = () => controller.getSnapshot();
+  /** What the paid control beside Start shows just before the click. */
+  const shown = () => describePendingPaidAction({
+    entry: 'start', allowImageServices: true, perImageMicros: hold, maxCallHoldMicros: hold, selectedCandidateCount: 1,
+    view: controller.getSnapshot(), remainingAllowanceMicros: maxImageCostMicros,
+  });
+  const input = {
+    candidateCount: 1 as const, goal: 'Generate realistic contents behind the locker glass.', assets: [sourceAsset, personMask], areaEdit: true, areaOrigin: 'person' as const,
+    binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-1', sharePreviews: true,
+    maxImageCostMicros, maxModelCostMicros: 5_000_000,
+  };
+  const start = () => controller.start(input);
+  const reserved = () => vi.mocked(worker.imageEdit).mock.calls.reduce((sum, [request]) => sum + request.maxCostMicros, 0);
+  return { controller, worker, heldAtSend, shown, start, input, reserved };
+}
+
+const ONE = {};
+const RETRY = { paidGraphicPrint: true };
+
+describe('more than one paid image call in a turn', () => {
+  it('two paid calls in one turn each reserve their own hold before sending and settle from reported usage', async () => {
+    const f = makeFixture(RETRY, 2 * REGIONAL);
+    try {
+      expect(f.shown()).toEqual({ images: 2, heldMicros: 2 * REGIONAL, upTo: true });
+      await f.start();
+      // The route asked four times; the turn sent the two calls that were shown and refused the rest unsent.
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+      expect(f.heldAtSend).toEqual([REGIONAL, REGIONAL]);
+      const view = f.controller.getSnapshot();
+      expect(view.imageReceipts).toHaveLength(2);
+      for (const receipt of view.imageReceipts ?? []) expect(receipt).toMatchObject({ chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: REGIONAL });
+      // Unused reservation is released: only the two reported charges remain, nothing is held.
+      expect(view.imageCostMicros).toBe(2 * CHARGE);
+      expect(view.imageHeldMicros).toBe(0);
+      expect(view.pendingPaidTurn).toEqual({ remainingImages: 0, pausedProposalImages: null });
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('plans no extra slot, and refuses the second call unsent, when the allowance cannot cover both holds', async () => {
+    const f = makeFixture(RETRY, 2 * REGIONAL - 1);
+    try {
+      expect(f.shown()).toEqual({ images: 1, heldMicros: REGIONAL });
+      await f.start();
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(f.controller.getSnapshot()).toMatchObject({ imageCostMicros: CHARGE, imageHeldMicros: 0 });
+      expect(f.controller.getSnapshot().imageReceipts).toHaveLength(1);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('refuses a whole-photo call that tries to use a regional slot, inside the default $2.00 allowance', async () => {
+    const f = makeFixture(RETRY, 2_000_000, WHOLE);
+    try {
+      // Shown: a whole-photo first call and one regional retry, the sum of the two holds.
+      expect(f.shown()).toEqual({ images: 2, heldMicros: WHOLE + REGIONAL, upTo: true });
+      const remaining: unknown[] = [];
+      const dispose = f.controller.subscribe(() => { remaining.push(f.controller.getSnapshot().pendingPaidTurn); });
+      await f.start();
+      dispose();
+      // The slot was planned and offered while the first call was out.
+      expect(remaining).toContainEqual({ remainingImages: 1, pausedProposalImages: null, remainingExtraHolds: [REGIONAL] });
+      // The greedy route's second call is another whole-photo call: $1.50 does not fit the $0.20 slot.
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(f.reserved()).toBe(WHOLE);
+      expect(f.controller.getSnapshot()).toMatchObject({ imageCostMicros: CHARGE, imageHeldMicros: 0 });
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it.each([
+    ['no declared slot', ONE, REGIONAL, 10_000_000],
+    ['a regional retry slot', RETRY, REGIONAL, 10_000_000],
+    ['a regional retry slot, whole-photo service, default allowance', RETRY, WHOLE, 2_000_000],
+  ] as const)('never sends more calls or reserves more than the control showed before Start (%s)', async (_name, options, hold, allowance) => {
+    const f = makeFixture(options, allowance, hold);
+    try {
+      const shown = f.shown();
+      if (options === ONE) expect(shown).toEqual({ images: 1, heldMicros: hold });
+      await f.start();
+      const calls = vi.mocked(f.worker.imageEdit).mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBeLessThanOrEqual(shown.images);
+      expect(f.reserved()).toBeLessThanOrEqual(shown.heldMicros);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('a charged empty reply does not buy an extra call in a turn shown as "up to 2 images"', async () => {
+    const f = makeFixture(RETRY, 10_000_000);
+    const usage = { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 };
+    let calls = 0;
+    vi.mocked(f.worker.imageEdit).mockImplementation(async request => {
+      calls += 1;
+      // Every other reply is charged and carries no image: the one case that used to give its place back.
+      if (calls % 2 === 1) {
+        throw new GeneralImageImageServiceError('invalid', 'sent', { revision: 'general-image-response-diagnostic-v1', reason: 'response-envelope', finishReason: 'INCOMPLETE' },
+          undefined, { chargedMicros: 15_077, costStatus: 'actual', reservedMicros: request.maxCostMicros, usage });
+      }
+      return { pixels: draft(160), summary: 'Recovered draft', measurements: {}, chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros };
+    });
+    try {
+      const shown = f.shown();
+      expect(shown.images).toBe(2);
+      await f.start();
+      // Empty, then its retry in the second shown slot. Without the rule the greedy route gets empty, retry, empty, retry.
+      expect(calls).toBe(2);
+      expect(f.reserved()).toBeLessThanOrEqual(shown.heldMicros);
+      const view = f.controller.getSnapshot();
+      expect(view.imageReceipts).toHaveLength(2);
+      expect(view.imageCostMicros).toBe(15_077 + CHARGE);
+      expect(view.pendingPaidTurn?.remainingImages).toBe(0);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('plans extra calls on a shared allowance from the worker ledger, not from this task alone', async () => {
+    for (const [sharedRemaining, expectedCalls] of [[2 * REGIONAL, 2], [2 * REGIONAL - 1, 1]] as const) {
+      const f = makeFixture(RETRY, 10_000_000);
+      // Other tasks of the same assignment already spent most of it; only the worker's ledger knows.
+      f.worker.spendLedger = vi.fn<NonNullable<GeneralImageWorkerPort['spendLedger']>>(async id => ({
+        version: GENERAL_IMAGE_PROTOCOL, unconfirmed: [],
+        assignment: { assignmentId: id!, allowanceMicros: 10_000_000, settledMicros: 10_000_000 - sharedRemaining, heldMicros: 0, unconfirmedMicros: 0, remainingMicros: sharedRemaining, calls: [] },
+      }));
+      try {
+        await f.controller.start({ ...f.input, assignmentId: 'shared-1', assignmentAllowanceMicros: 10_000_000, assignmentModelAllowanceMicros: 5_000_000, assignmentTotalAllowanceMicros: 15_000_000 });
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(expectedCalls);
+      } finally {
+        f.controller.dispose();
+      }
+    }
+  });
+
+  it('shows the sum of the slot holds, and a correction as one image', () => {
+    const f = makeFixture(RETRY, 10_000_000, WHOLE);
+    try {
+      const view = f.controller.getSnapshot();
+      expect(view.paidStartExtraSlots).toEqual(['regional']);
+      const shown = (entry: 'send-card' | 'continue' | 'canvas-correction', remainingAllowanceMicros: number | null, perImageMicros = WHOLE) => describePendingPaidAction({
+        entry, allowImageServices: true, perImageMicros, maxCallHoldMicros: WHOLE, view, remainingAllowanceMicros,
+      });
+      expect(shown('send-card', 2_000_000)).toEqual({ images: 2, heldMicros: WHOLE + REGIONAL, upTo: true });
+      expect(shown('send-card', WHOLE + REGIONAL - 1)).toEqual({ images: 1, heldMicros: WHOLE });
+      // A marked area lowers the first call's hold, not the slot's.
+      expect(shown('send-card', 2_000_000, 150_000)).toEqual({ images: 2, heldMicros: 150_000 + REGIONAL, upTo: true });
+      // A continuation begins the same kind of turn; a correction is a one-call turn.
+      expect(shown('continue', 2_000_000)).toEqual({ images: 2, heldMicros: WHOLE + REGIONAL, upTo: true });
+      expect(shown('canvas-correction', 2_000_000)).toEqual({ images: 1, heldMicros: WHOLE });
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('a controller with no declared slot carries no new view field, so its paid control is unchanged', async () => {
+    const f = makeFixture(ONE, 10_000_000, WHOLE);
+    try {
+      expect(Object.hasOwn(f.controller.getSnapshot(), 'paidStartExtraSlots')).toBe(false);
+      for (const remainingAllowanceMicros of [0, WHOLE - 1, WHOLE, 10 * WHOLE, null]) {
+        expect(describePendingPaidAction({ entry: 'start', allowImageServices: true, perImageMicros: WHOLE, maxCallHoldMicros: WHOLE, view: f.controller.getSnapshot(), remainingAllowanceMicros }))
+          .toEqual({ images: 1, heldMicros: WHOLE });
+      }
+      await f.start();
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(f.controller.getSnapshot().pendingPaidTurn).toEqual({ remainingImages: 0, pausedProposalImages: null });
+    } finally {
+      f.controller.dispose();
+    }
+  });
+});
+
+describe('the reservation point', () => {
+  function makeLedger() {
+    const imageEdit = vi.fn(async (request: { maxCostMicros: number }) => ({
+      pixels: draft(130), summary: 'Edited.', measurements: {}, chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
+    }));
+    const f = makeFixture(ONE, 10_000_000);
+    let view = { ...f.controller.getSnapshot(), assignmentId: 'assignment-1', taskId: 'task-1' };
+    const spend = createGeneralImageSpendLedger({ ...f.worker, imageEdit }, {
+      view: () => view,
+      set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'task-1' }; },
+      disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: vi.fn(),
+    });
+    const dispatch = (maxCostMicros: number) => spend.dispatchImageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Edit.', source: sourceAsset, mask: personMask, maxCostMicros,
+    }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels });
+    const dispose = () => { spend.dispose(); f.controller.dispose(); };
+    return { spend, imageEdit, dispatch, dispose };
+  }
+  const refused = { sourceKind: 'source:generative' };
+
+  it('refuses, unsent and unreserved, a later call that fits no free slot even when no route asked first', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false, ['regional']);
+      l.spend.planTurn(WHOLE, 2_000_000);
+      expect(l.spend.pendingPaidTurn()).toEqual({ remainingImages: 2, pausedProposalImages: null, remainingExtraHolds: [REGIONAL] });
+      await l.dispatch(WHOLE);
+      // A second whole-photo call does not fit the regional slot; a regional one does; then nothing is left.
+      await expect(l.dispatch(WHOLE)).rejects.toMatchObject(refused);
+      await expect(l.dispatch(REGIONAL + 1)).rejects.toMatchObject(refused);
+      expect(l.spend.state).toMatchObject({ imageHeldMicros: 0, assignmentSettled: CHARGE, turnPaidImageCalls: 1, taskImageCalls: 1 });
+      await l.dispatch(150_000);
+      await expect(l.dispatch(150_000)).rejects.toMatchObject(refused);
+      expect(l.imageEdit.mock.calls.map(([request]) => request.maxCostMicros)).toEqual([WHOLE, 150_000]);
+      expect(l.spend.pendingPaidTurn()).toEqual({ remainingImages: 0, pausedProposalImages: null });
+    } finally {
+      l.dispose();
+    }
+  });
+
+  it('keeps a declared slot unusable until it is planned, and never adds one afterwards', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false, ['regional', 'regional']);
+      expect(l.spend.pendingPaidTurn()).toEqual({ remainingImages: 1, pausedProposalImages: null });
+      l.spend.planTurn(null, 10_000_000);
+      expect(l.spend.state.turnPaidImageCallLimit).toBe(1);
+      l.spend.planTurn(WHOLE, WHOLE + REGIONAL);
+      expect(l.spend.state.turnFreeExtraHolds).toEqual([REGIONAL]);
+      // More room later does not bring the dropped slot back; less room drops what is left.
+      l.spend.planTurn(WHOLE, 10_000_000);
+      expect(l.spend.state.turnFreeExtraHolds).toEqual([REGIONAL]);
+      await l.dispatch(WHOLE);
+      l.spend.planTurn(WHOLE, 0);
+      l.spend.planTurn(WHOLE, 10_000_000);
+      expect(l.spend.state.turnFreeExtraHolds).toEqual([REGIONAL]);
+      await l.dispatch(REGIONAL);
+      await expect(l.dispatch(1)).rejects.toMatchObject(refused);
+      expect(l.imageEdit).toHaveBeenCalledTimes(2);
+      // A one-call turn (a correction, a repair) has no slot to plan.
+      l.spend.startTurn(1);
+      l.spend.planTurn(WHOLE, 10_000_000);
+      expect(l.spend.pendingPaidTurn()).toEqual({ remainingImages: 1, pausedProposalImages: null });
+    } finally {
+      l.dispose();
+    }
+  });
+
+  it('a never-sent call answered after the next turn began frees nothing in that turn', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false, ['regional']);
+      l.spend.planTurn(WHOLE, 2_000_000);
+      await l.dispatch(WHOLE);
+      // The retry is refused unsent, but only after a correction has started a one-call turn.
+      l.imageEdit.mockImplementationOnce(async () => {
+        l.spend.startTurn(1);
+        throw new GeneralImageImageServiceError('unknown', 'notSent');
+      });
+      await expect(l.dispatch(150_000)).rejects.toBeInstanceOf(GeneralImageImageServiceError);
+      expect(l.spend.pendingPaidTurn()).toEqual({ remainingImages: 1, pausedProposalImages: null });
+      expect(l.spend.turnSlots()).toEqual({ firstFree: true, freeExtraHolds: [] });
+      await l.dispatch(WHOLE);
+      await expect(l.dispatch(150_000)).rejects.toMatchObject(refused);
+    } finally {
+      l.dispose();
+    }
+  });
+
+  it('gives an empty reply\'s place back once, and only in a one-call turn', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false, ['regional']);
+      l.spend.planTurn(WHOLE, 2_000_000);
+      await l.dispatch(WHOLE);
+      expect(l.spend.releaseTurnPaidCallSlot()).toBe(false);
+      expect(l.spend.state.turnPaidImageCalls).toBe(1);
+      l.spend.startTurn(1);
+      await l.dispatch(WHOLE);
+      expect(l.spend.releaseTurnPaidCallSlot()).toBe(true);
+      await l.dispatch(WHOLE);
+      expect(l.spend.releaseTurnPaidCallSlot()).toBe(false);
+      await expect(l.dispatch(WHOLE)).rejects.toMatchObject(refused);
+      expect(l.imageEdit).toHaveBeenCalledTimes(3);
+    } finally {
+      l.dispose();
+    }
+  });
+});

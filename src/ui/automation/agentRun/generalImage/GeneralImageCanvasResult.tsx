@@ -28,7 +28,7 @@ import {
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
-import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
@@ -245,6 +245,7 @@ export function GeneralImageCanvasProgress({
   const waiting = !suppressWaitTreatment && photoStep !== null;
   const energyTones = useMemo(() => waiting ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [waiting, sourceCapture]);
   useEffect(() => publishEnergyPhotoTone(energyTones?.a || null), [energyTones]);
+  const shapeOutline = useMemo(() => waiting && editableMask ? askEnergyOutlineUrl(editableMask, decodeGeneralImagePixels(editableMask)) : null, [waiting, editableMask]);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   const presented = host !== null && openDocument !== null && openDocument.id === documentId;
   useDraftPresence(presented);
@@ -309,12 +310,9 @@ export function GeneralImageCanvasProgress({
     </div> : null}
     {/* One moving thing on the photo: light outside the frame Ask is working in. No colour is laid over the photo. */}
     {showWait ? <div data-general-image-photo-energy={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} className="absolute" style={photoFrame}>
-      {/* A marked shape is shown as a still, neutral veil: it says where, and the light says that work is running. */}
-      {maskValid && !partialDrawn ? <div aria-hidden="true" data-general-image-photo-sheen="masked" className={areaPreview.areaEdit && areaPreview.frameStyle ? 'absolute' : 'absolute inset-0'} style={{
-        ...(areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : {}),
-        background: 'var(--energy-track)', maskImage: `url(${maskUrl})`, WebkitMaskImage: `url(${maskUrl})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%',
-      }} /> : null}
-      <EnergyEdge view={askEnergyForPhotoStep(photoStep)} tints={energyTones} on={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} style={areaPreview.areaEdit && areaPreview.frameStyle ? { inset: 'auto', ...areaPreview.frameStyle } : undefined} />
+      {/* A marked shape gets the light on its own outline; without one the light takes the area's frame or the photo's edge. */}
+      <EnergyEdge view={askEnergyForPhotoStep(photoStep)} tints={energyTones} on={(maskValid && shapeOutline) || (areaPreview.areaEdit && areaPreview.frameStyle) ? 'area' : 'photo'}
+        outline={maskValid ? shapeOutline : null} style={areaPreview.areaEdit && areaPreview.frameStyle ? { inset: 'auto', ...areaPreview.frameStyle } : undefined} />
     </div> : null}
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>

@@ -162,11 +162,49 @@ function fillEnclosed(mask: Uint8Array, width: number, height: number): Uint8Arr
 }
 
 /**
+ * A cast shadow lying apart from the target: a dark piece of the write zone, at least margin x margin px, that the
+ * sent mask does not cover. The model leaves shadows outside the mask, so such a call belongs to the envelope. Dark is
+ * measured against the uncovered zone's own median and spread, so grain and veins do not count.
+ */
+function hasDetachedShadow(source: Uint8Array, zone: Uint8Array, covered: Uint8Array, width: number, height: number, marginPx: number): boolean {
+  const pixels = width * height, histogram = new Uint32Array(256), luma = new Uint8Array(pixels);
+  let uncovered = 0;
+  for (let i = 0, at = 0; i < pixels; i++, at += 4) {
+    if (!zone[i] || covered[i]) continue;
+    luma[i] = Math.round(0.2126 * source[at]! + 0.7152 * source[at + 1]! + 0.0722 * source[at + 2]!);
+    histogram[luma[i]!]!++;
+    uncovered++;
+  }
+  if (uncovered < marginPx * marginPx) return false;
+  const level = (share: number) => { let bin = 0; for (let subtotal = histogram[0]!; subtotal < uncovered * share && bin < 255;) subtotal += histogram[++bin]!; return bin; };
+  const median = level(0.5), dark = median - Math.max(20, 2 * (median - level(0.25)));
+  const open = new Uint8Array(pixels), queue = new Int32Array(uncovered);
+  for (let i = 0; i < pixels; i++) open[i] = zone[i] && !covered[i] && luma[i]! < dark ? 1 : 0;
+  for (let start = 0; start < pixels; start++) {
+    if (!open[start]) continue;
+    let tail = 0;
+    queue[tail++] = start;
+    open[start] = 0;
+    for (let head = 0; head < tail; head++) {
+      const at = queue[head]!, x = at % width;
+      for (const next of [at - width, at + width, x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1]) {
+        if (next < 0 || next >= pixels || !open[next]) continue;
+        open[next] = 0;
+        queue[tail++] = next;
+      }
+    }
+    if (tail >= marginPx * marginPx) return true;
+  }
+  return false;
+}
+
+/**
  * The binary mask sent with the base, on the window grid: the zone the device may write (`mask` alpha), the target's
  * thin-matte growth and attached cast shadow (shadows outside the mask do not change), widened by the boundary margin,
  * minus protected pixels and, with `neighbourSafe`, minus every neighbouring object with a keep-out margin.
  * `neighbourOverlap` is set when a neighbour touches the target or the target wraps something it does not enclose: the
- * caller sends the envelope for that call. White 255 = editable, black 0 = keep; alpha is opaque.
+ * caller sends the envelope for that call, as it does when `detachedShadow` is set. White 255 = editable, black 0 = keep;
+ * alpha is opaque.
  */
 export function geminiHardMaskPlane(
   source: Uint8Array,
@@ -175,7 +213,7 @@ export function geminiHardMaskPlane(
   height: number,
   softZone: GenerativeSoftZone | null,
   neighbourSafe = false,
-): { rgba: Uint8Array; editablePixels: number; shadowPixels: number; marginPx: number; neighbourPixels: number; neighbourTouchingPixels: number; wrappedPixels: number; neighbourOverlap: boolean } {
+): { rgba: Uint8Array; editablePixels: number; shadowPixels: number; marginPx: number; neighbourPixels: number; neighbourTouchingPixels: number; wrappedPixels: number; neighbourOverlap: boolean; detachedShadow: boolean } {
   const pixels = width * height;
   if (source.length !== pixels * 4 || mask.length !== pixels * 4) throw new Error('Gemini hard mask dimensions are invalid.');
   const zone = Uint8Array.from({ length: pixels }, (_, i) => (mask[i * 4 + 3]! > 0 ? 1 : 0));
@@ -225,6 +263,7 @@ export function geminiHardMaskPlane(
     for (let i = 0; i < pixels; i++) if (between[i] && zone[i] && !widened[i]) wrappedPixels++;
   }
   const neighbourOverlap = tight && (neighbourTouchingPixels >= marginPx || wrappedPixels >= marginPx * marginPx);
+  const detachedShadow = tight && hasDetachedShadow(source, zone, widened, width, height, marginPx);
   const rgba = new Uint8Array(pixels * 4);
   let editablePixels = 0;
   for (let i = 0; i < pixels; i++) {
@@ -233,7 +272,7 @@ export function geminiHardMaskPlane(
     rgba[i * 4 + 3] = 255;
     if (on) editablePixels++;
   }
-  return { rgba, editablePixels, shadowPixels, marginPx, neighbourPixels, neighbourTouchingPixels, wrappedPixels, neighbourOverlap };
+  return { rgba, editablePixels, shadowPixels, marginPx, neighbourPixels, neighbourTouchingPixels, wrappedPixels, neighbourOverlap, detachedShadow };
 }
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];

@@ -29,6 +29,9 @@ a margin of at least 16 px (1/64 of the crop's long side) and whatever that outl
 margin reaches is left out with a 4 px keep-out. When a neighbour touches the target, or the target wraps something it
 does not enclose, the call goes as the envelope. On the same scenes it sent the hard mask for the two isolated targets
 (6 of 6 good, as the envelope) and the envelope for the other four (4 of 4 good, one run each).
+A call whose write zone holds a cast shadow lying apart from the target also goes as the envelope, because the model
+leaves shadows outside the mask. The default rests on those six hard-mask runs on two scenes: it equals the envelope
+there and is not shown to be better. Re-score it when a larger set is run.
 
 What leaves the device on a hard-mask removal call, compared with the envelope:
 

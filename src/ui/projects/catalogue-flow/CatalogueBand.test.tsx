@@ -25,6 +25,33 @@ function handlers(): { [K in keyof CatalogueBandHandlers]: ReturnType<typeof vi.
     onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn() };
 }
 
+describe('CatalogueBand: energy', () => {
+  const dot = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-catalogue-band-dot]')!;
+
+  it('turns the dot into the energy mark while a run works, filling with its share', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...live, progress: 0.5 } })} details={{}} handlers={handlers()} />);
+    expect(dot(container).dataset.catalogueBandDot).toBe('work');
+    const mark = dot(container).querySelector<HTMLElement>('.energy-mark')!;
+    expect(mark.dataset.energyProgress).toBe('known');
+    expect(mark.style.getPropertyValue('--energy-arc')).toBe('0.5');
+  });
+
+  it('keeps the dot grey at rest where it used to be accent, and keeps import and attention colours', () => {
+    const tone = (inputs: Partial<CatalogueStageInputs>) => {
+      const { container, unmount } = render(<CatalogueBand model={catalogueStage({ ...base, ...inputs })} details={{}} handlers={handlers()} />);
+      const className = dot(container).className;
+      expect(container.querySelector('.energy-mark')).toBeNull();
+      unmount();
+      return className;
+    };
+    expect(tone({ waiting: ready })).toContain('bg-muted');
+    expect(tone({ proposal: 'showing' })).toContain('bg-muted');
+    expect(tone({ firstRun: true })).toContain('bg-muted');
+    expect(tone({ importing: { label: 'Adding 3 of 14…', stopping: false } })).toContain('bg-accent');
+    expect(tone({ waiting: checks })).toContain('bg-warn');
+  });
+});
+
 describe('CatalogueBand: one band, one primary, the old strips’ handlers', () => {
   const cases: [string, Partial<CatalogueStageInputs>, keyof CatalogueBandHandlers][] = [
     ['importing', { importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding files' } }, 'onStopImport'],

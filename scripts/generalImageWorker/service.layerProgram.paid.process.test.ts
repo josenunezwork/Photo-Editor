@@ -133,7 +133,7 @@ describe('worker HTTP LayerProgram contract', () => {
     }
   });
 
-  it('starts a correction with one paid image slot even when Start allowed automatic image retries', async () => {
+  it('starts a correction with one paid image slot even when Start declared an extra call slot', async () => {
     const { baseUrl } = await startService(async turn => {
       const lp = turn.layerProgram!;
       const layer: Layer = {
@@ -147,7 +147,7 @@ describe('worker HTTP LayerProgram contract', () => {
         : { kind: 'layer-program-plan', intent, queries: [], pre: [layer], reframe: null, post: [], summary: 'Adjusted.' });
     });
     const controller = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish: vi.fn() }, {
-      maxAutoImageRepairs: 1,
+      paidGraphicPrint: true,
     });
     try {
       const pixels = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;
@@ -155,7 +155,8 @@ describe('worker HTTP LayerProgram contract', () => {
         goal: 'Darken the photo.',
         assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }],
         binding: { documentId: 'doc', revision: 1, generation: 1 },
-        sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+        // The extra slot is planned only when the allowance covers the $0.50 first call and the $0.20 regional slot.
+        sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
       });
       expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', pendingPaidTurn: { remainingImages: 2 } });
       await controller.correct('Use a more subdued exposure.');

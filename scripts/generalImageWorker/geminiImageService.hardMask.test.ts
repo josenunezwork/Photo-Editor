@@ -308,6 +308,15 @@ describe('hard-mask planning and mask content', () => {
       expect(at(safe, 300, 275)).toBe(255);
     });
 
+    it('reports a cast shadow lying apart from the target, which the mask would leave behind', () => {
+      const band = (level: number) => scene(source => { for (let y = 350; y < 380; y++) for (let x = 240; x < 360; x++) source.set([level, level, level], (y * w + x) * 4); });
+      const shadowed = band(120);
+      expect(shadowed.safe.detachedShadow).toBe(true);
+      expect(shadowed.at(shadowed.safe, 300, 365)).toBe(0);
+      expect(band(190).safe.detachedShadow).toBe(false);
+      expect(scene(() => undefined).safe.detachedShadow).toBe(false);
+    });
+
     it('keeps what the target encloses in the mask, and reports what it wraps without enclosing', () => {
       // A ring: the hole is enclosed, so it goes with the target.
       const ring = scene((source, core) => { for (let y = 262; y < 288; y++) for (let x = 280; x < 320; x++) { core[y * w + x] = 0; source.set([240, 230, 180], (y * w + x) * 4); } });

@@ -32,6 +32,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { composeGeminiGraphicPrint, geminiGraphicMaskPlane, geminiGraphicPrintInput, geminiGraphicReferencePng, geminiGraphicReferenceTokens, isGeminiGraphicPrintRequest, placeGeminiGraphicWindow } from './geminiGraphicPrint';
 import { GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX, geminiHardMaskImageSize, geminiHardMaskPlane, planGeminiHardMaskWindow, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -1224,20 +1225,23 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       if (request.samePhotoReference !== undefined && (!fullFrame && request.cropOnly !== true || request.mask === null || selectedReference || requestedApprovedReferences.length > 0 || request.approvedReferenceDigests !== undefined)) {
         throw new ImageServiceFailure('input', 'notSent', 'Gemini same-photo reference context is not admitted.');
       }
+      // A graphic print (geminiGraphicPrint.ts) is the one crop-only call that carries the person's approved reference.
+      const graphicPrint = isGeminiGraphicPrintRequest(request);
+      if (graphicPrint && imageModel !== REVIEWED_MODEL) throw new ImageServiceFailure('input', 'notSent', 'A graphic print needs the tagged mask of the current image model.', undefined, 'invalid-input');
       if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < 1 || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
       if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
         || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null
-          || selectedReference || requestedApprovedReferences.length > 0))
+          || selectedReference || requestedApprovedReferences.length > 0 && !graphicPrint))
         || (request.patchKind !== undefined && !isPaidPatchKind(request.patchKind))
         || (request.softZone !== undefined && (request.cropOnly !== true || request.mask === null
-          || (request.patchKind !== 'remove' && request.patchKind !== 'clean-plate')))) {
+          || (request.patchKind !== 'remove' && request.patchKind !== 'clean-plate' && !graphicPrint)))) {
         throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
       }
       const resolvedPatchKind = request.patchKind ?? detectPaidPatchKind(request.prompt);
       const reservedMicros = Math.min(cap, request.maxCostMicros);
       const cropOnly = request.cropOnly === true;
       const usesPaidPatch = cropOnly || resolvedPatchKind !== undefined;
-      const thinkingLevel = geminiThinkingLevelForPatchKind(resolvedPatchKind, cropOnly);
+      const thinkingLevel = graphicPrint ? 'minimal' as const : geminiThinkingLevelForPatchKind(resolvedPatchKind, cropOnly);
       // A focused carrier can still come from a full-photo request with references. Only explicit crop scope gets the regional price.
       const regionalLow = cropOnly && request.quality === 'low';
       if (fullFrame && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
@@ -1261,21 +1265,30 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           }
           // The hard mask keeps the envelope's crop (its anchors and avoid-bisect placement), grown to 512 px a side with
           // real photo and sent at its own size; a crop it cannot take keeps the envelope unchanged.
-          const hardCandidate = cropOnly && envelopePlan?.focus && resolvedPatchKind !== undefined && hardMaskKinds.has(resolvedPatchKind)
+          const graphicReferenceTokens = graphicPrint ? geminiGraphicReferenceTokens(request.approvedReference!.asset.width, request.approvedReference!.asset.height) : 0;
+          const hardCandidate = cropOnly && envelopePlan?.focus && resolvedPatchKind !== undefined && (graphicPrint || hardMaskKinds.has(resolvedPatchKind))
             && request.samePhotoReference === undefined
             ? planGeminiHardMaskWindow(envelopePlan.focus, source) : null;
           // A native crop past one megapixel prices as the 2K image; when that bound exceeds this call's reservation (a 1K
           // regional hold) the envelope, which resamples to the 1K canvas, keeps the call instead of refusing it.
           const hardWindow = hardCandidate && (() => {
             const { width: w, height: h } = hardCandidate;
-            const brief = paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: w, height: h, frameEdges: focusWindowFrameCutSides(mask!, width, height, hardCandidate) });
+            const brief = graphicPrint ? request.prompt
+              : paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: w, height: h, frameEdges: focusWindowFrameCutSides(mask!, width, height, hardCandidate) });
             const price = geminiHardMaskImageSize(w, h) === '2K' ? geminiRegional2KCostBound : geminiRegionalLowCostBound;
-            const bound = price(imageModel, w, h, geminiRegionalPromptBytes(w, h, brief, []), thinkingLevel, 0);
+            const bound = price(imageModel, w, h, geminiRegionalPromptBytes(w, h, brief, []) + graphicReferenceTokens, thinkingLevel, 0);
             if (bound === null || bound > reservedMicros) return false;
-            // A neighbour that touches the target, or something the target wraps, would be cut by the mask: the envelope takes the call.
+            if (graphicPrint) return true; // a print's outline is planned on the device and has no envelope form
+            // A neighbour that touches the target, something the target wraps, or a cast shadow lying apart from it
+            // would be cut or left behind by the mask: the envelope takes the call.
             const zonePlanes = softZoneRgba ? geminiSoftZonePlanes(Uint8Array.from(softZoneRgba), hardCandidate) : null; // the planes call zeroes its input
-            return !geminiHardMaskPlane(cropGeminiFocusWindow(source, hardCandidate), cropGeminiFocusWindow(mask!, hardCandidate), w, h, zonePlanes, true).neighbourOverlap;
+            const plane = geminiHardMaskPlane(cropGeminiFocusWindow(source, hardCandidate), cropGeminiFocusWindow(mask!, hardCandidate), w, h, zonePlanes, true);
+            return !plane.neighbourOverlap && !plane.detachedShadow;
           })() ? hardCandidate : null;
+          // A graphic print has no envelope form: without a tagged-mask window its hold covers, nothing is sent.
+          if (graphicPrint && !hardWindow) {
+            throw new ImageServiceFailure('billing', 'notSent', 'The graphic print does not fit a tagged-mask crop inside this call’s reservation.', undefined, hardCandidate ? 'allowance-insufficient' : 'local-mask-required');
+          }
           const hardMask = hardWindow !== null;
           const fullPlan: GeminiFullFramePlan | null = hardWindow
             ? { imageSize: geminiHardMaskImageSize(hardWindow.width, hardWindow.height), canvas: { width: hardWindow.width, height: hardWindow.height, ratio: 'native' }, focus: hardWindow, mapping: hardWindow.mapping }
@@ -1285,7 +1298,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           if (!canvas) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const focus = fullPlan ? fullPlan.focus : null;
           const mapping = fullPlan ? fullPlan.mapping : null;
-          const editBrief = usesPaidPatch
+          const editBrief = graphicPrint ? request.prompt : usesPaidPatch
             ? paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: canvas.width, height: canvas.height,
               ...(cropOnly && focus && mask ? { frameEdges: focusWindowFrameCutSides(mask, width, height, focus) } : {}) })
             : mapping
@@ -1298,7 +1311,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
                 imageModel,
                 canvas.width,
                 canvas.height,
-                geminiRegionalPromptBytes(canvas.width, canvas.height, editBrief, regionalExtraLabels),
+                geminiRegionalPromptBytes(canvas.width, canvas.height, editBrief, regionalExtraLabels) + graphicReferenceTokens,
                 thinkingLevel,
                 preparedSamePhotoReference ? 1 : 0,
               )
@@ -1347,6 +1360,18 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       const { preparedSource, body, hardMaskFacts } = await runWorkerRaster(signal, () => {
         if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
         const preparedSource = mapping ? prepareGeminiFullFrame(target.source, mapping) : pad(source, width, height, canvas, x, y);
+        if (hardMask && graphicPrint) {
+          // The outline exactly as planned on the device, then the person's graphic as the one untagged reference.
+          const plane = geminiGraphicMaskPlane(target.mask!, target.width, target.height);
+          const graphicPng = geminiGraphicReferencePng(request.approvedReference!.asset);
+          if (plane.editablePixels === 0 || !graphicPng || selectedReferenceParts.length === 0) throw new ImageServiceFailure('input', 'notSent', 'The graphic print has no outline or graphic to send.', undefined, 'invalid-input');
+          const png = (data: Uint8Array) => Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data })).toString('base64');
+          const input = geminiGraphicPrintInput({ basePngBase64: png(preparedSource), maskPngBase64: png(plane.rgba), graphicPngBase64: graphicPng, prompt: editBrief });
+          plane.rgba.fill(0);
+          abortIfNeeded(signal);
+          const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: effectiveImageSize, background: 'opaque' } });
+          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: 0, hardMaskNeighbourPixels: 0 } };
+        }
         if (hardMask) {
           // Tagged base (lossless, native size) and tagged binary mask; the reply is a PNG at the base's own dimensions.
           const plane = geminiHardMaskPlane(target.source, target.mask!, target.width, target.height, softZone, true);
@@ -1580,6 +1605,26 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           let registrationReference: Uint8Array | null = null;
           try {
             if (signal.aborted) throw stoppedFailure();
+            if (graphicPrint) {
+              // Reply inside the outline, source bytes everywhere else; a print that outgrew its outline is refused (and charged).
+              if (!focus || !softZone || target.mask === null) throw new ImageServiceFailure('invalid', 'sent', 'The graphic print lost its outline.', undefined, undefined, receipt);
+              const print = composeGeminiGraphicPrint({ source: target.source, reply: decoded, mask: target.mask, ink: softZone.core, width: target.width, height: target.height });
+              if (print.spilled || !print.window) {
+                throw new ImageServiceFailure('invalid', 'sent', 'The print came back larger than its outline.', undefined, undefined, receipt);
+              }
+              const placed = placeGeminiGraphicWindow(source, width, print.window, focus);
+              print.window.fill(0);
+              const pixels = encodeGeneralImagePixels(width, height, placed);
+              placed.fill(0);
+              if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt);
+              const measurements = capPaidCarrierMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+                providerOutputWidth: returned.width, providerOutputHeight: returned.height, ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height,
+                providerPayloadBytes: Buffer.byteLength(body), ...hardMaskFacts, graphicOutsideInk: print.outsideInk, graphicWrittenPixels: print.writtenPixels });
+              return attachAdapterSettlementEvidence({
+                pixels, summary: 'External image-edit candidate received. The graphic print was kept inside its outline.', measurements,
+                ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const, disclosure }),
+              } satisfies GeneralImageServiceResult, settlementEvidence);
+            }
             if (regionalPatch) {
               const expected = returned.alternateMapping ? prepareGeminiFullFrame(target.source, returned.alternateMapping) : preparedSource;
               try {

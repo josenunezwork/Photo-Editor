@@ -38,7 +38,10 @@ describe('grid tile during a live look run', () => {
     run(1, 1);
     expect(container.querySelector('[data-project-run-dot="working"]')?.className).toContain('project-tile-run-dot-working');
     expect(state()).toBe(PROJECT_GRID_COPY.runStates.working);
-    expect(container.querySelector('[data-project-run-edge]')?.className).toContain('project-tile-working-edge');
+    // The working photo is lit by the energy edge beside its thumbnail, sized for a tile, and it is not Ask's work.
+    const edge = container.querySelector('[data-project-run-edge] [data-energy-live]') as HTMLElement | null;
+    expect(edge?.dataset).toMatchObject({ energy: 'working', energyProgress: 'unknown', energySize: 'small' });
+    expect(edge?.closest('[data-project-photo-target]')).toBeNull();
     run(2, null);
     expect(state()).toBeNull();
     expect(container.querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);

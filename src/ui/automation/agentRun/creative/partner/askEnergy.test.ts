@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ASK_ENERGY_AREA_VEIL, askEnergyForKeep, askEnergyForPanelStage, askEnergyForPhotoStep, askEnergyReveal, askEnergyTints } from './askEnergy';
+import { ASK_ENERGY_AREA_VEIL, askButtonEnergy, askComposerEnergy, askEnergyForKeep, askEnergyForPanelStage, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from './askEnergy';
 
 describe('Ask states as energy', () => {
   it('follows the step the engine reports and is at rest when it reports none', () => {
@@ -41,5 +41,32 @@ describe('Ask states as energy', () => {
     expect(Number.parseFloat(area.radius)).toBeCloseTo(Math.hypot(360, 336) / 2 / (Math.hypot(1200, 800) / Math.SQRT2) * 100 + 2, 1);
     expect(askEnergyReveal({ left: 'x', top: '0%', width: '1%', height: '1%' }, { width: 10, height: 10 }).origin).toBe('50% 50%');
     expect(askEnergyReveal({ left: '0%', top: '0%', width: '10%', height: '10%' }, { width: 0, height: 0 }).radius).toBe('75%');
+  });
+});
+
+describe('the Ask button and the composer', () => {
+  it('lights the button while Ask works, or when a draft waits and Ask is not showing; otherwise it is grey', () => {
+    const cases = [false, true].flatMap(working => [false, true].flatMap(draft => [false, true].map(askShowing => ({ working, draft, askShowing }))));
+    for (const input of cases) {
+      expect(askButtonEnergy(input), JSON.stringify(input)).toBe(input.working ? 'working' : input.draft && !input.askShowing ? 'waiting' : 'rest');
+    }
+    // The case the first pass got wrong: a draft waiting with Ask open leaves the button grey.
+    expect(askButtonEnergy({ working: false, draft: true, askShowing: true })).toBe('rest');
+  });
+
+  it('gives the composer the light while Ask works and a neutral focus line while a draft waits', () => {
+    expect(askComposerEnergy({ working: true, draft: true })).toBe('working');
+    expect(askComposerEnergy({ working: false, draft: true })).toBe('waiting');
+    expect(askComposerEnergy({ working: false, draft: false })).toBe('rest');
+  });
+});
+
+describe('a marked shape\'s outline image', () => {
+  it('is not made for a mask that covers everything, an unreadable mask, or where there is no 2D canvas', () => {
+    const full = Uint8Array.from({ length: 16 }, (_, i) => i % 4 === 3 ? 255 : 0);
+    expect(askEnergyOutlineUrl({ width: 2, height: 2 }, full)).toBeNull();
+    expect(askEnergyOutlineUrl({ width: 2, height: 2 }, null)).toBeNull();
+    const half = Uint8Array.from({ length: 16 }, (_, i) => i === 3 ? 255 : 0);
+    expect(askEnergyOutlineUrl({ width: 2, height: 2 }, half)).toBeNull();
   });
 });

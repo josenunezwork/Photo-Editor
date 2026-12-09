@@ -41,6 +41,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --energy-track:          rgba(255, 255, 255, 0.24);  /* the unfilled part of known progress */
 --energy-veil:           rgba(0, 0, 0, 0.6);         /* dark track under the light inside a photo */
 --energy-width:          3px;
+--energy-bloom:          12px;                       /* the wider, fainter band around the travelling light */
+--energy-drain:          560ms;                      /* the one flight to History after Keep */
 --energy-reach:          22px;
 --energy-turn:           3200ms;
 --energy-settle:         240ms;
@@ -190,6 +192,12 @@ raised panel 4.41:1 and frame on tint 4.71:1.
 Light mode uses `--ask: #a63811`, `--ask-hover: #8f2e0b`, `--ask-muted: #fbe6dc`, retaining the same bright
 action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
+
+Energy (ADR 0235, 0236, draft-energyrest) is the one way the app shows on-device or AI work in progress, in Ask and
+outside it: a Look run lights only the tiles it is making, with a small `EnergyEdge` (`size="small"`) beside the
+thumbnail; the project band's dot becomes `EnergyMark`, filling with the run's or Keep's share; a Look run's progress
+bars fill in `--ask`. Work that is not Ask's passes `ask={false}` so it never lights the Ask button. Waiting, done,
+skipped and failed tiles, and a band that only waits for the person, carry no colour.
 
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and
 folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Light controls stay
