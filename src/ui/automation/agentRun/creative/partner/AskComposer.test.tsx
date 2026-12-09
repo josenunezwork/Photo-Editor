@@ -317,7 +317,8 @@ describe('AskComposer compact presentation', () => {
     const tools = surface.querySelector('[data-ask-composer-tools]')!;
     expect(send.parentElement?.parentElement).toBe(tools);
     expect(tools.lastElementChild).toBe(send.parentElement);
-    expect(send.getAttribute('title')).toBe(ASK_COPY.writeRequest);
+    // One tooltip (the wrapper's), never a native title as well.
+    expect(send.getAttribute('title')).toBeNull();
     expect(send.parentElement?.tabIndex).toBe(0);
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(tools.className).toContain('h-9');
@@ -401,7 +402,7 @@ describe('AskComposer accessible name', () => {
   const input = props({ text: 'warmer', disabledReason: ASK_COPY.noSource, reasonId: 'photo-needed' });
   const mounted = render(<><p id="photo-needed">{ASK_COPY.noSource}</p><AskComposer {...input} /></>);
   const send = screen.getByRole('button', { name: ASK_COPY.submit });
-  expect(send.getAttribute('title')).toBe(ASK_COPY.noSource);
+  expect(send.getAttribute('title')).toBeNull();
   expect(send.getAttribute('aria-describedby')).toBe('photo-needed');
   expect(send.parentElement?.tabIndex).toBe(0);
   expect(screen.getAllByText(ASK_COPY.noSource)).toHaveLength(1);
@@ -410,7 +411,7 @@ describe('AskComposer accessible name', () => {
   mounted.rerender(<AskComposer {...input} canSubmit disabledReason={null} reasonId={undefined} />);
   const ready = screen.getByRole('button', { name: ASK_COPY.submit });
   expect(ready.parentElement?.tabIndex).toBe(-1);
-  expect(ready.getAttribute('title')).toBe(ASK_COPY.submit);
+  expect(ready.getAttribute('title')).toBeNull();
 });
 
 it('keeps the request composer focused on words and send', () => {

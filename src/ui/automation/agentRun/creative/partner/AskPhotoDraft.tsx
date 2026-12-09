@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
+import { ZoomIn } from 'lucide-react';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
+import { AskTip } from './AskTip';
 import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
 import { askReducedMotion } from './AskBeforePreview';
 import type { AskKeepControl } from './useAskKeep';
@@ -137,8 +139,8 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
   const effectiveView = holding ? 'before' : view;
   const showBefore = effectiveView === 'before';
   return <>
-    <button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={ASK_DRAFT_BAR_GHOST_CLASS}
-      aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id} title={ASK_COPY.seamLoupe}
+    <AskTip content={ASK_COPY.seamLoupeTip}><button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={ASK_DRAFT_BAR_GHOST_CLASS}
+      aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id}
       onClick={() => {
         if (!open && result === null) setResult(undefined);
         setOpen(!open);
@@ -149,7 +151,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
-      }}>{ASK_COPY.seamLoupeShort}</button>
+      }}><ZoomIn size={14} aria-hidden="true" /></button></AskTip>
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
     <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
       className={`absolute bottom-full left-3 z-[12] mb-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
@@ -357,24 +359,24 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     </div>
     <div ref={setControls} className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
     <div data-ask-strength-seat="true" className="mr-1 flex h-7 shrink-0 items-center" style={{ width: strengthWidth }}>{strength}</div>
-    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeShowable}
-      title={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
+    <AskTip content={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)}><button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeShowable}
+      aria-keyshortcuts={ASK_ARIA_KEYS.before}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-      onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.before}</button>
-    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={onDiscard}
-      title={askKeyTitle(ASK_COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{ASK_COPY.discard}</button>
+      onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.before}</button></AskTip>
+    <AskTip content={askKeyTitle(ASK_COPY.discard, 'Esc')}><button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={onDiscard}
+      aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{ASK_COPY.discard}</button></AskTip>
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
         place never moves; the line beside the name says when it is checking or keeping. */}
     {/* A draft that left the photo as it was ("Undo that", strength at 0 %) has nothing to keep. Keep is then not shown,
         rather than sitting disabled, and the line beside the name says why; it keeps its seat so the bar does not reflow
         as the strength slider passes through 0. */}
-    <button type="button" className={`${ASK_DRAFT_BAR_KEEP_CLASS} ml-1.5`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
+    <AskTip content={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)}><button type="button" className={`${ASK_DRAFT_BAR_KEEP_CLASS} ml-1.5`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
       disabled={!keep.canKeep} onClick={keep.keep} style={keep.samePhoto ? { visibility: 'hidden' } : undefined}
       onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
       onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
       onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
       onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
-      title={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button>
+      aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button></AskTip>
     </div>
     {/* The review keys work from the bar, not from the Ask box (K there is a letter). Said while the keyboard is on the
         bar, which is where Esc from the box lands; it floats over the bar so the bar, and the photo's fit, keep their size. */}
