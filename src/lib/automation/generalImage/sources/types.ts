@@ -11,6 +11,10 @@ export class SourceUnavailableError extends Error {
   readonly sourceKind: string;
   /** Set only where a worker's reply is decoded: this refusal came back from the worker, not from this process. */
   declare readonly workerAnswered?: true;
+  /** Set only by the paid port: a reply did come back and was charged, then refused before it reached the Source. */
+  declare readonly replyCharged?: true;
+  /** Beside `replyCharged`: the service's fixed reason for refusing that reply, when it gave one. */
+  declare readonly replyRefusal?: string;
 
   constructor(sourceKind: string, message: string) {
     super(message);
@@ -89,6 +93,11 @@ export interface GenerativeSourceRequest {
    * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.
    */
   readonly graphicPrint?: true;
+  /**
+   * The near-miss second call (`nearMissRefinement.ts`, `markNearMissSecondPaidSource`): the port lets it take only the
+   * turn's own near-miss slot, and no other call can take that slot.
+   */
+  readonly nearMiss?: true;
 }
 
 export interface AssetMarkReplaceContext {

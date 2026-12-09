@@ -774,9 +774,9 @@ function contextMenuItems(
       // "every selected layer already carries this label" cannot be computed
       // truthfully here, and a tick derived from the right-clicked row alone
       // would claim a state for five layers on the evidence of one.
-      label: batchSelection
-        ? 'Label ' + selectedLayerCountLabel + ': ' + option.label
-        : (layer.colorLabel === option.value ? '✓ ' : '') + 'Label: ' + option.label,
+      label: (batchSelection ? 'Label ' + selectedLayerCountLabel + ': ' : 'Label: ') + option.label,
+      // A checkable item, not a text tick; absent under a multi-selection (see above).
+      ...(batchSelection ? {} : { checked: layer.colorLabel === option.value }),
       action: layerColorAction(option.value),
     })),
     { label: '-' },

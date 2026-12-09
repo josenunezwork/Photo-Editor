@@ -5,7 +5,7 @@ import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 import { readImageRgba, writePngRgba } from './imageIo';
 import { maskCrop, removalMaskAtlas } from './removalMaskAtlas';
@@ -13,7 +13,7 @@ import { compareTruth, scoreTruth, visibleFailure, type TruthScore } from './ora
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 import {
   DRAFT_CHOICE_DUMP_MEMORY, hasDraftChoiceCase, privateDumpDirectory, writeDraftChoiceCase, writeDraftChoiceManifest,
-  type DraftChoiceDumpCandidate, type DraftChoiceDumpCase,
+  type DraftChoiceDumpCandidate, type DraftChoiceDumpCase, type DraftChoiceProductionPath,
 } from './draftChoiceEval';
 import { measurePhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
@@ -21,6 +21,7 @@ import {
   ASK_TIER_DOCKER_MEMORY, groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
 } from './rehearseStructuredRemoval';
+import type { RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { isEntryModule } from '../lib/isEntryModule';
 import {
   MIN_SIMULATED_INK_SHARE, matteInkShare, planVariants, simulatedSamMask, type PlantVariant, type VariantBaseCase,
@@ -91,6 +92,46 @@ function countOutside(before: Raster, after: Raster, roi: PixelRect, permission:
   return count;
 }
 
+/**
+ * How the ranker-configured production route (previews shared, ranking deferred) delivered a case, against the
+ * rehearsal's physical leader:
+ * - `rerun-differs`: the arm's draft pool is not the main arm's (a cache miss or a nondeterministic reply); no other label.
+ * - `ranker`: a signal tie that production sends to the model ranker (the result carries `finalists`); none is called.
+ * - `signal-challenger`: the $0 signal rule chose a draft other than main's winner.
+ * - `leader-kept`: the signal kept the leader, or there was no contest.
+ */
+export type FinalistPath = DraftChoiceProductionPath;
+
+export function classifyFinalistPath(input: {
+  readonly poolMatchesMain: boolean; readonly finalists: boolean; readonly winnerId: string; readonly mainWinnerId: string;
+}): FinalistPath {
+  if (!input.poolMatchesMain) return 'rerun-differs';
+  if (input.finalists) return 'ranker';
+  return input.winnerId !== input.mainWinnerId ? 'signal-challenger' : 'leader-kept';
+}
+
+/**
+ * True when both arms rendered the same drafts. A grain finish applies to whichever draft was chosen, so each arm's
+ * winner may differ from the other arm's draft of that id: those ids are compared by presence only, every other draft
+ * by digest. Two winners of the same id must also share a digest.
+ */
+export function finalistPoolMatches(
+  main: readonly { readonly id: string; readonly digest: string }[], mainWinnerId: string,
+  arm: readonly { readonly id: string; readonly digest: string }[], armWinnerId: string,
+): boolean {
+  const finished = mainWinnerId === armWinnerId ? new Set<string>() : new Set([mainWinnerId, armWinnerId]);
+  const key = (pool: readonly { readonly id: string; readonly digest: string }[]) =>
+    JSON.stringify(pool.map(({ id, digest }) => finished.has(id) ? id : `${id}=${digest}`).sort());
+  return key(main) === key(arm);
+}
+
+export interface FinalistRecord {
+  readonly id: string; readonly path: FinalistPath; readonly loss: number; readonly ink: number; readonly shadow: number | null;
+  readonly outsideChanged: number; readonly digest: string; readonly digestMatchesDump: boolean;
+  readonly poolMatchesMain: boolean; readonly cacheHits: number; readonly cacheMisses: number;
+  readonly leader?: string; readonly challenger?: string; readonly leaderLoss?: number; readonly challengerLoss?: number;
+}
+
 function lowest(candidates: readonly Candidate[]): Candidate {
   return candidates.reduce((best, next) => compareTruth(next, best) < 0 ? next : best);
 }
@@ -108,6 +149,7 @@ function createWorker(image: string, context: string, driver: string, memory: st
   let failure: Error | null = null;
   let trace = { ...EMPTY_TRACE };
   let maxMeasuredCharacters = 0;
+  let cacheHits = 0, cacheMisses = 0;
   const control = new Map<string, WorkerEntry>();
   const withParameters = new Map<string, WorkerEntry>();
   const backend = startOfflineRunner(image, context, memory, {
@@ -130,6 +172,8 @@ function createWorker(image: string, context: string, driver: string, memory: st
       const cache = parameters && measured ? withParameters : control;
       const key = createHash('sha256').update(JSON.stringify(request)).digest('hex');
       let saved = cache.get(key);
+      if (saved) cacheHits++;
+      else cacheMisses++;
       if (!saved) {
         entry = undefined;
         try {
@@ -157,7 +201,11 @@ function createWorker(image: string, context: string, driver: string, memory: st
       beforeRepair = before;
       parameters = next;
       trace = { ...EMPTY_TRACE };
+      cacheHits = 0;
+      cacheMisses = 0;
     },
+    /** Reply-cache use since the last `configure`. */
+    cacheUse: () => ({ hits: cacheHits, misses: cacheMisses }),
     assertHealthy() { if (failure) throw failure; backend.assertHealthy(); },
     trace: () => trace,
     maxMeasuredCharacters: () => maxMeasuredCharacters,
@@ -187,7 +235,7 @@ export function physicalFeatures(
 }
 
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
-  crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string) {
+  crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string, finalistPath = false) {
   const path = await developmentPath(join(directory, item.id));
   // A variant moved the mark and a fresh case is on a new photo, so no saved SAM response matches its pixels: it grounds
   // on the simulated SAM mask, which keeps strokes thinner than its erosion instead of eroding them to nothing.
@@ -213,6 +261,25 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
     digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
   };
 
+  /** Scores one rendered draft at native size, the same way for every arm (a grain finish or native replay included). */
+  function scoreDraft(candidate: RenderedLayerCandidate, matte: ResolvedMatte, scope: MatteWriteScope | undefined, id: string) {
+    const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
+    const output = nativeReplay?.result ?? candidate.raster;
+    const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
+    const workingLimit = scope?.('working', matte.roi, working);
+    const alpha = workingLimit ? candidate.alpha.map((a, i) => Math.min(a, workingLimit[i]!)) : candidate.alpha;
+    const previewOutside = countOutside(working, candidate.raster, matte.roi, alpha);
+    const nativeOutside = nativeScope
+      ? countOutside(native, output, { x: 0, y: 0, width: native.width, height: native.height }, nativeScope)
+      : previewOutside;
+    const scored: Candidate = {
+      ...scoreTruth(clean, native, output, ink, shadow, roi), id,
+      digest: rehearsalRasterDigest(output), hardChecks: candidate.score.passedHardChecks,
+      outsidePreviewScope: previewOutside, outsideNativeScope: nativeOutside,
+    };
+    return { scored, output };
+  }
+
   async function run(mask: MaskName, withParameters: boolean): Promise<Arm> {
     const substitute = mask === 'main' ? undefined : (atlas: PartAtlas) => trueAtlas(atlas, ink, shadow, working, mask === 'inkShadow');
     const localParameters = withParameters ? parameters : null;
@@ -233,21 +300,8 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
             ? physicalFeatures(working, matte, result) : null;
           if (physical) dumped.physical = physical.context;
           for (const [index, candidate] of result.candidates.entries()) {
-            const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
-            const output = nativeReplay?.result ?? candidate.raster;
-            const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
-            const workingLimit = scope?.('working', matte.roi, working);
-            const alpha = workingLimit ? candidate.alpha.map((a, i) => Math.min(a, workingLimit[i]!)) : candidate.alpha;
-            const previewOutside = countOutside(working, candidate.raster, matte.roi, alpha);
-            const nativeOutside = nativeScope
-              ? countOutside(native, output, { x: 0, y: 0, width: native.width, height: native.height }, nativeScope)
-              : previewOutside;
             const id = candidate.proposal.id + (before ? '/before-refine' : '');
-            const scored = {
-              ...scoreTruth(clean, native, output, ink, shadow, roi), id,
-              digest: rehearsalRasterDigest(output), hardChecks: candidate.score.passedHardChecks,
-              outsidePreviewScope: previewOutside, outsideNativeScope: nativeOutside,
-            };
+            const { scored, output } = scoreDraft(candidate, matte, scope, id);
             if (!panels.has(scored.digest)) panels.set(scored.digest, crop(output, roi));
             scores.push(scored);
             if (keep) {
@@ -291,8 +345,53 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
     };
   }
 
+  /**
+   * The ranker-configured production route on the main mask with no parameters: previews shared, ranking deferred. No
+   * dump, no identity replay, no before-refine pass. The worker reply cache turns its sandbox requests into hits.
+   */
+  async function finalistArm(main: Arm): Promise<FinalistRecord> {
+    backend.configure(null, false);
+    const scores: Candidate[] = [];
+    let winner = marked;
+    let pending = null as { leader: string; challenger: string } | null;
+    await rehearseCase(item, path, backend.worker, mode, undefined, {
+      ground, finalistPath: true,
+      competition(result, matte, scope) {
+        for (const candidate of result.candidates) {
+          const { scored } = scoreDraft(candidate, matte, scope, candidate.proposal.id);
+          scores.push(scored);
+          if (candidate === result.winner) winner = scored;
+        }
+        if (result.finalists) {
+          pending = { leader: result.finalists.leader.proposal.id, challenger: result.finalists.challenger.proposal.id };
+        }
+      },
+    });
+    backend.assertHealthy();
+    const { hits, misses } = backend.cacheUse();
+    const mainPool = main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine'));
+    const poolMatchesMain = finalistPoolMatches(mainPool, main.winner.id, scores, winner.id);
+    const finalists = pending as { leader: string; challenger: string } | null;
+    const route = classifyFinalistPath({ poolMatchesMain, finalists: finalists !== null, winnerId: winner.id, mainWinnerId: main.winner.id });
+    const dumpedDraft = mainPool.find(candidate => candidate.id === winner.id);
+    // A ranker case brackets the outcome by both finalists, each scored from this arm's own output. The leader is the
+    // returned winner (finished); the challenger is unfinished, as no ranker ran to choose it.
+    const lossOf = (id: string) => scores.find(candidate => candidate.id === id)?.loss;
+    const bracket = route === 'ranker' && finalists ? {
+      leader: finalists.leader, challenger: finalists.challenger,
+      ...(lossOf(finalists.leader) === undefined ? {} : { leaderLoss: lossOf(finalists.leader)! }),
+      ...(lossOf(finalists.challenger) === undefined ? {} : { challengerLoss: lossOf(finalists.challenger)! }),
+    } : {};
+    return {
+      id: winner.id, path: route, loss: winner.loss, ink: winner.ink, shadow: winner.shadow, outsideChanged: winner.outsideChanged,
+      digest: winner.digest, digestMatchesDump: (dumpedDraft ?? marked).digest === winner.digest,
+      poolMatchesMain, cacheHits: hits, cacheMisses: misses, ...bracket,
+    };
+  }
+
   try {
     const main = await run('main', false);
+    const finalist = finalistPath ? await finalistArm(main) : null;
     const inkOnly = await run('ink', false);
     const inkShadow = parameters.hasCompanion ? await run('inkShadow', false) : inkOnly;
     const fitted = await run('main', true);
@@ -337,12 +436,18 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
         matte: matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
         candidates: dumped.candidates,
         ...(dumped.physical ? { physical: dumped.physical } : {}),
+        ...(finalist ? {
+          productionChoice: finalist.id === 'no-draft' ? null : finalist.id,
+          productionTruth: { ink: finalist.ink, shadow: finalist.shadow, loss: finalist.loss, outsideChanged: finalist.outsideChanged },
+          productionPath: finalist.path,
+        } : {}),
       });
     }
     return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,
       inputDigest: rehearsalRasterDigest(native), parameters, scores, needsCapability,
       ...(inkShare === null ? {} : { simulatedMatte: { inkShare, unreliable: inkShare < MIN_SIMULATED_INK_SHARE } }),
       cropFile: cropPath && `crops/${item.id}.png`,
+      ...(finalist ? { finalist } : {}),
       arms: { main, ink: inkOnly, inkShadow, parameters: fitted, inkParameters: fittedInk, unionParameters: fittedUnion } };
   } finally {
     backend.clear();
@@ -361,7 +466,10 @@ async function main() {
     variants: { type: 'string' }, seed: { type: 'string', default: '1' },
     // N development photos no registered case uses, M marks each, ids `fresh-<sha8>-m<k>-s<seed>`; runs only those.
     'fresh-photos': { type: 'string' }, 'fresh-marks': { type: 'string', default: '4' },
+    // One more main-mask competition on the ranker-configured production route (previews shared, ranking deferred).
+    'finalist-path': { type: 'boolean' },
   } });
+  const finalistPath = values['finalist-path'] === true;
   if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
     throw new Error('Worker identifiers must refer to development resources.');
   }
@@ -477,7 +585,7 @@ async function main() {
   type Row = Result | SkippedCase;
   type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number;
     variants?: { count: number; seed: number } | null; fresh?: { photos: number; marks: number; seed: number } | null;
-    cases: Row[] };
+    finalistPath?: true; cases: Row[] };
   const named = (item: Case) => !values.case || values.case.includes(item.id)
     || (item.variantOf !== undefined && values.case.includes(item.variantOf));
   // A fresh run confirms on the fresh cases only: the registered cases are already in the earlier banks.
@@ -493,8 +601,9 @@ async function main() {
   if (previous && (previous.revision !== rev.trim() || previous.image !== image.trim()
     || JSON.stringify(previous.variants ?? null) !== JSON.stringify(variants)
     || JSON.stringify(previous.fresh ?? null) !== JSON.stringify(fresh)
+    || (previous.finalistPath === true) !== finalistPath
     || previous.cases.some((row, i) => row.id !== selected[i]?.item.id || row.sha256 !== selected[i]?.item.sha256))) {
-    throw new Error('The partial receipt belongs to different code, images, variants or cases.');
+    throw new Error('The partial receipt belongs to different code, images, variants, finalist path or cases.');
   }
   const results: Row[] = previous?.cases ?? [];
   if (dump) {
@@ -507,6 +616,7 @@ async function main() {
   const report = async (complete: boolean) => {
     await writeFile(temporary, JSON.stringify({
       revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters, variants, ...(fresh ? { fresh } : {}),
+      ...(finalistPath ? { finalistPath: true } : {}),
       elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
     }, null, 2) + '\n');
     await rename(temporary, resultPath);
@@ -526,7 +636,7 @@ async function main() {
     const backend = createWorker(image.trim(), values['docker-context'], driver, memory);
     const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], memory) : undefined;
     const row: Row = await isolateSandboxKill(item, memory,
-      () => runCase(item, path, sampler, backend, crops, plain, dump),
+      () => runCase(item, path, sampler, backend, crops, plain, dump, finalistPath),
       () => [backend.backend.close(), ...(plain ? [plain.close()] : [])]);
     results.push(row);
     if (!('skipped' in row)) maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
@@ -534,7 +644,8 @@ async function main() {
     const seconds = ((performance.now() - caseStarted) / 1000).toFixed(1);
     process.stdout.write('skipped' in row ? `${item.id} SKIPPED ${row.skipped.reason} ${seconds}s\n`
       : `${item.id}${item.fresh ? ` ${(item as Case & { family?: string }).family}` : ''}${'simulatedMatte' in row && row.simulatedMatte
-        ? ` inkShare=${row.simulatedMatte.inkShare.toFixed(2)}` : ''} main=${row.scores.main.loss.toFixed(2)} all=${row.scores.all.loss.toFixed(2)} floor=${row.scores.floor.loss.toFixed(2)} ${seconds}s\n`);
+        ? ` inkShare=${row.simulatedMatte.inkShare.toFixed(2)}` : ''} main=${row.scores.main.loss.toFixed(2)} all=${row.scores.all.loss.toFixed(2)} floor=${row.scores.floor.loss.toFixed(2)}${'finalist' in row && row.finalist
+        ? ` finalist=${row.finalist.loss.toFixed(2)}(${row.finalist.path})` : ''} ${seconds}s\n`);
   }
   await report(true);
 }

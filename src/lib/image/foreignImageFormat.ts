@@ -6,6 +6,7 @@
  * decoder (`tiffDecoder.ts`, routed by `openableImageFile.ts`).
  */
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
+import { jpegFileWithXmpOrientation } from './jpegXmpOrientation';
 
 export type ForeignImageFormat = 'heic';
 export type ForeignImageSurface = Exclude<ForeignImageDecodeReply, { png: File }>;
@@ -80,14 +81,15 @@ export async function decodeForeignImageOffThread(request: ForeignImageDecodeReq
 /**
  * Returns `file` unchanged when the browser can decode it, or a lossless PNG of its first image
  * (same name, `image/png`) when it is HEIC. One conversion per `File` object, made in a worker
- * where there is one: on the page's thread a phone photo blocks input for seconds.
+ * where there is one: on the page's thread a phone photo blocks input for seconds. A JPEG whose only
+ * orientation is XMP comes back with it as Exif, which is the only orientation browsers apply.
  */
 export function toBrowserDecodableImageFile(file: File): Promise<File> {
   let pending = decodable.get(file);
   if (!pending) {
     pending = (async () => {
       const format = await sniffFile(file);
-      if (!format) return file;
+      if (!format) return jpegFileWithXmpOrientation(file);
       const reply = await decodeForeignImageOffThread({ foreign: 'png', file });
       if (reply && 'png' in reply) return reply.png;
       const { decodeForeignImageToPngFile } = await import('./foreignImageDecode');

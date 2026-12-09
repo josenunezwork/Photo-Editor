@@ -45,11 +45,16 @@ export interface AskDocumentWorkspaceBinding {
   readonly batchControls: ReactNode;
 }
 
+function tabDocumentIdsKey(tabs: ReturnType<typeof useDocumentTabsStore.getState>['tabs']): string {
+  return tabs.flatMap(tab => tab.session?.document ? [tab.session.document.id] : []).join('\n');
+}
+
 /** Inactive photos retain only conversation data. A keyed host owns the sole live native session. */
 export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding: AskDocumentWorkspaceBinding) => ReactNode }>) {
   const projectScopeId = useEffectiveAskProjectScopeId();
   const id = useEditorStore(state => projectScopeId ? '' : state.document?.id ?? '');
-  const tabs = useDocumentTabsStore(state => state.tabs);
+  // Only the open photos' ids: the tabs array is republished on every edit, slider ticks included.
+  const tabDocumentIds = useDocumentTabsStore(state => tabDocumentIdsKey(state.tabs));
   const actions = useCanvasActions();
   const conversations = useRef(new AskDocumentConversations()).current;
   const projects = useLibraryStore(state => state.projects);
@@ -79,8 +84,8 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     };
   }, [conversations]);
   useLayoutEffect(() => {
-    conversations.closeExcept(new Set([id, ...tabs.flatMap(tab => tab.session?.document ? [tab.session.document.id] : [])]));
-  }, [conversations, id, tabs]);
+    conversations.closeExcept(new Set([id, ...(tabDocumentIds ? tabDocumentIds.split('\n') : [])]));
+  }, [conversations, id, tabDocumentIds]);
 
   const waitForPort = async (documentId: string): Promise<AskDocumentPort | null> => {
     // The keyed host registers only after its source and restored draft have settled.

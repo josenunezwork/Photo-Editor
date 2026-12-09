@@ -31,6 +31,7 @@ import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
@@ -422,8 +423,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const currentDocumentName = useEditorStore(state => projectScopeId ? null : state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => projectScopeId ? null : state.document?.id ?? null);
   const preparationEnabled = !projectScopeId && (!automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId);
-  // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal.
-  const currentDocumentRevision = useEditorStore(state => state.document);
+  // The document object is replaced on every edit, so its identity is the cheapest "something changed" signal. A live
+  // Properties slider drag is not an edit Ask acts on: the pre-drag document holds until it commits or cancels.
+  const currentDocumentRevision = useDocumentExceptEffectPreview();
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const paidImageChoice = usePaidImageGenerationPreference(preference => preference.choice);

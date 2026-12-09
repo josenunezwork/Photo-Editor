@@ -2281,7 +2281,8 @@ export function MenuBar() {
     };
 
     const layerColorItem = (colorLabel: LayerColorLabel, label: string): DropdownItem => ({
-      label: (activeLayer?.colorLabel === colorLabel ? '✓ ' : '') + 'Label: ' + label,
+      label: 'Label: ' + label,
+      checked: activeLayer?.colorLabel === colorLabel,
       disabled: !hasActiveLayer,
       onSelect: () => {
         if (activeLayer) {

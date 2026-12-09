@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
@@ -291,7 +292,7 @@ export function AskAreaCanvasOverlay({
   returnManualMarkingFocusToCanvas = false,
   computeCutout,
 }: AskAreaCanvasOverlayProps) {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const zoom = viewport.zoom;
   const draftPresent = useCanvasDraftPresent();

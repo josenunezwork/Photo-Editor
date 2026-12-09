@@ -1,11 +1,33 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render as baseRender, screen, waitFor, within } from '@testing-library/react';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { afterEach, expect, it, vi } from 'vitest';
 import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
+
+// The app root supplies the one tooltip provider; a test mounts the component under one too.
+
+/** The words the tooltip on `element` shows once it takes focus. */
+async function tipOf(element: Element): Promise<string> {
+  const closeAll = async () => {
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  };
+  await closeAll();
+  // A button takes focus; a plain label or dot is reached by the pointer (no pointerLeave: jsdom has no layout, which
+  // Radix's exit-side maths needs).
+  if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
+  const text = (await screen.findByRole('tooltip')).textContent ?? '';
+  await closeAll();
+  if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).blur(); });
+  return text;
+}
+
+const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
@@ -49,24 +71,26 @@ it('opens complete setup directly when Ask requests it', () => {
   expect(screen.getByRole('button', { name: COPY.copyDoctor })).toBeTruthy();
 });
 
-it('closes setup from an icon button whose tooltip matches its accessible name', () => {
+it('closes setup from an icon button whose tooltip matches its accessible name', async () => {
   const onDismiss = vi.fn();
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} setupRequest={1} onDismiss={onDismiss} />);
   const dismiss = screen.getByRole('button', { name: COPY.dismissAriaLabel });
   expect(dismiss.textContent).toBe('');
-  expect(dismiss.getAttribute('title')).toBe(COPY.dismissAriaLabel);
+  expect(dismiss.getAttribute('title')).toBeNull();
+  expect(await tipOf(dismiss)).toBe(COPY.dismissAriaLabel);
   expect(dismiss.querySelector('svg')).not.toBeNull();
   fireEvent.click(dismiss);
   expect(onDismiss).toHaveBeenCalledOnce();
 });
 
-it('keeps task status compact and restores full setup after Back to Ask', () => {
+it('keeps task status compact and restores full setup after Back to Ask', async () => {
   absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, imageService: null };
   const view = render(<GeneralImageConnectionStatus active={false} working={false} compact onConnected={vi.fn()} />);
   const status = screen.getByRole('status');
   expect(status.textContent).toBe(COPY.connected);
   expect(status.getAttribute('aria-description')).toBe(COPY.imageServiceOff);
-  expect(screen.getByText(COPY.connected).getAttribute('title')).toContain(COPY.imageServiceOff);
+  expect(screen.getByText(COPY.connected).getAttribute('title')).toBeNull();
+  expect(await tipOf(screen.getByText(COPY.connected))).toContain(COPY.imageServiceOff);
   expect(screen.queryAllByRole('button')).toHaveLength(0);
 
   view.rerender(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
@@ -142,7 +166,7 @@ it('covers every engine state with one sentence and its next step', () => {
   expect(new Set(STATES.map(([state]) => state))).toEqual(new Set(Object.keys(ENGINE_CONNECTION_STATES)));
   expect(new Set(Object.values(ENGINE_CONNECTION_STATES).map(entry => entry.sentence)).size).toBe(STATES.length);
 });
-it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => {
+it.each(STATES)('renders %s honestly', async (state, connection, working, buttons) => {
   expect(engineConnectionState(connection, working)).toBe(state);
   absent.phase = connection.phase; absent.worker = connection.worker;
   const { container } = render(<GeneralImageConnectionStatus active={false} working={working} onConnected={vi.fn()} />);
@@ -157,7 +181,8 @@ it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => 
   expect(dot.getAttribute('data-engine-connection-tone')).toBe(tone);
   expect(dot.className).toContain({ ready: 'bg-success', action: 'bg-warn', checking: 'bg-muted' }[tone]);
   // Hovering the dot reads the status sentence.
-  expect(dot.parentElement!.getAttribute('title')).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+  expect(dot.parentElement!.getAttribute('title')).toBeNull();
+  expect(await tipOf(dot.parentElement!)).toBe(ENGINE_CONNECTION_STATES[state].sentence);
 });
 
 it('gives the dot three looks for every state and an unusable look-setup engine', () => {

@@ -427,6 +427,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
+        'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
         'src/lib/automation/generalImage/methodBrandMarks.ts',
         'src/lib/marketplace/brandMarks.ts',
         'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
@@ -1090,11 +1091,18 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/collection/collectionExecuteProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionExecuteTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionGuards.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionIdentityProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionIssuanceProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionManifestProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionReceiptProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionReferenceProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionReferenceTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionRepairBudget.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionRepairTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionSample.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionSampleSelectionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionSampleSelectionTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionSelectionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionSelectionTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionTypes.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1114,6 +1122,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/detailTransfer.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/diagnosticCandidateTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/diagnosticRasterDigest.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/diagnosticRasterProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/diagnosticRasterTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/discovery.ts': ['agent-run', 'agent-image-task'],
@@ -1126,9 +1135,12 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/framingRaster.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/generativeHallucination.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/glassContentsIntent.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/graphicPrintServiceShape.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/groundingConfirmation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/imageProviderRefusal.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageReceipt.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/imageServiceContext.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/imageVariantBounds.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageVariantProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageVariantTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramAdjustments.ts': ['agent-image-kernels', 'agent-image-task'],
@@ -1148,7 +1160,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/matteEdge.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/matteExpr.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/matteWriteScope.ts': ['agent-pixel-math', 'agent-image-task'],
-  'src/lib/automation/generalImage/measuredVerification.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/measuredVerificationGeometry.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAuthoringLimits.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
@@ -1157,7 +1169,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodHandBuiltLimits.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLearning.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLearning.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrary.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-task'],
@@ -1167,6 +1179,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
@@ -1215,7 +1228,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/productReviewCopy.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/productReviewMeasurements.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/productReviewRanking.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/programMemoryStorage.ts': ['library-maintenance', 'agent-image-task'],
   'src/lib/automation/generalImage/proposalDiagnostic.ts': ['project-method-contracts', 'agent-image-task'],
@@ -2147,5 +2159,76 @@ describe('the Ask project Context chunk stays off the Ask-open path', () => {
     expect(leaks).toEqual([]);
     const host = readFileSync(resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx'), 'utf8');
     expect(host).toContain("import('@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter')");
+  });
+});
+
+/** Repo-relative source files a module evaluates at load: value imports and re-exports, never `import type`. */
+function runtimeImports(path: string): string[] {
+  const source = readFileSync(resolve(process.cwd(), path), 'utf8');
+  const specifiers: string[] = [];
+  for (const match of source.matchAll(/^(?:import|export)\s+(type\s+)?(?:([^;]*?)\s+from\s+)?'([^']+)';/gmsu)) {
+    if (match[1] !== undefined) continue;
+    const clause = match[2];
+    const named = clause?.match(/^\{([^}]*)\}$/su)?.[1];
+    if (named !== undefined && named.split(',').map(part => part.trim()).filter(Boolean).every(part => part.startsWith('type '))) continue;
+    specifiers.push(match[3]!);
+  }
+  return specifiers.flatMap(specifier => {
+    const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
+      : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
+    if (base === undefined) return [];
+    for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+      try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
+    }
+    throw new Error(`Cannot resolve ${specifier} from ${path}.`);
+  });
+}
+
+/**
+ * `project-method` and `agent-image-task` both statically import `project-method-contracts`. A contracts module that
+ * reads a module landing in either adds the reverse edge: the chunks then form a cycle, and a cold load of contracts
+ * evaluates the other chunk first, which reads a contracts binding in TDZ (2026-12-09: `protocol.ts` reading
+ * `graphicPrintServiceShape.ts` and `methodLearning.ts`, and `reviewContract.ts` reading `measuredVerification.ts`,
+ * which pulled the method-local subject engine). Every module a contracts module reads at load must land elsewhere.
+ */
+describe('the project-method-contracts load closure', () => {
+  it('reads nothing that lands in agent-image-task or project-method', () => {
+    const contracts = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
+      .filter(pin => pin.chunk === 'project-method-contracts' && pin.match === 'exact').map(pin => pin.path);
+    expect(contracts.length).toBeGreaterThan(50);
+    const leaks = contracts.flatMap(path => runtimeImports(path)
+      .filter(dependency => ['agent-image-task', 'project-method'].includes(manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone') ?? ''))
+      .map(dependency => `${path} -> ${dependency}`));
+    expect(leaks).toEqual([]);
+  });
+});
+
+/**
+ * `agent-image-task` statically imports `project-method` (the image task reads saved looks and the method-local
+ * subject engine). The reverse edge makes the two chunks a cycle: it passed chunk evaluation only because neither
+ * chunk read the other's bindings at top level (2026-12-09: `methodLocalSam.ts` read `methodLocalSmoothBackdrop.ts`,
+ * which sat on the generalImage/ prefix). Rollup folds an unpinned module into the chunk that reaches it, so the walk
+ * follows unpinned sources until it meets a pinned one; none of them may be agent-image-task.
+ */
+describe('the project-method load closure', () => {
+  it('never reaches agent-image-task', () => {
+    const roots = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
+      .filter(pin => pin.chunk === 'project-method' && pin.match === 'exact').map(pin => pin.path);
+    expect(roots.length).toBeGreaterThan(30);
+    const leaks: string[] = [];
+    for (const mode of ['standalone', 'hosted'] as const) {
+      const seen = new Set<string>();
+      const walk = (path: string, trail: readonly string[]): void => {
+        for (const dependency of runtimeImports(path)) {
+          const chunk = manualChunkForPinnedSource(`/repo/${dependency}`, mode);
+          if (chunk === 'agent-image-task') leaks.push(`${mode}: ${[...trail, dependency].join(' -> ')}`);
+          if (chunk !== undefined || seen.has(dependency)) continue;
+          seen.add(dependency);
+          walk(dependency, [...trail, dependency]);
+        }
+      };
+      for (const root of roots) walk(root, [root]);
+    }
+    expect(leaks).toEqual([]);
   });
 });

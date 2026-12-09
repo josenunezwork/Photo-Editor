@@ -76,6 +76,7 @@ import {
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
@@ -144,7 +145,8 @@ export function ToolOptionsBar() {
   // Open for one tool: switching tools closes it without an effect.
   const [moreOpenFor, setMoreOpenFor] = useState<string | null>(null);
   const actions = useCanvasActions();
-  const document = useEditorStore((state) => state.document);
+  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
+  const document = useDocumentExceptEffectPreview();
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const cloneSourceStatusId = useId();
@@ -2157,7 +2159,8 @@ function CloneSourceArmToggle({
 }
 
 function CloneSourceStatus({ armed, editingMask, id, sampleMerged }: { armed: boolean; editingMask: boolean; id: string; sampleMerged: boolean }) {
-  const document = useEditorStore((state) => state.document);
+  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
+  const document = useDocumentExceptEffectPreview();
   const source = useEditorStore((state) => state.cloneSource);
   const point = cloneSourcePoint(source, document?.id);
   const layer = activeLayerOf(document);

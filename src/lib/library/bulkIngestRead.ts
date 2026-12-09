@@ -10,7 +10,10 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
-import { isRasterImageFileName } from '@/lib/image/openableImageFile';
+import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
+import { isRasterImageFileName, isTiffSignature } from '@/lib/image/openableImageFile';
+import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
+import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
@@ -153,6 +156,8 @@ async function decodeScaledJpegThumbnail(file: File): Promise<{ width: number; h
   if (!Decoder || typeof document === 'undefined' || typeof createImageBitmap !== 'function' || typeof file.stream !== 'function') return null;
   const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
   if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) return null;
+  // Browsers ignore XMP-only orientation; decode the same bytes the open path does so size and pixels agree.
+  file = await jpegFileWithXmpOrientation(file);
   const natural = await probeImageDimensionsFast(file);
   if (!natural || Math.max(natural.width, natural.height) <= LIBRARY_THUMBNAIL_MAX_EDGE) return null;
   // The same fit the full decode uses (open.ts `fitWithinTextureLimit`).
@@ -226,12 +231,26 @@ export async function readSnapshot(
   }
 }
 
+/**
+ * A TIFF that carries Photoshop layers (tag 37724) as its layers, or `null` for every other file and
+ * for any layered TIFF the layer reader doubts, which then opens flat as before.
+ */
+async function readLayeredTiff(file: File, title: string): Promise<TiffLayeredImage | null> {
+  if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+  const { readTiffPhotoshopLayers, tiffHasPhotoshopLayerTag } = await import('@/lib/image/tiffLayers');
+  // Two small directory reads: a flat TIFF is never loaded whole or decoded here.
+  if (!(await tiffHasPhotoshopLayerTag(file))) return null;
+  return readTiffPhotoshopLayers(new Uint8Array(await file.arrayBuffer()), title);
+}
+
 async function readRasterSnapshot(
   file: File,
   title: string,
   decodeWorker?: ImageWorkerDecoder,
   sourceSha256?: string,
 ): Promise<SnapshotDecode> {
+  const layered = await readLayeredTiff(file, title);
+  if (layered) return photoshopSnapshot(layered.parsed, title);
   const opened = await (await import('@/lib/image/open')).openImageFile(file, {
     ...(decodeWorker ? { decodeWorker } : {}),
     ...(sourceSha256 ? { sourceSha256 } : {}),
@@ -258,7 +277,10 @@ async function readRasterSnapshot(
 
 async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
   const { parsePhotoshopBuffer } = await loadPhotoshop();
-  const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+  return photoshopSnapshot(parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name }), title);
+}
+
+function photoshopSnapshot(parsed: ParsedPhotoshopDocument, title: string): SnapshotDecode {
   const composite = parsed.compositeAsset
     ? { width: parsed.compositeAsset.width, height: parsed.compositeAsset.height, data: parsed.compositeAsset.data }
     : null;

@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
@@ -190,7 +191,8 @@ const moreTools: ToolbarEntry[] = MORE_TOOL_IDS.map(toolbarEntry);
 export function Toolbar() {
   const activeTool = useEditorStore((state) => state.activeTool);
   const experienceMode = useEditorStore((state) => state.experienceMode);
-  const document = useEditorStore((state) => state.document);
+  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
+  const document = useDocumentExceptEffectPreview();
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const foregroundColor = useEditorStore(paintForegroundColor);
@@ -506,7 +508,7 @@ export function Toolbar() {
     const canvas = ownerDocument.getElementById('canvas-workspace');
     const current = useEditorStore.getState();
 
-    if (!document || current.document !== document || current.hubOpen || current.zenMode
+    if (!document || !sameDocumentExceptEffectPreview(document, current.document) || current.hubOpen || current.zenMode
       || ownerDocument.visibilityState !== 'visible' || ownerDocument.activeElement !== event.target
       || !toolbarFocusTargetVisible(event.currentTarget)
       || !(canvas instanceof HTMLElement) || !toolbarFocusTargetVisible(canvas)) {

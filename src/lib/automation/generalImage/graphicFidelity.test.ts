@@ -55,6 +55,7 @@ interface Draw {
   readonly dx?: number;
   readonly dy?: number;
   readonly sx?: number;
+  readonly sy?: number;
   readonly navy?: readonly number[];
   readonly orange?: readonly number[];
   readonly bold?: number;
@@ -65,17 +66,17 @@ interface Draw {
 
 /** Composites the mark onto `base` in linear light with 3x3 supersampled coverage; returns the image and coverage. */
 function place(base: RgbaImage, spec: Draw = {}): { image: RgbaImage; alpha: Uint8Array } {
-  const { word = 'KITE', dx = 0, dy = 0, sx = 1, navy = NAVY, orange = ORANGE, bold = 0, hatch = false, shade = () => 1 } = spec;
+  const { word = 'KITE', dx = 0, dy = 0, sx = 1, sy = 1, navy = NAVY, orange = ORANGE, bold = 0, hatch = false, shade = () => 1 } = spec;
   const data = new Uint8Array(base.data);
   const alpha = new Uint8Array(FRAME_W * FRAME_H);
-  const sxPx = PX_PER_UNIT * sx;
-  const left = CENTRE.x + dx - ASSET_W / 2 * sxPx, top = CENTRE.y + dy - ASSET_H / 2 * PX_PER_UNIT;
+  const sxPx = PX_PER_UNIT * sx, syPx = PX_PER_UNIT * sy;
+  const left = CENTRE.x + dx - ASSET_W / 2 * sxPx, top = CENTRE.y + dy - ASSET_H / 2 * syPx;
   const units = Math.max(ASSET_W, 108 + 60 * word.length);
-  for (let y = Math.floor(top) - 4; y < top + ASSET_H * PX_PER_UNIT + 4; y++) {
+  for (let y = Math.floor(top) - 4; y < top + ASSET_H * syPx + 4; y++) {
     for (let x = Math.floor(left) - 4; x < left + units * sxPx + 4; x++) {
       let n = 0, o = 0;
       for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-        const ink = assetInk((x + (i + 0.5) / 3 - left) / sxPx, (y + (j + 0.5) / 3 - top) / PX_PER_UNIT, word, bold);
+        const ink = assetInk((x + (i + 0.5) / 3 - left) / sxPx, (y + (j + 0.5) / 3 - top) / syPx, word, bold);
         if (ink === 1) n++;
         if (ink === 2) o++;
       }
@@ -132,11 +133,68 @@ describe('measureGraphicFidelity', () => {
     expect(result.failures).not.toContain('missing-ink');
   });
 
-  it('rejects an 8% horizontal stretch', () => {
-    const result = judge(place(before, { sx: 1.08 }).image);
+  it('rejects a 14% horizontal stretch and measures an 8% one', () => {
+    const result = judge(place(before, { sx: 1.14 }).image);
     expect(result.accepted).toBe(false);
     expect(result.failures).toContain('stretched');
-    expect(result.measures!.anisotropy).toBeGreaterThan(1.06);
+    expect(result.measures!.anisotropy).toBeGreaterThan(1.12);
+    // 8% is inside the limit since the recalibration; the reading itself must still be right.
+    const mild = judge(place(before, { sx: 1.08 }).image);
+    expect(mild.failures).not.toContain('stretched');
+    expect(mild.measures!.anisotropy).toBeGreaterThan(1.06);
+    expect(mild.measures!.anisotropy).toBeLessThan(1.1);
+  });
+
+  it('accepts a print 11% larger and rejects one 16% larger at the scale bound', () => {
+    const grown = (k: number) => judge(place(before, { sx: k, sy: k }).image);
+    expect(grown(1.11).failures).toEqual([]);
+    const large = grown(1.16);
+    expect(large.accepted).toBe(false);
+    expect(large.failures).toContain('transform-at-bound');
+    expect(large.measures!.atBound).toContain('scale');
+  });
+
+  it('aligns a print darker than its surface with an on-device render lighter than it', () => {
+    // Mid-dark kraft. The on-device render paints the ink lighter than the surface, the real print is darker, so
+    // every edge has the opposite sign in the two images; a signed correlation locks onto the wrong place.
+    const kraft = surface([100, 80, 58]);
+    const green = [60, 170, 95] as const, dark = [15, 50, 25] as const, amber = [0xf2, 0x8c, 0x28] as const;
+    const inks: readonly InkColour[] = [
+      { hex: '#3caa5f', rgb: green, lab: { l: 62, a: -48, b: 30 }, share: 0.75 },
+      { hex: '#f28c28', rgb: amber, lab: { l: 67, a: 30, b: 64 }, share: 0.25 },
+    ];
+    const placed = place(kraft, { navy: green });
+    const result = measureGraphicFidelity({
+      before: kraft, paid: place(kraft, { navy: dark, dx: 2, dy: 1 }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks,
+    });
+    expect(Math.abs(result.measures!.transform.dx - 2)).toBeLessThan(1.5);
+    expect(Math.abs(result.measures!.transform.dy - 1)).toBeLessThan(1.5);
+    expect(result.measures!.missingInk).toBeLessThan(0.02);
+    expect(result.measures!.extraInk).toBeLessThan(0.02);
+    expect(result.measures!.edgeF1).toBeGreaterThan(0.9);
+    expect(result.failures.filter(f => f !== 'colour-shift' && f !== 'lightness-shift')).toEqual([]);
+  });
+
+  it('keeps a small accent ink out of the main ink it sits in', () => {
+    // The diamond is a bright teal accent declared under a tenth of the graphic: it is not judged, and its pixels
+    // must not be averaged into the navy (which then reads as a navy that lost its colour).
+    const teal = [0x2e, 0xc4, 0xb6] as const;
+    const inks: readonly InkColour[] = [
+      { hex: '#1b2a4a', rgb: NAVY, lab: { l: 17.6, a: 3.2, b: -21.6 }, share: 0.93 },
+      { hex: '#2ec4b6', rgb: teal, lab: { l: 72, a: -42, b: -5 }, share: 0.07 },
+    ];
+    const placed = place(before, { orange: teal });
+    const result = measureGraphicFidelity({
+      before, paid: place(before, { orange: teal, shade: sceneLight }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks,
+    });
+    expect(result.failures).toEqual([]);
+    expect(result.measures!.colours).toHaveLength(1);
+    expect(result.measures!.colours[0]!.chromaRatio).toBeGreaterThan(0.8);
+    // The navy itself is still judged: a navy turned green is caught with the accent present.
+    const recoloured = measureGraphicFidelity({
+      before, paid: place(before, { orange: teal, navy: [0x1b, 0x3a, 0x20] }).image, localProjection: placed.image, inkAlpha: placed.alpha, region: REGION, inkColours: inks,
+    });
+    expect(recoloured.failures).toEqual(['colour-shift']);
   });
 
   it('rejects a lighter repaint of the navy even though its hue survives', () => {
@@ -151,12 +209,16 @@ describe('measureGraphicFidelity', () => {
   });
 
   it('rejects a misplaced graphic at the translation bound', () => {
-    // 40 px is past the 3% bound (31 px at 1024). Vertical, because a horizontal shift near the 72 px glyph
+    // 32 px is just past the 3% bound (31 px at 1024). Vertical, because a horizontal shift near the 72 px glyph
     // pitch lets the search lock onto the neighbouring glyphs instead (still rejected, on ink, not on bound).
-    const result = judge(place(before, { dy: 40 }).image);
+    const result = judge(place(before, { dy: 32 }).image);
     expect(result.accepted).toBe(false);
     expect(result.failures).toContain('transform-at-bound');
     expect(result.measures!.atBound).toContain('dy');
+    // Further out the fit may settle on other strokes inside the window; the ink checks reject it either way.
+    const far = judge(place(before, { dy: 40 }).image);
+    expect(far.accepted).toBe(false);
+    expect(far.failures).toEqual(expect.arrayContaining(['missing-ink', 'extra-ink']));
   });
 
   it('rejects a hatched print (substrate showing through every third column) on edge agreement', () => {

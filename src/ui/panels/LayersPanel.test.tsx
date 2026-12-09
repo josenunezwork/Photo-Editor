@@ -776,8 +776,8 @@ describe('LayersPanel document and row presentation', () => {
     // A single selection keeps the tick, which is truthful about one row.
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Labels');
-    expect(screen.getByRole('menuitem', { name: '✓ Label: Red' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Label: Blue' })).toBeTruthy();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Red' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Label: Blue' }).getAttribute('aria-checked')).toBe('false');
     cleanup();
 
     installStandardDocument();

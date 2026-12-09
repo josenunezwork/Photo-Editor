@@ -20,6 +20,14 @@ export interface GeneralImageTaskControllerOptions {
    * paid control shows that before the person agrees; every other turn is a one-call turn exactly as with false.
    */
   readonly paidGraphicPrint?: boolean;
+  /**
+   * The near-miss second paid call (draft ADR w7-nearmiss). 'auto' declares one more regional call slot for a turn
+   * begun by Start, shown in the Start control ("up to 2 tries") before the person agrees, that only the near-miss call
+   * on a reviewed paid removal's small localized leftover can take. Absent or 'off' declares none, and the flow never
+   * sends it. Set it only where every control that starts a turn reads the Start tries: a follow-up pass started by
+   * the follow-up chips shows one image, so the product UI leaves it absent (the CLI live task sets it).
+   */
+  readonly nearMissSecondPaid?: 'auto' | 'off';
   /** Local batch callers retain the same source-bound operation the canvas replays on Keep. */
   readonly onRetainedFrame?: (pixels: GeneralImagePixels, frame: GeneralImageRetainedFrame) => void;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
