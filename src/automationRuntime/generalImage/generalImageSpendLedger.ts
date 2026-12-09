@@ -77,6 +77,13 @@ export function createGeneralImageSpendLedger(
     turnFirstHoldMicros: null as number | null,
   };
   let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
+  /**
+   * The turn's disclosure record: the extra slots the controls that began or run this turn worded it with (tries),
+   * set once when the turn begins and never reset within it. Planning state (`turnDeclaredExtras`, the planned holds)
+   * can be narrower than what was shown (a continuation of an 'auto' task declares no near-miss slot, yet its Continue
+   * control shows the task's tries), so the empty-reply give-back reads this, never the planning state.
+   */
+  let turnShownExtras: readonly PaidTurnSlotKind[] = [];
   let turnPlanned = false;
   let turnEmptyGiveBack = false;
   let turnSequence = 0;
@@ -1027,10 +1034,12 @@ export function createGeneralImageSpendLedger(
 
   /**
    * Begins a turn: its own first call, plus the extra slots its routes declared (`1` is a one-call turn). The
-   * extras are not usable until `planTurn` gives them holds.
+   * extras are not usable until `planTurn` gives them holds. `shownSlots` is what the turn's controls word it with
+   * (`shownTurnExtraSlots`); absent, the declared slots. It is never fewer than the declared slots.
    */
-  function startTurn(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+  function startTurn(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1, shownSlots: readonly PaidTurnSlotKind[] = []) {
     turnDeclaredExtras = extraSlots === 1 ? [] : extraSlots;
+    turnShownExtras = shownSlots.length > turnDeclaredExtras.length ? shownSlots : turnDeclaredExtras;
     turnPlanned = false;
     turnEmptyGiveBack = false;
     turnSequence += 1;
@@ -1088,8 +1097,8 @@ export function createGeneralImageSpendLedger(
 
   /**
    * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
-   * in a turn shown as one call ("1 image", no tries). A turn shown in tries (its routes declared extra slots, even
-   * if the allowance then dropped them to "1 try") gives nothing back: its retry must fit a slot still free, so the
+   * in a turn shown as one call ("1 image", no tries). A turn shown in tries (its disclosure record names extra
+   * slots, even if the allowance then dropped them to "1 try", or the turn itself declared none) gives nothing back: its retry must fit a slot still free, so the
    * turn never sends more calls than were shown. The one exception is a turn whose only extra is the near-miss slot
    * and that slot is still free: the retry takes that slot's place AND its hold (review round 2, agy-carbon), so the
    * first call plus its retry reserve and settle no more than the first hold plus the near-miss hold that were shown,
@@ -1098,7 +1107,7 @@ export function createGeneralImageSpendLedger(
    */
   function releaseTurnPaidCallSlot(): boolean {
     if (turnEmptyGiveBack || lastTurnSlot?.turn !== turnSequence || lastTurnSlot.nearMiss) return false;
-    if (turnDeclaredExtras.length > 0) {
+    if (turnShownExtras.length > 0) {
       const nearMissHold = state.turnNearMissHold;
       const onlyNearMissFree = turnNearMissPlanned && nearMissHold !== null && state.turnFreeExtraHolds.length === 0
         && state.turnPaidImageCallLimit === 2 && turnDeclaredExtras.every(kind => kind === 'near-miss');
@@ -1121,14 +1130,19 @@ export function createGeneralImageSpendLedger(
     return true;
   }
 
-  function startTask(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+  function startTask(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1, shownSlots: readonly PaidTurnSlotKind[] = []) {
     state.taskImageCeilings = 0;
     state.taskImageCalls = 0;
-    startTurn(extraSlots);
+    startTurn(extraSlots, shownSlots);
     clearStop();
   }
 
-  function startAssignment(allowance: number, reuse: boolean, extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+  function startAssignment(
+    allowance: number,
+    reuse: boolean,
+    extraSlots: readonly PaidTurnSlotKind[] | 1 = 1,
+    shownSlots: readonly PaidTurnSlotKind[] = [],
+  ) {
     state.assignmentAllowance = allowance;
     if (!reuse) {
       state.assignmentSettled = 0;
@@ -1139,7 +1153,7 @@ export function createGeneralImageSpendLedger(
       clearOpenImageCalls(true);
     }
     state.imageServiceBlocked = null;
-    startTask(extraSlots);
+    startTask(extraSlots, shownSlots);
     recomputeAssignmentReserved();
   }
 

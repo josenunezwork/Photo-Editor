@@ -143,3 +143,16 @@ export function nearMissSlotFits(turn: PaidTurnSlots, holdMicros: number): boole
   const hold = turn.nearMissHoldMicros;
   return holdMicros > 0 && !turn.firstFree && hold !== null && hold !== undefined && holdMicros <= hold;
 }
+
+/**
+ * The extra call slots a control that begins a turn from an existing task words that turn with: the longer of the
+ * slots the turn's own input declares and the task's (`view.paidStartExtraSlots`), so no control shows fewer tries
+ * than its turn may make. The spend ledger records the same answer as the turn's disclosure (`startTurn`).
+ */
+export function shownTurnExtraSlots(
+  declared: readonly PaidTurnSlotKind[],
+  taskSlots: readonly PaidTurnSlotKind[] | null | undefined,
+): readonly PaidTurnSlotKind[] {
+  const task = taskSlots ?? [];
+  return declared.length >= task.length ? declared : task;
+}

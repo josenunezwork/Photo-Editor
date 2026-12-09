@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -1018,8 +1018,10 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
+      // Continue / Start again word this turn with the stopped task's slots (`shownTurnExtraSlots`): the ledger's
+      // give-back follows that wording, though a continuation declares no near-miss slot of its own.
       startTurnExtraSlots = extraSlotsForTurn(input, false);
-      spend.startTask(startTurnExtraSlots);
+      spend.startTask(startTurnExtraSlots, shownTurnExtraSlots(startTurnExtraSlots, view.paidStartExtraSlots));
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -1360,8 +1362,10 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
+        // Start again words this turn with the longer of its own slots and the previous task's: its disclosure record.
+        const shownBefore = view.paidStartExtraSlots;
         startTurnExtraSlots = extraSlotsForTurn(input);
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots, shownTurnExtraSlots(startTurnExtraSlots, shownBefore));
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1455,8 +1459,9 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      // A repair the person asks for is shown as one image, like a correction, so it declares one call.
-      spend.startTurn(1);
+      // A repair the person asks for is shown as one image, like a correction, so it declares one call. While it runs,
+      // Send and Answer word it with the task's slots (tries), so that is its disclosure record.
+      spend.startTurn(1, view.paidStartExtraSlots ?? []);
       layerProgramSession.steerEpoch += 1;
       layerProgramSession.pendingSteerDirection = null;
       layerProgramSession.pendingForcedRepairDoubt = doubt;
@@ -1686,7 +1691,8 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      spend.startTurn(1);
+      // Shown as one image; while it runs, Send and Answer word it with the task's slots (tries): its disclosure record.
+      spend.startTurn(1, view.paidStartExtraSlots ?? []);
       set({ pendingPaidTurn: Object.freeze({ remainingImages: 1, pausedProposalImages: null }) });
       if (layerProgramSession && layerProgramSession.taskId === view.taskId) {
         layerProgramSession.steerEpoch += 1;
